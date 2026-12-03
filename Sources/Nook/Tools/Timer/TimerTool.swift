@@ -1,0 +1,377 @@
+import AppKit
+import NookCore
+import SwiftUI
+
+/// Drag-to-set timers (spec §5).
+///
+/// Battery: exactly one wall-clock DispatchSourceTimer exists while any timer runs, set for the
+/// soonest end date. Nothing ticks in between. A backup system notification is scheduled for each
+/// running timer so a banner still appears if Nook isn't running.
+@Observable
+final class TimerTool: NookTool {
+    let id = "timer"
+    let name = "Timer"
+    let symbol = "timer"
+    var tint: Color { .orange }
+    var hasPanel: Bool { true }
+
+    private(set) var timers: [NookTimer] = []
+    /// Newest timer, so its row can offer the name field.
+    var justAdded: UUID?
+    /// What the panel's type box means right now.
+    var inputMode: InputMode = .once
+
+    enum InputMode: String, CaseIterable, Identifiable {
+        case once, every, daily
+        var id: String { rawValue }
+        var label: String { ["Once", "Every", "Daily"][Self.allCases.firstIndex(of: self)!] }
+        var placeholder: String { ["25m, 1h30, 3:30pm", "Repeat every… 45m", "Every day at… 9:00"][Self.allCases.firstIndex(of: self)!] }
+    }
+
+    var badge: String? {
+        let n = timers.filter { $0.state != .finished }.count
+        return n > 0 ? "\(n)" : nil
+    }
+
+    /// The timer the menu bar ring shows: soonest running, else most recent paused.
+    var soonest: NookTimer? {
+        timers.filter { $0.state == .running }.min { $0.endDate! < $1.endDate! }
+            ?? timers.last { $0.state == .paused }
+    }
+
+    @ObservationIgnored private let store = JSONStore<[NookTimer]>.appSupport("timer")
+    @ObservationIgnored private var fireSource: DispatchSourceTimer?
+    @ObservationIgnored private var wakeObserver: NSObjectProtocol?
+    @ObservationIgnored let alerts = TimerAlerts()
+
+    // MARK: Lifecycle
+
+    func start() {
+        switch store.load() {
+        case .loaded(let saved): timers = saved
+        case .corrupt(let moved): alerts.notice("Nook couldn't read its timers file, so it started fresh. The old file is at \(moved.path).")
+        case .missing: break
+        }
+        alerts.setUp(tool: self)
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+        ) { [weak self] _ in MainActor.assumeIsolated { self?.reschedule() } }
+        reschedule()
+        alerts.sync(timers)
+    }
+
+    func willTerminate() { save() }
+
+    // MARK: Changes
+
+    @discardableResult
+    func add(seconds: TimeInterval, name: String = "", repeatEvery: TimeInterval? = nil) -> NookTimer {
+        let t = NookTimer(name: name, duration: seconds, start: .now, repeatEvery: repeatEvery)
+        insert(t)
+        if repeatEvery == nil { remember(seconds) }
+        return t
+    }
+
+    @discardableResult
+    func add(endingAt end: Date, name: String = "", daily: ClockTime? = nil) -> NookTimer {
+        let t = NookTimer(name: name, endingAt: end, now: .now, daily: daily)
+        insert(t)
+        return t
+    }
+
+    private func insert(_ t: NookTimer) {
+        withAnimation(Motion.pop) {
+            if !Pref.bool(Pref.timerMultiple) { timers.removeAll { $0.state != .finished } }
+            timers.removeAll { $0.state == .finished }
+            timers.append(t)
+            justAdded = t.id
+        }
+        changed()
+    }
+
+    func update(_ id: UUID, _ change: (inout NookTimer) -> Void) {
+        guard let i = timers.firstIndex(where: { $0.id == id }) else { return }
+        change(&timers[i])
+        changed()
+    }
+
+    func pause(_ id: UUID) { update(id) { $0.pause(at: .now) } }
+    func resume(_ id: UUID) { update(id) { $0.resume(at: .now) } }
+    func restart(_ id: UUID) { update(id) { $0.restart(at: .now) } }
+    func extend(_ id: UUID, by t: TimeInterval) { update(id) { $0.extend(by: t, now: .now) } }
+    func rename(_ id: UUID, _ name: String) { update(id) { $0.name = name } }
+
+    func stop(_ id: UUID) {
+        withAnimation(Motion.exit) { timers.removeAll { $0.id == id } }
+        changed()
+    }
+
+    func stopAll() {
+        withAnimation(Motion.exit) { timers.removeAll() }
+        changed()
+    }
+
+    /// Notification action / overlay button.
+    func snooze(_ id: UUID) {
+        let minutes = max(1, UserDefaults.standard.integer(forKey: Pref.timerSnooze))
+        let base = timers.first { $0.id == id }
+        if base?.repeats == true {
+            add(seconds: Double(minutes) * 60, name: base?.name ?? "")
+        } else if base != nil {
+            update(id) { $0.duration = Double(minutes) * 60; $0.restart(at: .now) }
+        } else {
+            add(seconds: Double(minutes) * 60)
+        }
+    }
+
+    private func changed() {
+        save()
+        reschedule()
+        alerts.sync(timers)
+        AppModel.shared.status.refresh()
+    }
+
+    private func save() {
+        do { try store.save(timers) } catch { alerts.notice("Couldn't save timers: \(error.localizedDescription)") }
+    }
+
+    private func remember(_ seconds: TimeInterval) {
+        var recent = (UserDefaults.standard.array(forKey: Pref.timerRecent) as? [Double]) ?? []
+        recent.removeAll { $0 == seconds }
+        recent.insert(seconds, at: 0)
+        UserDefaults.standard.set(Array(recent.prefix(6)), forKey: Pref.timerRecent)
+    }
+
+    // MARK: Firing
+
+    /// Fire anything due, then arm one timer for the next end date.
+    private func reschedule() {
+        fireSource?.cancel()
+        fireSource = nil
+        let now = Date()
+        var fired: [NookTimer] = []
+        for i in timers.indices {
+            guard let end = timers[i].endDate, end <= now.addingTimeInterval(0.05) else { continue }
+            fired.append(timers[i])
+            _ = timers[i].finish(at: now)
+        }
+        if !fired.isEmpty {
+            save()
+            alerts.sync(timers)
+            AppModel.shared.status.refresh()
+            for t in fired { alerts.fire(t, late: now.timeIntervalSince(t.endDate ?? now) > 5) }
+        }
+        guard let next = timers.compactMap(\.endDate).min() else { return }
+        let src = DispatchSource.makeTimerSource(queue: .main)
+        // Wall clock, so time asleep counts. Small leeway lets macOS batch the wakeup.
+        src.schedule(wallDeadline: .now() + max(0, next.timeIntervalSince(now)), leeway: .milliseconds(150))
+        src.setEventHandler { [weak self] in MainActor.assumeIsolated { self?.reschedule() } }
+        src.resume()
+        fireSource = src
+    }
+
+    // MARK: Typed input
+
+    /// The panel's type box and the menu's "Custom…" entries. Returns an error hint, or nil on success.
+    func submit(_ text: String, mode: InputMode) -> String? {
+        guard let (input, name) = TimeInput.parseLeading(text) else {
+            return mode == .daily ? "Try 9:00, 7:30am or 18:15" : "Try 25m, 1h30, 90s or 3:30pm"
+        }
+        switch (mode, input) {
+        case (.once, .duration(let s)): add(seconds: s, name: name)
+        case (.once, .clock): add(endingAt: input.endDate(after: .now), name: name)
+        case (.every, .duration(let s)): add(seconds: s, name: name, repeatEvery: s)
+        case (.every, .clock): return "Repeat needs a length, like 45m or 2h"
+        case (.daily, .clock):
+            let end = input.endDate(after: .now)
+            let c = Calendar.current.dateComponents([.hour, .minute], from: end)
+            add(endingAt: end, name: name, daily: ClockTime(hour: c.hour!, minute: c.minute!))
+        case (.daily, .duration): return "Daily needs a time of day, like 9:00 or 7:30am"
+        }
+        return nil
+    }
+
+    // MARK: Tool surface
+
+    func click(from origin: NSRect?) {
+        let folder = AppModel.shared.folder
+        if folder.isOpen { folder.toggleSelection(id) } else { folder.open(select: id) }
+    }
+
+    func makeDrag(from origin: NSRect) -> (any DragHandler)? { TimerDragSession(tool: self, origin: origin) }
+
+    func menu() -> NSMenu? {
+        let folder = AppModel.shared.folder
+        func ask(_ mode: InputMode) -> @MainActor () -> Void {
+            { self.inputMode = mode; folder.open(select: self.id, focusInput: true) }
+        }
+        let every = NSMenu(items: [(900.0, "15 minutes"), (1800, "30 minutes"), (3600, "1 hour"), (7200, "2 hours")].map { s, title in
+            ClosureMenuItem(title) { self.add(seconds: s, repeatEvery: s) }
+        } + [.separator(), ClosureMenuItem("Custom…", handler: ask(.every))])
+        let everyItem = NSMenuItem(title: "Repeat every", action: nil, keyEquivalent: "")
+        everyItem.image = NSImage(systemSymbolName: "repeat", accessibilityDescription: nil)
+        everyItem.submenu = every
+
+        var items: [NSMenuItem] = [
+            everyItem,
+            ClosureMenuItem("At a time…", symbol: "clock", handler: ask(.once)),
+            ClosureMenuItem("Daily at…", symbol: "sun.max", handler: ask(.daily)),
+        ]
+        let recent = (UserDefaults.standard.array(forKey: Pref.timerRecent) as? [Double]) ?? []
+        if !recent.isEmpty {
+            let r = NSMenuItem(title: "Recent", action: nil, keyEquivalent: "")
+            r.image = NSImage(systemSymbolName: "clock.arrow.circlepath", accessibilityDescription: nil)
+            r.submenu = NSMenu(items: recent.map { s in ClosureMenuItem(Fmt.short(s)) { self.add(seconds: s) } })
+            items.append(r)
+        }
+        items.append(.separator())
+        items.append(ClosureMenuItem("Allow several at once", checked: Pref.bool(Pref.timerMultiple)) {
+            UserDefaults.standard.set(!Pref.bool(Pref.timerMultiple), forKey: Pref.timerMultiple)
+        })
+        if !timers.isEmpty {
+            items.append(ClosureMenuItem("Stop all timers", symbol: "stop.circle") { self.stopAll() })
+        }
+        return NSMenu(items: items)
+    }
+
+    func panel() -> AnyView { AnyView(TimersView(tool: self, folder: AppModel.shared.folder.model)) }
+    func settings() -> AnyView { AnyView(TimerSettingsPage()) }
+
+    // MARK: Commands
+
+    enum Action {
+        case list, open
+        case start(TimeInput, name: String)
+        case every(TimeInterval, name: String)
+        case daily(TimeInput, name: String)
+        case control(String, target: String)
+    }
+
+    static func parse(_ cmd: NookCommand) -> Result<Action, CLIError> {
+        let rest = cmd.args.joined(separator: " ")
+        switch cmd.action.lowercased() {
+        case "", "list", "ls": return .success(.list)
+        case "open": return .success(.open)
+        case "pause", "resume", "stop", "restart":
+            return .success(.control(cmd.action.lowercased(), target: cmd.args.first ?? "all"))
+        case "repeat", "every":
+            guard let (t, name) = TimeInput.parseLeading(rest), case .duration(let s) = t else {
+                return .failure(CLIError("Repeat needs a length: nook timer repeat 45m [name]"))
+            }
+            return .success(.every(s, name: name))
+        case "daily":
+            guard let (t, name) = TimeInput.parseLeading("at " + rest), case .clock = t else {
+                return .failure(CLIError("Daily needs a time: nook timer daily 9:00 [name]"))
+            }
+            return .success(.daily(t, name: name))
+        case "start":
+            guard let (t, name) = TimeInput.parseLeading(rest) else { return .failure(CLIError(Self.hint(rest))) }
+            return .success(.start(t, name: name))
+        default:
+            let text = ([cmd.action] + cmd.args).joined(separator: " ")
+            guard let (t, name) = TimeInput.parseLeading(text) else { return .failure(CLIError(Self.hint(cmd.action))) }
+            return .success(.start(t, name: name))
+        }
+    }
+
+    private static func hint(_ s: String) -> String { "Couldn't read '\(s)'. Try 25m, 1h30, 90s or 3:30pm." }
+
+    func perform(_ cmd: NookCommand) {
+        guard case .success(let action) = Self.parse(cmd) else { return }
+        switch action {
+        case .list: break
+        case .open: AppModel.shared.folder.open(select: id)
+        case let .start(t, name):
+            if case .duration(let s) = t { add(seconds: s, name: name) } else { add(endingAt: t.endDate(after: .now), name: name) }
+        case let .every(s, name): add(seconds: s, name: name, repeatEvery: s)
+        case let .daily(t, name):
+            let end = t.endDate(after: .now)
+            let c = Calendar.current.dateComponents([.hour, .minute], from: end)
+            add(endingAt: end, name: name, daily: ClockTime(hour: c.hour!, minute: c.minute!))
+        case let .control(verb, target):
+            let ids = Self.match(target, in: timers).map(\.id)
+            for id in ids {
+                switch verb {
+                case "pause": pause(id)
+                case "resume": resume(id)
+                case "restart": restart(id)
+                default: stop(id)
+                }
+            }
+        }
+    }
+
+    static func match(_ target: String, in timers: [NookTimer]) -> [NookTimer] {
+        if target.lowercased() == "all" { return timers }
+        return timers.filter { $0.id.uuidString.lowercased().hasPrefix(target.lowercased()) || $0.name.lowercased() == target.lowercased() }
+    }
+
+    func cli(_ cmd: NookCommand) -> CLIResult {
+        switch Self.parse(cmd) {
+        case .failure(let e): return .failure(e.message)
+        case .success(let action):
+            let saved = store.load().value ?? []
+            switch action {
+            case .list: return .output(cmd.json ? Self.json(saved) : Self.table(saved))
+            case .open: return .forward("")
+            case let .start(t, name):
+                let end = t.endDate(after: .now)
+                let label = if case .duration(let s) = t { Fmt.short(s) } else { "until \(Fmt.time(end))" }
+                return .forward("Timer set: \(label)\(name.isEmpty ? "" : " · \(name)") (ends \(Fmt.time(end)))")
+            case let .every(s, name): return .forward("Repeating every \(Fmt.short(s))\(name.isEmpty ? "" : " · \(name)")")
+            case let .daily(t, _): return .forward("Daily at \(Fmt.time(t.endDate(after: .now)))")
+            case let .control(verb, target):
+                let hits = Self.match(target, in: saved)
+                if hits.isEmpty { return .failure("No timer matches '\(target)'. See: nook timer list") }
+                return .forward("\(verb.capitalized): \(hits.count) timer\(hits.count == 1 ? "" : "s")")
+            }
+        }
+    }
+
+    var cliUsage: [String] {
+        [
+            "nook timer <25m|1h30|90s|3:30pm> [name]   start a timer",
+            "nook timer list [--json]                  running timers",
+            "nook timer pause|resume|restart|stop <id|name|all>",
+            "nook timer repeat <45m> [name]            repeat forever",
+            "nook timer daily <9:00> [name]            every day at a time",
+            "nook timer open                           show timers in the folder",
+        ]
+    }
+
+    private static func table(_ timers: [NookTimer]) -> String {
+        let live = timers.filter { $0.state != .finished }
+        guard !live.isEmpty else { return "No timers running." }
+        let now = Date()
+        return live.map { t in
+            let state = t.state == .paused ? "paused" : "ends \(Fmt.time(t.endDate!))"
+            let rep = t.repeatEvery.map { " ↻ every \(Fmt.short($0))" } ?? (t.daily.map { " ↻ daily \(String(format: "%d:%02d", $0.hour, $0.minute))" } ?? "")
+            let name = t.name.isEmpty ? "" : "  \(t.name)"
+            return "\(t.id.uuidString.prefix(6).lowercased())  \(Fmt.clock(t.remaining(at: now))) left  \(state)\(rep)\(name)"
+        }.joined(separator: "\n")
+    }
+
+    private static func json(_ timers: [NookTimer]) -> String {
+        let now = Date()
+        let rows: [[String: Any]] = timers.filter { $0.state != .finished }.map { t in
+            var r: [String: Any] = ["id": t.id.uuidString, "name": t.name, "state": "\(t.state)",
+                                    "remainingSeconds": Int(t.remaining(at: now).rounded()), "durationSeconds": Int(t.duration)]
+            if let e = t.endDate { r["endsAt"] = e.formatted(.iso8601) }
+            if let s = t.repeatEvery { r["repeatEverySeconds"] = Int(s) }
+            if let d = t.daily { r["dailyAt"] = String(format: "%02d:%02d", d.hour, d.minute) }
+            return r
+        }
+        let data = try! JSONSerialization.data(withJSONObject: rows, options: [.prettyPrinted, .sortedKeys])
+        return String(decoding: data, as: UTF8.self)
+    }
+}
+
+struct CLIError: Error {
+    let message: String
+    init(_ message: String) { self.message = message }
+}
+
+extension DragScaleMode: Choice {
+    public var id: String { rawValue }
+    var label: String { ["Progressive", "Sideways precision", "Linear"][Self.allCases.firstIndex(of: self)!] }
+}

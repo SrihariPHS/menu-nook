@@ -1,0 +1,164 @@
+import SwiftUI
+
+/// Every setting key in one place. Values live in UserDefaults (`defaults read app.nook.Nook`).
+nonisolated enum Pref {
+    // General
+    static let folderLayout = "general.folderLayout"          // FolderLayout
+    static func pinned(_ toolID: String) -> String { "general.pinned.\(toolID)" }
+
+    // Appearance
+    static let style = "appearance.style"                     // AppStyle
+    static let motion = "appearance.motion"                   // MotionMode
+    static let accent = "appearance.accent"                   // Accent
+    static let tileSize = "appearance.tileSize"               // TileSize
+
+    // Timer
+    static let timerScale = "timer.scale"                     // DragScaleMode
+    static let timerSensitivity = "timer.sensitivity"         // points per step, 6–14
+    static let timerLinearMax = "timer.linearMax"             // minutes
+    static let timerHaptics = "timer.haptics"                 // HapticStrength
+    static let timerHapticEveryStep = "timer.hapticEveryStep" // Bool
+    static let timerMultiple = "timer.multiple"               // Bool
+    static let timerBanner = "timer.alert.banner"             // Bool
+    static let timerSound = "timer.alert.sound"               // Bool
+    static let timerSoundName = "timer.soundName"             // system sound name
+    static let timerGlow = "timer.alert.glow"                 // Bool
+    static let timerGlowColor = "timer.glowColor"             // Accent
+    static let timerOverlay = "timer.alert.overlay"           // Bool
+    static let timerSnooze = "timer.snoozeMinutes"            // Int
+    static let timerMenuBar = "timer.menuBar"                 // MenuBarCountdown
+    static let timerRecent = "timer.recent"                   // [Double] seconds
+
+    // Book
+    static let bookStyle = "book.style"                       // ReaderStyle
+    static let bookGhost = "book.ghost"                       // Bool
+    static let bookGhostOpacity = "book.ghostOpacity"         // Double
+    static let bookPageLook = "book.pageLook"                 // PageLook
+    static let bookLayout = "book.layout"                     // PageLayout
+    static let bookTimeLeft = "book.showTimeLeft"             // Bool
+    static let bookAnimateShortcut = "book.animateShortcut"   // Bool
+
+    // Shortcuts
+    static let shortcutBook = "shortcut.book"
+    static let shortcutTimer = "shortcut.timer"
+    static let shortcutFolder = "shortcut.folder"
+
+    static func register() {
+        UserDefaults.standard.register(defaults: [
+            folderLayout: FolderLayout.row.rawValue,
+            style: AppStyle.glass.rawValue,
+            motion: MotionMode.bouncy.rawValue,
+            accent: Accent.blue.rawValue,
+            tileSize: TileSize.medium.rawValue,
+            timerScale: "progressive",
+            timerSensitivity: 9.0,
+            timerLinearMax: 60,
+            timerHaptics: HapticStrength.subtle.rawValue,
+            timerHapticEveryStep: true,
+            timerMultiple: true,
+            timerBanner: true,
+            timerSound: true,
+            timerSoundName: "Glass",
+            timerGlow: true,
+            timerGlowColor: Accent.blue.rawValue,
+            timerOverlay: false,
+            timerSnooze: 5,
+            timerMenuBar: MenuBarCountdown.ring.rawValue,
+            bookStyle: ReaderStyle.quickLook.rawValue,
+            bookGhost: true,
+            bookGhostOpacity: 0.35,
+            bookPageLook: PageLook.original.rawValue,
+            bookLayout: PageLayout.continuous.rawValue,
+            bookTimeLeft: true,
+            bookAnimateShortcut: false,
+            shortcutBook: Shortcut(keyCode: 11, modifiers: [.command, .option], display: "B").stored,
+            shortcutTimer: Shortcut(keyCode: 17, modifiers: [.command, .option], display: "T").stored,
+            shortcutFolder: "",
+        ])
+    }
+
+    static func string(_ key: String) -> String { UserDefaults.standard.string(forKey: key) ?? "" }
+    static func bool(_ key: String) -> Bool { UserDefaults.standard.bool(forKey: key) }
+    static func double(_ key: String) -> Double { UserDefaults.standard.double(forKey: key) }
+}
+
+/// Small string-backed choices shown as pickers in Settings.
+nonisolated protocol Choice: RawRepresentable<String>, CaseIterable, Identifiable, Hashable where AllCases == [Self] {
+    var label: String { get }
+}
+nonisolated extension Choice {
+    var id: String { rawValue }
+    static func current(_ key: String) -> Self { Self(rawValue: Pref.string(key)) ?? allCases[0] }
+}
+
+nonisolated enum FolderLayout: String, Choice {
+    case row, grid
+    var label: String { self == .row ? "Row" : "Grid" }
+}
+
+nonisolated enum AppStyle: String, Choice {
+    case glass, hybrid, expressive
+    var label: String { ["Liquid Glass", "Hybrid", "Expressive"][Self.allCases.firstIndex(of: self)!] }
+}
+
+nonisolated enum MotionMode: String, Choice {
+    case bouncy, calm, reduced
+    var label: String { rawValue.capitalized }
+}
+
+nonisolated enum TileSize: String, Choice {
+    case small, medium, large
+    var label: String { rawValue.capitalized }
+    var side: CGFloat { [64, 76, 90][Self.allCases.firstIndex(of: self)!] }
+}
+
+nonisolated enum Accent: String, Choice {
+    case blue, purple, pink, red, orange, yellow, green, teal, graphite
+    var label: String { rawValue.capitalized }
+    var color: Color {
+        switch self {
+        case .blue: .blue
+        case .purple: .purple
+        case .pink: .pink
+        case .red: .red
+        case .orange: .orange
+        case .yellow: .yellow
+        case .green: .green
+        case .teal: .teal
+        case .graphite: .gray
+        }
+    }
+    static var current: Color { Accent.current(Pref.accent).color }
+}
+
+nonisolated enum HapticStrength: String, Choice {
+    case off, subtle, strong
+    var label: String { rawValue.capitalized }
+}
+
+nonisolated enum MenuBarCountdown: String, Choice {
+    case ring, minutes, seconds, off
+    var label: String {
+        switch self {
+        case .ring: "Progress ring"
+        case .minutes: "Ring + minutes"
+        case .seconds: "Ring + seconds"
+        case .off: "Folder icon only"
+        }
+    }
+}
+
+nonisolated enum ReaderStyle: String, Choice {
+    case quickLook, drawer, focus
+    var label: String { ["Quick Look", "Side drawer", "Focus"][Self.allCases.firstIndex(of: self)!] }
+}
+
+nonisolated enum PageLook: String, Choice {
+    case original, dark, sepia
+    var label: String { rawValue.capitalized }
+}
+
+nonisolated enum PageLayout: String, Choice {
+    case continuous, single, twoUp
+    var label: String { ["Continuous", "Single page", "Two pages"][Self.allCases.firstIndex(of: self)!] }
+}

@@ -33,6 +33,16 @@ struct TimeInputTests {
         #expect(TimeInput.parse(input) == .clock(hour: expected.0, minute: expected.1, ambiguous: expected.2))
     }
 
+    @Test func leadingTimeThenName() throws {
+        let a = try #require(TimeInput.parseLeading("25m tea"))
+        #expect(a.0 == .duration(1500) && a.name == "tea")
+        let b = try #require(TimeInput.parseLeading("3:30 pm call mum"))
+        #expect(b.0 == .clock(hour: 15, minute: 30, ambiguous: false) && b.name == "call mum")
+        let c = try #require(TimeInput.parseLeading("1 hour 15 minutes"))
+        #expect(c.0 == .duration(4500) && c.name.isEmpty)
+        #expect(TimeInput.parseLeading("tea 25m") == nil)
+    }
+
     @Test func durationEndDate() {
         let end = TimeInput.duration(1500).endDate(after: Self.now, calendar: Self.utc)
         #expect(end == Self.now.addingTimeInterval(1500))

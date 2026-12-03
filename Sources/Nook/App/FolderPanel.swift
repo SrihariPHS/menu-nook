@@ -1,0 +1,366 @@
+import AppKit
+import SwiftUI
+
+/// Borderless, non-activating panel: takes keystrokes (Esc, typing a time) without stealing
+/// focus from the app you're working in — the Spotlight trick.
+class FloatingPanel: NSPanel {
+    var onEscape: (() -> Void)?
+
+    init(resizable: Bool = false) {
+        var mask: NSWindow.StyleMask = [.borderless, .nonactivatingPanel]
+        if resizable { mask.insert(.resizable) }
+        super.init(contentRect: .zero, styleMask: mask, backing: .buffered, defer: true)
+        isFloatingPanel = true
+        level = .statusBar
+        backgroundColor = .clear
+        isOpaque = false
+        hasShadow = false
+        hidesOnDeactivate = false
+        isReleasedWhenClosed = false
+        animationBehavior = .none
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+    }
+
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+    override func cancelOperation(_ sender: Any?) { onEscape?() }
+}
+
+@Observable
+final class FolderModel {
+    /// Drives the open/close animation.
+    var isOpen = false
+    /// Content exists only while open or closing, so nothing (e.g. a countdown) runs when hidden.
+    var mounted = false
+    /// Tool whose panel shows under the tiles.
+    var selected: String?
+    /// Bumped to ask the selected tool's panel to focus its text field.
+    var focusRequest = 0
+    /// Horizontal position of the menu bar icon within the panel (0…1), for origin-aware scaling.
+    var anchorX: CGFloat = 0.5
+}
+
+/// Opens, positions and closes the folder. The panel is kept (ordered out, content unmounted)
+/// rather than rebuilt on every open: same zero idle cost, no rebuild latency.
+final class FolderController {
+    let model = FolderModel()
+    private var panel: FloatingPanel?
+    private var monitors: [Any] = []
+    private var closeWork: DispatchWorkItem?
+    private var shrinkWork: DispatchWorkItem?
+    private var size = CGSize(width: 320, height: 130)
+
+    var isOpen: Bool { model.isOpen }
+
+    func toggle() { model.isOpen ? close() : open() }
+
+    func toggleSelection(_ id: String) {
+        withAnimation(Motion.layout) { model.selected = model.selected == id ? nil : id }
+    }
+
+    func open(select: String? = nil, focusInput: Bool = false) {
+        closeWork?.cancel()
+        closeWork = nil
+        let panel = self.panel ?? makePanel()
+        if let select { model.selected = select }
+        if focusInput { model.focusRequest += 1 }
+        model.mounted = true
+        position(panel)
+        panel.orderFrontRegardless()
+        panel.makeKey()
+        installMonitors()
+        guard !model.isOpen else { return }
+        // Next runloop turn, so the collapsed state has rendered once and the pop animates.
+        DispatchQueue.main.async { withAnimation(Motion.pop) { self.model.isOpen = true } }
+    }
+
+    func close() {
+        guard model.mounted else { return }
+        removeMonitors()
+        withAnimation(Motion.exit) { model.isOpen = false }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, !model.isOpen else { return }
+            panel?.orderOut(nil)
+            model.mounted = false
+            model.selected = nil
+        }
+        closeWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.24, execute: work)
+    }
+
+    private func makePanel() -> FloatingPanel {
+        let p = FloatingPanel()
+        p.onEscape = { [weak self] in self?.close() }
+        let root = FolderView(model: model, tools: AppModel.shared.tools) { [weak self] size in
+            self?.contentSizeChanged(size)
+        }
+        p.contentView = NSHostingView(rootView: root)
+        panel = p
+        return p
+    }
+
+    /// Grow at once; shrink after the collapse animation so nothing is clipped mid-flight.
+    private func contentSizeChanged(_ new: CGSize) {
+        shrinkWork?.cancel()
+        let apply = { [weak self] in
+            guard let self else { return }
+            size = new
+            if let panel { position(panel) }
+        }
+        if new.height >= size.height && new.width >= size.width {
+            apply()
+        } else {
+            let work = DispatchWorkItem(block: apply)
+            shrinkWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.28, execute: work)
+        }
+    }
+
+    private func position(_ panel: NSPanel) {
+        let screen = NSScreen.main ?? NSScreen.screens[0]
+        let anchor = AppModel.shared.status.buttonRect
+            ?? NSRect(x: screen.frame.midX, y: screen.visibleFrame.maxY, width: 0, height: 0)
+        let visible = (NSScreen.screens.first { $0.frame.intersects(anchor) } ?? screen).visibleFrame
+        let x = min(max(anchor.midX - size.width / 2, visible.minX + 4), visible.maxX - size.width - 4)
+        let top = min(anchor.minY, visible.maxY) + 6 // the panel's padding absorbs the gap
+        panel.setFrame(NSRect(x: x, y: top - size.height, width: size.width, height: size.height), display: true)
+        model.anchorX = size.width > 0 ? (anchor.midX - x) / size.width : 0.5
+    }
+
+    // Click elsewhere closes. These monitors exist only while the folder is open.
+    private func installMonitors() {
+        guard monitors.isEmpty else { return }
+        if let m = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: { [weak self] _ in
+            MainActor.assumeIsolated { self?.close() }
+        }) { monitors.append(m) }
+    }
+
+    private func removeMonitors() {
+        monitors.forEach(NSEvent.removeMonitor)
+        monitors.removeAll()
+    }
+}
+
+// MARK: - Views
+
+enum FolderItem: Identifiable {
+    case tool(any NookTool)
+    case settings
+
+    var id: String { if case .tool(let t) = self { t.id } else { "settings" } }
+    var name: String { if case .tool(let t) = self { t.name } else { "Settings" } }
+    var symbol: String { if case .tool(let t) = self { t.symbol } else { "gearshape" } }
+    var tint: Color { if case .tool(let t) = self { t.tint } else { .gray } }
+    var badge: String? { if case .tool(let t) = self { t.badge } else { nil } }
+}
+
+struct FolderView: View {
+    let model: FolderModel
+    let tools: [any NookTool]
+    var onSize: (CGSize) -> Void
+
+    @AppStorage(Pref.folderLayout) private var layout = FolderLayout.row.rawValue
+    @AppStorage(Pref.tileSize) private var tileSizeRaw = TileSize.medium.rawValue
+
+    private var items: [FolderItem] { tools.map(FolderItem.tool) + [.settings] }
+    private var side: CGFloat { (TileSize(rawValue: tileSizeRaw) ?? .medium).side }
+    private let spacing: CGFloat = 10
+    private var columns: Int { layout == FolderLayout.grid.rawValue ? min(3, items.count) : items.count }
+    private var tilesWidth: CGFloat { CGFloat(columns) * side + CGFloat(columns - 1) * spacing }
+
+    var body: some View {
+        VStack(spacing: 12) {
+            if model.mounted {
+                GlassEffectContainer(spacing: 16) {
+                    Grid(horizontalSpacing: spacing, verticalSpacing: spacing) {
+                        ForEach(rows, id: \.self) { row in
+                            GridRow {
+                                ForEach(row, id: \.self) { i in
+                                    TileView(item: items[i], index: i, collapse: collapseOffset(i), side: side, model: model)
+                                }
+                            }
+                        }
+                    }
+                }
+                if model.isOpen, let id = model.selected, let tool = tools.first(where: { $0.id == id }), tool.hasPanel {
+                    tool.panel()
+                        .frame(minWidth: max(tilesWidth, 300))
+                        .nookSurface(radius: 22)
+                        .transition(Motion.moves ? .scale(scale: 0.95, anchor: .top).combined(with: .opacity) : .opacity)
+                }
+            }
+        }
+        .padding(18)
+        .scaleEffect(model.isOpen || !Motion.moves ? 1 : 0.92, anchor: UnitPoint(x: model.anchorX, y: 0))
+        .opacity(model.isOpen ? 1 : 0)
+        .fixedSize()
+        .onGeometryChange(for: CGSize.self, of: \.size) { onSize($0) }
+    }
+
+    private var rows: [[Int]] {
+        stride(from: 0, to: items.count, by: columns).map { Array($0..<min($0 + columns, items.count)) }
+    }
+
+    /// Collapsed, every tile sits on the first row's centre: one glass blob that splits apart on open.
+    private func collapseOffset(_ i: Int) -> CGSize {
+        let col = i % columns, row = i / columns
+        let center = CGFloat(columns - 1) / 2
+        return CGSize(width: (center - CGFloat(col)) * (side + spacing), height: -CGFloat(row) * (side + spacing) - 10)
+    }
+}
+
+struct TileView: View {
+    let item: FolderItem
+    let index: Int
+    let collapse: CGSize
+    let side: CGFloat
+    let model: FolderModel
+    @State private var pressed = false
+
+    var body: some View {
+        let open = model.isOpen
+        VStack(spacing: 5) {
+            Image(systemName: item.symbol)
+                .font(.system(size: side * 0.32, weight: .medium))
+                .symbolRenderingMode(.hierarchical)
+            Text(item.name)
+                .font(.system(size: 11, weight: .medium))
+                .lineLimit(1)
+        }
+        .frame(width: side, height: side)
+        .overlay(alignment: .topTrailing) {
+            if let badge = item.badge {
+                Text(badge)
+                    .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                    .padding(.horizontal, 5)
+                    .frame(minWidth: 17, minHeight: 17)
+                    .background(item.tint, in: .capsule)
+                    .foregroundStyle(.white)
+                    .offset(x: 5, y: -5)
+                    .transition(.scale(scale: 0.6).combined(with: .opacity))
+            }
+        }
+        .nookTile(radius: side * 0.3, tint: item.tint, selected: model.selected == item.id)
+        .scaleEffect(pressed && Motion.moves ? 0.94 : 1)
+        .animation(Motion.press, value: pressed)
+        .overlay { catcher }
+        .scaleEffect(open || !Motion.moves ? 1 : 0.6)
+        .offset(open || !Motion.moves ? .zero : collapse)
+        .opacity(open ? 1 : 0)
+        .animation(open ? Motion.tile.delay(Double(index) * Motion.stagger) : Motion.exit, value: open)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(item.name)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { click(from: nil) }
+    }
+
+    private var catcher: some View {
+        TileCatcher(
+            onPress: { pressed = $0 },
+            onClick: click,
+            menu: { if case .tool(let t) = item { t.menu() } else { nil } },
+            drag: { rect in if case .tool(let t) = item { t.makeDrag(from: rect) } else { nil } },
+            acceptsDrop: { urls in if case .tool(let t) = item { t.acceptsDrop(urls) } else { false } },
+            drop: { urls in if case .tool(let t) = item { t.drop(urls) } }
+        )
+    }
+
+    private func click(from rect: NSRect?) {
+        switch item {
+        case .tool(let t): t.click(from: rect)
+        case .settings:
+            AppModel.shared.folder.close()
+            AppModel.shared.settings.show()
+        }
+    }
+}
+
+/// AppKit view over a tile: one place that tells click, drag, right-click and file drop apart.
+/// AppKit keeps sending `mouseDragged` to the view that got `mouseDown`, even outside the
+/// window, which is what lets a timer drag continue across the whole screen.
+struct TileCatcher: NSViewRepresentable {
+    var onPress: (Bool) -> Void
+    var onClick: (NSRect?) -> Void
+    var menu: () -> NSMenu?
+    var drag: (NSRect) -> (any DragHandler)?
+    var acceptsDrop: ([URL]) -> Bool
+    var drop: ([URL]) -> Void
+
+    func makeNSView(context: Context) -> CatcherView { CatcherView() }
+    func updateNSView(_ view: CatcherView, context: Context) { view.handlers = self }
+
+    final class CatcherView: NSView {
+        var handlers: TileCatcher?
+        private var downAt: NSPoint?
+        private var handler: (any DragHandler)?
+        private var dragStarted = false
+
+        override init(frame: NSRect) {
+            super.init(frame: frame)
+            registerForDraggedTypes([.fileURL])
+        }
+
+        @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+        private var screenRect: NSRect? { window.map { $0.convertToScreen(convert(bounds, to: nil)) } }
+
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+        override func mouseDown(with event: NSEvent) {
+            downAt = NSEvent.mouseLocation
+            dragStarted = false
+            handlers?.onPress(true)
+        }
+
+        override func mouseDragged(with event: NSEvent) {
+            guard let start = downAt else { return }
+            let p = NSEvent.mouseLocation
+            if !dragStarted, hypot(p.x - start.x, p.y - start.y) > 4 {
+                dragStarted = true
+                handlers?.onPress(false)
+                if let rect = screenRect { handler = handlers?.drag(rect) }
+            }
+            handler?.update(to: p)
+        }
+
+        override func mouseUp(with event: NSEvent) {
+            handlers?.onPress(false)
+            if let handler {
+                handler.end()
+            } else if !dragStarted {
+                handlers?.onClick(screenRect)
+            }
+            handler = nil
+            downAt = nil
+        }
+
+        override func keyDown(with event: NSEvent) {
+            if event.keyCode == 53, let handler { // Esc mid-drag
+                handler.cancel()
+                self.handler = nil
+            } else {
+                super.keyDown(with: event)
+            }
+        }
+
+        override func rightMouseDown(with event: NSEvent) {
+            guard let menu = handlers?.menu() else { return }
+            NSMenu.popUpContextMenu(menu, with: event, for: self)
+        }
+
+        private func urls(_ info: NSDraggingInfo) -> [URL] {
+            info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        }
+
+        override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+            handlers?.acceptsDrop(urls(sender)) == true ? .copy : []
+        }
+
+        override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+            let u = urls(sender)
+            guard handlers?.acceptsDrop(u) == true else { return false }
+            handlers?.drop(u)
+            return true
+        }
+    }
+}

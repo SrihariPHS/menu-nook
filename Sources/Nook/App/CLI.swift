@@ -1,0 +1,74 @@
+import Foundation
+import NookCore
+
+/// `nook …` — the same binary run with arguments. It never starts the UI: reads come from the
+/// JSON state files, writes are validated here and forwarded to the running app as a
+/// `nook://` URL (macOS launches Nook if it isn't running). Exit codes: 0 ok, 1 couldn't reach
+/// the app, 2 bad input.
+enum CLI {
+    static func run(_ argv: [String]) -> Int32 {
+        guard let cmd = NookCommand(argv: argv), !["help", "-h", "--help"].contains(cmd.tool) else {
+            print(usage)
+            return 0
+        }
+        switch cmd.tool {
+        case "folder": return forward(cmd, "Opened the Nook folder.")
+        case "settings": return forward(cmd, "Opened Nook settings.")
+        case "quit": return forward(cmd, "Quit Nook.")
+        default: break
+        }
+        guard let tool = Registry.makeTools().first(where: { $0.id == cmd.tool }) else {
+            return fail("Unknown command '\(cmd.tool)'. Run `nook help`.")
+        }
+        switch tool.cli(cmd) {
+        case .output(let text):
+            print(text)
+            return 0
+        case .forward(let text, let corrected):
+            return forward(corrected ?? cmd, text)
+        case .failure(let text):
+            return fail(text)
+        }
+    }
+
+    private static func forward(_ cmd: NookCommand, _ message: String) -> Int32 {
+        let open = Process()
+        open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        open.arguments = ["-g", cmd.url.absoluteString] // -g: don't bring Nook forward
+        do {
+            try open.run()
+            open.waitUntilExit()
+        } catch {
+            FileHandle.standardError.write(Data("Couldn't reach Nook: \(error.localizedDescription)\n".utf8))
+            return 1
+        }
+        guard open.terminationStatus == 0 else {
+            FileHandle.standardError.write(Data("Couldn't reach Nook. Is it installed in ~/Applications?\n".utf8))
+            return 1
+        }
+        if !message.isEmpty { print(message) }
+        return 0
+    }
+
+    private static func fail(_ message: String) -> Int32 {
+        FileHandle.standardError.write(Data((message + "\n").utf8))
+        return 2
+    }
+
+    static var usage: String {
+        let tools = Registry.makeTools().flatMap(\.cliUsage).map { "  " + $0 }.joined(separator: "\n")
+        return """
+        nook — control the Nook menu bar app
+
+        Usage:
+        \(tools)
+          nook folder                               open the folder
+          nook settings [general|appearance|<tool>|shortcuts|agents]
+          nook quit
+          nook help
+
+        Add --json to any read for machine-readable output.
+        State files: ~/Library/Application Support/Nook/<tool>.json
+        """
+    }
+}

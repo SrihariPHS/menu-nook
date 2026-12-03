@@ -27,6 +27,18 @@ public enum TimeInput: Equatable, Sendable {
         return parseDuration(s).map(TimeInput.duration)
     }
 
+    /// `25m tea` → (25m, "tea"); `3:30 pm call mum` → (15:30, "call mum"). Takes the longest
+    /// leading run of words that parses as a time; the rest is the name.
+    public static func parseLeading(_ raw: String) -> (TimeInput, name: String)? {
+        let words = raw.split(whereSeparator: \.isWhitespace).map(String.init)
+        for k in stride(from: words.count, to: 0, by: -1) {
+            if let t = parse(words[..<k].joined(separator: " ")) {
+                return (t, words[k...].joined(separator: " "))
+            }
+        }
+        return nil
+    }
+
     /// The moment this input points at, seen from `now`.
     public func endDate(after now: Date, calendar: Calendar = .current) -> Date {
         switch self {

@@ -1,0 +1,330 @@
+import AppKit
+import NookCore
+import ServiceManagement
+import SwiftUI
+
+@Observable
+final class SettingsModel {
+    var section = "general"
+}
+
+/// A plain NSWindow hosting SwiftUI (the SwiftUI `Settings` scene is awkward to bring forward
+/// from a menu-bar-only app). While it's open Nook becomes a regular app so the window can
+/// take focus; closing it returns Nook to the menu bar only and frees the window.
+final class SettingsWindowController: NSObject, NSWindowDelegate {
+    let model = SettingsModel()
+    private var window: NSWindow?
+
+    func show(_ section: String? = nil) {
+        if let section { model.section = section }
+        let w = window ?? makeWindow()
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate()
+        w.makeKeyAndOrderFront(nil)
+    }
+
+    private func makeWindow() -> NSWindow {
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 600),
+                         styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                         backing: .buffered, defer: false)
+        w.title = "Nook Settings"
+        w.titlebarAppearsTransparent = true
+        w.toolbarStyle = .unified
+        w.isReleasedWhenClosed = false
+        w.minSize = NSSize(width: 620, height: 420)
+        w.contentView = NSHostingView(rootView: SettingsView(model: model))
+        w.center()
+        w.setFrameAutosaveName("NookSettings")
+        w.delegate = self
+        window = w
+        return w
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        window = nil
+        NSApp.setActivationPolicy(.accessory)
+    }
+}
+
+struct SettingsView: View {
+    @Bindable var model: SettingsModel
+    private let tools = AppModel.shared.tools
+
+    var body: some View {
+        NavigationSplitView {
+            List(selection: $model.section) {
+                Section {
+                    Label("General", systemImage: "gearshape").tag("general")
+                    Label("Appearance", systemImage: "paintpalette").tag("appearance")
+                }
+                Section("Tools") {
+                    ForEach(tools, id: \.id) { Label($0.name, systemImage: $0.symbol).tag($0.id) }
+                }
+                Section {
+                    Label("Shortcuts", systemImage: "command").tag("shortcuts")
+                    Label("Agents", systemImage: "terminal").tag("agents")
+                    Label("About", systemImage: "info.circle").tag("about")
+                }
+            }
+            .navigationSplitViewColumnWidth(min: 170, ideal: 190)
+        } detail: {
+            Group {
+                switch model.section {
+                case "general": GeneralPage()
+                case "appearance": AppearancePage()
+                case "shortcuts": ShortcutsPage()
+                case "agents": AgentsPage()
+                case "about": AboutPage()
+                default:
+                    if let tool = tools.first(where: { $0.id == model.section }) { tool.settings() } else { GeneralPage() }
+                }
+            }
+            .formStyle(.grouped)
+            .transition(.opacity)
+            .animation(Motion.exit, value: model.section)
+        }
+    }
+}
+
+// MARK: - Shared controls
+
+/// A picker for any `Choice` enum stored under `key`.
+struct ChoicePicker<C: Choice>: View {
+    let title: String
+    var segmented = true
+    @AppStorage private var raw: String
+
+    init(_ title: String, key: String, _ type: C.Type, segmented: Bool = true) {
+        self.title = title
+        self.segmented = segmented
+        _raw = AppStorage(wrappedValue: C.allCases[0].rawValue, key)
+    }
+
+    var body: some View {
+        let picker = Picker(title, selection: $raw) {
+            ForEach(C.allCases) { Text($0.label).tag($0.rawValue) }
+        }
+        if segmented { picker.pickerStyle(.segmented) } else { picker.pickerStyle(.menu) }
+    }
+}
+
+/// Row of colour dots.
+struct AccentPicker: View {
+    let title: String
+    @AppStorage private var raw: String
+
+    init(_ title: String, key: String) {
+        self.title = title
+        _raw = AppStorage(wrappedValue: Accent.blue.rawValue, key)
+    }
+
+    var body: some View {
+        LabeledContent(title) {
+            HStack(spacing: 8) {
+                ForEach(Accent.allCases) { accent in
+                    Button { raw = accent.rawValue } label: {
+                        Circle()
+                            .fill(accent.color.gradient)
+                            .frame(width: 18, height: 18)
+                            .overlay { Circle().strokeBorder(.primary.opacity(raw == accent.rawValue ? 0.9 : 0), lineWidth: 2).padding(-3) }
+                    }
+                    .buttonStyle(PressableStyle(scale: 0.88))
+                    .help(accent.label)
+                    .accessibilityLabel(accent.label)
+                }
+            }
+            .animation(Motion.press, value: raw)
+        }
+    }
+}
+
+struct Note: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View { Text(text).font(.caption).foregroundStyle(.secondary) }
+}
+
+// MARK: - Pages
+
+struct GeneralPage: View {
+    @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
+    @State private var loginError: String?
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Open Nook at login", isOn: $launchAtLogin)
+                    .onChange(of: launchAtLogin) { _, on in
+                        do {
+                            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+                            loginError = nil
+                        } catch {
+                            loginError = "macOS refused: \(error.localizedDescription)"
+                            launchAtLogin = SMAppService.mainApp.status == .enabled
+                        }
+                    }
+                if let loginError { Note(loginError) }
+            }
+            Section("Folder") {
+                ChoicePicker("Layout", key: Pref.folderLayout, FolderLayout.self)
+                Button("Preview the folder") { AppModel.shared.folder.open() }
+            }
+            Section {
+                ForEach(AppModel.shared.tools, id: \.id) { PinToggle(tool: $0) }
+            } header: {
+                Text("Pin to the menu bar")
+            } footer: {
+                Note("A pinned tool gets its own menu bar icon. A pinned timer can be dragged straight from the menu bar.")
+            }
+            Section {
+                Button("Restore default settings", role: .destructive) {
+                    UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier ?? "app.nook.Nook")
+                }
+            } footer: {
+                Note("Resets every setting and shortcut. Timers and books are kept.")
+            }
+        }
+    }
+}
+
+private struct PinToggle: View {
+    let tool: any NookTool
+    @AppStorage private var pinned: Bool
+
+    init(tool: any NookTool) {
+        self.tool = tool
+        _pinned = AppStorage(wrappedValue: false, Pref.pinned(tool.id))
+    }
+
+    var body: some View {
+        Toggle(isOn: $pinned) { Label(tool.name, systemImage: tool.symbol) }
+    }
+}
+
+struct AppearancePage: View {
+    var body: some View {
+        Form {
+            Section {
+                ChoicePicker("Style", key: Pref.style, AppStyle.self)
+                Note("Liquid Glass is native macOS. Hybrid adds tinted Material-style tiles. Expressive uses solid colour and bouncier motion.")
+                AccentPicker("Accent", key: Pref.accent)
+                ChoicePicker("Tile size", key: Pref.tileSize, TileSize.self)
+            }
+            Section {
+                ChoicePicker("Motion", key: Pref.motion, MotionMode.self)
+                if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                    Note("Reduce Motion is on in System Settings, so Nook uses gentle fades.")
+                } else {
+                    Note("Bouncy: damped springs with a little overshoot. Calm: almost no overshoot. Reduced: fades only.")
+                }
+                Button("Preview the folder") { AppModel.shared.folder.open() }
+            }
+        }
+    }
+}
+
+struct ShortcutsPage: View {
+    var body: some View {
+        Form {
+            Section {
+                LabeledContent("Open or close the book") { ShortcutRecorder(key: Pref.shortcutBook) }
+                LabeledContent("Type a timer") { ShortcutRecorder(key: Pref.shortcutTimer) }
+                LabeledContent("Open the folder") { ShortcutRecorder(key: Pref.shortcutFolder) }
+            } footer: {
+                Note("Uses the macOS hotkey service: works in every app, needs no Accessibility permission and costs no battery.")
+            }
+        }
+    }
+}
+
+struct AgentsPage: View {
+    @State private var installedAt = CLIInstaller.installedPath
+    @State private var message: String?
+
+    var body: some View {
+        Form {
+            Section {
+                LabeledContent("nook command") {
+                    HStack {
+                        Text(installedAt ?? "Not installed").foregroundStyle(.secondary).textSelection(.enabled)
+                        Button(installedAt == nil ? "Install" : "Reinstall") {
+                            message = CLIInstaller.install()
+                            installedAt = CLIInstaller.installedPath
+                        }
+                    }
+                }
+                if let message { Note(message).textSelection(.enabled) }
+            } footer: {
+                Note("Agents and scripts drive the running app with `nook`. Commands travel as nook:// links, so nothing listens in the background.")
+            }
+            Section("Try it") {
+                Text(CLI.usage)
+                    .font(.system(.caption, design: .monospaced))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button("Copy") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(CLI.usage, forType: .string)
+                }
+            }
+            Section {
+                Button("Show state files in Finder") {
+                    let dir = JSONStore<Int>.appSupport("x").url.deletingLastPathComponent()
+                    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                    NSWorkspace.shared.activateFileViewerSelecting([dir])
+                }
+                if let guide = Bundle.main.url(forResource: "AGENTS", withExtension: "md") {
+                    Button("Open the agent guide (AGENTS.md)") { NSWorkspace.shared.open(guide) }
+                }
+            }
+        }
+    }
+}
+
+struct AboutPage: View {
+    var body: some View {
+        VStack(spacing: 14) {
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable()
+                .frame(width: 96, height: 96)
+            Text("Nook").font(.largeTitle.weight(.semibold))
+            Text("Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0")")
+                .foregroundStyle(.secondary)
+            Text("A menu bar folder of small tools.\nNative Swift, no third-party code, nothing running while idle.")
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.secondary)
+            Button("Quit Nook") { NSApp.terminate(nil) }
+                .padding(.top, 8)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// Symlinks the app binary as `nook`.
+enum CLIInstaller {
+    static let candidates = ["/usr/local/bin/nook", NSHomeDirectory() + "/.local/bin/nook"]
+
+    static var installedPath: String? {
+        candidates.first { (try? FileManager.default.destinationOfSymbolicLink(atPath: $0)) != nil }
+    }
+
+    static func install() -> String {
+        guard let target = Bundle.main.executablePath else { return "Couldn't find the app binary." }
+        let fm = FileManager.default
+        for path in candidates {
+            let dir = (path as NSString).deletingLastPathComponent
+            try? fm.createDirectory(atPath: dir, withIntermediateDirectories: true)
+            if (try? fm.destinationOfSymbolicLink(atPath: path)) != nil { try? fm.removeItem(atPath: path) }
+            do {
+                try fm.createSymbolicLink(atPath: path, withDestinationPath: target)
+                let onPath = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").contains { $0 == dir }
+                return onPath || dir == "/usr/local/bin"
+                    ? "Installed at \(path). Try: nook timer 25m"
+                    : "Installed at \(path). Add to your shell profile: export PATH=\"$HOME/.local/bin:$PATH\""
+            } catch {
+                continue
+            }
+        }
+        return "Couldn't install. Run: ln -s \"\(target)\" /usr/local/bin/nook"
+    }
+}

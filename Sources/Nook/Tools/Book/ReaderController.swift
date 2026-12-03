@@ -1,0 +1,588 @@
+import AppKit
+import NookCore
+import PDFKit
+import SwiftUI
+
+@Observable
+final class ReaderModel {
+    var title = ""
+    var page = 0
+    var pageCount = 0
+    var timeLeft: TimeInterval?
+    var bookmarks: [Int] = []
+    var hovering = false
+    var locked = false
+    var expanded = false
+    var finding = false
+    var findText = ""
+    var findMiss = false
+    var goingTo = false
+    var needsPassword = false
+    var passwordFailed = false
+
+    var bookmarked: Bool { bookmarks.contains(page) }
+    var showChrome: Bool { hovering || finding || goingTo || needsPassword }
+}
+
+/// Reader window: key-capable without activating Nook, so you keep your place in your own app.
+final class ReaderPanel: FloatingPanel {
+    var keyHandler: ((NSEvent) -> Bool)?
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        keyHandler?(event) == true || super.performKeyEquivalent(with: event)
+    }
+}
+
+/// Tracks the pointer with an always-active tracking area. Nook is never the active app, and
+/// SwiftUI's `onHover` only fires in the active app, so hover state comes from here.
+final class HoverView: NSView {
+    var onHover: ((Bool) -> Void)?
+    var onClick: (() -> Void)?
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                                       owner: self))
+    }
+
+    override func mouseEntered(with event: NSEvent) { onHover?(true) }
+    override func mouseExited(with event: NSEvent) { onHover?(false) }
+    override func mouseDown(with event: NSEvent) { onClick?() }
+}
+
+/// Shows, hides and remembers the PDF. Costs nothing while closed: no timers, no monitors.
+/// The document stays loaded for two minutes after closing so a quick peek back is instant,
+/// then it's released (PDFKit's page cache is ~150 MB for a big window) and reloads on demand.
+final class ReaderController: NSObject, NSWindowDelegate {
+    private unowned let tool: BookTool
+    let model = ReaderModel()
+    let pdfView = PDFView()
+    private var panel: ReaderPanel?
+    private var backdrop: NSPanel?
+    private var loadedID: UUID?
+    private var monitor: Any?
+    private var transition: ZoomTransition?
+    private var pageStart = Date.now
+    /// Time already spent on the current page in earlier sessions (closing isn't turning a page).
+    private var pageCarry: TimeInterval = 0
+    private var captureScheduled = false
+    private var placing = false
+    private var defaultsObserver: NSObjectProtocol?
+    private var unloadWork: DispatchWorkItem?
+    private(set) var isOpen = false
+
+    static let radius: CGFloat = 18
+
+    init(tool: BookTool) {
+        self.tool = tool
+        super.init()
+        model.locked = tool.state.locked
+        pdfView.autoScales = true
+        pdfView.backgroundColor = .clear
+        pdfView.displaysPageBreaks = true
+        // A little glass around every page, so it reads as a page in a viewer, not a wall of text.
+        pdfView.pageBreakMargins = NSEdgeInsets(top: 6, left: 10, bottom: 6, right: 10)
+        pdfView.wantsLayer = true
+        pdfView.layerUsesCoreImageFilters = true
+        NotificationCenter.default.addObserver(self, selector: #selector(pageChanged), name: .PDFViewPageChanged, object: pdfView)
+        NotificationCenter.default.addObserver(self, selector: #selector(scaleChanged), name: .PDFViewScaleChanged, object: pdfView)
+    }
+
+    private var style: ReaderStyle { ReaderStyle.current(Pref.bookStyle) }
+    private var record: BookRecord? { loadedID.flatMap { id in tool.state.records.first { $0.id == id } } }
+
+    // MARK: Open and close
+
+    func toggle(from origin: NSRect?, animated: Bool) {
+        isOpen ? close(animated: animated) : open(from: origin, animated: animated)
+    }
+
+    func open(from origin: NSRect?, animated: Bool) {
+        guard !isOpen, var record = tool.state.current else { return }
+        unloadWork?.cancel()
+        guard let url = tool.resolve(&record) else { return tool.locate(record) }
+        if loadedID != record.id || pdfView.document == nil {
+            guard let doc = PDFDocument(url: url) else {
+                return tool.notice("Couldn't open “\(record.title)”. The file may be damaged.")
+            }
+            load(doc, record: &record)
+        }
+        transition?.finish()
+        AppModel.shared.folder.close()
+        let panel = self.panel ?? makePanel()
+        let frame = targetFrame()
+        place(panel, frame)
+        isOpen = true
+        tool.readerOpen = true
+        model.hovering = frame.contains(NSEvent.mouseLocation)
+        panel.alphaValue = 0
+        panel.orderFrontRegardless()
+        panel.contentView?.layoutSubtreeIfNeeded()
+        restore(record)
+        panel.makeKey()
+        panel.makeFirstResponder(pdfView)
+        pageStart = .now
+        installMonitor()
+        if style == .focus { showBackdrop(animated: animated) }
+
+        if animated && Motion.moves {
+            let start = flightRect(origin: origin, target: frame)
+            transition = ZoomTransition(content: snapshotLayer(), from: start, to: frame, radius: Self.radius,
+                                        startOpacity: style == .drawer ? 1 : (origin == nil ? 0 : 0.5),
+                                        opening: true, level: .statusBar) { [weak self] in
+                guard let self, isOpen else { return }
+                fadeAlpha(to: targetAlpha, duration: 0.1)
+            }
+        } else if animated {
+            fadeAlpha(to: targetAlpha, duration: 0.15)
+        } else {
+            panel.alphaValue = targetAlpha
+        }
+    }
+
+    func close(animated: Bool) {
+        guard isOpen, let panel else { return }
+        capture()
+        tool.saveNow()
+        isOpen = false
+        tool.readerOpen = false
+        model.finding = false
+        model.goingTo = false
+        removeMonitor()
+        transition?.finish()
+        hideBackdrop(animated: animated)
+        let unload = DispatchWorkItem { [weak self] in
+            guard let self, !isOpen else { return }
+            pdfView.document = nil
+            loadedID = nil
+        }
+        unloadWork = unload
+        DispatchQueue.main.asyncAfter(deadline: .now() + 120, execute: unload)
+
+        if animated && Motion.moves && panel.alphaValue > 0 {
+            let content = snapshotLayer()
+            let frame = panel.frame
+            let end = flightRect(origin: AppModel.shared.status.buttonRect, target: frame)
+            panel.orderOut(nil)
+            transition = ZoomTransition(content: content, from: end, to: frame, radius: Self.radius,
+                                        startOpacity: style == .drawer ? 1 : 0, opening: false, level: .statusBar) {}
+        } else if animated {
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.12
+                panel.animator().alphaValue = 0
+            } completionHandler: { [weak self] in
+                MainActor.assumeIsolated { if self?.isOpen == false { panel.orderOut(nil) } }
+            }
+        } else {
+            panel.orderOut(nil)
+        }
+    }
+
+    private func makePanel() -> ReaderPanel {
+        let p = ReaderPanel(resizable: true)
+        p.level = .floating
+        p.hasShadow = true
+        p.minSize = NSSize(width: 280, height: 260)
+        p.delegate = self
+        p.onEscape = { [weak self] in self?.escape() }
+        p.keyHandler = { [weak self] in self?.key($0) ?? false }
+
+        let hover = HoverView()
+        hover.onHover = { [weak self] in self?.hoverChanged($0) }
+        let host = NSHostingView(rootView: ReaderView(model: model, controller: self))
+        host.translatesAutoresizingMaskIntoConstraints = false
+        hover.addSubview(host)
+        NSLayoutConstraint.activate([
+            host.leadingAnchor.constraint(equalTo: hover.leadingAnchor),
+            host.trailingAnchor.constraint(equalTo: hover.trailingAnchor),
+            host.topAnchor.constraint(equalTo: hover.topAnchor),
+            host.bottomAnchor.constraint(equalTo: hover.bottomAnchor),
+        ])
+        p.contentView = hover
+        panel = p
+
+        // Settings changes (page look, layout, ghost) apply live. Fires only when a default changes.
+        defaultsObserver = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil,
+                                                                  queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.applyDisplay() }
+        }
+        return p
+    }
+
+    private func load(_ doc: PDFDocument, record: inout BookRecord) {
+        pdfView.document = doc
+        loadedID = record.id
+        pageCarry = 0
+        if !doc.isLocked, record.pageCount != doc.pageCount {
+            record.pageCount = doc.pageCount
+            tool.commit(record)
+        }
+        model.needsPassword = doc.isLocked
+        model.passwordFailed = false
+        model.title = record.title
+        sync(record)
+        applyDisplay()
+        // Watch scrolling within a page too, so the exact spot (not just the page) is kept.
+        NotificationCenter.default.removeObserver(self, name: NSView.boundsDidChangeNotification, object: nil)
+        if let clip = pdfView.documentView?.enclosingScrollView?.contentView {
+            clip.postsBoundsChangedNotifications = true
+            NotificationCenter.default.addObserver(self, selector: #selector(scrolled), name: NSView.boundsDidChangeNotification,
+                                                   object: clip)
+        }
+    }
+
+    func unlock(_ password: String) {
+        guard let doc = pdfView.document else { return }
+        if doc.unlock(withPassword: password) {
+            pdfView.document = doc
+            model.needsPassword = false
+            if var r = record {
+                load(doc, record: &r)
+                restore(r)
+            }
+            panel?.makeFirstResponder(pdfView)
+        } else {
+            model.passwordFailed = true
+        }
+    }
+
+    // MARK: Place
+
+    private func restore(_ r: BookRecord) {
+        guard let doc = pdfView.document, doc.pageCount > 0,
+              let page = doc.page(at: min(max(0, r.pageIndex), doc.pageCount - 1)) else { return }
+        if let s = r.scale {
+            pdfView.autoScales = false
+            pdfView.scaleFactor = s
+        } else {
+            pdfView.autoScales = true
+        }
+        pdfView.layoutDocumentView()
+        // A book never scrolled has no point yet: start at the top of its page, not the bottom.
+        if r.pointX == 0 && r.pointY == 0 {
+            pdfView.go(to: page)
+        } else {
+            pdfView.go(to: PDFDestination(page: page, at: NSPoint(x: r.pointX, y: r.pointY)))
+        }
+    }
+
+    /// Read the exact position from the view and store it (debounced to disk).
+    func capture() {
+        guard var r = record, let doc = pdfView.document, !doc.isLocked,
+              let dest = pdfView.currentDestination, let page = dest.page else { return }
+        let index = doc.index(for: page)
+        if isOpen {
+            let spent = pageCarry + Date.now.timeIntervalSince(pageStart)
+            pageStart = .now
+            if index != r.pageIndex {
+                r.recordPage(seconds: spent)
+                pageCarry = 0
+            } else {
+                pageCarry = spent
+            }
+        }
+        r.pageIndex = index
+        r.pointX = dest.point.x
+        r.pointY = dest.point.y
+        r.scale = pdfView.autoScales ? nil : pdfView.scaleFactor
+        tool.commit(r, soon: true)
+        sync(r)
+    }
+
+    private func sync(_ r: BookRecord) {
+        model.page = r.pageIndex
+        model.pageCount = r.pageCount
+        model.bookmarks = r.bookmarks
+        model.timeLeft = r.timeLeft
+    }
+
+    @objc private func pageChanged() { if isOpen { capture() } }
+    @objc private func scaleChanged() { scrolled() }
+
+    /// At most one capture per second while scrolling.
+    @objc private func scrolled() {
+        guard isOpen, !captureScheduled else { return }
+        captureScheduled = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            guard let self else { return }
+            captureScheduled = false
+            capture()
+        }
+    }
+
+    // MARK: Actions
+
+    func go(toPage index: Int) {
+        guard let doc = pdfView.document, doc.pageCount > 0 else { return }
+        if let page = doc.page(at: min(max(0, index), doc.pageCount - 1)) { pdfView.go(to: page) }
+        model.goingTo = false
+        panel?.makeFirstResponder(pdfView)
+    }
+
+    func toggleBookmark() {
+        guard var r = record else { return }
+        r.toggleBookmark(model.page)
+        tool.commit(r)
+        withAnimation(Motion.tick) { sync(r) }
+    }
+
+    func setLocked(_ locked: Bool) {
+        tool.setLocked(locked)
+        model.locked = locked
+        installMonitor()
+        fadeAlpha(to: targetAlpha, duration: 0.15)
+    }
+
+    func toggleExpanded() {
+        guard let panel else { return }
+        model.expanded.toggle()
+        let frame = targetFrame()
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = Motion.moves ? 0.32 : 0
+            ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.32, 0.72, 0, 1)
+            placing = true
+            panel.animator().setFrame(frame, display: true)
+        } completionHandler: { [weak self] in
+            MainActor.assumeIsolated { self?.placing = false }
+        }
+    }
+
+    func find(backwards: Bool = false) {
+        guard let doc = pdfView.document, !model.findText.isEmpty else { return }
+        var options: NSString.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
+        if backwards { options.insert(.backwards) }
+        let hit = doc.findString(model.findText, fromSelection: pdfView.currentSelection, withOptions: options)
+            ?? doc.findString(model.findText, fromSelection: nil, withOptions: options) // wrap around
+        model.findMiss = hit == nil
+        if let hit {
+            pdfView.setCurrentSelection(hit, animate: Motion.moves)
+            pdfView.go(to: hit)
+        }
+    }
+
+    func zoom(_ direction: Int) {
+        switch direction {
+        case 0: pdfView.autoScales = true
+        case 1: pdfView.zoomIn(nil)
+        default: pdfView.zoomOut(nil)
+        }
+    }
+
+    private func escape() {
+        if model.finding || model.goingTo {
+            model.finding = false
+            model.goingTo = false
+            panel?.makeFirstResponder(pdfView)
+        } else {
+            close(animated: Pref.bool(Pref.bookAnimateShortcut))
+        }
+    }
+
+    private func key(_ e: NSEvent) -> Bool {
+        let mods = e.modifierFlags.intersection([.command, .option, .shift, .control])
+        guard mods.contains(.command), let k = e.charactersIgnoringModifiers?.lowercased() else { return false }
+        switch (k, mods.subtracting(.command)) {
+        case ("f", []): model.finding = true
+        case ("f", [.control]): toggleExpanded()
+        case ("g", []): find()
+        case ("g", [.shift]): find(backwards: true)
+        case ("g", [.option]): model.goingTo = true
+        case ("d", []): toggleBookmark()
+        case ("l", []): setLocked(!model.locked)
+        case ("w", []): close(animated: Pref.bool(Pref.bookAnimateShortcut))
+        case ("0", []): zoom(0)
+        case ("=", []), ("+", []), ("+", [.shift]): zoom(1)
+        case ("-", []): zoom(-1)
+        default: return false
+        }
+        return true
+    }
+
+    // MARK: Pointer
+
+    private var targetAlpha: CGFloat {
+        model.locked && Pref.bool(Pref.bookGhost) && !model.hovering ? max(0.12, Pref.double(Pref.bookGhostOpacity)) : 1
+    }
+
+    private func hoverChanged(_ inside: Bool) {
+        withAnimation(.easeOut(duration: 0.15)) { model.hovering = inside }
+        if isOpen, transition == nil || transition?.isDone == true { fadeAlpha(to: targetAlpha, duration: inside ? 0.12 : 0.3) }
+    }
+
+    private func fadeAlpha(to alpha: CGFloat, duration: Double) {
+        guard let panel, panel.alphaValue != alpha else { return }
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = duration
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            panel.animator().alphaValue = alpha
+        }
+    }
+
+    /// Unlocked, a click anywhere else puts the book away, like Quick Look. Locked, it stays.
+    /// The global monitor exists only while the reader is open and unlocked.
+    private func installMonitor() {
+        removeMonitor()
+        guard isOpen, !model.locked else { return }
+        monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            MainActor.assumeIsolated { self?.close(animated: true) }
+        }
+    }
+
+    private func removeMonitor() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+    }
+
+    // MARK: Look
+
+    func applyDisplay() {
+        switch PageLayout.current(Pref.bookLayout) {
+        case .continuous:
+            pdfView.displayMode = .singlePageContinuous
+            pdfView.displaysAsBook = false
+        case .single:
+            pdfView.displayMode = .singlePage
+            pdfView.displaysAsBook = false
+        case .twoUp:
+            pdfView.displayMode = .twoUpContinuous
+            pdfView.displaysAsBook = true
+        }
+        let look = PageLook.current(Pref.bookPageLook)
+        pdfView.pageShadowsEnabled = look != .dark
+        pdfView.contentFilters = Self.filters(look)
+        if isOpen { fadeAlpha(to: targetAlpha, duration: 0.15) }
+    }
+
+    /// Dark pages: invert, then rotate hue back so photos and colours stay recognisable.
+    static func filters(_ look: PageLook) -> [CIFilter] {
+        switch look {
+        case .original: return []
+        case .dark:
+            return [CIFilter(name: "CIColorInvert"), CIFilter(name: "CIHueAdjust", parameters: [kCIInputAngleKey: Double.pi])]
+                .compactMap { $0 }
+        case .sepia: return [CIFilter(name: "CISepiaTone", parameters: [kCIInputIntensityKey: 0.55])].compactMap { $0 }
+        }
+    }
+
+    // MARK: Frames
+
+    private func targetFrame() -> NSRect {
+        let screen = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
+        if model.expanded { return screen.insetBy(dx: 32, dy: 20) }
+        var aspect = 0.75
+        if let page = pdfView.currentPage ?? pdfView.document?.page(at: 0) {
+            let b = page.bounds(for: .cropBox)
+            let rotated = page.rotation % 180 != 0
+            if b.width > 0, b.height > 0 { aspect = rotated ? b.height / b.width : b.width / b.height }
+        }
+        if PageLayout.current(Pref.bookLayout) == .twoUp { aspect *= 2 }
+        switch style {
+        case .quickLook:
+            if let f = tool.state.frame, f.count == 4 {
+                let saved = NSRect(x: f[0], y: f[1], width: f[2], height: f[3])
+                if NSScreen.screens.contains(where: { $0.visibleFrame.intersection(saved).width > 100 }) { return saved }
+            }
+            let h = screen.height * 0.8
+            let w = min(screen.width * 0.9, h * aspect + 24)
+            return NSRect(x: screen.midX - w / 2, y: screen.midY - h / 2, width: w, height: h)
+        case .drawer:
+            let w = min(max(screen.width * 0.36, 420), screen.width - 40)
+            return NSRect(x: screen.maxX - w - 10, y: screen.minY + 10, width: w, height: screen.height - 20)
+        case .focus:
+            let h = screen.height - 40
+            let w = min(screen.width - 80, h * aspect + 24)
+            return NSRect(x: screen.midX - w / 2, y: screen.minY + 20, width: w, height: h)
+        }
+    }
+
+    /// Where the flight starts (opening) or ends (closing).
+    private func flightRect(origin: NSRect?, target: NSRect) -> NSRect {
+        switch style {
+        case .drawer: return target.offsetBy(dx: target.width + 30, dy: 0)
+        case .quickLook: if let origin { return origin }
+        case .focus: break
+        }
+        // Not anchored to anything: scale from its own centre, like a modal (Emil).
+        return target.insetBy(dx: target.width * 0.03, dy: target.height * 0.03)
+    }
+
+    private func place(_ panel: NSPanel, _ frame: NSRect) {
+        placing = true
+        panel.setFrame(frame, display: false)
+        placing = false
+    }
+
+    func windowDidMove(_ notification: Notification) { rememberFrame() }
+    func windowDidEndLiveResize(_ notification: Notification) { rememberFrame() }
+
+    private func rememberFrame() {
+        guard isOpen, !placing, !model.expanded, style == .quickLook, let panel else { return }
+        tool.setFrame(panel.frame)
+    }
+
+    // MARK: Focus backdrop
+
+    private func showBackdrop(animated: Bool) {
+        let screen = (NSScreen.main ?? NSScreen.screens[0]).frame
+        let b = backdrop ?? {
+            let w = NSPanel(contentRect: screen, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+            w.level = .floating
+            w.isOpaque = false
+            w.hasShadow = false
+            w.backgroundColor = NSColor.black.withAlphaComponent(0.45)
+            w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+            w.animationBehavior = .none
+            let click = HoverView()
+            click.onClick = { [weak self] in if self?.model.locked == false { self?.close(animated: true) } }
+            w.contentView = click
+            backdrop = w
+            return w
+        }()
+        b.setFrame(screen, display: false)
+        b.alphaValue = 0
+        if let panel { b.order(.below, relativeTo: panel.windowNumber) } else { b.orderFrontRegardless() }
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = animated ? 0.25 : 0
+            b.animator().alphaValue = 1
+        }
+    }
+
+    private func hideBackdrop(animated: Bool) {
+        guard let b = backdrop, b.isVisible else { return }
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = animated ? 0.18 : 0
+            b.animator().alphaValue = 0
+        } completionHandler: { [weak self] in
+            MainActor.assumeIsolated { if self?.isOpen == false { b.orderOut(nil) } }
+        }
+    }
+
+    // MARK: Snapshot for the zoom
+
+    /// The visible pages as layers, laid out exactly as the reader shows them. Built from
+    /// PDFKit page thumbnails, so it works whatever the view's internal rendering is.
+    private func snapshotLayer() -> CALayer {
+        let size = pdfView.bounds.size
+        let card = CALayer()
+        card.frame = CGRect(origin: .zero, size: size)
+        card.backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(0.92).cgColor
+        let pages = CALayer()
+        pages.frame = card.bounds
+        pages.filters = pdfView.contentFilters
+        card.addSublayer(pages)
+        let scale = panel?.backingScaleFactor ?? 2
+        for page in pdfView.visiblePages {
+            var r = pdfView.convert(page.bounds(for: pdfView.displayBox), from: page)
+            if pdfView.isFlipped { r.origin.y = size.height - r.maxY }
+            let visible = r.intersection(card.bounds)
+            guard visible.width > 1, visible.height > 1 else { continue }
+            let thumb = page.thumbnail(of: NSSize(width: r.width * scale, height: r.height * scale), for: pdfView.displayBox)
+            let l = CALayer()
+            l.frame = r
+            l.contents = thumb
+            l.contentsGravity = .resize
+            pages.addSublayer(l)
+        }
+        return card
+    }
+}

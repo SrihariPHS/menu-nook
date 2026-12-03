@@ -1,0 +1,108 @@
+import AppKit
+import NookCore
+import SwiftUI
+
+/// The contract every Nook tool follows. To add a tool: copy `Tools/_Template`, rename it,
+/// and add it to `Registry.makeTools()`. It then shows up in the folder, Settings and `nook help`.
+///
+/// Only `id`, `name`, `symbol`, `settings()`, `cli(_:)` and `cliUsage` are required;
+/// everything else has a sensible default below.
+protocol NookTool: AnyObject {
+    /// Stable lowercase id: used for the CLI (`nook <id> …`), URLs, prefs and the state file.
+    var id: String { get }
+    var name: String { get }
+    /// SF Symbol name for the tile.
+    var symbol: String { get }
+    /// Tile colour in the Hybrid and Expressive styles.
+    var tint: Color { get }
+    /// Small text on the tile's corner ("2", "38%"). Read through Observation, so keep it on an @Observable.
+    var badge: String? { get }
+    /// If true, clicking the tile toggles `panel()` inside the folder.
+    var hasPanel: Bool { get }
+
+    /// App launch: load state, schedule work. Not called in CLI mode, so keep `init` cheap.
+    func start()
+    /// Tile (or pinned menu bar icon) clicked. `origin` is its rect on screen.
+    func click(from origin: NSRect?)
+    /// Press-and-drag began on the tile. Return nil to ignore drags.
+    func makeDrag(from origin: NSRect) -> (any DragHandler)?
+    /// Right-click menu.
+    func menu() -> NSMenu?
+    func acceptsDrop(_ urls: [URL]) -> Bool
+    func drop(_ urls: [URL])
+    /// Shown under the tiles when `hasPanel` and selected.
+    func panel() -> AnyView
+    /// This tool's page in the Settings window.
+    func settings() -> AnyView
+
+    /// A `nook://<id>/<action>` command arriving at the running app.
+    func perform(_ cmd: NookCommand)
+    /// The same command typed in a terminal, handled in the short-lived CLI process:
+    /// answer reads from the state file, validate writes and forward them.
+    func cli(_ cmd: NookCommand) -> CLIResult
+    var cliUsage: [String] { get }
+
+    /// Save anything pending; the app is quitting.
+    func willTerminate()
+}
+
+extension NookTool {
+    var tint: Color { Accent.current }
+    var badge: String? { nil }
+    var hasPanel: Bool { false }
+    func start() {}
+    func click(from origin: NSRect?) { if hasPanel { AppModel.shared.folder.toggleSelection(id) } }
+    func makeDrag(from origin: NSRect) -> (any DragHandler)? { nil }
+    func menu() -> NSMenu? { nil }
+    func acceptsDrop(_ urls: [URL]) -> Bool { false }
+    func drop(_ urls: [URL]) {}
+    func panel() -> AnyView { AnyView(EmptyView()) }
+    func perform(_ cmd: NookCommand) {}
+    func willTerminate() {}
+}
+
+/// Receives a drag that started on a tile or a pinned menu bar icon. Points are in screen space.
+protocol DragHandler: AnyObject {
+    func update(to screenPoint: NSPoint)
+    func end()
+    func cancel()
+}
+
+enum CLIResult {
+    /// Printed; nothing is sent to the app (reads).
+    case output(String)
+    /// Printed, then the command (or a corrected copy, e.g. with an absolute path) is sent to
+    /// the running app as a `nook://` URL.
+    case forward(String, NookCommand? = nil)
+    /// Printed to stderr, exit code 2.
+    case failure(String)
+}
+
+/// NSMenuItem that runs a closure. Keeps menus declarative.
+/// AppKit declares NSMenuItem's initialisers nonisolated, so this subclass is too; the
+/// handler itself is main-actor and menus only fire on the main thread.
+nonisolated final class ClosureMenuItem: NSMenuItem {
+    private let handler: @MainActor () -> Void
+
+    init(_ title: String, symbol: String? = nil, key: String = "", checked: Bool = false, handler: @escaping @MainActor () -> Void) {
+        self.handler = handler
+        super.init(title: title, action: #selector(fire), keyEquivalent: key)
+        target = self
+        state = checked ? .on : .off
+        if let symbol { image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) }
+    }
+
+    @available(*, unavailable) required init(coder: NSCoder) { fatalError() }
+
+    @objc private func fire() {
+        let handler = handler
+        MainActor.assumeIsolated { handler() }
+    }
+}
+
+extension NSMenu {
+    convenience init(_ title: String = "", items: [NSMenuItem]) {
+        self.init(title: title)
+        items.forEach(addItem)
+    }
+}
