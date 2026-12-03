@@ -4,11 +4,13 @@ import SwiftUI
 import UserNotifications
 
 /// What happens when a timer ends. Each piece is a setting (spec §5).
+/// Also the app's one notification delegate: banners carry a `tool` key, and their buttons are
+/// routed to that tool as commands.
 final class TimerAlerts: NSObject, UNUserNotificationCenterDelegate {
     private weak var tool: TimerTool?
-    private var glowWindows: [NSWindow] = []
-    private var overlay: FloatingPanel?
     private var askedPermission = false
+    /// Requests this class scheduled, so it clears only its own (Plan schedules others).
+    private var scheduled: Set<String> = []
 
     /// UserNotifications needs a real app bundle; `swift run` has none.
     private var canNotify: Bool { Bundle.main.bundleURL.pathExtension == "app" }
@@ -18,11 +20,23 @@ final class TimerAlerts: NSObject, UNUserNotificationCenterDelegate {
         guard canNotify else { return }
         let center = UNUserNotificationCenter.current()
         center.delegate = self
-        let snooze = UNNotificationAction(identifier: "snooze", title: "Snooze", options: [])
-        let restart = UNNotificationAction(identifier: "restart", title: "Restart", options: [])
-        let done = UNNotificationAction(identifier: "done", title: "Done", options: [])
-        center.setNotificationCategories([UNNotificationCategory(identifier: "timer", actions: [snooze, restart, done],
-                                                                 intentIdentifiers: [], options: [])])
+        func action(_ id: String, _ title: String) -> UNNotificationAction { UNNotificationAction(identifier: id, title: title, options: []) }
+        func category(_ id: String, _ actions: [UNNotificationAction]) -> UNNotificationCategory {
+            UNNotificationCategory(identifier: id, actions: actions, intentIdentifiers: [], options: [])
+        }
+        center.setNotificationCategories([
+            category("timer", [action("snooze", "Snooze"), action("restart", "Restart"), action("done", "Done")]),
+            category("timer-linked", [action("markdone", "Mark done"), action("snooze", "Snooze"), action("done", "Dismiss")]),
+            category("plan-todo", [action("done", "Done"), action("snooze", "Snooze"), action("start", "Start")]),
+            category("plan-note", [action("revised", "Revised"), action("later", "Later")]),
+        ])
+    }
+
+    /// Notification permission, asked once, the first time anything is scheduled.
+    func askPermission() {
+        guard canNotify, !askedPermission else { return }
+        askedPermission = true
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
     }
 
     /// Mirror running timers as scheduled notifications: the system delivers them on time even
@@ -30,37 +44,37 @@ final class TimerAlerts: NSObject, UNUserNotificationCenterDelegate {
     func sync(_ timers: [NookTimer]) {
         guard canNotify else { return }
         let center = UNUserNotificationCenter.current()
-        center.removeAllPendingNotificationRequests()
+        center.removePendingNotificationRequests(withIdentifiers: Array(scheduled.union(timers.map(\.id.uuidString))))
+        scheduled = []
         let running = timers.filter { $0.state == .running }
         guard Pref.bool(Pref.timerBanner), !running.isEmpty else { return }
-        if !askedPermission {
-            askedPermission = true
-            center.requestAuthorization(options: [.alert, .sound]) { _, _ in }
-        }
+        askPermission()
         for t in running {
             let content = UNMutableNotificationContent()
             content.title = t.name.isEmpty ? "Timer done" : t.name
             content.body = t.repeatEvery.map { "Every \(Fmt.short($0)) · next one starts now" }
                 ?? (t.daily != nil ? "Daily reminder" : "\(Fmt.short(t.duration)) timer · \(Fmt.time(t.endDate!))")
-            content.categoryIdentifier = "timer"
-            content.userInfo = ["id": t.id.uuidString]
+            content.categoryIdentifier = t.link == nil ? "timer" : "timer-linked"
+            content.userInfo = ["tool": "timer", "id": t.id.uuidString]
             content.interruptionLevel = .active
             let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, t.remaining(at: .now)), repeats: false)
             center.add(UNNotificationRequest(identifier: t.id.uuidString, content: content, trigger: trigger))
+            scheduled.insert(t.id.uuidString)
         }
     }
 
     /// In-app parts of the alert. The banner comes from the request scheduled in `sync`.
+    /// A timer started from a Plan to-do always gets its card (Plan's setting), to offer Mark done.
     func fire(_ t: NookTimer, late: Bool) {
         if Pref.bool(Pref.timerSound), !late { NSSound(named: Pref.string(Pref.timerSoundName))?.play() }
-        if Pref.bool(Pref.timerGlow) { glow() }
-        if Pref.bool(Pref.timerOverlay) { showOverlay(t) }
+        if Pref.bool(Pref.timerGlow) { Alerts.glow(Accent.current(Pref.timerGlowColor).color) }
+        if Pref.bool(Pref.timerOverlay) || (t.link != nil && Pref.bool(Pref.planCard)) { showOverlay(t) }
     }
 
     /// Settings → "Test alert".
     func preview() {
         if Pref.bool(Pref.timerSound) { NSSound(named: Pref.string(Pref.timerSoundName))?.play() }
-        if Pref.bool(Pref.timerGlow) { glow() }
+        if Pref.bool(Pref.timerGlow) { Alerts.glow(Accent.current(Pref.timerGlowColor).color) }
         if Pref.bool(Pref.timerOverlay) { showOverlay(NookTimer(name: "Test", duration: 300, start: .now)) }
     }
 
@@ -72,61 +86,27 @@ final class TimerAlerts: NSObject, UNUserNotificationCenterDelegate {
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
     }
 
-    // MARK: Screen-edge glow
-
-    private func glow() {
-        glowWindows.forEach { $0.orderOut(nil) }
-        glowWindows = NSScreen.screens.map { screen in
-            let w = NSPanel(contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-            w.level = .screenSaver
-            w.backgroundColor = .clear
-            w.isOpaque = false
-            w.hasShadow = false
-            w.ignoresMouseEvents = true
-            w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
-            w.contentView = NSHostingView(rootView: GlowView(color: Accent.current(Pref.timerGlowColor).color))
-            w.orderFrontRegardless()
-            return w
-        }
-        let windows = glowWindows
-        DispatchQueue.main.asyncAfter(deadline: .now() + GlowView.duration + 0.1) { [weak self] in
-            windows.forEach { $0.orderOut(nil) }
-            self?.glowWindows.removeAll { w in windows.contains { $0 === w } }
-        }
-    }
-
-    // MARK: Overlay card
-
     private func showOverlay(_ t: NookTimer) {
-        overlay?.orderOut(nil)
-        let panel = FloatingPanel()
-        panel.level = .modalPanel
-        let model = OverlayModel()
-        let dismiss: () -> Void = { [weak panel] in
-            withAnimation(Motion.exit) { model.visible = false }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) { panel?.orderOut(nil) }
+        let snooze = "Snooze \(max(1, UserDefaults.standard.integer(forKey: Pref.timerSnooze)))m"
+        let actions: [Alerts.Action] = t.link == nil
+            ? [.init(id: "snooze", title: snooze), .init(id: "restart", title: "Restart"), .init(id: "done", title: "Done", prominent: true)]
+            : [.init(id: "snooze", title: snooze), .init(id: "done", title: "Not yet"), .init(id: "markdone", title: "Mark done", prominent: true)]
+        Alerts.card(.init(symbol: "timer", tint: .orange, title: t.name.isEmpty ? "Time's up" : t.name,
+                          subtitle: "\(Fmt.short(t.duration)) timer finished", actions: actions)) { [weak self] action in
+            self?.handle(action: action, id: t.id, link: t.link)
         }
-        panel.onEscape = dismiss
-        panel.contentView = NSHostingView(rootView: OverlayCard(timer: t, model: model, dismiss: dismiss) { [weak self] action in
-            self?.handle(action: action, id: t.id)
-            dismiss()
-        })
-        let size = NSSize(width: 360, height: 260)
-        let screen = NSScreen.main?.visibleFrame ?? .zero
-        panel.setFrame(NSRect(x: screen.midX - size.width / 2, y: screen.midY - size.height / 2 + 80,
-                              width: size.width, height: size.height), display: true)
-        panel.orderFrontRegardless()
-        panel.makeKey()
-        overlay = panel
-        DispatchQueue.main.async { withAnimation(Motion.pop) { model.visible = true } }
     }
 
-    fileprivate func handle(action: String, id: UUID) {
+    fileprivate func handle(action: String, id: UUID, link: UUID? = nil) {
         guard let tool else { return }
+        let link = link ?? tool.timers.first { $0.id == id }?.link
         switch action {
         case "snooze": tool.snooze(id)
         case "restart": tool.restart(id)
-        case "open": AppModel.shared.folder.open(select: tool.id)
+        case "open": AppModel.shared.folder.open(select: link == nil ? tool.id : "plan")
+        case "markdone":
+            if let link { AppModel.shared.tool("plan")?.perform(NookCommand(tool: "plan", action: "done", args: [link.uuidString])) }
+            if tool.timers.first(where: { $0.id == id })?.state == .finished { tool.stop(id) }
         default: if tool.timers.first(where: { $0.id == id })?.state == .finished { tool.stop(id) }
         }
     }
@@ -141,81 +121,16 @@ final class TimerAlerts: NSObject, UNUserNotificationCenterDelegate {
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                             withCompletionHandler completionHandler: @escaping () -> Void) {
         let action = response.actionIdentifier == UNNotificationDefaultActionIdentifier ? "open" : response.actionIdentifier
-        let id = (response.notification.request.content.userInfo["id"] as? String).flatMap(UUID.init)
+        let info = response.notification.request.content.userInfo
+        let owner = info["tool"] as? String ?? "timer"
+        let raw = info["id"] as? String
         DispatchQueue.main.async {
-            if let id { self.handle(action: action, id: id) }
+            if owner == "timer" {
+                if let id = raw.flatMap(UUID.init) { self.handle(action: action, id: id) }
+            } else if let raw {
+                AppModel.shared.tool(owner)?.perform(NookCommand(tool: owner, action: action, args: [raw]))
+            }
         }
         completionHandler()
-    }
-}
-
-/// Soft coloured glow that pulses three times around the screen edge, then the window goes away.
-struct GlowView: View {
-    static let duration = 2.6
-    let color: Color
-    @State private var fired = false
-
-    var body: some View {
-        RoundedRectangle(cornerRadius: 14, style: .continuous)
-            .strokeBorder(color, lineWidth: 8)
-            .blur(radius: 14)
-            .padding(-4)
-            .keyframeAnimator(initialValue: 0.0, trigger: fired) { content, opacity in
-                content.opacity(opacity)
-            } keyframes: { _ in
-                KeyframeTrack {
-                    CubicKeyframe(0.95, duration: 0.3)
-                    CubicKeyframe(0.25, duration: 0.4)
-                    CubicKeyframe(0.95, duration: 0.35)
-                    CubicKeyframe(0.25, duration: 0.4)
-                    CubicKeyframe(0.95, duration: 0.35)
-                    CubicKeyframe(0, duration: 0.8)
-                }
-            }
-            .onAppear { fired = true }
-            .ignoresSafeArea()
-    }
-}
-
-@Observable
-final class OverlayModel {
-    var visible = false
-}
-
-private struct OverlayCard: View {
-    let timer: NookTimer
-    let model: OverlayModel
-    let dismiss: () -> Void
-    let act: (String) -> Void
-
-    var body: some View {
-        VStack(spacing: 14) {
-            Image(systemName: "timer")
-                .font(.system(size: 34, weight: .semibold))
-                .foregroundStyle(.orange)
-                .symbolEffect(.bounce, value: model.visible)
-            VStack(spacing: 4) {
-                Text(timer.name.isEmpty ? "Time's up" : timer.name)
-                    .font(.title2.weight(.semibold))
-                Text("\(Fmt.short(timer.duration)) timer finished")
-                    .foregroundStyle(.secondary)
-            }
-            HStack(spacing: 8) {
-                Button("Snooze \(max(1, UserDefaults.standard.integer(forKey: Pref.timerSnooze)))m") { act("snooze") }
-                Button("Restart") { act("restart") }
-                Button("Done") { act("done") }
-                    .keyboardShortcut(.defaultAction)
-                    .buttonStyle(.glassProminent)
-            }
-            .buttonStyle(.glass)
-            .controlSize(.large)
-        }
-        .padding(26)
-        .frame(width: 330)
-        .nookSurface(radius: 28)
-        // A modal isn't anchored to a trigger, so it scales from its centre (Emil).
-        .scaleEffect(model.visible || !Motion.moves ? 1 : 0.94)
-        .opacity(model.visible ? 1 : 0)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

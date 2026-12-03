@@ -65,12 +65,16 @@ final class TimerTool: NookTool {
     // MARK: Changes
 
     @discardableResult
-    func add(seconds: TimeInterval, name: String = "", repeatEvery: TimeInterval? = nil) -> NookTimer {
-        let t = NookTimer(name: name, duration: seconds, start: .now, repeatEvery: repeatEvery)
+    func add(seconds: TimeInterval, name: String = "", repeatEvery: TimeInterval? = nil, link: UUID? = nil) -> NookTimer {
+        var t = NookTimer(name: name, duration: seconds, start: .now, repeatEvery: repeatEvery)
+        t.link = link
         insert(t)
-        if repeatEvery == nil { remember(seconds) }
+        if repeatEvery == nil && link == nil { remember(seconds) }
         return t
     }
+
+    /// The running or paused timer working on a Plan to-do.
+    func linked(to id: UUID) -> NookTimer? { timers.first { $0.link == id && $0.state != .finished } }
 
     @discardableResult
     func add(endingAt end: Date, name: String = "", daily: ClockTime? = nil) -> NookTimer {

@@ -25,12 +25,28 @@ class FloatingPanel: NSPanel {
     override var canBecomeMain: Bool { false }
     override func cancelOperation(_ sender: Any?) { onEscape?() }
 
-    /// ⌘, opens Settings from the folder or the reader (Nook has no app menu to do it).
+    /// ⌘, opens Settings and ⌘W closes, from any Nook panel (Nook has no app menu to do it).
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        guard event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
-              event.charactersIgnoringModifiers == "," else { return super.performKeyEquivalent(with: event) }
-        AppModel.shared.folder.close()
-        AppModel.shared.settings.show()
+        command(event) || super.performKeyEquivalent(with: event)
+    }
+
+    /// Nook is never the active app, so AppKit may skip the key-equivalent pass: catch them here too.
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown, command(event) { return }
+        super.sendEvent(event)
+    }
+
+    private func command(_ event: NSEvent) -> Bool {
+        guard event.modifierFlags.intersection([.command, .option, .shift, .control]) == .command else { return false }
+        switch event.charactersIgnoringModifiers {
+        case ",":
+            AppModel.shared.folder.close()
+            AppModel.shared.settings.show()
+        case "w":
+            guard let onEscape else { return false }
+            onEscape()
+        default: return false
+        }
         return true
     }
 }
@@ -58,6 +74,8 @@ final class FolderController {
     /// The pointer has been near the folder since it opened, so moving away may close it.
     private var armed = false
     private var closeWork: DispatchWorkItem?
+    /// The latest intent. The deferred open checks it, so a quick open-close can't reopen.
+    private var wantsOpen = false
     private var shrinkWork: DispatchWorkItem?
     private var size = CGSize(width: 320, height: 130)
 
@@ -72,6 +90,7 @@ final class FolderController {
     func open(select: String? = nil, focusInput: Bool = false) {
         closeWork?.cancel()
         closeWork = nil
+        wantsOpen = true
         let panel = self.panel ?? makePanel()
         if let select { model.selected = select }
         if focusInput { model.focusRequest += 1 }
@@ -82,11 +101,15 @@ final class FolderController {
         installMonitors()
         guard !model.isOpen else { return }
         // Next runloop turn, so the collapsed state has rendered once and the pop animates.
-        DispatchQueue.main.async { withAnimation(Motion.pop) { self.model.isOpen = true } }
+        DispatchQueue.main.async {
+            guard self.wantsOpen else { return }
+            withAnimation(Motion.pop) { self.model.isOpen = true }
+        }
     }
 
     func close() {
         guard model.mounted else { return }
+        wantsOpen = false
         removeMonitors()
         withAnimation(Motion.exit) { model.isOpen = false }
         let work = DispatchWorkItem { [weak self] in

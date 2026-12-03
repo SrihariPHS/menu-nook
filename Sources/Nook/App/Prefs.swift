@@ -39,8 +39,19 @@ nonisolated enum Pref {
     static let bookTimeLeft = "book.showTimeLeft"             // Bool
     static let bookAnimateShortcut = "book.animateShortcut"   // Bool
 
+    // Plan
+    static let planStartMinutes = "plan.startMinutes"         // Int
+    static let planFinished = "plan.finished"                 // FinishedTodos
+    static let planCard = "plan.alert.card"                   // Bool
+    static let planSound = "plan.alert.sound"                 // Bool
+    static let planGlow = "plan.alert.glow"                   // Bool
+    static let planBanner = "plan.alert.banner"               // Bool
+    static let planUpNext = "plan.upNext"                     // Bool
+    static let planSnooze = "plan.snoozeMinutes"              // Int
+
     // Shortcuts
     static let shortcutBook = "shortcut.book"
+    static let shortcutPlan = "shortcut.plan"
     static let shortcutTimer = "shortcut.timer"
     static let shortcutFolder = "shortcut.folder"
 
@@ -73,6 +84,15 @@ nonisolated enum Pref {
             bookLayout: PageLayout.continuous.rawValue,
             bookTimeLeft: true,
             bookAnimateShortcut: false,
+            planStartMinutes: 25,
+            planFinished: FinishedTodos.nextDay.rawValue,
+            planCard: true,
+            planSound: true,
+            planGlow: false,
+            planBanner: true,
+            planUpNext: true,
+            planSnooze: 10,
+            shortcutPlan: Shortcut(keyCode: 35, modifiers: [.command, .option], display: "P").stored,
             shortcutBook: Shortcut(keyCode: 11, modifiers: [.command, .option], display: "B").stored,
             shortcutTimer: Shortcut(keyCode: 17, modifiers: [.command, .option], display: "T").stored,
             shortcutFolder: "",
@@ -103,6 +123,11 @@ nonisolated enum FolderAway: String, Choice {
     var label: String { ["Never", "A little away", "Far away"][Self.allCases.firstIndex(of: self)!] }
     /// Points between the pointer and the folder's edge before it closes.
     var distance: CGFloat? { [nil, 60, 160][Self.allCases.firstIndex(of: self)!] }
+}
+
+nonisolated enum FinishedTodos: String, Choice {
+    case nextDay, keep
+    var label: String { self == .nextDay ? "Hide the next day" : "Keep until cleared" }
 }
 
 nonisolated enum AppStyle: String, Choice {

@@ -20,6 +20,8 @@ public struct NookTimer: Codable, Identifiable, Equatable, Sendable {
     public var repeatEvery: TimeInterval?
     public var daily: ClockTime?
     public var finishedAt: Date?
+    /// The Plan to-do this timer is working on, if any.
+    public var link: UUID?
 
     public init(id: UUID = UUID(), name: String = "", duration: TimeInterval, start: Date,
                 repeatEvery: TimeInterval? = nil) {

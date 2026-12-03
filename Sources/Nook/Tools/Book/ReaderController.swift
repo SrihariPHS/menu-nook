@@ -119,6 +119,7 @@ final class ReaderController: NSObject, NSWindowDelegate {
         }
         unloadWork?.cancel()
         guard let url = tool.resolve(&record) else { return tool.locate(record) }
+        let inFlight = transition?.current
         if loadedID != record.id || pdfView.document == nil {
             guard let doc = PDFDocument(url: url) else {
                 return tool.notice("Couldn't open “\(record.title)”. The file may be damaged.")
@@ -145,8 +146,8 @@ final class ReaderController: NSObject, NSWindowDelegate {
 
         if animated && Motion.moves {
             let start = flightRect(origin: origin, target: frame)
-            transition = ZoomTransition(content: snapshotLayer(), from: start, to: frame, radius: Self.radius,
-                                        startOpacity: style == .drawer ? 1 : (origin == nil ? 0 : 0.5),
+            transition = ZoomTransition(content: snapshotLayer(), from: start, to: frame, start: inFlight?.rect, radius: Self.radius,
+                                        startOpacity: inFlight?.opacity ?? (style == .drawer ? 1 : (origin == nil ? 0 : 0.5)),
                                         opening: true, level: .statusBar) { [weak self] in
                 guard let self, isOpen else { return }
                 fadeAlpha(to: targetAlpha, duration: 0.1)
@@ -167,6 +168,7 @@ final class ReaderController: NSObject, NSWindowDelegate {
         model.finding = false
         model.goingTo = false
         removeMonitor()
+        let inFlight = transition?.current
         transition?.finish()
         hideBackdrop(animated: animated)
         let unload = DispatchWorkItem { [weak self] in
@@ -177,12 +179,13 @@ final class ReaderController: NSObject, NSWindowDelegate {
         unloadWork = unload
         DispatchQueue.main.asyncAfter(deadline: .now() + 120, execute: unload)
 
-        if animated && Motion.moves && panel.alphaValue > 0 {
+        // Closing mid-open: the window isn't visible yet, so fly back from where the card is.
+        if animated && Motion.moves && (panel.alphaValue > 0 || inFlight != nil) {
             let content = snapshotLayer()
             let frame = panel.frame
             let end = flightRect(origin: AppModel.shared.status.buttonRect, target: frame)
             panel.orderOut(nil)
-            transition = ZoomTransition(content: content, from: end, to: frame, radius: Self.radius,
+            transition = ZoomTransition(content: content, from: end, to: frame, start: inFlight?.rect, radius: Self.radius,
                                         startOpacity: style == .drawer ? 1 : 0, opening: false, level: .statusBar) {}
         } else if animated {
             NSAnimationContext.runAnimationGroup { ctx in

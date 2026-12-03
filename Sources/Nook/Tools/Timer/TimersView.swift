@@ -45,6 +45,7 @@ struct TimersView: View {
                 }
             }
         }
+        .safeAreaInset(edge: .bottom, spacing: 10) { upNext }
         .padding(14)
         .frame(width: 372)
         .animation(Motion.layout, value: hint)
@@ -84,6 +85,30 @@ struct TimersView: View {
         .padding(.vertical, 4)
         .background(.quaternary.opacity(0.6), in: .capsule)
         .modifier(Shake(amount: shakes))
+    }
+
+    /// Plan's next to-do due today, ready to start (a Plan setting).
+    @ViewBuilder private var upNext: some View {
+        if Pref.bool(Pref.planUpNext), let plan = AppModel.shared.tool("plan") as? PlanTool, let next = plan.upNext {
+            HStack(spacing: 10) {
+                Image(systemName: "checklist")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.green)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Up next · \(PlanTool.when(next.remindAt!))").font(.caption).foregroundStyle(.secondary)
+                    Text(next.title).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                Button { plan.startTimer(next.id) } label: {
+                    Label("Start", systemImage: "play.fill").labelStyle(TightLabel())
+                }
+                .buttonStyle(ChipStyle())
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(.quaternary.opacity(0.3), in: .rect(cornerRadius: 12, style: .continuous))
+            .transition(.opacity)
+        }
     }
 
     private var empty: some View {

@@ -1,8 +1,9 @@
 # Nook — guide for agents
 
 Nook is a native macOS menu bar app (Swift 6, AppKit + SwiftUI, macOS 26+). A folder icon in the
-menu bar pops open into tool tiles: **Timer** (drag down from the tile to set it) and **Book**
-(a Quick Look–style PDF reader that keeps your place). This file tells you how to **control**
+menu bar pops open into tool tiles: **Timer** (drag down from the tile to set it), **Book**
+(a Quick Look–style PDF reader that keeps your place) and **Plan** (quick to-dos and notes with
+reminders; a to-do's Start runs a Timer named after it). This file tells you how to **control**
 Nook and how to **add a tool** to it.
 
 ## Control it
@@ -20,6 +21,10 @@ nook book open ~/Books/novel.pdf  # opens at the saved page
 nook book add ~/Books/essay.pdf 40  # adds to the library without opening (optional start page)
 nook book status --json           # title, page, progress, time left
 nook book page 120
+nook plan add call mum tomorrow 4pm   # to-do; time words become a reminder
+nook plan note Spanish verbs      # note
+nook plan list --json             # to-dos (or: nook plan notes)
+nook plan done "call mum"         # also start|revised|remove|pin|remember, by id prefix or title
 nook settings timer               # open a Settings page
 ```
 
@@ -83,6 +88,13 @@ dropped on the tile), `perform(_:)` (commands inside the app), `start()`, `willT
   (the ⌥⌘B toggle is instant unless the user opts in), but closing with Esc zooms away like Quick Look.
 - **Read files off the main thread first.** The first read from Documents, Desktop, Downloads or
   iCloud Drive waits on a macOS privacy prompt. Gate it with `whenReadable` (see `BookTool`).
+- **Alerts** go through `Alerts` (`Sources/Nook/App/Alerts.swift`): `Alerts.glow(color)` and
+  `Alerts.card(...)`. For system notifications, put `["tool": <your id>, "id": …]` in `userInfo`
+  and prefix request ids with your tool id; their buttons arrive as `perform(_:)` commands, and
+  you must remove only your own pending requests.
+- **Interruptible motion.** Anything can be clicked again mid-animation. Use springs (they
+  retarget), never keyframes for repeatable interactions; guard deferred work with the latest
+  intent or a token; let overlapping enter/exit views share a ZStack so layout doesn't jump.
 - **Surfaces use `.nookSurface()` / `.nookTile()`** so the three looks (Liquid Glass, Hybrid,
   Expressive) apply to your tool for free.
 - **Every choice is a setting.** When two behaviours are both reasonable, build both and add a

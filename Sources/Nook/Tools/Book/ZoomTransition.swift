@@ -11,10 +11,12 @@ final class ZoomTransition {
     private var onLand: (() -> Void)?
     private(set) var isDone = false
 
-    init(content: CALayer, from: NSRect, to: NSRect, radius: CGFloat, startOpacity: Float, opening: Bool,
+    /// `from` is the small rect, `to` the reader's frame. `start` continues an interrupted flight
+    /// from where it was on screen instead of jumping back to an end (Emil: interruptible).
+    init(content: CALayer, from: NSRect, to: NSRect, start: NSRect? = nil, radius: CGFloat, startOpacity: Float, opening: Bool,
          level: NSWindow.Level, onLand: @escaping () -> Void) {
         self.onLand = onLand
-        let bounds = from.union(to)
+        let bounds = from.union(to).union(start ?? to)
         window = NSPanel(contentRect: bounds, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         window.level = level
         window.backgroundColor = .clear
@@ -44,11 +46,14 @@ final class ZoomTransition {
         layer.addSublayer(content)
         view.layer?.addSublayer(layer)
 
-        // Uniform scale (pages never stretch), centred on the small rect.
-        let s = min(from.width / to.width, from.height / to.height)
-        let small = CATransform3DConcat(CATransform3DMakeScale(s, s, 1),
-                                        CATransform3DMakeTranslation(from.midX - to.midX, from.midY - to.midY, 0))
-        let (a, b) = opening ? (small, CATransform3DIdentity) : (CATransform3DIdentity, small)
+        // Uniform scale (pages never stretch), centred on the given rect.
+        func transform(_ r: NSRect) -> CATransform3D {
+            let s = min(r.width / to.width, r.height / to.height)
+            return CATransform3DConcat(CATransform3DMakeScale(s, s, 1), CATransform3DMakeTranslation(r.midX - to.midX, r.midY - to.midY, 0))
+        }
+        let small = transform(from)
+        let a = start.map(transform) ?? (opening ? small : CATransform3DIdentity)
+        let b = opening ? CATransform3DIdentity : small
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -88,6 +93,12 @@ final class ZoomTransition {
         layer.opacity = 0
         CATransaction.commit()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in self?.finish() }
+    }
+
+    /// Where the card is on screen right now, mid-flight; nil once landed.
+    var current: (rect: NSRect, opacity: Float)? {
+        guard !isDone, let p = layer.presentation() else { return nil }
+        return (p.frame.offsetBy(dx: window.frame.minX, dy: window.frame.minY), p.opacity)
     }
 
     /// End now (also used when interrupted by another open or close).
