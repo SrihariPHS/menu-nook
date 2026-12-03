@@ -24,6 +24,15 @@ class FloatingPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
     override func cancelOperation(_ sender: Any?) { onEscape?() }
+
+    /// ⌘, opens Settings from the folder or the reader (Nook has no app menu to do it).
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+              event.charactersIgnoringModifiers == "," else { return super.performKeyEquivalent(with: event) }
+        AppModel.shared.folder.close()
+        AppModel.shared.settings.show()
+        return true
+    }
 }
 
 @Observable
@@ -143,17 +152,6 @@ final class FolderController {
 
 // MARK: - Views
 
-enum FolderItem: Identifiable {
-    case tool(any NookTool)
-    case settings
-
-    var id: String { if case .tool(let t) = self { t.id } else { "settings" } }
-    var name: String { if case .tool(let t) = self { t.name } else { "Settings" } }
-    var symbol: String { if case .tool(let t) = self { t.symbol } else { "gearshape" } }
-    var tint: Color { if case .tool(let t) = self { t.tint } else { .gray } }
-    var badge: String? { if case .tool(let t) = self { t.badge } else { nil } }
-}
-
 struct FolderView: View {
     let model: FolderModel
     let tools: [any NookTool]
@@ -162,7 +160,7 @@ struct FolderView: View {
     @AppStorage(Pref.folderLayout) private var layout = FolderLayout.row.rawValue
     @AppStorage(Pref.tileSize) private var tileSizeRaw = TileSize.medium.rawValue
 
-    private var items: [FolderItem] { tools.map(FolderItem.tool) + [.settings] }
+    private var items: [any NookTool] { tools } // Settings: ⌘, or the menu bar icon's right-click menu
     private var side: CGFloat { (TileSize(rawValue: tileSizeRaw) ?? .medium).side }
     private let spacing: CGFloat = 10
     private var columns: Int { layout == FolderLayout.grid.rawValue ? min(3, items.count) : items.count }
@@ -210,7 +208,7 @@ struct FolderView: View {
 }
 
 struct TileView: View {
-    let item: FolderItem
+    let item: any NookTool
     let index: Int
     let collapse: CGSize
     let side: CGFloat
@@ -251,27 +249,18 @@ struct TileView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(item.name)
         .accessibilityAddTraits(.isButton)
-        .accessibilityAction { click(from: nil) }
+        .accessibilityAction { item.click(from: nil) }
     }
 
     private var catcher: some View {
         TileCatcher(
             onPress: { pressed = $0 },
-            onClick: click,
-            menu: { if case .tool(let t) = item { t.menu() } else { nil } },
-            drag: { rect in if case .tool(let t) = item { t.makeDrag(from: rect) } else { nil } },
-            acceptsDrop: { urls in if case .tool(let t) = item { t.acceptsDrop(urls) } else { false } },
-            drop: { urls in if case .tool(let t) = item { t.drop(urls) } }
+            onClick: item.click,
+            menu: item.menu,
+            drag: item.makeDrag,
+            acceptsDrop: item.acceptsDrop,
+            drop: item.drop
         )
-    }
-
-    private func click(from rect: NSRect?) {
-        switch item {
-        case .tool(let t): t.click(from: rect)
-        case .settings:
-            AppModel.shared.folder.close()
-            AppModel.shared.settings.show()
-        }
     }
 }
 
