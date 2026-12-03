@@ -249,3 +249,28 @@ on bad input. `AGENTS.md` documents this and the add-a-tool steps.
 ## Out of scope (for now)
 
 EPUB, App Intents/Shortcuts actions, modifier-only hotkey, iCloud sync, timer history export.
+
+## 12. Changes made while building (2026-12-04)
+
+What shipped differs from the sections above in these places. The code is the reference.
+
+- **Motion tokens tightened** to keep UI springs near 300 ms (Emil Kowalski): `pop` 0.34 s/0.2,
+  `tile` 0.30 s/0.22 with 25 ms stagger, `exit` 0.20 s/0, `press` 0.14 s, `zoom` 0.40 s/0.12,
+  `layout` 0.30 s/0.1. Source: `Sources/Nook/App/Motion.swift`.
+- **Keyboard opens are instant.** The book hotkey and Esc/⌘W skip the zoom by default
+  (Settings → Book → "Animate when opened from the keyboard"). Clicking the tile always zooms.
+- **Folder panel is kept, not destroyed.** It is ordered out with its content unmounted, so the
+  countdown views stop and the idle cost is the same, without rebuild latency.
+- **Zoom flight uses a stand-in window.** A window can't draw outside its frame, so the flight
+  from the tile (or menu bar icon on close) runs in a short-lived click-through window holding
+  the visible pages as layers, then crossfades to the real reader.
+- **Reader keeps the document for 2 minutes after closing**, then releases it (PDFKit's page
+  cache is ~150 MB for a large window). Reopening within 2 minutes is instant.
+- **Reader shortcuts:** ⌘F find, ⌘G / ⇧⌘G next/previous, ⌥⌘G go to page, ⌘D bookmark, ⌘L lock,
+  ⌃⌘F expand, ⌘W or Esc close, ⌘0 fit, ⌘= / ⌘− zoom.
+- **Reading pace** counts time per page across sessions; closing the reader doesn't count as
+  finishing a page.
+- **Status item menus open on press** and then hand the button a mouse-up, so the button never
+  stays in event-tracking mode (which would block `nook://` commands and typing).
+- **Measured energy** (`scripts/energy-check.sh`, M5 MacBook Air): idle with two timers running,
+  0 % CPU and 0–0.33 wakeups/s; reader open and idle, 0.33 wakeups/s.
