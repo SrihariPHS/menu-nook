@@ -24,6 +24,10 @@ final class BookTool: NookTool {
     @ObservationIgnored private let store = JSONStore<BookState>.appSupport("book")
     @ObservationIgnored private var saveWork: DispatchWorkItem?
     @ObservationIgnored private(set) lazy var reader = ReaderController(tool: self)
+    /// Folders Nook has already read from in this run, so macOS has settled whether it may.
+    @ObservationIgnored private var checkedFolders: Set<String> = []
+    @ObservationIgnored private var waiting = false
+    @ObservationIgnored private var held: [NookCommand] = []
 
     // MARK: Lifecycle
 
@@ -91,14 +95,20 @@ final class BookTool: NookTool {
     /// Put a PDF in the library without opening it, reusing its record (and place) if Nook has
     /// seen it before. `page` (from 1) moves the saved place to the top of that page.
     @discardableResult
-    func add(url: URL, page: Int? = nil) -> BookRecord {
+    func add(url: URL, page: Int? = nil) -> BookRecord? {
         let path = url.standardizedFileURL.path
-        var record = state.records.first { $0.path == path } ?? {
-            let doc = PDFDocument(url: url)
-            let title = BookRecord.title(metadata: doc?.documentAttributes?[PDFDocumentAttribute.titleAttribute] as? String,
+        var record: BookRecord
+        if let known = state.records.first(where: { $0.path == path }) {
+            record = known
+        } else {
+            guard let doc = PDFDocument(url: url) else {
+                notice("Couldn't open “\(url.lastPathComponent)”. It may be damaged or not a PDF.")
+                return nil
+            }
+            let title = BookRecord.title(metadata: doc.documentAttributes?[PDFDocumentAttribute.titleAttribute] as? String,
                                          fileName: url.deletingPathExtension().lastPathComponent)
-            return BookRecord(title: title, path: path, bookmark: try? url.bookmarkData(), pageCount: doc?.pageCount ?? 0)
-        }()
+            record = BookRecord(title: title, path: path, bookmark: try? url.bookmarkData(), pageCount: doc.pageCount)
+        }
         if let page {
             record.pageIndex = min(max(page, 1), max(record.pageCount, 1)) - 1
             (record.pointX, record.pointY) = (0, 0) // (0, 0) restores to the top of the page
@@ -111,10 +121,51 @@ final class BookTool: NookTool {
 
     /// Open a PDF, reusing its record (and place) if Nook has seen it before.
     func open(url: URL, from origin: NSRect? = nil, animated: Bool = true) {
-        state.currentID = add(url: url).id
+        guard let record = add(url: url) else { return }
+        state.currentID = record.id
         saveNow()
         if reader.isOpen { reader.close(animated: false) }
         reader.open(from: origin, animated: animated)
+    }
+
+    // MARK: File access
+
+    // The first time an app reads from Documents, Desktop, Downloads, iCloud Drive or an external
+    // disk, macOS asks the person, and the read waits until they answer. On the main thread that
+    // would freeze the menu bar, timers and reader behind the prompt. So the first read from each
+    // folder happens on a background thread, and the work that needed it runs once it's back.
+
+    /// Whether reading `path` on the main thread could stall on a macOS privacy prompt.
+    func mustWait(for path: String) -> Bool {
+        !checkedFolders.contains((path as NSString).deletingLastPathComponent)
+    }
+
+    /// Calls `body` on the main thread with whether Nook may read `path`: at once if its folder was
+    /// read before, otherwise after a first read on a background thread. A missing file counts as
+    /// readable; the caller's own check finds it missing and offers Locate….
+    func whenReadable(_ path: String, _ body: @escaping (Bool) -> Void) {
+        let folder = (path as NSString).deletingLastPathComponent
+        guard mustWait(for: path) else { return body(true) }
+        Task {
+            let error = await Self.tryRead(path)
+            let denied = error == EPERM || error == EACCES
+            if denied {
+                // Not remembered: if they turn it on in System Settings, the next try works.
+                notice("Nook isn't allowed to read the “\((folder as NSString).lastPathComponent)” folder. "
+                       + "Turn it on in System Settings → Privacy & Security → Files & Folders.")
+            } else {
+                checkedFolders.insert(folder)
+            }
+            body(!denied)
+        }
+    }
+
+    /// Opens the file for reading and reports `errno` (0 when it can be read). Off the main thread on purpose.
+    @concurrent nonisolated private static func tryRead(_ path: String) async -> Int32 {
+        let fd = Darwin.open(path, O_RDONLY)
+        guard fd >= 0 else { return errno }
+        Darwin.close(fd)
+        return 0
     }
 
     func remove(_ id: UUID) {
@@ -207,7 +258,24 @@ final class BookTool: NookTool {
     // MARK: Commands
 
     func perform(_ cmd: NookCommand) {
-        switch cmd.action.lowercased() {
+        // Commands that arrive while a first read waits run afterwards, in order (`add` then `page`).
+        if waiting { return held.append(cmd) }
+        let action = cmd.action.lowercased()
+        // The file this command reads: the one named, or the current book's.
+        let file = ["open", "add"].contains(action) ? cmd.args.first
+            : ["toggle", "", "show", "page"].contains(action) ? state.current?.path : nil
+        if let file, mustWait(for: file) {
+            waiting = true
+            return whenReadable(file) { readable in
+                self.waiting = false
+                if readable { self.perform(cmd) }
+                let queued = self.held
+                self.held = []
+                queued.forEach(self.perform) // one that waits again re-queues the rest behind it
+            }
+        }
+
+        switch action {
         case "toggle":
             // Keyboard-opened UI appears instantly unless the user opts in (Emil: don't animate
             // things you trigger from the keyboard many times a day).

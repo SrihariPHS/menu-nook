@@ -40,7 +40,7 @@ struct BookSettingsPage: View {
             Section("Shortcut") {
                 LabeledContent("Open or close the book") { ShortcutRecorder(key: Pref.shortcutBook) }
                 Toggle("Animate when opened from the keyboard", isOn: $animateShortcut)
-                Note("Off by default: something you summon many times a day should appear instantly. Clicking the tile always zooms.")
+                Note("Off by default: something you summon many times a day should appear instantly. Clicking the tile, Esc and ⌘W always zoom.")
             }
 
             Section("Library") {

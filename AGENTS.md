@@ -79,7 +79,10 @@ dropped on the tile), `perform(_:)` (commands inside the app), `start()`, `willT
 - **Motion uses the tokens in `Motion.swift`**, never raw durations: `Motion.pop` to open,
   `Motion.exit` (faster, no bounce) to close, `Motion.press` / `PressableStyle` for presses,
   `Motion.tick` for small value changes. Check `Motion.moves` before scaling or moving anything:
-  with Reduced Motion on, only fades are allowed. Don't animate what the keyboard triggers.
+  with Reduced Motion on, only fades are allowed. Don't animate a shortcut used many times a day
+  (the ⌥⌘B toggle is instant unless the user opts in), but closing with Esc zooms away like Quick Look.
+- **Read files off the main thread first.** The first read from Documents, Desktop, Downloads or
+  iCloud Drive waits on a macOS privacy prompt. Gate it with `whenReadable` (see `BookTool`).
 - **Surfaces use `.nookSurface()` / `.nookTile()`** so the three looks (Liquid Glass, Hybrid,
   Expressive) apply to your tool for free.
 - **Every choice is a setting.** When two behaviours are both reasonable, build both and add a

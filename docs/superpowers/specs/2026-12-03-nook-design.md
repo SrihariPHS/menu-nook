@@ -274,3 +274,9 @@ What shipped differs from the sections above in these places. The code is the re
   stays in event-tracking mode (which would block `nook://` commands and typing).
 - **Measured energy** (`scripts/energy-check.sh`, M5 MacBook Air): idle with two timers running,
   0 % CPU and 0–0.33 wakeups/s; reader open and idle, 0.33 wakeups/s.
+- **Esc and ⌘W zoom the reader away** like Quick Look. Only the ⌥⌘B toggle stays instant by
+  default, because it's the one summoned many times a day.
+- **First reads happen off the main thread.** macOS holds the first read from Documents, Desktop,
+  Downloads or iCloud Drive until the person answers a privacy prompt. Nook does that first read on a
+  background thread, holds later book commands in order, and only then touches the file on the main
+  thread, so the menu bar and timers keep working while the prompt is up.

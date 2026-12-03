@@ -99,6 +99,12 @@ final class ReaderController: NSObject, NSWindowDelegate {
 
     func open(from origin: NSRect?, animated: Bool) {
         guard !isOpen, var record = tool.state.current else { return }
+        // First read from this folder: let macOS ask on a background thread, then come back.
+        if tool.mustWait(for: record.path) {
+            return tool.whenReadable(record.path) { [weak self] readable in
+                if readable { self?.open(from: origin, animated: animated) }
+            }
+        }
         unloadWork?.cancel()
         guard let url = tool.resolve(&record) else { return tool.locate(record) }
         if loadedID != record.id || pdfView.document == nil {
@@ -374,7 +380,7 @@ final class ReaderController: NSObject, NSWindowDelegate {
             model.goingTo = false
             panel?.makeFirstResponder(pdfView)
         } else {
-            close(animated: Pref.bool(Pref.bookAnimateShortcut))
+            close(animated: true) // Esc zooms the reader away, like Quick Look
         }
     }
 
@@ -389,7 +395,7 @@ final class ReaderController: NSObject, NSWindowDelegate {
         case ("g", [.option]): model.goingTo = true
         case ("d", []): toggleBookmark()
         case ("l", []): setLocked(!model.locked)
-        case ("w", []): close(animated: Pref.bool(Pref.bookAnimateShortcut))
+        case ("w", []): close(animated: true)
         case ("0", []): zoom(0)
         case ("=", []), ("+", []), ("+", [.shift]): zoom(1)
         case ("-", []): zoom(-1)
