@@ -559,6 +559,15 @@ final class ReaderController: NSObject, NSWindowDelegate {
 
     // MARK: Snapshot for the zoom
 
+    /// PDFKit only reports visible pages once it has drawn; on a first open it hasn't yet, so
+    /// take the current page and the next two (off-screen ones are dropped by the caller).
+    private func pagesOnScreen() -> [PDFPage] {
+        if !pdfView.visiblePages.isEmpty { return pdfView.visiblePages }
+        guard let doc = pdfView.document, let current = pdfView.currentPage else { return [] }
+        let i = doc.index(for: current)
+        return (i..<min(i + 3, doc.pageCount)).compactMap { doc.page(at: $0) }
+    }
+
     /// The visible pages as layers, laid out exactly as the reader shows them. Built from
     /// PDFKit page thumbnails, so it works whatever the view's internal rendering is.
     private func snapshotLayer() -> CALayer {
@@ -571,7 +580,7 @@ final class ReaderController: NSObject, NSWindowDelegate {
         pages.filters = pdfView.contentFilters
         card.addSublayer(pages)
         let scale = panel?.backingScaleFactor ?? 2
-        for page in pdfView.visiblePages {
+        for page in pagesOnScreen() {
             var r = pdfView.convert(page.bounds(for: pdfView.displayBox), from: page)
             if pdfView.isFlipped { r.origin.y = size.height - r.maxY }
             let visible = r.intersection(card.bounds)
