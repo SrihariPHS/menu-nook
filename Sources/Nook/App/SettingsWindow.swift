@@ -167,6 +167,8 @@ struct GeneralPage: View {
             }
             Section("Folder") {
                 ChoicePicker("Layout", key: Pref.folderLayout, FolderLayout.self)
+                ChoicePicker("Close when the pointer moves", key: Pref.folderAway, FolderAway.self)
+                Note("Once the pointer has been near the folder, taking it this far away puts the folder away. Not while you're dragging or have something typed.")
                 Button("Preview the folder") { AppModel.shared.folder.open() }
             }
             Section {

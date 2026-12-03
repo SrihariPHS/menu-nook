@@ -55,6 +55,8 @@ final class FolderController {
     let model = FolderModel()
     private var panel: FloatingPanel?
     private var monitors: [Any] = []
+    /// The pointer has been near the folder since it opened, so moving away may close it.
+    private var armed = false
     private var closeWork: DispatchWorkItem?
     private var shrinkWork: DispatchWorkItem?
     private var size = CGSize(width: 320, height: 130)
@@ -136,12 +138,32 @@ final class FolderController {
         model.anchorX = size.width > 0 ? (anchor.midX - x) / size.width : 0.5
     }
 
-    // Click elsewhere closes. These monitors exist only while the folder is open.
+    // Click elsewhere closes, and so does moving the pointer away (a setting).
+    // These monitors exist only while the folder is open.
     private func installMonitors() {
         guard monitors.isEmpty else { return }
         if let m = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: { [weak self] _ in
             MainActor.assumeIsolated { self?.close() }
         }) { monitors.append(m) }
+        guard let limit = FolderAway.current(Pref.folderAway).distance else { return }
+        // Opened from a shortcut with the pointer elsewhere: wait until it comes near first.
+        armed = pointerDistance() <= limit
+        if let m = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved, handler: { [weak self] _ in
+            MainActor.assumeIsolated { self?.pointerMoved(limit: limit) }
+        }) { monitors.append(m) }
+    }
+
+    private func pointerMoved(limit: CGFloat) {
+        guard pointerDistance() > limit else { return armed = true }
+        let typing = (panel?.firstResponder as? NSTextView)?.string.isEmpty == false
+        if armed, !typing, NSEvent.pressedMouseButtons == 0 { close() }
+    }
+
+    /// How far the pointer is outside the folder (0 inside).
+    private func pointerDistance() -> CGFloat {
+        guard let f = panel?.frame else { return 0 }
+        let p = NSEvent.mouseLocation
+        return hypot(max(f.minX - p.x, 0, p.x - f.maxX), max(f.minY - p.y, 0, p.y - f.maxY))
     }
 
     private func removeMonitors() {

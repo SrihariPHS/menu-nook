@@ -4,6 +4,7 @@ import SwiftUI
 nonisolated enum Pref {
     // General
     static let folderLayout = "general.folderLayout"          // FolderLayout
+    static let folderAway = "general.folderAway"              // FolderAway
     static func pinned(_ toolID: String) -> String { "general.pinned.\(toolID)" }
 
     // Appearance
@@ -46,6 +47,7 @@ nonisolated enum Pref {
     static func register() {
         UserDefaults.standard.register(defaults: [
             folderLayout: FolderLayout.row.rawValue,
+            folderAway: FolderAway.far.rawValue,
             style: AppStyle.glass.rawValue,
             motion: MotionMode.bouncy.rawValue,
             accent: Accent.blue.rawValue,
@@ -94,6 +96,13 @@ nonisolated extension Choice {
 nonisolated enum FolderLayout: String, Choice {
     case row, grid
     var label: String { self == .row ? "Row" : "Grid" }
+}
+
+nonisolated enum FolderAway: String, Choice {
+    case never, near, far
+    var label: String { ["Never", "A little away", "Far away"][Self.allCases.firstIndex(of: self)!] }
+    /// Points between the pointer and the folder's edge before it closes.
+    var distance: CGFloat? { [nil, 60, 160][Self.allCases.firstIndex(of: self)!] }
 }
 
 nonisolated enum AppStyle: String, Choice {

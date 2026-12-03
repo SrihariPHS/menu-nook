@@ -27,8 +27,20 @@ final class ReaderModel {
 /// Reader window: key-capable without activating Nook, so you keep your place in your own app.
 final class ReaderPanel: FloatingPanel {
     var keyHandler: ((NSEvent) -> Bool)?
+    var zoomHandler: ((NSEvent) -> Bool)?
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         keyHandler?(event) == true || super.performKeyEquivalent(with: event)
+    }
+
+    /// Nook is never the active app, so AppKit may skip the key-equivalent pass and SwiftUI may
+    /// claim gestures. Everything aimed at this window passes through here, so catch it here too.
+    override func sendEvent(_ event: NSEvent) {
+        let handled = switch event.type {
+        case .keyDown: keyHandler?(event) == true
+        case .magnify, .smartMagnify, .scrollWheel: zoomHandler?(event) == true
+        default: false
+        }
+        if !handled { super.sendEvent(event) }
     }
 }
 
@@ -192,6 +204,7 @@ final class ReaderController: NSObject, NSWindowDelegate {
         p.delegate = self
         p.onEscape = { [weak self] in self?.escape() }
         p.keyHandler = { [weak self] in self?.key($0) ?? false }
+        p.zoomHandler = { [weak self] in self?.pointerZoom($0) ?? false }
 
         let hover = HoverView()
         hover.onHover = { [weak self] in self?.hoverChanged($0) }
@@ -372,6 +385,22 @@ final class ReaderController: NSObject, NSWindowDelegate {
         case 1: pdfView.zoomIn(nil)
         default: pdfView.zoomOut(nil)
         }
+    }
+
+    /// Pinch goes straight to PDFKit's own scroll view (it zooms around the pointer).
+    /// ⌘-scroll zooms too, for mice and in case macOS keeps pinches from an inactive app.
+    private func pointerZoom(_ e: NSEvent) -> Bool {
+        switch e.type {
+        case .magnify, .smartMagnify:
+            guard let scroll = pdfView.documentView?.enclosingScrollView else { return false }
+            e.type == .magnify ? scroll.magnify(with: e) : scroll.smartMagnify(with: e)
+        case .scrollWheel where e.modifierFlags.contains(.command):
+            let step = e.hasPreciseScrollingDeltas ? e.scrollingDeltaY * 0.01 : e.scrollingDeltaY * 0.1
+            pdfView.autoScales = false
+            pdfView.scaleFactor = min(max(pdfView.scaleFactor * exp(step), pdfView.minScaleFactor), pdfView.maxScaleFactor)
+        default: return false
+        }
+        return true
     }
 
     private func escape() {

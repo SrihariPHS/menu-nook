@@ -128,9 +128,10 @@ struct ReaderView: View {
             }
             .pickerStyle(.inline)
             Divider()
-            Button("Fit to window") { controller.zoom(0) }
-            Button("Zoom in") { controller.zoom(1) }
-            Button("Zoom out") { controller.zoom(-1) }
+            Button("Fit to window  ⌘0") { controller.zoom(0) }
+            Button("Zoom in  ⌘+") { controller.zoom(1) }
+            Button("Zoom out  ⌘−") { controller.zoom(-1) }
+            Text("Pinch or ⌘-scroll to zoom")
         } label: {
             Image(systemName: "textformat.size").font(.system(size: 12, weight: .semibold)).frame(width: 28, height: 28)
         }
