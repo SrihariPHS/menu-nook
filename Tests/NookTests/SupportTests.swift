@@ -7,6 +7,14 @@ struct BookTests {
         BookRecord(title: "Dune", path: "/tmp/dune.pdf", pageIndex: page, pageCount: count)
     }
 
+    @Test func titleSkipsJunkMetadata() {
+        #expect(BookRecord.title(metadata: "Elon Musk", fileName: "x") == "Elon Musk")
+        #expect(BookRecord.title(metadata: "Eric-Jorgenson_The-Almanack.indd", fileName: "Almanack") == "Almanack")
+        #expect(BookRecord.title(metadata: "Microsoft Word - notes", fileName: "Notes") == "Notes")
+        #expect(BookRecord.title(metadata: "  ", fileName: "Dune") == "Dune")
+        #expect(BookRecord.title(metadata: nil, fileName: "Dune") == "Dune")
+    }
+
     @Test func timeLeftNeedsThreeTimedPages() {
         var r = record()
         r.recordPage(seconds: 60)

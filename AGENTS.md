@@ -17,6 +17,7 @@ nook timer stop tea               # by id prefix, name, or "all"
 nook timer repeat 45m stretch     # repeats until stopped
 nook timer daily 9:00 standup
 nook book open ~/Books/novel.pdf  # opens at the saved page
+nook book add ~/Books/essay.pdf 40  # adds to the library without opening (optional start page)
 nook book status --json           # title, page, progress, time left
 nook book page 120
 nook settings timer               # open a Settings page

@@ -56,6 +56,16 @@ public struct BookRecord: Codable, Identifiable, Equatable, Sendable {
         if let i = bookmarks.firstIndex(of: page) { bookmarks.remove(at: i) } else { bookmarks.append(page) }
         bookmarks.sort()
     }
+
+    /// The PDF's own title, unless it's empty or a leftover source-file name
+    /// ("Book_Final.indd", "Microsoft Word - draft.docx"); then the file name.
+    public static func title(metadata: String?, fileName: String) -> String {
+        let t = metadata?.trimmingCharacters(in: .whitespaces) ?? ""
+        let junk = t.isEmpty || t.hasPrefix("Microsoft Word - ")
+            || t.range(of: #"\.(indd|docx?|pdf|qxd|qxp|pages|rtf|txt|pptx?|tex|dvi)$"#,
+                       options: [.regularExpression, .caseInsensitive]) != nil
+        return junk ? fileName : t
+    }
 }
 
 public struct BookState: Codable, Equatable, Sendable {
