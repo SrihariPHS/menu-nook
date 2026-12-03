@@ -131,7 +131,7 @@ private struct TimerRow: View {
                         .font(.system(size: 20, weight: .semibold, design: .rounded).monospacedDigit())
                         .contentTransition(.numericText(countsDown: true))
                         .animation(Motion.tick, value: Int(timer.remaining(at: now)))
-                    TextField(tool.justAdded == timer.id ? "Name it…" : "Name", text: $name)
+                    TextField(tool.justAdded == timer.id ? "Name it…" : "Add a name", text: $name)
                         .textFieldStyle(.plain)
                         .font(.caption)
                         .foregroundStyle(.secondary)
