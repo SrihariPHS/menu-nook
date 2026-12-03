@@ -1,0 +1,91 @@
+# Nook — guide for agents
+
+Nook is a native macOS menu bar app (Swift 6, AppKit + SwiftUI, macOS 26+). A folder icon in the
+menu bar pops open into tool tiles: **Timer** (drag down from the tile to set it) and **Book**
+(a Quick Look–style PDF reader that keeps your place). This file tells you how to **control**
+Nook and how to **add a tool** to it.
+
+## Control it
+
+Everything a person can do has a command. The CLI is the app's own binary:
+
+```bash
+nook help                         # full list (install the `nook` link in Settings → Agents)
+nook timer 25m tea                # start a timer; also 1h30, 90s, 3:30pm, "at 9", "in 20m"
+nook timer list --json            # running timers as JSON
+nook timer stop tea               # by id prefix, name, or "all"
+nook timer repeat 45m stretch     # repeats until stopped
+nook timer daily 9:00 standup
+nook book open ~/Books/novel.pdf  # opens at the saved page
+nook book status --json           # title, page, progress, time left
+nook book page 120
+nook settings timer               # open a Settings page
+```
+
+Without the link: `~/Applications/Nook.app/Contents/MacOS/Nook <same arguments>`.
+
+How it works, so you can rely on it:
+
+- **Reads** (`list`, `status`) come straight from JSON state files in
+  `~/Library/Application Support/Nook/<tool>.json`. They work even when Nook isn't running.
+- **Writes** are validated in the CLI, then sent to the running app as a URL,
+  `nook://<tool>/<action>?arg=…&arg=…` (for example `open -g "nook://book/page?arg=120"`).
+  macOS launches Nook if needed.
+- Exit codes: `0` ok, `1` couldn't reach the app, `2` bad input (message on stderr).
+- Settings are UserDefaults: `defaults read app.nook.Nook`. Keys are listed in
+  `Sources/Nook/App/Prefs.swift` (`Pref`). Writing one with `defaults write` applies live.
+
+## Build, test, install
+
+```bash
+swift test                    # NookCore logic: parsing, drag scales, timer maths, book model, store
+scripts/build-app.sh --run    # release build → ~/Applications/Nook.app, signs, relaunches
+scripts/energy-check.sh 30    # CPU, idle wakeups and memory at idle (target: 0 wakeups/s)
+```
+
+## Layout
+
+```
+Sources/NookCore/        pure logic, no UI, fully unit-tested (start here for behaviour)
+Sources/Nook/App/        menu bar item, folder panel, settings window, hotkeys, CLI, motion, styles
+Sources/Nook/Tools/      one folder per tool; Registry.swift lists them
+Sources/Nook/Tools/_Template/TemplateTool.swift   copy this to make a new tool
+Tests/NookTests/         Swift Testing suites for NookCore
+docs/superpowers/        design spec and implementation plan
+```
+
+## Add a tool
+
+1. Copy `Sources/Nook/Tools/_Template/` to `Sources/Nook/Tools/<Name>/` and rename the type and `id`.
+2. Add it to `Registry.makeTools()`.
+3. Build. It now appears as a tile in the folder, a page in Settings, a submenu in the menu bar
+   icon's right-click menu, and in `nook help`.
+
+The `NookTool` protocol (`Sources/Nook/Tools/Tool.swift`) needs only `id`, `name`, `symbol`,
+`settings()`, `cli(_:)` and `cliUsage`. Optional: `badge`, `hasPanel` + `panel()`, `click`,
+`makeDrag` (press-and-drag from the tile), `menu()` (right-click), `acceptsDrop`/`drop` (files
+dropped on the tile), `perform(_:)` (commands inside the app), `start()`, `willTerminate()`.
+
+### Rules every tool follows
+
+- **Battery first.** Nothing may wake the CPU while Nook is idle. No polling, no repeating timers.
+  Schedule one wall-clock `DispatchSourceTimer` for the next real event, with leeway. Install
+  event monitors only while your UI is on screen. Views that tick (like a countdown) must live
+  inside the folder or your own window, which are unmounted when closed. Check with
+  `scripts/energy-check.sh`.
+- **State survives quits.** Keep it in a `JSONStore` (`Sources/NookCore/Support.swift`), save on
+  change (debounce rapid changes), and save in `willTerminate()`. Nook treats SIGTERM as a normal quit.
+- **Motion uses the tokens in `Motion.swift`**, never raw durations: `Motion.pop` to open,
+  `Motion.exit` (faster, no bounce) to close, `Motion.press` / `PressableStyle` for presses,
+  `Motion.tick` for small value changes. Check `Motion.moves` before scaling or moving anything:
+  with Reduced Motion on, only fades are allowed. Don't animate what the keyboard triggers.
+- **Surfaces use `.nookSurface()` / `.nookTile()`** so the three looks (Liquid Glass, Hybrid,
+  Expressive) apply to your tool for free.
+- **Every choice is a setting.** When two behaviours are both reasonable, build both and add a
+  picker on your Settings page (`ChoicePicker` with a `Choice` enum, keys in `Pref`).
+- **The CLI is part of the tool.** Every action gets a command; reads support `--json`.
+
+## Where things are decided
+
+- Design and reasoning: `docs/superpowers/specs/2026-12-03-nook-design.md`
+- Why native Swift and not Rust/Tauri/Electron: spec §1 (idle cost, Liquid Glass, haptics, size).
