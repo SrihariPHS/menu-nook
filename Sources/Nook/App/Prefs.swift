@@ -1,3 +1,4 @@
+import NookCore
 import SwiftUI
 
 /// Every setting key in one place. Values live in UserDefaults (`defaults read app.nook.Nook`).
@@ -49,7 +50,19 @@ nonisolated enum Pref {
     static let planUpNext = "plan.upNext"                     // Bool
     static let planSnooze = "plan.snoozeMinutes"              // Int
 
+    // Speak
+    static let speakSchedule = "speak.schedule"               // Bool
+    static let speakEvery = "speak.everyMinutes"              // Int
+    static let speakFrom = "speak.fromMinutes"                // Int, minutes after midnight
+    static let speakTo = "speak.toMinutes"                    // Int
+    static let speakTopics = "speak.topics"                   // comma-separated SpeakTopic
+    static let speakArrival = "speak.arrival"                 // SpeakArrival
+    static let speakCoach = "speak.coach"                     // Bool
+    static let speakHints = "speak.hints"                     // Bool
+    static let speakTone = "speak.tone"                       // SpeakTone
+
     // Shortcuts
+    static let shortcutSpeak = "shortcut.speak"
     static let shortcutBook = "shortcut.book"
     static let shortcutPlan = "shortcut.plan"
     static let shortcutTimer = "shortcut.timer"
@@ -84,6 +97,16 @@ nonisolated enum Pref {
             bookLayout: PageLayout.continuous.rawValue,
             bookTimeLeft: true,
             bookAnimateShortcut: false,
+            speakSchedule: true,
+            speakEvery: 60,
+            speakFrom: 9 * 60,
+            speakTo: 21 * 60,
+            speakTopics: SpeakTopic.defaults.map(\.rawValue).joined(separator: ","),
+            speakTone: SpeakTone.wise.rawValue,
+            speakArrival: SpeakArrival.wait.rawValue,
+            speakCoach: true,
+            speakHints: true,
+            shortcutSpeak: "",
             planStartMinutes: 25,
             planFinished: FinishedTodos.nextDay.rawValue,
             planCard: true,
@@ -123,6 +146,16 @@ nonisolated enum FolderAway: String, Choice {
     var label: String { ["Never", "A little away", "Far away"][Self.allCases.firstIndex(of: self)!] }
     /// Points between the pointer and the folder's edge before it closes.
     var distance: CGFloat? { [nil, 60, 160][Self.allCases.firstIndex(of: self)!] }
+}
+
+nonisolated enum SpeakArrival: String, Choice {
+    case wait, focus
+    var label: String { self == .wait ? "Show it; open when I click" : "Open ready to answer" }
+}
+
+nonisolated enum SpeakTone: String, Choice {
+    case wise, crisp
+    var label: String { self == .wise ? "Calm and wise" : "Crisp and professional" }
 }
 
 nonisolated enum FinishedTodos: String, Choice {

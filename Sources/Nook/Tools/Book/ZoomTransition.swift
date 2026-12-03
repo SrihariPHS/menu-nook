@@ -78,7 +78,7 @@ final class ZoomTransition {
         layer.add(fade, forKey: "fade")
 
         // Hand over to the real window when the card has visibly landed, not when the spring's
-        // imperceptible tail settles; a 0.1 s crossfade hides any last pixel of difference.
+        // imperceptible tail settles; fading the card off it hides any last pixel of difference.
         let land = opening ? 0.34 : 0.22
         DispatchQueue.main.asyncAfter(deadline: .now() + land) { [weak self] in self?.land(crossfade: opening) }
     }
@@ -87,12 +87,19 @@ final class ZoomTransition {
         guard !isDone else { return }
         onLand?()
         onLand = nil
-        guard crossfade else { return finish() }
-        CATransaction.begin()
-        CATransaction.setAnimationDuration(0.1)
-        layer.opacity = 0
-        CATransaction.commit()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in self?.finish() }
+        guard crossfade else { return finish(interrupted: false) }
+        // onLand showed the real window at full strength *under* the card, so fading only the card
+        // can't dip. (Fading both ways did: mid-way both were half see-through and the page
+        // flickered to 73% opacity, caught by FrameProbe.)
+        Self.afterDrawn { [weak self] in
+            guard let self, !isDone else { return }
+            CATransaction.begin()
+            CATransaction.setAnimationDuration(0.12)
+            CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
+            layer.opacity = 0
+            CATransaction.commit()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) { [weak self] in self?.finish(interrupted: false) }
+        }
     }
 
     /// Where the card is on screen right now, mid-flight; nil once landed.
@@ -101,13 +108,72 @@ final class ZoomTransition {
         return (p.frame.offsetBy(dx: window.frame.minX, dy: window.frame.minY), p.opacity)
     }
 
-    /// End now (also used when interrupted by another open or close).
-    func finish() {
+    /// End now (also used when interrupted by another open or close). The card stays on screen,
+    /// mid-motion, until whatever replaces it has drawn, so no frame ever shows nothing.
+    /// Interrupted, it holds still where it is (the new card starts from exactly there).
+    func finish(interrupted: Bool = true) {
         guard !isDone else { return }
         isDone = true
         onLand?()
         onLand = nil
-        layer.removeAllAnimations()
-        window.orderOut(nil)
+        if interrupted, let p = layer.presentation() {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            layer.transform = p.transform
+            layer.opacity = p.opacity
+            CATransaction.commit()
+            layer.removeAllAnimations()
+        }
+        Self.afterDrawn { [window] in window.orderOut(nil) }
+    }
+
+    /// Runs `work` once this turn's window and layer changes are on screen: after the main thread
+    /// is free (Core Animation commits then), plus two frames for the render server to draw them.
+    static func afterDrawn(_ work: @escaping () -> Void) {
+        DispatchQueue.main.async { DispatchQueue.main.asyncAfter(deadline: .now() + 2.0 / 60, execute: work) }
+    }
+}
+
+/// Frame-by-frame record of a flight, for catching flicker (scripts/frame-check.sh).
+/// Off unless `defaults write app.nook.Nook debugFrames -bool YES`; costs nothing otherwise.
+/// Each display frame logs the real window's alpha, the flying card's on-screen opacity, and
+/// what you actually see where they overlap: 1 − (1 − window)(1 − card).
+final class FrameProbe: NSObject {
+    static let url = FileManager.default.homeDirectoryForCurrentUser
+        .appending(path: "Library/Application Support/Nook/frames.log")
+    private static var active: FrameProbe?
+
+    private var link: CADisplayLink?
+    private let start = CACurrentMediaTime()
+    private let sample: () -> (window: Double, card: Double, scale: Double)
+    private var rows: [String]
+
+    static func start(_ label: String, sample: @escaping () -> (window: Double, card: Double, scale: Double)) {
+        guard UserDefaults.standard.bool(forKey: "debugFrames") else { return }
+        active?.stop()
+        let probe = FrameProbe(label, sample: sample)
+        probe.link = NSScreen.main?.displayLink(target: probe, selector: #selector(tick))
+        probe.link?.add(to: .main, forMode: .common)
+        active = probe
+    }
+
+    private init(_ label: String, sample: @escaping () -> (window: Double, card: Double, scale: Double)) {
+        self.sample = sample
+        rows = ["# \(label)", "ms\twindow\tcard\tseen\tscale"]
+    }
+
+    @objc private func tick(_ link: CADisplayLink) {
+        let t = CACurrentMediaTime() - start
+        let s = sample()
+        let seen = 1 - (1 - s.window) * (1 - s.card)
+        rows.append(String(format: "%.0f\t%.3f\t%.3f\t%.3f\t%.3f", t * 1000, s.window, s.card, seen, s.scale))
+        if t > 0.9 { stop() }
+    }
+
+    private func stop() {
+        link?.invalidate()
+        link = nil
+        try? (rows.joined(separator: "\n") + "\n").write(to: Self.url, atomically: true, encoding: .utf8)
+        if Self.active === self { Self.active = nil }
     }
 }

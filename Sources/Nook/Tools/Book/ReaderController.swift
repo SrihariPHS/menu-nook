@@ -150,8 +150,9 @@ final class ReaderController: NSObject, NSWindowDelegate {
                                         startOpacity: inFlight?.opacity ?? (style == .drawer ? 1 : (origin == nil ? 0 : 0.5)),
                                         opening: true, level: .statusBar) { [weak self] in
                 guard let self, isOpen else { return }
-                fadeAlpha(to: targetAlpha, duration: 0.1)
+                panel.alphaValue = targetAlpha   // instantly, under the card; the card then fades off it
             }
+            probeFrames("open", frame: frame)
         } else if animated {
             fadeAlpha(to: targetAlpha, duration: 0.15)
         } else {
@@ -184,9 +185,11 @@ final class ReaderController: NSObject, NSWindowDelegate {
             let content = snapshotLayer()
             let frame = panel.frame
             let end = flightRect(origin: AppModel.shared.status.buttonRect, target: frame)
-            panel.orderOut(nil)
             transition = ZoomTransition(content: content, from: end, to: frame, start: inFlight?.rect, radius: Self.radius,
                                         startOpacity: style == .drawer ? 1 : 0, opening: false, level: .statusBar) {}
+            // Hide the reader only once the card has drawn over it, so no frame shows neither.
+            ZoomTransition.afterDrawn { [weak self] in if self?.isOpen == false { panel.orderOut(nil) } }
+            probeFrames("close", frame: frame)
         } else if animated {
             NSAnimationContext.runAnimationGroup { ctx in
                 ctx.duration = 0.12
@@ -534,6 +537,15 @@ final class ReaderController: NSObject, NSWindowDelegate {
     }
 
     /// Where the flight starts (opening) or ends (closing).
+    private func probeFrames(_ label: String, frame: NSRect) {
+        FrameProbe.start(label) { [weak self] in
+            let panel = self?.panel
+            let window = panel?.isVisible == true ? Double(panel?.alphaValue ?? 0) : 0
+            let card = self?.transition?.current
+            return (window, Double(card?.opacity ?? 0), Double((card?.rect.width ?? frame.width) / frame.width))
+        }
+    }
+
     private func flightRect(origin: NSRect?, target: NSRect) -> NSRect {
         switch style {
         case .drawer: return target.offsetBy(dx: target.width + 30, dy: 0)

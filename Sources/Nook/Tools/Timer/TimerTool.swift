@@ -73,6 +73,17 @@ final class TimerTool: NookTool {
         return t
     }
 
+    /// A repeating timer another tool runs on (Speak's schedule). Shown and controlled like any timer.
+    @discardableResult
+    func addOwned(by owner: String, every seconds: TimeInterval, name: String) -> NookTimer {
+        var t = NookTimer(name: name, duration: seconds, start: .now, repeatEvery: seconds)
+        t.owner = owner
+        insert(t)
+        return t
+    }
+
+    func owned(by owner: String) -> NookTimer? { timers.first { $0.owner == owner && $0.state != .finished } }
+
     /// The running or paused timer working on a Plan to-do.
     func linked(to id: UUID) -> NookTimer? { timers.first { $0.link == id && $0.state != .finished } }
 
@@ -85,7 +96,7 @@ final class TimerTool: NookTool {
 
     private func insert(_ t: NookTimer) {
         withAnimation(Motion.pop) {
-            if !Pref.bool(Pref.timerMultiple) { timers.removeAll { $0.state != .finished } }
+            if !Pref.bool(Pref.timerMultiple) { timers.removeAll { $0.state != .finished && $0.owner == nil } }
             timers.removeAll { $0.state == .finished }
             timers.append(t)
             justAdded = t.id
@@ -105,14 +116,19 @@ final class TimerTool: NookTool {
     func extend(_ id: UUID, by t: TimeInterval) { update(id) { $0.extend(by: t, now: .now) } }
     func rename(_ id: UUID, _ name: String) { update(id) { $0.name = name } }
 
-    func stop(_ id: UUID) {
+    /// Stopping a tool's timer by hand tells that tool (Speak turns its schedule off).
+    func stop(_ id: UUID, notifyOwner: Bool = true) {
+        let owner = timers.first { $0.id == id }?.owner
         withAnimation(Motion.exit) { timers.removeAll { $0.id == id } }
         changed()
+        if notifyOwner, let owner { AppModel.shared.tool(owner)?.perform(NookCommand(tool: owner, action: "stopped")) }
     }
 
     func stopAll() {
+        let owners = Set(timers.compactMap(\.owner))
         withAnimation(Motion.exit) { timers.removeAll() }
         changed()
+        owners.forEach { AppModel.shared.tool($0)?.perform(NookCommand(tool: $0, action: "stopped")) }
     }
 
     /// Notification action / overlay button.

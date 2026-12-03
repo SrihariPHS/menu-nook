@@ -37,7 +37,20 @@ class FloatingPanel: NSPanel {
     }
 
     private func command(_ event: NSEvent) -> Bool {
-        guard event.modifierFlags.intersection([.command, .option, .shift, .control]) == .command else { return false }
+        let mods = event.modifierFlags.intersection([.command, .option, .shift, .control])
+        // Nook has no Edit menu, so cut, copy, paste (dictation apps paste), select all and undo
+        // are sent to the focused field here.
+        let edit: Selector? = switch (event.charactersIgnoringModifiers?.lowercased(), mods) {
+        case ("x", .command): #selector(NSText.cut(_:))
+        case ("c", .command): #selector(NSText.copy(_:))
+        case ("v", .command): #selector(NSText.paste(_:))
+        case ("a", .command): #selector(NSText.selectAll(_:))
+        case ("z", .command): Selector(("undo:"))
+        case ("z", [.command, .shift]): Selector(("redo:"))
+        default: nil
+        }
+        if let edit { return NSApp.sendAction(edit, to: nil, from: self) }
+        guard mods == .command else { return false }
         switch event.charactersIgnoringModifiers {
         case ",":
             AppModel.shared.folder.close()

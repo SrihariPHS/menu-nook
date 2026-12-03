@@ -22,6 +22,8 @@ public struct NookTimer: Codable, Identifiable, Equatable, Sendable {
     public var finishedAt: Date?
     /// The Plan to-do this timer is working on, if any.
     public var link: UUID?
+    /// A tool that handles this timer's end itself (e.g. "speak" asks a question instead of ringing).
+    public var owner: String?
 
     public init(id: UUID = UUID(), name: String = "", duration: TimeInterval, start: Date,
                 repeatEvery: TimeInterval? = nil) {

@@ -49,7 +49,7 @@ final class TimerAlerts: NSObject, UNUserNotificationCenterDelegate {
         let running = timers.filter { $0.state == .running }
         guard Pref.bool(Pref.timerBanner), !running.isEmpty else { return }
         askPermission()
-        for t in running {
+        for t in running where t.owner == nil {
             let content = UNMutableNotificationContent()
             content.title = t.name.isEmpty ? "Timer done" : t.name
             content.body = t.repeatEvery.map { "Every \(Fmt.short($0)) · next one starts now" }
@@ -66,6 +66,9 @@ final class TimerAlerts: NSObject, UNUserNotificationCenterDelegate {
     /// In-app parts of the alert. The banner comes from the request scheduled in `sync`.
     /// A timer started from a Plan to-do always gets its card (Plan's setting), to offer Mark done.
     func fire(_ t: NookTimer, late: Bool) {
+        if let owner = t.owner {
+            return AppModel.shared.tool(owner)?.perform(NookCommand(tool: owner, action: "fire", args: late ? ["late"] : [])) ?? ()
+        }
         if Pref.bool(Pref.timerSound), !late { NSSound(named: Pref.string(Pref.timerSoundName))?.play() }
         if Pref.bool(Pref.timerGlow) { Alerts.glow(Accent.current(Pref.timerGlowColor).color) }
         if Pref.bool(Pref.timerOverlay) || (t.link != nil && Pref.bool(Pref.planCard)) { showOverlay(t) }
