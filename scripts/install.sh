@@ -4,7 +4,9 @@
 # After that Nook keeps itself up to date (Settings → General → Updates).
 set -euo pipefail
 repo=SrihariPHS/menu-nook
-dest="$HOME/Applications/Nook.app"
+# /Applications, or ~/Applications for an account that can't write there.
+dest=/Applications/Nook.app
+[[ -w /Applications ]] || dest="$HOME/Applications/Nook.app"
 
 major=$(sw_vers -productVersion | cut -d. -f1)
 (( major >= 26 )) || { echo "Nook needs macOS 26 or later (this Mac has $(sw_vers -productVersion))."; exit 1; }
@@ -28,9 +30,11 @@ else
 fi
 
 pkill -x Nook 2>/dev/null && sleep 0.5 || true
-mkdir -p "$HOME/Applications"
+mkdir -p "$(dirname "$dest")"
 rm -rf "${dest:?}"
 ditto "$work/Nook.app" "$dest"
+# Older installs went to ~/Applications: keep one copy.
+if [[ $dest != "$HOME/Applications/Nook.app" ]]; then rm -rf "$HOME/Applications/Nook.app"; fi
 xattr -dr com.apple.quarantine "$dest" 2>/dev/null || true
 open "$dest"
 echo "Nook $(defaults read "$dest/Contents/Info.plist" CFBundleShortVersionString) is in your menu bar (the folder icon)."

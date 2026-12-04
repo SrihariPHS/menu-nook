@@ -1,5 +1,6 @@
 #!/bin/zsh
-# Builds Nook.app from the Swift package, signs it and installs it to ~/Applications.
+# Builds Nook.app from the Swift package, signs it and installs it to /Applications
+# (~/Applications if this account can't write there).
 # Usage: scripts/build-app.sh [--debug] [--no-install] [--run] [--universal]
 set -euo pipefail
 cd "${0:A:h}/.."
@@ -36,10 +37,14 @@ codesign --force --sign "${identity:--}" --timestamp=none $app
 if (( install )); then
   # SIGTERM is handled by the app as a normal quit, so state is saved.
   pkill -x Nook 2>/dev/null && sleep 0.5 || true
-  dest=~/Applications/Nook.app
-  mkdir -p ~/Applications
+  lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+  dest=/Applications/Nook.app
+  [[ -w /Applications ]] || { dest=~/Applications/Nook.app; mkdir -p ~/Applications; }
   rm -rf $dest && cp -R $app $dest
-  /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f $dest
+  $lsregister -f $dest
+  # Older builds went to ~/Applications: keep one copy.
+  old=~/Applications/Nook.app
+  if [[ $dest != $old && -d $old ]]; then $lsregister -u $old; rm -rf $old; fi
   (( run )) && open $dest
   echo "Installed $dest"
 else

@@ -22,7 +22,8 @@
 set -uo pipefail
 runs=${1:-2}
 verbose=${2:-}
-nook=~/Applications/Nook.app/Contents/MacOS/Nook
+nook=/Applications/Nook.app/Contents/MacOS/Nook
+[[ -x $nook ]] || nook=~/Applications/Nook.app/Contents/MacOS/Nook
 dir="$HOME/Library/Application Support/Nook"
 log="$dir/frames.log"
 sheets="${TMPDIR:-/tmp/}nook-frames"

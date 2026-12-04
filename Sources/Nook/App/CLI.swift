@@ -50,7 +50,7 @@ enum CLI {
             return 1
         }
         guard open.terminationStatus == 0 else {
-            FileHandle.standardError.write(Data("Couldn't reach Nook. Is it installed in ~/Applications?\n".utf8))
+            FileHandle.standardError.write(Data("Couldn't reach Nook. Is it in Applications?\n".utf8))
             return 1
         }
         if !message.isEmpty { print(message) }

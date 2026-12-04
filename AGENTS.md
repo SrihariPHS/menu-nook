@@ -43,7 +43,7 @@ nook update                       # install the newest GitHub release now; nook 
 nook settings timer               # open a Settings page
 ```
 
-Without the link: `~/Applications/Nook.app/Contents/MacOS/Nook <same arguments>`.
+Without the link: `/Applications/Nook.app/Contents/MacOS/Nook <same arguments>`.
 
 How it works, so you can rely on it:
 
@@ -60,7 +60,7 @@ How it works, so you can rely on it:
 
 ```bash
 swift test                    # NookCore logic: parsing, drag scales, timer maths, book model, store
-scripts/build-app.sh --run    # release build → ~/Applications/Nook.app, signs, relaunches
+scripts/build-app.sh --run    # release build → /Applications/Nook.app, signs, relaunches
 scripts/make-signing-cert.sh  # once per Mac: a fixed signing identity, so macOS keeps Nook's permissions across builds
 scripts/energy-check.sh 30    # CPU, idle wakeups and memory at idle (target: 0 wakeups/s)
 scripts/release.sh 1.2.0 "notes"  # tag, build universal, zip, publish a GitHub release (apps self-update)
