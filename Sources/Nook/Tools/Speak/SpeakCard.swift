@@ -52,12 +52,13 @@ final class SpeakCardController {
         let panel = FloatingPanel()
         panel.level = .statusBar
         panel.onEscape = { [weak self] in self?.dismiss() }
-        panel.contentView = NSHostingView(rootView: SpeakCardView(session: session, controller: self))
+        // Set before hosting: the view reports its size to resize(), which needs the panel.
+        self.panel = panel
         place(panel, CGSize(width: 320, height: 70))
+        panel.host(SpeakCardView(session: session, controller: self))
         panel.orderFrontRegardless()
         // A pill waits politely: it doesn't take the keyboard from what you're doing.
         if session.phase != .pill { panel.makeKey() }
-        self.panel = panel
         DispatchQueue.main.async { withAnimation(Motion.pop) { session.visible = true } }
     }
 

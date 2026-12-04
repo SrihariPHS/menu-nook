@@ -29,9 +29,9 @@ nook plan note Spanish verbs      # note
 nook plan list --json             # to-dos (or: nook plan notes)
 nook plan done "call mum"         # also start|revised|remove|pin|remember, by id prefix or title
 nook speak now                    # ask a speaking question now; also: every 45m|off, history --json
-nook wisdom now                   # show a line now; also: today, every 2h|off, list [books] --json
+nook wisdom now                   # show a line now; also: close, today, every 2h|off, list [books] --json
 nook wisdom add Calm is a choice. -- Me   # keep a line of your own (text, then -- source)
-nook folder                       # open the folder; nook folder close
+nook folder                       # open the folder; nook folder close; nook folder plan clicks a tile
 nook settings timer               # open a Settings page
 ```
 
@@ -54,7 +54,7 @@ How it works, so you can rely on it:
 swift test                    # NookCore logic: parsing, drag scales, timer maths, book model, store
 scripts/build-app.sh --run    # release build → ~/Applications/Nook.app, signs, relaunches
 scripts/energy-check.sh 30    # CPU, idle wakeups and memory at idle (target: 0 wakeups/s)
-scripts/frame-check.sh        # frame-by-frame: folder opening, reader zoom (fails on jumps/flicker)
+scripts/frame-check.sh        # frame-by-frame: folder, panels, cards, reader zoom (fails on jumps, clipping, choppiness)
 ```
 
 ## Layout

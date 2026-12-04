@@ -23,6 +23,17 @@ class FloatingPanel: NSPanel {
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+
+    /// Content for a window Nook sizes itself from the content's size (folder, cards). The hosting
+    /// view never resizes the window on its own (by default it does, at once and pinned top-left,
+    /// fighting Nook's own timing), and the content sits pinned to the window's top in a frame
+    /// exactly the window's size. Centred instead, every resize re-centred it: the content jumped
+    /// half the change, slid back, and got clipped. Checked by scripts/frame-check.sh.
+    func host(_ view: some View) {
+        let host = NSHostingView(rootView: view.frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top))
+        host.sizingOptions = []
+        contentView = host
+    }
     override func cancelOperation(_ sender: Any?) { onEscape?() }
 
     /// ⌘, opens Settings and ⌘W closes, from any Nook panel (Nook has no app menu to do it).
@@ -91,13 +102,18 @@ final class FolderController {
     private var wantsOpen = false
     private var shrinkWork: DispatchWorkItem?
     private var size = CGSize(width: 320, height: 130)
+    private static let roomyWidth: CGFloat = 460
 
     var isOpen: Bool { model.isOpen }
 
     func toggle() { model.isOpen ? close() : open() }
 
     func toggleSelection(_ id: String) {
-        withAnimation(Motion.layout) { model.selected = model.selected == id ? nil : id }
+        probe(model.selected == id ? "panel close" : "panel open")
+        // Not animated: the folder takes its new size at once (the tiles are centred, so they don't
+        // move) and only the panel animates, in place. Animating the whole layout let the panel
+        // drift sideways while the folder widened under it.
+        model.selected = model.selected == id ? nil : id
     }
 
     func open(select: String? = nil, focusInput: Bool = false) {
@@ -140,12 +156,21 @@ final class FolderController {
     /// Frame log for scripts/frame-check.sh: where the window is and how far each part has opened.
     private func probe(_ label: String) {
         let tiles = (0..<AppModel.shared.tools.count).map { "t\($0)" }
-        FrameProbe.start(label, columns: ["shown", "x", "top", "w", "h", "anchor", "folder"] + tiles) { [weak self] in
+        FrameProbe.start(label, columns: ["shown", "x", "top", "w", "h", "anchor", "tiletop", "tilex", "folder"] + tiles, film: panel) { [weak self] in
             let f = self?.panel?.frame ?? .zero
             let v = FrameProbe.values
+            // Where the first tile really is on screen: its click catcher is an NSView SwiftUI moves.
+            let catcher = self?.panel?.contentView.flatMap { Self.first(TileCatcher.CatcherView.self, in: $0) }
+            let tile = catcher.flatMap { c in c.window.map { $0.convertToScreen(c.convert(c.bounds, to: nil)) } }
             return [self?.panel?.isVisible == true ? 1 : 0, f.minX, f.maxY, f.width, f.height,
-                    self?.model.anchorX ?? 0, v["folder"] ?? -1] + tiles.map { v[$0] ?? -1 }
+                    self?.model.anchorX ?? 0, tile?.maxY ?? -1, tile?.midX ?? -1, v["folder"] ?? -1] + tiles.map { v[$0] ?? -1 }
         }
+    }
+
+    private static func first<V: NSView>(_ type: V.Type, in view: NSView) -> V? {
+        if let v = view as? V { return v }
+        for sub in view.subviews { if let v = first(type, in: sub) { return v } }
+        return nil
     }
 
     private func makePanel() -> FloatingPanel {
@@ -154,13 +179,16 @@ final class FolderController {
         let root = FolderView(model: model, tools: AppModel.shared.tools) { [weak self] size in
             self?.contentSizeChanged(size)
         }
-        p.contentView = NSHostingView(rootView: root)
+        p.host(root)
         panel = p
         return p
     }
 
     /// Grow at once; shrink after the collapse animation so nothing is clipped mid-flight.
+    /// While open the width only grows: a narrower window lands a frame before SwiftUI re-centres
+    /// the content, which flicked the tiles sideways. It narrows again once the folder is closed.
     private func contentSizeChanged(_ new: CGSize) {
+        let new = model.isOpen ? CGSize(width: max(new.width, size.width), height: new.height) : new
         shrinkWork?.cancel()
         let apply = { [weak self] in
             guard let self else { return }
@@ -181,7 +209,12 @@ final class FolderController {
         let anchor = AppModel.shared.status.buttonRect
             ?? NSRect(x: screen.frame.midX, y: screen.visibleFrame.maxY, width: 0, height: 0)
         let visible = (NSScreen.screens.first { $0.frame.intersects(anchor) } ?? screen).visibleFrame
-        let x = min(max(anchor.midX - size.width / 2, visible.minX + 4), visible.maxX - size.width - 4)
+        // Centred under the icon, kept clear of the screen edge with room for any tool's panel, so
+        // opening a wider panel grows the folder evenly instead of pushing it sideways.
+        // ponytail: room for panels up to `roomyWidth`; a wider one near the edge still shifts it.
+        let room = max(size.width, Self.roomyWidth)
+        let center = min(max(anchor.midX, visible.minX + 4 + room / 2), visible.maxX - 4 - room / 2)
+        let x = center - size.width / 2
         let top = min(anchor.minY, visible.maxY) + 6 // the panel's padding absorbs the gap
         panel.setFrame(NSRect(x: x, y: top - size.height, width: size.width, height: size.height), display: true)
         model.anchorX = size.width > 0 ? (anchor.midX - x) / size.width : 0.5
@@ -255,7 +288,8 @@ struct FolderView: View {
                     tool.panel()
                         .frame(minWidth: max(tilesWidth, 300))
                         .nookSurface(radius: 22)
-                        .transition(Motion.moves ? .scale(scale: 0.95, anchor: .top).combined(with: .opacity) : .opacity)
+                        .transition((Motion.moves ? AnyTransition.scale(scale: 0.95, anchor: .top).combined(with: .opacity) : .opacity)
+                            .animation(Motion.layout))
                 }
             }
         }
@@ -296,19 +330,22 @@ struct TileView: View {
                 .lineLimit(1)
         }
         .frame(width: side, height: side)
+        // Inside the tile's corner, not hanging past it: interactive glass clips its content to
+        // the tile on click and draws its press effect over anything outside, hiding the badge.
         .overlay(alignment: .topTrailing) {
             if let badge = item.badge {
                 Text(badge)
                     .font(.system(size: 10, weight: .semibold).monospacedDigit())
                     .padding(.horizontal, 5)
-                    .frame(minWidth: 17, minHeight: 17)
+                    .frame(minWidth: 16, minHeight: 16)
                     .background(item.tint, in: .capsule)
                     .foregroundStyle(.white)
-                    .offset(x: 5, y: -5)
+                    .padding(5)
                     .transition(.scale(scale: 0.6).combined(with: .opacity))
             }
         }
         .nookTile(radius: side * 0.3, tint: item.tint, selected: model.selected == item.id)
+        .animation(Motion.layout, value: model.selected == item.id)
         .scaleEffect(pressed && Motion.moves ? 0.94 : 1)
         .animation(Motion.press, value: pressed)
         .overlay { catcher }

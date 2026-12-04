@@ -2,6 +2,8 @@
 
 A small folder in your Mac's menu bar. Click it and it opens into tool tiles:
 
+<p align="center"><img src="docs/images/plan.jpg" width="520" alt="Nook open on Plan, with to-dos under the tool tiles"></p>
+
 - **Timer**: press on the tile and drag down to set it. Repeating and daily timers too.
 - **Book**: a Quick Look–style PDF reader that keeps your place and tells you how long is left.
 - **Plan**: quick to-dos and notes with reminders. A to-do's Start runs a timer named after it.
@@ -13,6 +15,15 @@ A small folder in your Mac's menu bar. Click it and it opens into tool tiles:
 Nook is native Swift (AppKit + SwiftUI) with Liquid Glass. It costs nothing while idle: no polling
 and no timers ticking in the background. Everything runs on your Mac. The coach and the wisdom
 judge use Apple's on-device model where available.
+
+<p align="center">
+  <img src="docs/images/timer.jpg" width="32%" alt="Timer with two running timers">
+  <img src="docs/images/wisdom.jpg" width="32%" alt="Wisdom panel">
+  <img src="docs/images/folder.jpg" width="32%" alt="The folder's tool tiles">
+</p>
+<p align="center"><img src="docs/images/wisdom-card.jpg" width="440" alt="A Wisdom card below the menu bar"></p>
+
+Shown in the Expressive look; Liquid Glass and Hybrid are a click away in Settings.
 
 ## Install
 
@@ -41,6 +52,6 @@ list, how the app works and how to add a tool of your own.
 
 ```bash
 swift test                  # core logic
-scripts/frame-check.sh      # frame-by-frame motion check (folder opening, reader zoom)
+scripts/frame-check.sh      # frame-by-frame motion check (folder, panels, cards, reader zoom)
 scripts/energy-check.sh 30  # idle CPU and wakeups
 ```

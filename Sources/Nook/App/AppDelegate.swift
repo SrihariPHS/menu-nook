@@ -50,13 +50,20 @@ final class AppModel {
         hotkeys.install()
     }
 
-    /// `nook://folder[/close]`, `nook://settings`, `nook://quit`, or `nook://<tool>/<action>?arg=…`.
+    /// `nook://folder[/close|/<tool>]`, `nook://settings`, `nook://quit`, or `nook://<tool>/<action>?arg=…`.
     func handle(_ url: URL) {
         guard let cmd = NookCommand(url: url) else { return }
         switch cmd.tool {
-        case "folder": cmd.action == "close" ? folder.close() : folder.open()
+        case "folder":
+            switch cmd.action {
+            case "": folder.open()
+            case "close": folder.close()
+            // Like clicking that tool's tile.
+            default: folder.isOpen ? folder.toggleSelection(cmd.action) : folder.open(select: cmd.action)
+            }
         case "settings": settings.show(cmd.action.isEmpty ? nil : cmd.action)
         case "quit": NSApp.terminate(nil)
+        case "debug" where cmd.action == "shot": FrameProbe.shoot(to: URL(fileURLWithPath: cmd.args.first ?? NSTemporaryDirectory()))
         default: tool(cmd.tool)?.perform(cmd)
         }
     }

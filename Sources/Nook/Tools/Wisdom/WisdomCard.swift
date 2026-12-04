@@ -22,8 +22,9 @@ final class WisdomCardController {
 
     func show(_ line: WisdomLine, tool: WisdomTool) {
         self.tool = tool
-        if let model, panel != nil {
+        if let model, let panel {
             // Already up: swap the line in place.
+            FrameProbe.start("wisdom swap", columns: ["h"], film: panel) { [weak panel] in [Double(panel?.frame.height ?? 0)] }
             withAnimation(Motion.pop) {
                 model.line = line
                 model.kept = tool.isKept(line)
@@ -36,19 +37,30 @@ final class WisdomCardController {
         let panel = FloatingPanel()
         panel.level = .statusBar
         panel.onEscape = { [weak self] in self?.dismiss() }
-        panel.contentView = NSHostingView(rootView: WisdomCardView(model: model, controller: self))
-        place(panel, CGSize(width: 364, height: 160))
-        panel.orderFrontRegardless()
+        // Set before hosting: the view reports its size to resize(), which needs the panel.
         self.panel = panel
         self.model = model
+        place(panel, CGSize(width: 364, height: 160))
+        panel.host(WisdomCardView(model: model, controller: self))
+        panel.orderFrontRegardless()
         DispatchQueue.main.async { withAnimation(Motion.pop) { model.visible = true } }
         scheduleFade()
     }
 
+    /// Grows at once; shrinks once the old line has blurred out, so it isn't clipped mid-flight.
     func resize(_ size: CGSize) {
         guard let panel else { return }
-        place(panel, size)
+        shrinkWork?.cancel()
+        if size.height >= panel.frame.height {
+            place(panel, size)
+        } else {
+            let work = DispatchWorkItem { [weak self, weak panel] in if let panel { self?.place(panel, size) } }
+            shrinkWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: work)
+        }
     }
+
+    private var shrinkWork: DispatchWorkItem?
 
     private func place(_ panel: NSPanel, _ size: CGSize) {
         let screen = NSScreen.main ?? NSScreen.screens[0]

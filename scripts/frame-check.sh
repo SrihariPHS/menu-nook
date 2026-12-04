@@ -1,23 +1,40 @@
 #!/bin/bash
-# Frame-by-frame check of the folder opening and the book reader's zoom (the reader only if
-# there is a current book). FrameProbe logs every display frame; this fails on:
+# Frame-by-frame check of the folder, each tool's panel and the book reader's zoom.
+# FrameProbe logs every display frame. Run 1 also films the folder 30 times a second (which
+# costs frames, so smoothness is judged on the later, unfilmed runs). Fails on:
 #   folder  the window moving or resizing while you can see it, one tile half the way behind
 #           another (pieces, not one motion), or never fully opening
-#   reader  what you see dipping once the page is fully shown (flicker), or brightening on close
-# Usage: scripts/frame-check.sh [runs] [-v]   (-v prints every frame)
+#   panel   (clicking a tile to open, switch or close its panel) the tiles moving by half a point
+#           or more; filmed: anything drawn touching the window's edge (clipped), or the panel's
+#           top centre moving (it should grow and fade in place)
+#   card    (a new line swapped into the Wisdom card) filmed: the card's top moving, or clipping
+#   reader  what you see dipping once the page is fully shown (flicker), brightening on close, or
+#           the card leaping more than 12% of its size in one 60 Hz frame (reads as choppy)
+#   all     unfilmed: more than 3 dropped frames (stutter)
+# Usage: scripts/frame-check.sh [runs] [-v]   (default 2 runs; -v prints every frame)
+# Each check's log and contact sheet are saved in a folder printed at the end.
 set -uo pipefail
 runs=${1:-2}
 verbose=${2:-}
 nook=~/Applications/Nook.app/Contents/MacOS/Nook
-log="$HOME/Library/Application Support/Nook/frames.log"
+dir="$HOME/Library/Application Support/Nook"
+log="$dir/frames.log"
+sheets="${TMPDIR:-/tmp/}nook-frames"
+panels=(timer plan speak wisdom) # tools with a panel under the tiles
+mkdir -p "$sheets"
 defaults write app.nook.Nook debugFrames -bool YES
-trap 'defaults delete app.nook.Nook debugFrames 2>/dev/null' EXIT
+trap 'defaults delete app.nook.Nook debugFrames 2>/dev/null; defaults delete app.nook.Nook debugNoFilm 2>/dev/null' EXIT
+# Frames only tick, and animations only run, while the display is lit: keep it awake meanwhile.
+caffeinate -u -w $$ &
+sleep 0.5
 
-check() {  # $1 = label the log must start with
+check() {  # $1 = label the log must start with, $2 = name for the contact sheet
     [[ $verbose == -v ]] && cat "$log"
-    awk -v want="$1" -F'\t' '
+    [[ -f $dir/frames.png ]] && mv "$dir/frames.png" "$sheets/$2.png"
+    [[ -f $log ]] && cp "$log" "$sheets/$2.log"
+    awk -v want="$1" -v name="$2" -v filmed="$filmed" -F'\t' '
         NR == 1 { if ($0 != "# " want) { print "  no " want " frames (closed early?)"; bad = 1; exit } next }
-        NR == 2 { for (i = 1; i <= NF; i++) col[$i] = i; next }
+        NR == 2 { for (i = 1; i <= NF; i++) { col[$i] = i; if ($i ~ /^t[0-9]+$/) tcol[++nt] = i } next }
         { n++; if (t != "" && $1 - t > 25) late++; t = $1 }
         want ~ /^folder/ {
             vis = $col["shown"] && $col["folder"] > 0.01
@@ -25,22 +42,59 @@ check() {  # $1 = label the log must start with
             if (vis && was != "" && frame != was) { print "  window moved at " $1 " ms: " was " -> " frame; bad = 1 }
             if (vis) was = frame
             lo = 9; hi = -9; tiles = 0
-            for (i = col["folder"] + 1; i <= NF; i++) if ($i >= 0) { tiles++; if ($i < lo) lo = $i; if ($i > hi) hi = $i }
+            for (k = 1; k <= nt; k++) { v = $tcol[k]; if (v >= 0) { tiles++; if (v < lo) lo = v; if (v > hi) hi = v } }
             if (want == "folder open") {
                 if (tiles && hi - lo > spread) spread = hi - lo
                 if ($col["folder"] >= 0.99 && tiles && lo >= 0.99) full = 1
             }
         }
-        want ~ /close$/ && want !~ /^folder/ && $4 > prev + 0.005 && prev != "" { print "  brightens at " $1 " ms"; bad = 1 }
-        want ~ /open$/ && want !~ /^folder/ { if ($4 >= 0.999) full = 1; if (full && $4 < 0.99) { print "  flicker at " $1 " ms: seen " $4; bad = 1 } }
+        want == "wisdom swap" && filmed {
+            if ($col["edge"] == 1 && !clipped) { print "  clipped at " $1 " ms (content touches the window edge)"; bad = clipped = 1 }
+            if ($col["ctop"] > 0) { if (top0 == "") top0 = $col["ctop"]; else if (($col["ctop"] - top0) ^ 2 > 2.25 && !drift) { printf "  card top moves at %d ms: %.0f -> %.0f\n", $1, top0, $col["ctop"]; bad = drift = 1 } }
+        }
+        want ~ /^panel/ {
+            # Still means within half a point: one Retina pixel, the least you could see.
+            if (home_y == "") { home_y = $col["tiletop"]; home_x = $col["tilex"] }
+            dy = home_y - $col["tiletop"]; dx = $col["tilex"] - home_x
+            if ((dy > 0.5 || dy < -0.5 || dx > 0.5 || dx < -0.5) && !moved) {
+                printf "  tiles moved at %d ms: %.1f pt down, %.1f pt across\n", $1, dy, dx; bad = moved = 1
+            }
+            if (filmed && $col["edge"] == 1 && !clipped) { print "  clipped at " $1 " ms (content touches the window edge)"; bad = clipped = 1 }
+            # The panel may grow and fade from its top centre, but that point must stay put.
+            if (filmed && $col["ctop"] > 0) { mid = ($col["cleft"] + $col["cright"]) / 2; top = $col["ctop"]; drawn++ }
+            if (drawn == 1) { mid0 = mid; top0 = top }
+            if (drawn > 1 && !drift && (mid - mid0 > 1.5 || mid0 - mid > 1.5 || top - top0 > 1.5 || top0 - top > 1.5)) {
+                printf "  panel drifts at %d ms: centre %.0f -> %.0f, top %.0f -> %.0f\n", $1, mid0, mid, top0, top; bad = drift = 1
+            }
+        }
+        want ~ /close$/ && want !~ /^(folder|panel)/ && $4 > prev + 0.005 && prev != "" { print "  brightens at " $1 " ms"; bad = 1 }
+        want ~ /open$/ && want !~ /^(folder|panel)/ { if ($4 >= 0.999) full = 1; if (full && $4 < 0.99) { print "  flicker at " $1 " ms: seen " $4; bad = 1 } }
+        want ~ /^(open|close)$/ {
+            # A big page that moves too far each frame looks like a low frame rate.
+            if ($3 > 0.05 && pcard > 0.05 && $1 > pt) {
+                leap = ($5 - pscale) * 16.7 / ($1 - pt); if (leap < 0) leap = -leap
+                if (leap > maxleap) maxleap = leap
+            }
+            pcard = $3; pscale = $5; pt = $1
+        }
         { prev = $4 }
         END {
-            if (want ~ /open$/ && !full) { print "  never fully open"; bad = 1 }
+            if (want ~ /^(folder )?open$/ && !full) { print "  never fully open"; bad = 1 }
             if (want == "folder open" && spread > 0.5) { printf "  tiles drift apart: %.2f between first and last\n", spread; bad = 1 }
-            extra = want == "folder open" ? sprintf(", spread %.2f", spread) : ""
-            printf "  %-12s %d frames, %d late%s%s\n", want, n, late, extra, bad ? "  FAIL" : "  ok"
+            if (!filmed && late > 3) { print "  stutters: " late " dropped frames"; bad = 1 }
+            if (maxleap > 0.12) { printf "  choppy: the card leaps %.0f%% of its size in one frame\n", maxleap * 100; bad = 1 }
+            extra = want == "folder open" ? sprintf(", spread %.2f", spread) : maxleap ? sprintf(", max leap %.0f%%", maxleap * 100) : ""
+            smooth = filmed ? "filmed" : late + 0 " late"
+            printf "  %-20s %d frames, %s%s%s\n", name, n, smooth, extra, bad ? "  FAIL" : "  ok"
             exit bad
         }' "$log"
+}
+
+step() {  # $1 = nook arguments, $2 = expected label, $3 = name
+    rm -f "$log" "$dir/frames.png"
+    "$nook" $1 >/dev/null
+    sleep 1.2
+    check "$2" "$3" || fail=1
 }
 
 fail=0
@@ -48,11 +102,28 @@ fail=0
 "$nook" book close >/dev/null 2>&1; sleep 1
 book=$("$nook" book status 2>/dev/null | grep -qv "No book" && echo yes)
 for i in $(seq "$runs"); do
-    echo "run $i"
-    rm -f "$log"; "$nook" folder >/dev/null; sleep 1.2; check "folder open" || fail=1
-    rm -f "$log"; "$nook" folder close >/dev/null; sleep 1.2; check "folder close" || fail=1
+    filmed=$(( i == 1 ))
+    if (( filmed )); then defaults delete app.nook.Nook debugNoFilm 2>/dev/null; else defaults write app.nook.Nook debugNoFilm -bool YES; fi
+    echo "run $i$( (( filmed )) && echo ", filmed")"
+    step "folder" "folder open" "folder-open"
+    for p in "${panels[@]}"; do
+        step "folder $p" "panel open" "$p-open"
+        step "folder $p" "panel close" "$p-close"
+    done
+    step "folder plan" "panel open" "plan-open"
+    step "folder timer" "panel open" "switch-plan-to-timer"
+    step "folder timer" "panel close" "timer-close"
+    step "folder close" "folder close" "folder-close"
+    sleep 0.3
+    step "folder plan" "folder open" "open-into-plan"
+    step "folder close" "folder close" "close-from-plan"
+    "$nook" wisdom now >/dev/null; sleep 1
+    step "wisdom now" "wisdom swap" "wisdom-swap"
+    step "wisdom now" "wisdom swap" "wisdom-swap-again"
+    "$nook" wisdom close >/dev/null; sleep 0.5
     [[ $book ]] || continue
-    rm -f "$log"; "$nook" book show >/dev/null; sleep 1.2; check open || fail=1
-    rm -f "$log"; "$nook" book close >/dev/null; sleep 1.2; check close || fail=1
+    step "book show" open reader-open
+    step "book close" close reader-close
 done
+echo "contact sheets: $sheets"
 exit $fail

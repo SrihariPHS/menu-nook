@@ -179,6 +179,7 @@ final class WisdomTool: NookTool {
             guard Speak.within(.now, from: from, to: to), !card.isShowing else { return }
             show()
         case "", "now", "show": show()
+        case "close": card.dismiss()
         case "open": AppModel.shared.folder.open(select: id)
         case "add": add(cmd.args.first ?? "", source: cmd.args.dropFirst().first ?? "")
         case "stopped": UserDefaults.standard.set(false, forKey: Pref.wisdomSchedule)
@@ -206,6 +207,7 @@ final class WisdomTool: NookTool {
             return .output((on ? "A line every \(Fmt.short(Double(every) * 60))." : "Lines are off.")
                            + " \(saved.saved.count) kept, \(saved.found.count) found in your books.")
         case "now", "show": return .forward("Showing a line…")
+        case "close": return .forward("Closed the card.")
         case "today":
             state = saved
             guard let line = today else { return .output("Nothing to show.") }
@@ -241,7 +243,8 @@ final class WisdomTool: NookTool {
     var cliUsage: [String] {
         [
             "nook wisdom [status] [--json]             schedule and line counts",
-            "nook wisdom now                           show a line of wisdom now",
+            "nook wisdom now                           show a line of wisdom now (again: another)",
+            "nook wisdom close                         close the card",
             "nook wisdom today                         the line of the day",
             "nook wisdom add <text> [-- source]        keep a line of your own",
             "nook wisdom list [books] [--json]         lines you kept (or found in your books)",

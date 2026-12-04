@@ -12,7 +12,9 @@ enum CLI {
             return 0
         }
         switch cmd.tool {
-        case "folder": return forward(cmd, cmd.action == "close" ? "Closed the Nook folder." : "Opened the Nook folder.")
+        case "folder":
+            let done = ["": "Opened the Nook folder.", "close": "Closed the Nook folder."][cmd.action] ?? "Clicked the \(cmd.action) tile."
+            return forward(cmd, done)
         case "settings": return forward(cmd, "Opened Nook settings.")
         case "quit": return forward(cmd, "Quit Nook.")
         default: break
@@ -62,7 +64,7 @@ enum CLI {
 
         Usage:
         \(tools)
-          nook folder [close]                       open or close the folder
+          nook folder [close|<tool>]                open or close the folder, or click a tile
           nook settings [general|appearance|<tool>|shortcuts|agents]
           nook quit
           nook help
