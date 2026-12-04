@@ -37,6 +37,10 @@
 	<false/>
 	<key>NSCameraUsageDescription</key>
 	<string>The Mirror shows your camera while it is open, so you can check how you look. Nothing is recorded; a photo is saved only when you ask for one.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>Only if you turn on Reminders in Plan: your to-dos are kept in a “Nook” list in Reminders, so they're on your other devices too, and changes there come back to Nook.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Only if you turn on Calendar in Plan: timed to-dos go on a “Nook” calendar, and Plan can show what's left of your day.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>

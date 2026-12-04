@@ -9,6 +9,11 @@ struct PlanSettingsPage: View {
     @AppStorage(Pref.planGlow) private var glow = false
     @AppStorage(Pref.planBanner) private var banner = true
     @AppStorage(Pref.planUpNext) private var upNext = true
+    @AppStorage(Pref.planReminders) private var reminders = false
+    @AppStorage(Pref.planRemindersAlarm) private var remindersAlarm = false
+    @AppStorage(Pref.planCalendar) private var calendar = false
+    @AppStorage(Pref.planAgenda) private var agenda = false
+    private var links: PlanLinks? { (AppModel.shared.tool("plan") as? PlanTool)?.links }
 
     var body: some View {
         Form {
@@ -28,6 +33,19 @@ struct PlanSettingsPage: View {
                 Text("Reminders")
             } footer: {
                 Note("The card offers Done, Snooze and Start (or Revised for notes), and also appears when a to-do's timer ends. Banners arrive even when Nook isn't running.")
+            }
+            Section {
+                Toggle("Sync to-dos with Reminders", isOn: $reminders)
+                if reminders {
+                    Toggle("Reminders alerts too, for your iPhone and other devices", isOn: $remindersAlarm)
+                }
+                Toggle("Put timed to-dos on the calendar", isOn: $calendar)
+                Toggle("Show what's left of today's calendar in Plan", isOn: $agenda)
+                if let problem = links?.problem { Note(problem).foregroundStyle(.orange) }
+            } header: {
+                Text("Connections")
+            } footer: {
+                Note("All off until you turn them on. To-dos live in a “Nook” list in Reminders and change on both sides; timed ones go on a “Nook” calendar for as long as Start runs a timer. Clicking one in Reminders or Calendar opens it in Nook. Nook only wakes when something actually changes, so this costs no battery while idle.")
             }
             Section("Typing times") {
                 Note("Words in the add line become a reminder and leave the title: “today”, “tonight”, “tomorrow”, a weekday (“fri”, “on friday”), a time (“4pm”, “16:30”, “at 5”) or “in 20m”. A bare number like “read 20 pages” is never a time.")

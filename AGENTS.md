@@ -28,6 +28,7 @@ nook plan add call mum tomorrow 4pm   # to-do; time words become a reminder
 nook plan note Spanish verbs      # note
 nook plan list --json             # to-dos (or: nook plan notes)
 nook plan done "call mum"         # also start|revised|remove|pin|remember, by id prefix or title
+nook plan reminders on            # opt-in: sync with Apple Reminders; also calendar|agenda on|off, sync
 nook speak now                    # ask a speaking question now; also: every 45m|off, history --json
 nook wisdom now                   # show a line now; also: close, today, every 2h|off, list [books] --json
 nook wisdom add Calm is a choice. -- Me   # keep a line of your own (text, then -- source)

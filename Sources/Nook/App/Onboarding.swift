@@ -60,6 +60,7 @@ final class Onboarding {
             model.count = steps.count
             model.title = step.title
             model.text = step.text
+            model.toggles = step.toggles
             model.button = index == steps.count - 1 ? "Done" : index == 0 ? "Show me" : "Next"
         }
         let target = step.target.rect()
@@ -156,6 +157,8 @@ struct TourStep {
     var title: String
     var text: String
     var target: Target
+    /// Opt-in switches shown on the card (pref keys), all off until turned on.
+    var toggles: [TourToggle] = []
     var clicks = false
     var click: (() -> Void)?
 
@@ -179,9 +182,23 @@ struct TourStep {
                 AppModel.shared.folder.open()
             },
         ]
-        + tiles.filter { shown.contains($0.0) }.map { TourStep(title: $0.1, text: $0.2, target: .tile($0.0)) }
+        + tiles.filter { shown.contains($0.0) }.flatMap { tile -> [TourStep] in
+            let step = TourStep(title: tile.1, text: tile.2, target: .tile(tile.0))
+            guard tile.0 == "plan" else { return [step] }
+            return [step, TourStep(title: "Connect Plan", text: "Optional. Keep to-dos in Apple Reminders, so they're on your phone, and put timed ones on your calendar. Nook only wakes when something changes, so it costs no battery. Change it any time in Settings › Plan.",
+                                   target: .tile(tile.0), toggles: [
+                                       TourToggle(label: "Sync to-dos with Reminders", key: Pref.planReminders),
+                                       TourToggle(label: "Timed to-dos on the calendar", key: Pref.planCalendar),
+                                       TourToggle(label: "Today's calendar in Plan", key: Pref.planAgenda),
+                                   ])]
+        }
         + [TourStep(title: "You're set", text: "Looks, shortcuts and every option are in Settings (⌘,). You can take this tour again from there.", target: .center)]
     }
+}
+
+struct TourToggle: Hashable {
+    var label: String
+    var key: String
 }
 
 // MARK: - Views
@@ -195,6 +212,7 @@ final class TourModel {
     var title = ""
     var text = ""
     var button = "Next"
+    var toggles: [TourToggle] = []
     var cursor = CGPoint.zero
     var cursorShown = false
     var pressing = false
@@ -241,6 +259,14 @@ private struct TourView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(model.title).font(.system(size: 17, weight: .semibold))
                 Text(model.text).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                ForEach(model.toggles, id: \.self) { t in
+                    Toggle(t.label, isOn: Binding(get: { UserDefaults.standard.bool(forKey: t.key) },
+                                                  set: { UserDefaults.standard.set($0, forKey: t.key) }))
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                        .font(.callout)
+                }
+                .padding(.top, 2)
             }
             .id(model.step)
             .transition(.blurFade)

@@ -67,6 +67,12 @@ nonisolated enum Pref {
     static let planUpNext = "plan.upNext"                     // Bool
     static let planSnooze = "plan.snoozeMinutes"              // Int
     static let planDraft = "plan.draft"                       // String: the add line, kept across quits
+    static let planReminders = "plan.link.reminders"          // Bool: to-dos synced with Apple Reminders (opt-in)
+    static let planRemindersAlarm = "plan.link.remindersAlarm" // Bool: Reminders alerts too (other devices)
+    static let planCalendar = "plan.link.calendar"            // Bool: timed to-dos on Apple Calendar (opt-in)
+    static let planAgenda = "plan.link.agenda"                // Bool: today's events above Plan's list (opt-in)
+    static let planRemindersList = "plan.link.remindersList"  // String: the Nook list's id in Reminders
+    static let planCalendarID = "plan.link.calendarID"        // String: the Nook calendar's id
 
     // Speak
     static let speakSchedule = "speak.schedule"               // Bool

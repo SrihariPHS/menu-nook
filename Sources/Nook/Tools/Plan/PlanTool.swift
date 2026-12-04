@@ -38,6 +38,8 @@ final class PlanTool: NookTool {
     /// Latest tick per row, so only the last of several quick ticks lets it move.
     @ObservationIgnored private var settleTokens: [UUID: UUID] = [:]
     @ObservationIgnored let windows = PlanWindows()
+    /// Reminders and Calendar (opt-in; nothing runs while they're off).
+    @ObservationIgnored let links = PlanLinks()
 
     var timer: TimerTool? { AppModel.shared.tool("timer") as? TimerTool }
     private var keepDone: Bool { FinishedTodos.current(Pref.planFinished) == .keep }
@@ -56,6 +58,7 @@ final class PlanTool: NookTool {
         ) { [weak self] _ in MainActor.assumeIsolated { self?.reschedule() } }
         reschedule()
         syncNotifications()
+        links.start(self)
     }
 
     func willTerminate() { saveNow() }
@@ -137,6 +140,7 @@ final class PlanTool: NookTool {
         }
         windows.close(id)
         if let t = timer?.linked(to: id) { timer?.stop(t.id) }
+        links.removed(gone)
         changed(reminders: true)
         undoWork?.cancel()
         let work = DispatchWorkItem { [weak self] in withAnimation(Motion.exit) { self?.undo = nil } }
@@ -204,6 +208,26 @@ final class PlanTool: NookTool {
         withAnimation(Motion.exit) { update(id) { $0.steps.removeAll { $0.id == step } } }
     }
 
+    // MARK: Reminders and Calendar
+
+    /// Plan as it now stands after taking in changes made in Reminders.
+    func takeSynced(_ new: [PlanItem]) {
+        withAnimation(Motion.layout) { items = new }
+        changed(reminders: true)
+    }
+
+    /// Records a link to a reminder or event. Not an edit, so `edited` stays.
+    func setLink(_ id: UUID, _ change: (inout PlanItem) -> Void) {
+        guard let i = items.firstIndex(where: { $0.id == id }) else { return }
+        change(&items[i])
+        saveNow()
+    }
+
+    func forgetLinks(_ path: WritableKeyPath<PlanItem, String?>) {
+        for i in items.indices { items[i][keyPath: path] = nil }
+        saveNow()
+    }
+
     // MARK: Saving
 
     private func changed(reminders: Bool) {
@@ -226,6 +250,7 @@ final class PlanTool: NookTool {
         saveWork?.cancel()
         saveWork = nil
         do { try store.save(PlanState(items: items)) } catch { timer?.alerts.notice("Couldn't save Plan: \(error.localizedDescription)") }
+        links.syncSoon()
     }
 
     // MARK: Reminders
@@ -343,6 +368,11 @@ final class PlanTool: NookTool {
         case "add", "todo": add(cmd.args.joined(separator: " "), kind: .todo); return
         case "note": add(cmd.args.joined(separator: " "), kind: .note); return
         case "clear": clearFinished(); return
+        case "reminders", "calendar", "agenda":
+            let key = action == "reminders" ? Pref.planReminders : action == "calendar" ? Pref.planCalendar : Pref.planAgenda
+            UserDefaults.standard.set(cmd.args.first == "on", forKey: key)
+            return
+        case "sync": links.syncSoon(0); return
         default: break
         }
         guard let query = cmd.args.first, let target = Plan.find(query, in: items) else { return }
@@ -372,6 +402,11 @@ final class PlanTool: NookTool {
             return .output(cmd.json ? Self.json(rows) : Self.table(rows, kind: kind))
         case "open": return .forward("")
         case "clear": return .forward("Cleared finished to-dos")
+        case "sync": return .forward("Syncing with Reminders and Calendar")
+        case "reminders", "calendar", "agenda":
+            guard let on = cmd.args.first, ["on", "off"].contains(on) else { return .failure("Usage: nook plan \(action) on|off") }
+            let what = ["reminders": "Sync with Reminders", "calendar": "Timed to-dos on the calendar", "agenda": "Today's calendar in Plan"][action]!
+            return .forward("\(what): \(on)", NookCommand(tool: id, action: action, args: [on]))
         case "add", "todo", "note":
             let text = cmd.args.joined(separator: " ")
             let parsed = PlanInput.parse(text, now: .now)
@@ -408,6 +443,10 @@ final class PlanTool: NookTool {
             "nook plan done|start|revised|remove <id or title>",
             "nook plan remind <id or title> <when|off> set or clear a reminder",
             "nook plan remember|pin <id or title>      notes: bring back at 1, 3, 7, 14, 30 days; pin to top",
+            "nook plan reminders on|off                to-dos in a Nook list in Apple Reminders, both ways",
+            "nook plan calendar on|off                 timed to-dos on a Nook calendar in Apple Calendar",
+            "nook plan agenda on|off                   what's left of today's calendar, above Plan's list",
+            "nook plan sync                            catch up with Reminders and Calendar now",
         ]
     }
 

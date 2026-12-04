@@ -23,6 +23,8 @@
   `--json`, and [AGENTS.md](AGENTS.md) explains how to control Nook and add a tool.
 - **A full release pipeline.** A stable self-signed code-signing identity, GitHub releases, a
   one-line installer and in-app self-updates.
+- **Connected, opt-in.** Two-way sync with Apple Reminders and Calendar through EventKit. It's
+  driven only by change notifications, and the merge rules are pure and unit-tested.
 - **On-device AI.** Apple's on-device model coaches spoken answers and picks lines of wisdom.
   Nothing leaves the Mac.
 
@@ -35,6 +37,9 @@ A small folder in your Mac's menu bar. Click it and it opens into tool tiles:
 - **Timer**: press on the tile and drag down to set it. Repeating and daily timers too.
 - **Book**: a Quick Look–style PDF reader that keeps your place and tells you how long is left.
 - **Plan**: quick to-dos and notes with reminders. A to-do's Start runs a timer named after it.
+  Optional, off until you turn it on: to-dos sync both ways with a “Nook” list in Apple
+  Reminders (so they're on your phone), timed ones go on a “Nook” calendar, and Plan can show
+  what's left of today's calendar.
 - **Speak**: now and then, a big open question to answer out loud. An on-device coach polishes
   your answer in a calm, sure voice.
 - **Wisdom**: a quiet line on a schedule (every minute to every few hours), drawn from timeless

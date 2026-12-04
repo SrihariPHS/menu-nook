@@ -23,6 +23,7 @@ struct PlanView: View {
             if wisdomInPlan, let wisdom = AppModel.shared.tool("wisdom") as? WisdomTool, let line = wisdom.today {
                 lineOfTheDay(line, wisdom)
             }
+            if !tool.links.agenda.isEmpty { agenda }
             tabBar
             input
             // A ZStack, so the outgoing and incoming lists overlap rather than stack while they
@@ -66,6 +67,31 @@ struct PlanView: View {
     }
 
     // MARK: Tabs
+
+    /// What's left of today on your calendars. Click one to see it in Calendar.
+    private var agenda: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(tool.links.agenda) { event in
+                Button { PlanLinks.openInCalendar(event) } label: {
+                    HStack(spacing: 8) {
+                        Capsule().fill(event.color).frame(width: 3, height: 14)
+                        Text(event.start <= .now ? "Now" : Fmt.time(event.start))
+                            .font(.system(size: 11.5, weight: .medium).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .frame(width: 58, alignment: .leading)
+                        Text(event.title).font(.system(size: 12.5)).lineLimit(1)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 3)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(PressableStyle())
+                .transition(Motion.moves ? .opacity.combined(with: .offset(y: -4)) : .opacity)
+            }
+        }
+        .help("Today, from your calendars")
+    }
 
     private var tabBar: some View {
         HStack(spacing: 2) {

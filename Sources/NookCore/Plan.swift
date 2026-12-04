@@ -28,6 +28,10 @@ public struct PlanItem: Codable, Identifiable, Equatable, Sendable {
     public var notified: Date?
     public var created: Date
     public var edited: Date
+    /// The linked reminder in Apple Reminders, when Reminders sync is on.
+    public var reminderID: String?
+    /// The linked event in Apple Calendar, when a timed to-do goes on the calendar.
+    public var eventID: String?
 
     public init(id: UUID = UUID(), kind: Kind, title: String, remindAt: Date? = nil, now: Date) {
         self.id = id
@@ -56,6 +60,8 @@ public struct PlanItem: Codable, Identifiable, Equatable, Sendable {
         let now = Date.now
         created = try c.decodeIfPresent(Date.self, forKey: .created) ?? now
         edited = try c.decodeIfPresent(Date.self, forKey: .edited) ?? created
+        reminderID = try c.decodeIfPresent(String.self, forKey: .reminderID)
+        eventID = try c.decodeIfPresent(String.self, forKey: .eventID)
     }
 
     public var isDone: Bool { doneAt != nil }
