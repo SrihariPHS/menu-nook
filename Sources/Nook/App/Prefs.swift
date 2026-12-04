@@ -85,6 +85,8 @@ nonisolated enum Pref {
     static let speakCoach = "speak.coach"                     // Bool
     static let speakHints = "speak.hints"                     // Bool
     static let speakTone = "speak.tone"                       // SpeakTone
+    static let speakRewrite = "speak.rewrite"                 // SpeakRewrite
+    static let speakAskFirst = "speak.askFirst"               // Bool
 
     // Wisdom
     static let wisdomSchedule = "wisdom.schedule"             // Bool
@@ -162,6 +164,8 @@ nonisolated enum Pref {
             speakTo: 21 * 60,
             speakTopics: SpeakTopic.defaults.map(\.rawValue).joined(separator: ","),
             speakTone: SpeakTone.wise.rawValue,
+            speakRewrite: SpeakRewrite.close.rawValue,
+            speakAskFirst: true,
             speakArrival: SpeakArrival.wait.rawValue,
             speakCoach: true,
             speakHints: true,
@@ -262,6 +266,11 @@ nonisolated enum SpeakArrival: String, Choice {
 nonisolated enum SpeakTone: String, Choice {
     case wise, crisp
     var label: String { self == .wise ? "Calm and wise" : "Crisp and professional" }
+}
+
+nonisolated enum SpeakRewrite: String, Choice {
+    case close, free
+    var label: String { self == .close ? "Close to my words" : "Freer, in the coach’s voice" }
 }
 
 nonisolated enum WisdomStay: String, Choice {

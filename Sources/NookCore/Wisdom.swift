@@ -154,7 +154,7 @@ public enum Wisdom {
     }
 
     /// Timeless lines, all long in the public domain.
-    public static let classics: [WisdomLine] = [
+    public static let classics: [WisdomLine] = ([
         ("Very little is needed to make a happy life; it is all within yourself, in your way of thinking.", "Marcus Aurelius"),
         ("You have power over your mind, not outside events. Realise this, and you will find strength.", "Marcus Aurelius"),
         ("The best revenge is not to be like your enemy.", "Marcus Aurelius"),
@@ -182,5 +182,5 @@ public enum Wisdom {
         ("What lies behind us and what lies before us are tiny matters compared to what lies within us.", "Ralph Waldo Emerson"),
         ("The mass of men lead lives of quiet desperation.", "Henry David Thoreau"),
         ("He who has a why to live can bear almost any how.", "Friedrich Nietzsche"),
-    ].enumerated().map { i, line in WisdomLine(id: "classic-\(i)", text: line.0, source: line.1, origin: .classic) }
+    ] + moreClassics).enumerated().map { i, line in WisdomLine(id: "classic-\(i)", text: line.0, source: line.1, origin: .classic) }
 }

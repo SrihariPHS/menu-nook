@@ -78,4 +78,12 @@ extension WisdomTests {
         #expect(!Wisdom.isAphorism("First, a free version of this book is being offered to the world."))
         #expect(Wisdom.isAphorism("Reading is the quiet habit that compounds over a lifetime."))
     }
+
+    @Test func classicsAreManyUniqueAndKeepTheirIds() {
+        #expect(Wisdom.classics.count >= 300)
+        #expect(Set(Wisdom.classics.map { Wisdom.key($0.text) }).count == Wisdom.classics.count)
+        // Seen and hidden lines are stored by id, so the first lines must never move.
+        #expect(Wisdom.classics[0].text.hasPrefix("Very little is needed"))
+        #expect(Wisdom.classics[26].source == "Friedrich Nietzsche")
+    }
 }

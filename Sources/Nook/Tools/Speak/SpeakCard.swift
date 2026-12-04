@@ -6,7 +6,7 @@ import SwiftUI
 /// One question, from arrival to feedback. Lives only while its card is on screen.
 @Observable
 final class SpeakSession {
-    enum Phase { case pill, asking, thinking, feedback }
+    enum Phase { case pill, asking, thinking, clarify, feedback }
 
     var phase: Phase
     let prompt: SpeakPrompt
@@ -14,6 +14,9 @@ final class SpeakSession {
     var polished = ""
     var phrases: [SpeakPhrase] = []
     var tip = ""
+    /// What the coach asks before rewriting, and what you picked or typed for each.
+    var questions: [(question: String, choices: [String])] = []
+    var meant: [String] = []
     var error: String?
     var visible = false
     /// The saved answer this session is filling in.
@@ -128,6 +131,8 @@ final class SpeakCardController {
             session.polished = ""
             session.phrases = []
             session.tip = ""
+            session.questions = []
+            session.meant = []
             session.error = nil
         }
     }
@@ -147,9 +152,33 @@ final class SpeakCardController {
         withAnimation(Motion.pop) { session.phase = .thinking }
         let coach = coachSession ?? SpeakCoach.session()
         coachSession = coach
+        guard Pref.bool(Pref.speakAskFirst) else { return polish() }
+        task = Task {
+            // Ask what they meant first; if that fails, rewrite anyway rather than stall.
+            let check = try? await coach.respond(to: SpeakCoach.checkPrompt(question: session.prompt.text, answer: answer),
+                                                 generating: SpeakCheck.self).content
+            guard !Task.isCancelled else { return }
+            let questions = (check?.questions ?? []).map { ($0.question, $0.choices) }.filter { !$0.1.isEmpty }
+            if questions.isEmpty { return polish() }
+            session.meant = Array(repeating: "", count: questions.count)
+            withAnimation(Motion.pop) {
+                session.questions = questions
+                session.phase = .clarify
+            }
+        }
+    }
+
+    /// Rewrite the answer, with what you said you meant (skipped questions are left out).
+    func polish(skip: Bool = false) {
+        guard let session, let tool, let record = session.record, let coach = coachSession else { return }
+        task?.cancel()
+        let meant = skip ? [] : zip(session.questions, session.meant).compactMap { q, m in
+            m.trimmingCharacters(in: .whitespaces).isEmpty ? nil : (q.question, m)
+        }
+        if session.phase != .thinking { withAnimation(Motion.pop) { session.phase = .thinking } }
         task = Task {
             do {
-                let stream = coach.streamResponse(to: SpeakCoach.prompt(question: session.prompt.text, answer: answer),
+                let stream = coach.streamResponse(to: SpeakCoach.prompt(question: session.prompt.text, answer: record.answer, meant: meant),
                                                   generating: SpeakFeedback.self)
                 for try await snapshot in stream {
                     let p = snapshot.content
@@ -242,6 +271,7 @@ private struct SpeakCardView: View {
                 .fixedSize(horizontal: false, vertical: true)
             switch session.phase {
             case .pill, .asking: asking
+            case .clarify: clarify
             case .thinking, .feedback: feedback
             }
         }
@@ -328,6 +358,52 @@ private struct SpeakCardView: View {
         let gap = session.answer.isEmpty || session.answer.hasSuffix(" ") ? "" : " "
         session.answer += gap + trimmed.trimmingCharacters(in: .whitespaces) + " "
         answerFocused = true
+    }
+
+    // MARK: Clarify
+
+    private var clarify: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(session.answer)
+                .font(.system(size: 12))
+                .foregroundStyle(.tertiary)
+                .lineLimit(3)
+            section("So I get it right", symbol: "questionmark.bubble") {
+                VStack(alignment: .leading, spacing: 14) {
+                    ForEach(session.questions.indices, id: \.self) { i in
+                        VStack(alignment: .leading, spacing: 7) {
+                            Text(session.questions[i].question)
+                                .font(.system(size: 14, weight: .medium))
+                                .fixedSize(horizontal: false, vertical: true)
+                            VStack(alignment: .leading, spacing: 6) {
+                                ForEach(session.questions[i].choices, id: \.self) { c in
+                                    Button(c) { withAnimation(Motion.tick) { session.meant[i] = session.meant[i] == c ? "" : c } }
+                                        .buttonStyle(PickStyle(on: session.meant[i] == c))
+                                }
+                            }
+                            TextField("Or say it your way…", text: Binding(
+                                get: { session.questions[i].choices.contains(session.meant[i]) ? "" : session.meant[i] },
+                                set: { session.meant[i] = $0 }))
+                                .textFieldStyle(.plain)
+                                .font(.system(size: 13))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(.quaternary.opacity(0.5), in: .capsule)
+                        }
+                    }
+                }
+            }
+            HStack {
+                Button("Skip") { controller.polish(skip: true) }.buttonStyle(.glass)
+                Spacer()
+                Button("Rewrite it") { controller.polish() }
+                    .keyboardShortcut(.return, modifiers: .command)
+                    .buttonStyle(.glassProminent)
+                    .tint(.purple)
+                    .help("⌘Return")
+            }
+        }
+        .transition(.opacity.combined(with: .offset(y: 6)))
     }
 
     // MARK: Feedback
@@ -422,6 +498,24 @@ private extension View {
         } else {
             self.nookSurface(radius: 28).transition(.scale(scale: 0.96, anchor: .top).combined(with: .opacity))
         }
+    }
+}
+
+/// A chip you pick: fills purple when chosen.
+private struct PickStyle: ButtonStyle {
+    let on: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 12.5, weight: .medium))
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .foregroundStyle(on ? .white : .primary)
+            .padding(.horizontal, 11)
+            .padding(.vertical, 6)
+            .background(on ? AnyShapeStyle(.purple) : AnyShapeStyle(.quaternary.opacity(configuration.isPressed ? 1 : 0.6)),
+                        in: .rect(cornerRadius: 14, style: .continuous))
+            .scaleEffect(configuration.isPressed && Motion.moves ? 0.96 : 1)
+            .animation(Motion.press, value: configuration.isPressed)
     }
 }
 

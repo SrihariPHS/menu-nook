@@ -274,6 +274,7 @@ struct SpeakSettingsPage: View {
     @AppStorage(Pref.speakTopics) private var topicsRaw = SpeakTopic.defaults.map(\.rawValue).joined(separator: ",")
     @AppStorage(Pref.speakCoach) private var coach = true
     @AppStorage(Pref.speakHints) private var hints = true
+    @AppStorage(Pref.speakAskFirst) private var askFirst = true
 
     var body: some View {
         Form {
@@ -303,6 +304,8 @@ struct SpeakSettingsPage: View {
             Section {
                 Toggle("Coach my answers", isOn: $coach)
                 ChoicePicker("Coach’s voice", key: Pref.speakTone, SpeakTone.self, segmented: false)
+                ChoicePicker("Rewrite", key: Pref.speakRewrite, SpeakRewrite.self, segmented: false)
+                Toggle("Ask what I meant before rewriting", isOn: $askFirst)
                 Note(SpeakCoach.unavailableReason ?? "Uses Apple Intelligence on this Mac: private, free and offline. It runs only when you submit an answer.")
                 Toggle("Show phrases that fit the question", isOn: $hints)
             } header: {
