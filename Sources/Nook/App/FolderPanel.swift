@@ -171,7 +171,7 @@ final class FolderController {
             let catcher = self?.panel?.contentView.flatMap { Self.first(TileCatcher.CatcherView.self, in: $0) }
             let tile = catcher.flatMap { c in c.window.map { $0.convertToScreen(c.convert(c.bounds, to: nil)) } }
             return [self?.panel?.isVisible == true ? 1 : 0, f.minX, f.maxY, f.width, f.height,
-                    self?.model.anchorX ?? 0, tile?.maxY ?? -1, tile?.midX ?? -1, v["folder"] ?? -1, v["subfolder"] ?? -1] + tiles.map { v[$0] ?? -1 }
+                    self?.model.anchorX ?? 0, tile?.maxY ?? -1, tile?.midX ?? -1, v["folder"] ?? -1, v["s0"] ?? -1] + tiles.map { v[$0] ?? -1 }
         }
     }
 
@@ -355,6 +355,10 @@ struct FolderView: View {
     // Opt-in tiles: reading these re-draws the folder when one is switched on or off.
     @AppStorage(Pref.mirrorShow) private var mirrorShown = false
     @AppStorage(Pref.menuBarTile) private var menuBarShown = true
+    /// The app folder whose tiles are on screen (kept while they fly back in), and whether it's open.
+    @State private var subID: String?
+    @State private var subOpen = false
+    @State private var subToken = 0
 
     /// One page, or (Pages on) your tools first and your apps and menu bar on the next.
     private var pages: [[any NookTool]] {
@@ -368,6 +372,10 @@ struct FolderView: View {
     private var side: CGFloat { (TileSize(rawValue: tileSizeRaw) ?? .medium).side }
     private let spacing: CGFloat = 10
     private let pageGap: CGFloat = 40
+    /// Every tool's panel is this wide. The folder is at least this wide from the moment it
+    /// opens (the space beside the tiles is clear), so opening a panel never widens the window:
+    /// a wider window lands a frame before SwiftUI re-centres its content, flicking the tiles.
+    static let panelWidth: CGFloat = 372
 
     var body: some View {
         let pages = pages
@@ -375,49 +383,46 @@ struct FolderView: View {
         let columns = layout == FolderLayout.grid.rawValue ? min(3, most) : min(8, most)
         let width = CGFloat(columns) * side + CGFloat(columns - 1) * spacing
         let all = pages.flatMap { $0 }
-        let folder = model.isOpen ? all.first(where: { $0.id == model.selected && $0.isFolder }) : nil
+        // The folder of apps you've opened. Its apps take the tiles' place, as tiles themselves.
+        // Kept through the whole folder closing (the selection clears once it's gone), so the
+        // apps shrink away with it instead of Nook's tiles flashing back in.
+        let folderID = model.mounted ? all.first(where: { $0.id == model.selected && $0.isFolder })?.id : nil
+        let sub = subID.flatMap { id in all.first { $0.id == id } }
         VStack(spacing: 12) {
             if model.mounted {
                 ZStack(alignment: .top) {
-                VStack(spacing: 12) {
-                GlassEffectContainer(spacing: 16) {
-                    HStack(alignment: .top, spacing: pageGap) {
-                        ForEach(pages.indices, id: \.self) { p in
-                            page(pages[p], columns: columns)
+                    VStack(spacing: 12) {
+                        GlassEffectContainer(spacing: 16) {
+                            HStack(alignment: .top, spacing: pageGap) {
+                                ForEach(pages.indices, id: \.self) { p in
+                                    page(pages[p], columns: columns, enabled: !subOpen)
+                                }
+                            }
+                            .fixedSize()
+                            .frame(width: width, alignment: .leading)
+                            .offset(x: -CGFloat(model.page) * (width + pageGap) + model.pageDrag)
+                            // Neighbouring pages wait just out of sight; the margin leaves room for presses.
+                            .mask { Rectangle().padding(-12) }
+                        }
+                        if pages.count > 1 { dots(pages.count) }
+                    }
+                    // A folder opening: Nook's tiles step back and fade while its apps come out.
+                    .scaleEffect(subOpen && Motion.moves ? 0.9 : 1)
+                    .blur(radius: subOpen && Motion.moves ? 6 : 0)
+                    .opacity(subOpen ? 0 : 1)
+                    .animation(subOpen ? Motion.pop : Motion.exit.delay(0.06), value: subOpen)
+                    if let sub {
+                        // Right under the apps, so a short folder has no gap to cross.
+                        VStack(spacing: 14) {
+                            subfolder(sub, pages: pages, columns: columns, width: width)
+                            folderBar(sub)
                         }
                     }
-                    .fixedSize()
-                    .frame(width: width, alignment: .leading)
-                    .offset(x: -CGFloat(model.page) * (width + pageGap) + model.pageDrag)
-                    // Neighbouring pages wait just out of sight; the margin leaves room for presses.
-                    .mask { Rectangle().padding(-12) }
-                }
-                if pages.count > 1 { dots(pages.count) }
-                }
-                // An open folder: the tiles step back (smaller, blurred, dimmed) like the iOS home
-                // screen, and a tap anywhere on them closes it.
-                .scaleEffect(folder != nil && Motion.moves ? 0.94 : 1)
-                .blur(radius: folder != nil && Motion.moves ? 7 : 0)
-                .opacity(folder != nil ? 0.35 : 1)
-                .animation(folder != nil ? Motion.pop : Motion.exit, value: folder != nil)
-                .overlay {
-                    if folder != nil {
-                        Color.clear.contentShape(Rectangle()).onTapGesture { AppModel.shared.folder.closeSubfolder() }
-                    }
-                }
-                if let folder {
-                    // Exactly over the tiles, so opening it never moves or widens the window.
-                    let size = folderCard(pages, columns: columns, width: width)
-                    folder.panel()
-                        .frame(width: size.width, height: size.height, alignment: .top)
-                        .nookSurface(radius: 28)
-                        .transition(folderZoom(from: folder.id, in: pages, columns: columns, width: width, card: size))
-                }
                 }
                 if model.isOpen, let id = model.selected, let tool = all.first(where: { $0.id == id }), tool.hasPanel, !tool.isFolder {
                     let from = anchor(of: id, in: pages, columns: columns, width: width)
                     tool.panel()
-                        .frame(minWidth: max(width, 300))
+                        .frame(minWidth: max(width, Self.panelWidth))
                         .nookSurface(radius: 22)
                         // Grows out of the tile that opened it (Emil: origin-aware).
                         .transition((Motion.moves ? AnyTransition.scale(scale: 0.95, anchor: from).combined(with: .opacity) : .opacity)
@@ -425,6 +430,7 @@ struct FolderView: View {
                 }
             }
         }
+        .frame(width: max(width, Self.panelWidth), alignment: .top)
         .padding(18)
         .modifier(OpenEffect(progress: model.isOpen ? 1 : 0, from: 0.92, anchor: UnitPoint(x: model.anchorX, y: 0), key: "folder"))
         .fixedSize()
@@ -433,40 +439,89 @@ struct FolderView: View {
             model.pageCount = n
             if model.page >= n { model.page = max(0, n - 1) }
         }
+        .onChange(of: folderID, initial: true) { _, id in showSubfolder(id) }
     }
 
-    private func page(_ items: [any NookTool], columns: Int) -> some View {
+    /// Mounts the folder's tiles collapsed into their folder's tile, then opens them on the next
+    /// frame; closing collapses them back and unmounts once they're in. Interruptible: a click
+    /// mid-way retargets the same springs, and the token drops a stale unmount.
+    private func showSubfolder(_ id: String?) {
+        subToken += 1
+        let token = subToken
+        if let id {
+            if subID != id { subOpen = false; subID = id }
+            DispatchQueue.main.async {
+                guard token == subToken else { return }
+                withAnimation(Motion.pop) { subOpen = true }
+            }
+        } else {
+            withAnimation(Motion.exit) { subOpen = false }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                if token == subToken { subID = nil }
+            }
+        }
+    }
+
+    /// The folder's apps, laid out like Nook's tiles and in their place. Each starts stacked on
+    /// the folder's tile and springs out to its spot, nearest first (iOS folders, without the box).
+    private func subfolder(_ folder: any NookTool, pages: [[any NookTool]], columns: Int, width: CGFloat) -> some View {
+        let items = folder.contents
+        let step = side + spacing
+        let index = model.page < pages.count ? pages[model.page].firstIndex(where: { $0.id == folder.id }) ?? 0 : 0
+        let source = CGPoint(x: CGFloat(index % columns) * step, y: CGFloat(index / columns) * step)
+        let rows = stride(from: 0, to: items.count, by: columns).map { Array($0..<min($0 + columns, items.count)) }
+        return GlassEffectContainer(spacing: 16) {
+            Grid(horizontalSpacing: spacing, verticalSpacing: spacing) {
+                ForEach(rows, id: \.self) { row in
+                    GridRow {
+                        ForEach(row, id: \.self) { i in
+                            let at = CGPoint(x: CGFloat(i % columns) * step, y: CGFloat(i / columns) * step)
+                            TileView(item: items[i], index: i, collapse: CGSize(width: source.x - at.x, height: source.y - at.y),
+                                     side: side, model: model, open: subOpen, key: "s\(i)", enabled: subOpen, from: 0.4)
+                                .id(items[i].id)
+                        }
+                    }
+                }
+            }
+        }
+        .frame(width: width, alignment: .topLeading)
+        // A click between or around the apps goes back, like tapping outside an iOS folder.
+        .background {
+            Color.clear.contentShape(Rectangle())
+                .onTapGesture { AppModel.shared.folder.closeSubfolder() }
+                .allowsHitTesting(subOpen)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(folder.name)
+    }
+
+    /// Under the open folder: back to Nook's tiles, named for the folder, and its own control.
+    private func folderBar(_ folder: any NookTool) -> some View {
+        HStack(spacing: 8) {
+            FolderPill(title: folder.name, symbol: "chevron.left") { AppModel.shared.folder.closeSubfolder() }
+                .help("Back to your tiles (Esc)")
+            folder.folderAccessory
+        }
+        .frame(maxWidth: .infinity)
+        .opacity(subOpen ? 1 : 0)
+        .blur(radius: subOpen || !Motion.moves ? 0 : 4)
+        .offset(y: subOpen || !Motion.moves ? 0 : -6)
+        .animation(subOpen ? Motion.pop.delay(0.08) : Motion.exit, value: subOpen)
+        .allowsHitTesting(subOpen)
+    }
+
+    private func page(_ items: [any NookTool], columns: Int, enabled: Bool) -> some View {
         let rows = stride(from: 0, to: items.count, by: columns).map { Array($0..<min($0 + columns, items.count)) }
         return Grid(horizontalSpacing: spacing, verticalSpacing: spacing) {
             ForEach(rows, id: \.self) { row in
                 GridRow {
                     ForEach(row, id: \.self) { i in
-                        TileView(item: items[i], index: i, collapse: collapseOffset(i, columns: columns), side: side, model: model)
+                        TileView(item: items[i], index: i, collapse: collapseOffset(i, columns: columns), side: side, model: model, enabled: enabled)
                             .id(items[i].id)
                     }
                 }
             }
         }
-    }
-
-    /// A folder zooms out of its tile, and back into it on close, like iOS: it starts the tile's
-    /// size and place and springs to full size over the tiles. With Reduce Motion, a fade.
-    private func folderZoom(from id: String, in pages: [[any NookTool]], columns: Int, width: CGFloat, card: CGSize) -> AnyTransition {
-        guard Motion.moves, model.page < pages.count, let i = pages[model.page].firstIndex(where: { $0.id == id }) else { return .opacity }
-        let tile = CGPoint(x: CGFloat(i % columns) * (side + spacing) + side / 2 - width / 2,
-                           y: CGFloat(i / columns) * (side + spacing) + side / 2)
-        let zoom = FolderZoom(offset: CGSize(width: tile.x, height: tile.y - card.height / 2),
-                              scale: side / min(card.width, card.height), opacity: 0, key: "subfolder")
-        let modifier = AnyTransition.modifier(active: zoom, identity: FolderZoom(offset: .zero, scale: 1, opacity: 1, key: "subfolder"))
-        // Out with a small bounce, back into the tile quicker and without one (Emil: exits are faster).
-        return .asymmetric(insertion: modifier.animation(Motion.zoom), removal: modifier.animation(Motion.exit))
-    }
-
-    /// The open folder covers the current page of tiles (at least a comfortable size).
-    private func folderCard(_ pages: [[any NookTool]], columns: Int, width: CGFloat) -> CGSize {
-        let count = model.page < pages.count ? pages[model.page].count : 1
-        let rows = CGFloat((count + columns - 1) / max(columns, 1))
-        return CGSize(width: max(width, 248), height: max(rows * side + (rows - 1) * spacing, 236))
     }
 
     /// The top edge of the panel, under the tile with this id (0…1 across the tiles).
@@ -504,16 +559,53 @@ struct FolderView: View {
     }
 }
 
+/// A small capsule under an open app folder: back, or the folder's own control.
+struct FolderPill: View {
+    let title: String
+    let symbol: String
+    var on = false
+    /// The fill when on: the folder's own colour, so it reads as on with any accent.
+    var tint: Color = Accent.current
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            let label = Label(title, systemImage: symbol)
+                .font(.system(size: 12, weight: .semibold))
+                .labelStyle(.titleAndIcon)
+                .contentTransition(.interpolate)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+            // On: filled, like a switch that's on. Off: the folder's own surface.
+            if on {
+                label.foregroundStyle(.white).background(tint.gradient, in: .capsule)
+            } else {
+                label.nookSurface(radius: 14)
+            }
+        }
+        .buttonStyle(PressableStyle(scale: 0.94))
+        .animation(Motion.tick, value: on)
+    }
+}
+
 struct TileView: View {
     let item: any NookTool
     let index: Int
     let collapse: CGSize
     let side: CGFloat
     let model: FolderModel
+    /// Open state when it isn't the folder's (an opened app folder's tiles have their own).
+    var open: Bool?
+    /// Name in the frame log.
+    var key: String?
+    /// Takes clicks (Nook's tiles don't while an app folder is open over them).
+    var enabled = true
+    /// Scale it opens from.
+    var from: CGFloat = 0.6
     @State private var pressed = false
 
     var body: some View {
-        let open = model.isOpen
+        let open = self.open ?? model.isOpen
         VStack(spacing: 5) {
             if let icon = item.tileIcon {
                 icon.frame(width: side * (item.isFolder ? 0.56 : 0.46), height: side * (item.isFolder ? 0.56 : 0.46))
@@ -547,13 +639,11 @@ struct TileView: View {
         .scaleEffect(pressed && Motion.moves ? 0.94 : 1)
         .animation(Motion.press, value: pressed)
         .overlay { catcher }
-        // The tile becomes its open folder, so it isn't also left behind.
-        .opacity(model.isOpen && item.isFolder && model.selected == item.id ? 0 : 1)
-        .animation(model.selected == item.id ? .linear(duration: 0.05) : Motion.exit.delay(0.12), value: model.selected == item.id)
-        .modifier(OpenEffect(progress: open ? 1 : 0, from: 0.6, offset: collapse, key: "t\(index)"))
-        // Staggered by distance from where the tiles burst out, not by index: the centre tile
-        // first and mirror pairs together, so the group opens as one symmetric motion.
-        .animation(open ? Motion.tile.delay(Motion.stagger * hypot(collapse.width, collapse.height) / side) : Motion.exit, value: open)
+        .modifier(OpenEffect(progress: open ? 1 : 0, from: from, offset: collapse, key: key ?? "t\(index)"))
+        // Staggered by distance from where the tiles burst out, not by index: the nearest first
+        // and mirror pairs together, so the group opens as one motion. Capped, so a full folder
+        // has landed within a quarter second.
+        .animation(open ? Motion.tile.delay(Motion.stagger * min(hypot(collapse.width, collapse.height) / side, 6)) : Motion.exit, value: open)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(item.name)
         .accessibilityAddTraits(.isButton)
@@ -563,6 +653,7 @@ struct TileView: View {
     private var catcher: some View {
         TileCatcher(
             id: item.id,
+            enabled: enabled,
             onPress: { pressed = $0 },
             onClick: item.click,
             menu: item.menu,
@@ -576,28 +667,6 @@ struct TileView: View {
 /// Opening as one animated value (0 closed, 1 open, a little past 1 on a bounce): scales up from
 /// `from` and slides in from `offset` while fading in. With Reduce Motion only the fade is left.
 /// One value instead of three modifiers so `FrameProbe` can log what is drawn each frame.
-struct FolderZoom: ViewModifier, Animatable {
-    var offset: CGSize
-    var scale: CGFloat
-    var opacity: Double
-    var key: String
-
-    var animatableData: AnimatablePair<AnimatablePair<CGFloat, CGFloat>, AnimatablePair<CGFloat, Double>> {
-        get { AnimatablePair(AnimatablePair(offset.width, offset.height), AnimatablePair(scale, opacity)) }
-        set {
-            offset = CGSize(width: newValue.first.first, height: newValue.first.second)
-            scale = newValue.second.first
-            opacity = newValue.second.second
-        }
-    }
-
-    func body(content: Content) -> some View {
-        if FrameProbe.isRecording { FrameProbe.values[key] = Double(scale) }
-        // Fully opaque by the time it's 60% grown, so it reads as the tile itself growing.
-        return content.scaleEffect(scale).offset(offset).opacity(min(1, opacity * 1.6))
-    }
-}
-
 struct OpenEffect: ViewModifier, Animatable {
     var progress: Double
     var from: CGFloat
@@ -625,6 +694,7 @@ struct OpenEffect: ViewModifier, Animatable {
 /// window, which is what lets a timer drag continue across the whole screen.
 struct TileCatcher: NSViewRepresentable {
     var id: String
+    var enabled = true
     var onPress: (Bool) -> Void
     var onClick: (NSRect?) -> Void
     var menu: () -> NSMenu?
@@ -652,9 +722,10 @@ struct TileCatcher: NSViewRepresentable {
 
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-        /// While an app folder is open the tiles behind it don't take clicks: a click there closes it.
+        /// While an app folder is open Nook's tiles under it don't take clicks, and its own don't
+        /// while it's closed or closing.
         override func hitTest(_ point: NSPoint) -> NSView? {
-            AppModel.shared.folder.subfolderOpen ? nil : super.hitTest(point)
+            handlers?.enabled == false ? nil : super.hitTest(point)
         }
 
         override func mouseDown(with event: NSEvent) {

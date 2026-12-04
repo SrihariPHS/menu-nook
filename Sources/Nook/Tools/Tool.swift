@@ -21,9 +21,13 @@ protocol NookTool: AnyObject {
     var tileIcon: AnyView? { get }
     /// False hides the tile (an opt-in tool that is off). It keeps its Settings page and commands.
     var showsTile: Bool { get }
-    /// A folder of apps (Apps, Menu Bar): `tileIcon` is a preview grid, drawn larger, and its panel
-    /// grows out of the tile like an iOS folder.
+    /// A folder of apps (Apps, Menu Bar): `tileIcon` is a preview grid, drawn larger, and clicking
+    /// opens `contents` as tiles in place of Nook's own, bursting out of this tile like an iOS folder.
     var isFolder: Bool { get }
+    /// What a folder opens into: each one an ordinary tile (click, right-click, drop all work).
+    var contents: [any NookTool] { get }
+    /// A small control shown beside the open folder's back button (Menu Bar: tuck icons away).
+    var folderAccessory: AnyView? { get }
     /// If true, clicking the tile toggles `panel()` inside the folder.
     var hasPanel: Bool { get }
 
@@ -59,9 +63,11 @@ extension NookTool {
     var tileIcon: AnyView? { nil }
     var showsTile: Bool { true }
     var isFolder: Bool { false }
+    var contents: [any NookTool] { [] }
+    var folderAccessory: AnyView? { nil }
     var hasPanel: Bool { false }
     func start() {}
-    func click(from origin: NSRect?) { if hasPanel { AppModel.shared.folder.toggleSelection(id) } }
+    func click(from origin: NSRect?) { if hasPanel || isFolder { AppModel.shared.folder.toggleSelection(id) } }
     func makeDrag(from origin: NSRect) -> (any DragHandler)? { nil }
     func menu() -> NSMenu? { nil }
     func acceptsDrop(_ urls: [URL]) -> Bool { false }

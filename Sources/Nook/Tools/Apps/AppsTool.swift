@@ -12,16 +12,21 @@ final class AppsTool: NookTool {
     let name = "Apps"
     let symbol = "square.grid.2x2"
     var tint: Color { .indigo }
-    var hasPanel: Bool { true }
     var isFolder: Bool { true }
     var tileIcon: AnyView? {
-        let items = state.items
+        let items = state.items.filter { !$0.tile }
         return items.isEmpty ? nil : AnyView(FolderPreview(count: items.count) { LaunchIconView(item: items[$0]) })
     }
 
     private(set) var state = LauncherState()
-    /// Tiles for the apps that have their own, kept so the folder's identity for each is stable.
-    private(set) var tiles: [AppTile] = []
+    /// A tile for every app, kept so each one's identity is stable as you add and change them.
+    private(set) var allTiles: [AppTile] = []
+    /// Apps with a tile of their own in the folder, beside Nook's tools.
+    var tiles: [AppTile] { allTiles.filter(\.item.tile) }
+    @ObservationIgnored private lazy var addTile = AddAppTile(owner: self)
+    /// Opened, the folder holds the apps without a tile of their own, then Add.
+    var contents: [any NookTool] { allTiles.filter { !$0.item.tile } + [addTile] }
+    var folderAccessory: AnyView? { AnyView(EditAppsButton()) }
     @ObservationIgnored private let store = JSONStore<LauncherState>.appSupport("apps")
 
     func start() {
@@ -35,8 +40,8 @@ final class AppsTool: NookTool {
     }
 
     private func syncTiles() {
-        tiles = state.items.filter(\.tile).map { item in
-            if let tile = tiles.first(where: { $0.item.id == item.id }) { tile.item = item; return tile }
+        allTiles = state.items.map { item in
+            if let tile = allTiles.first(where: { $0.item.id == item.id }) { tile.item = item; return tile }
             return AppTile(item: item, owner: self)
         }
     }
@@ -161,7 +166,6 @@ final class AppsTool: NookTool {
         ])
     }
 
-    func panel() -> AnyView { AnyView(AppsPanel(tool: self)) }
     func settings() -> AnyView { AnyView(AppsSettingsPage(tool: self)) }
 
     // MARK: Commands
@@ -377,111 +381,32 @@ struct FolderPreview<Cell: View>: View {
     }
 }
 
-/// Apps popping out of an opened folder one after another. The stagger is short and capped, so
-/// even a full folder has landed within about a quarter of a second (Emil: stagger, don't wait).
-struct PopOut: ViewModifier {
-    let index: Int
-    @State private var shown = false
+// MARK: - The Apps folder's tiles
 
-    func body(content: Content) -> some View {
-        content
-            .scaleEffect(shown || !Motion.moves ? 1 : 0.5)
-            .offset(y: shown || !Motion.moves ? 0 : -12)
-            .opacity(shown ? 1 : 0)
-            .onAppear {
-                withAnimation(Motion.tile.delay(Motion.stagger * Double(min(index, 8)))) { shown = true }
-            }
-    }
+/// The last tile in the Apps folder: adds an app. Drop apps on it too.
+final class AddAppTile: NookTool {
+    @ObservationIgnored private unowned let owner: AppsTool
+    init(owner: AppsTool) { self.owner = owner }
+
+    let id = "apps.add"
+    let name = "Add"
+    let symbol = "plus"
+    var tint: Color { .indigo }
+
+    func click(from origin: NSRect?) { owner.chooseApps() }
+    func acceptsDrop(_ urls: [URL]) -> Bool { !urls.isEmpty }
+    func drop(_ urls: [URL]) { owner.add(urls) }
+    func menu() -> NSMenu? { owner.menu() }
+    func settings() -> AnyView { owner.settings() }
+    func cli(_ cmd: NookCommand) -> CLIResult { .failure("") }
+    var cliUsage: [String] { [] }
 }
 
-/// An opened folder's name, like iOS shows above the apps.
-struct FolderTitle: View {
-    let text: String
+/// Beside the open folder's back button: the Apps page in Settings.
+private struct EditAppsButton: View {
     var body: some View {
-        Text(text).font(.system(size: 17, weight: .semibold))
-    }
-}
-
-// MARK: - The Apps tile's folder
-
-private struct AppsPanel: View {
-    let tool: AppsTool
-    // As many as fit the folder, which is the size of the tiles it covers.
-    private let columns = [GridItem(.adaptive(minimum: 64, maximum: 76), spacing: 6)]
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
-                FolderTitle(text: "Apps")
-                if tool.state.items.isEmpty {
-                    Text("Add the apps you open most. Drop them on this tile, or:")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                }
-                LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
-                    ForEach(Array(tool.state.items.enumerated()), id: \.element.id) { i, item in
-                        AppButton(item: item, tool: tool)
-                            .modifier(PopOut(index: i))
-                            .transition(.scale(scale: 0.8).combined(with: .opacity))
-                    }
-                    Button { tool.chooseApps() } label: {
-                        VStack(spacing: 4) {
-                            Image(systemName: "plus")
-                                .font(.system(size: 18, weight: .semibold))
-                                .frame(width: 40, height: 40)
-                                .background(.primary.opacity(0.07), in: .rect(cornerRadius: 11, style: .continuous))
-                            Text("Add").font(.system(size: 10.5)).foregroundStyle(.secondary)
-                        }
-                        .frame(width: 64)
-                    }
-                    .buttonStyle(PressableStyle(scale: 0.92))
-                    .modifier(PopOut(index: tool.state.items.count))
-                    .help("Add an app, file or folder")
-                }
-            }
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .scrollBounceBehavior(.basedOnSize)
-        .animation(Motion.pop, value: tool.state.items.map(\.id))
-    }
-}
-
-private struct AppButton: View {
-    let item: LaunchItem
-    let tool: AppsTool
-    @State private var hover = false
-
-    var body: some View {
-        Button { tool.open(item) } label: {
-            VStack(spacing: 4) {
-                LaunchIconView(item: item)
-                    .frame(width: 40, height: 40)
-                    .scaleEffect(hover && Motion.moves ? 1.08 : 1)
-                    .animation(Motion.press, value: hover)
-                Text(item.name)
-                    .font(.system(size: 10.5))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-            .frame(width: 64)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PressableStyle(scale: 0.92))
-        .onHover { hover = $0 }
-        .contextMenu {
-            Button("Open") { tool.open(item) }
-            Button(item.tile ? "Move into the Apps Folder" : "Give It Its Own Tile") { tool.update(item.id) { $0.tile.toggle() } }
-            Menu("Icon") {
-                Button("App Icon") { tool.update(item.id) { $0.icon = .app } }
-                Button("Translucent") { tool.update(item.id) { $0.icon = .translucent } }
-                Button("Symbol…") { AppModel.shared.settings.show(tool.id) }
-                Button("Your Own Image…") { tool.chooseImage(for: item.id) }
-            }
-            Divider()
-            Button("Remove from Nook", role: .destructive) { tool.remove(item.id) }
-        }
-        .help(item.name)
+        FolderPill(title: "Edit", symbol: "slider.horizontal.3") { AppModel.shared.settings.show("apps") }
+            .help("Icons, order and own tiles")
     }
 }
 

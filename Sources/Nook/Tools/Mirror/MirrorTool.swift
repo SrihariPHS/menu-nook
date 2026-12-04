@@ -45,7 +45,9 @@ final class MirrorTool: NookTool {
 nonisolated enum MirrorSize: String, Choice {
     case small, medium, large
     var label: String { rawValue.capitalized }
-    var width: CGFloat { [260, 320, 400][Self.allCases.firstIndex(of: self)!] }
+    /// Large fills a tool panel's width (`FolderView.panelWidth`, less the mirror's margin), so
+    /// opening the mirror never widens the folder.
+    var width: CGFloat { [240, 296, FolderView.panelWidth - 24][Self.allCases.firstIndex(of: self)!] }
 }
 
 // MARK: - Camera

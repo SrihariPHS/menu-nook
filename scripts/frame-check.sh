@@ -4,12 +4,13 @@
 # costs frames, so smoothness is judged on the later, unfilmed runs). Fails on:
 #   folder  the window moving or resizing while you can see it, one tile half the way behind
 #           another (pieces, not one motion), or never fully opening
-#   panel   (clicking a tile to open, switch or close its panel) the tiles moving by half a point
-#           or more; filmed: anything drawn touching the window's edge (clipped), or the panel's
-#           top centre moving (it should grow and fade in place)
-#   subfolder (the Apps and Menu Bar folders zooming out of their tile and back) the window
-#           moving or resizing at all (the folder covers the tiles, so nothing shifts), not
-#           starting from tile size (under half) or not reaching full size
+#   panel   (clicking a tile to open, switch or close its panel) the window moving or resizing
+#           sideways, or the tiles moving by half a point or more; filmed: anything drawn touching
+#           the window's edge (clipped), or the top of what's drawn moving (the panel grows out of
+#           its tile below the tiles, which stay put)
+#   subfolder (the Apps and Menu Bar folders: their apps burst out of the tile as tiles, and
+#           fly back in) the window moving or getting wider (it may only grow downward), the
+#           apps not starting stacked on the tile, or never fully out
 #   card    (a new line swapped into the Wisdom card) filmed: the card's top moving, or clipping
 #   reader  what you see dipping once the page is fully shown (flicker), brightening on close, or
 #           the card leaping more than 12% of its size in one 60 Hz frame (reads as choppy)
@@ -53,7 +54,7 @@ check() {  # $1 = label the log must start with, $2 = name for the contact sheet
             }
         }
         want ~ /^subfolder/ {
-            frame = $col["x"] " " $col["top"] " " $col["w"] " " $col["h"]
+            frame = $col["x"] " " $col["top"] " " $col["w"]
             if (was != "" && frame != was && !shifted) { print "  window shifts at " $1 " ms: " was " -> " frame; bad = shifted = 1 }
             was = frame
             s = $col["sub"]
@@ -70,12 +71,16 @@ check() {  # $1 = label the log must start with, $2 = name for the contact sheet
             if ((dy > 0.5 || dy < -0.5 || dx > 0.5 || dx < -0.5) && !moved) {
                 printf "  tiles moved at %d ms: %.1f pt down, %.1f pt across\n", $1, dy, dx; bad = moved = 1
             }
+            side = $col["x"] " " $col["w"]
+            if (side0 == "") side0 = side; else if (side != side0 && !widened) { print "  window shifts sideways at " $1 " ms: " side0 " -> " side; bad = widened = 1 }
             if (filmed && $col["edge"] == 1 && !clipped) { print "  clipped at " $1 " ms (content touches the window edge)"; bad = clipped = 1 }
-            # The panel may grow and fade from its top centre, but that point must stay put.
-            if (filmed && $col["ctop"] > 0) { mid = ($col["cleft"] + $col["cright"]) / 2; top = $col["ctop"]; drawn++ }
-            if (drawn == 1) { mid0 = mid; top0 = top }
-            if (drawn > 1 && !drift && (mid - mid0 > 1.5 || mid0 - mid > 1.5 || top - top0 > 1.5 || top0 - top > 1.5)) {
-                printf "  panel drifts at %d ms: centre %.0f -> %.0f, top %.0f -> %.0f\n", $1, mid0, mid, top0, top; bad = drift = 1
+            # What is drawn may grow below the tiles (the panel, out of its tile), but its top is the
+            # top of the tiles and must stay put. Sideways the box legitimately changes as the panel
+            # (wider than the tiles) fades in, so only the top is judged.
+            if (filmed && $col["ctop"] > 0) { top = $col["ctop"]; drawn++ }
+            if (drawn == 1) top0 = top
+            if (drawn > 1 && !drift && (top - top0 > 1.5 || top0 - top > 1.5)) {
+                printf "  content top moves at %d ms: %.0f -> %.0f\n", $1, top0, top; bad = drift = 1
             }
         }
         want ~ /close$/ && want !~ /^(folder|panel)/ && $4 > prev + 0.005 && prev != "" { print "  brightens at " $1 " ms"; bad = 1 }
@@ -91,10 +96,10 @@ check() {  # $1 = label the log must start with, $2 = name for the contact sheet
         { prev = $4 }
         END {
             if (want ~ /^(folder )?open$/ && !full) { print "  never fully open"; bad = 1 }
-            if (want == "subfolder open" && (first == "" || first > 0.5)) { print "  doesn'"'"'t zoom from its tile (starts at " first ")"; bad = 1 }
+            if (want == "subfolder open" && (first == "" || first > 0.5)) { print "  apps don'"'"'t start on their tile (start at " first ")"; bad = 1 }
             if (want == "subfolder open" && most < 0.99) { print "  never fully open"; bad = 1 }
-            if (want == "subfolder close" && (least == "" || least > 0.6)) { print "  doesn'"'"'t zoom back into its tile (smallest " least ")"; bad = 1 }
-            if (want ~ /^subfolder/) extra = sprintf(", zoom %.2f..%.2f", want ~ /open/ ? first : least, most)
+            if (want == "subfolder close" && (least == "" || least > 0.6)) { print "  apps don'"'"'t fly back into their tile (smallest " least ")"; bad = 1 }
+            if (want ~ /^subfolder/) extra = sprintf(", out %.2f..%.2f", want ~ /open/ ? first : least, most)
             if (want == "folder open" && spread > 0.5) { printf "  tiles drift apart: %.2f between first and last\n", spread; bad = 1 }
             if (!filmed && late > 3) { print "  stutters: " late " dropped frames"; bad = 1 }
             if (maxleap > 0.12) { printf "  choppy: the card leaps %.0f%% of its size in one frame\n", maxleap * 100; bad = 1 }

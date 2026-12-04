@@ -7,7 +7,8 @@ struct PlanView: View {
     @Bindable var tool: PlanTool
     let folder: FolderModel
 
-    @State private var text = ""
+    /// Kept across quits and updates, so a half-typed to-do is still there.
+    @AppStorage(Pref.planDraft) private var text = ""
     /// +1 moving right (to Notes), -1 moving left: the list slides in from that side.
     @State private var direction: CGFloat = 1
     @FocusState private var inputFocused: Bool

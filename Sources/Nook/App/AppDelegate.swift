@@ -21,6 +21,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         AppModel.shared.tools.forEach { $0.willTerminate() }
+        // An update or restart puts you back where you were (see `reopenIfJustRestarted`).
+        let folder = AppModel.shared.folder
+        if folder.isOpen {
+            UserDefaults.standard.set([folder.model.selected ?? "", String(Date().timeIntervalSince1970)], forKey: Pref.reopen)
+        }
     }
 }
 
@@ -57,6 +62,17 @@ final class AppModel {
         hotkeys.install()
         updater.start()
         tour.startIfFirstRun()
+        reopenIfJustRestarted()
+    }
+
+    /// Quit with the folder open and back within half a minute (an update, a restart): open it
+    /// again on the same tile, so a relaunch doesn't feel like the app quit on you.
+    private func reopenIfJustRestarted() {
+        let saved = UserDefaults.standard.stringArray(forKey: Pref.reopen) ?? []
+        UserDefaults.standard.removeObject(forKey: Pref.reopen)
+        guard saved.count == 2, let at = Double(saved[1]), Date().timeIntervalSince1970 - at < 30 else { return }
+        let selected = saved[0].isEmpty || tool(saved[0]) == nil ? nil : saved[0]
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.folder.open(select: selected) }
     }
 
     /// `nook://folder[/close|/<tool>]`, `nook://settings`, `nook://quit`, or `nook://<tool>/<action>?arg=…`.

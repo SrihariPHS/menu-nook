@@ -11,11 +11,11 @@ A small folder in your Mac's menu bar. Click it and it opens into tool tiles:
   your answer in a calm, sure voice.
 - **Wisdom**: a quiet line on a schedule (every minute to every few hours), drawn from timeless
   classics, the books you're reading and lines you keep. Kept lines go to Plan as notes to remember.
-- **Apps**: add any app, file or folder so it opens from the menu bar. Keep them in the Apps
-  tile's folder or give each its own tile, with its own icon, a translucent one, a symbol from
-  the library, or your own SVG or PNG.
-- **Menu Bar**: your other menu bar apps in a folder of their own, and an option to tuck their
-  icons away behind Nook (like Ice) so the menu bar stays clear.
+- **Apps**: add any app, file or folder so it opens from the menu bar. The Apps tile is a folder:
+  click it and your apps spring out of it as tiles, like an iOS folder. Or give an app its own
+  tile, with its own icon, a translucent one, a symbol from the library, or your own SVG or PNG.
+- **Menu Bar**: a folder of your other menu bar apps, opening the same way; click one for its
+  menu. You can also tuck their icons away behind Nook (like Ice) so the menu bar stays clear.
 - **Mirror** (off until you turn it on): a small camera preview to check how you look.
 
 Two-finger swipe between pages of tiles if you turn Pages on, and a short guided tour on first launch.
@@ -64,6 +64,6 @@ list, how the app works and how to add a tool of your own.
 
 ```bash
 swift test                  # core logic
-scripts/frame-check.sh      # frame-by-frame motion check (folder, panels, cards, reader zoom)
+scripts/frame-check.sh      # frame-by-frame motion check (folder, panels, app folders, cards, reader zoom)
 scripts/energy-check.sh 30  # idle CPU and wakeups
 ```

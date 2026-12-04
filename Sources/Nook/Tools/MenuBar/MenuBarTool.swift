@@ -8,7 +8,7 @@ import SwiftUI
 /// - **Tucked away** (like Ice or Hidden Bar): a divider sits left of Nook's icon. Icons you
 ///   ⌘-drag to its left are pushed off the menu bar, and come back while the folder is open.
 ///
-/// Battery: nothing is watched. The list is read when the panel opens; the divider is a plain
+/// Battery: nothing is watched. The list is read when the folder opens; the divider is a plain
 /// status item whose width changes when the folder opens and closes.
 @Observable
 final class MenuBarTool: NookTool {
@@ -16,7 +16,6 @@ final class MenuBarTool: NookTool {
     let name = "Menu Bar"
     let symbol = "menubar.rectangle"
     var tint: Color { .teal }
-    var hasPanel: Bool { true }
     var showsTile: Bool { Pref.bool(Pref.menuBarTile) }
     var isFolder: Bool { true }
     var tileIcon: AnyView? {
@@ -25,6 +24,11 @@ final class MenuBarTool: NookTool {
     }
 
     private(set) var apps: [MenuBarApp] = []
+    /// A tile per app, reused while the app keeps running so each one's identity is stable.
+    private(set) var appTiles: [MenuBarAppTile] = []
+    @ObservationIgnored private lazy var noneTile = NoMenuBarAppsTile()
+    var contents: [any NookTool] { appTiles.isEmpty ? [noneTile] : appTiles }
+    var folderAccessory: AnyView? { AnyView(TuckButton(tool: self)) }
     @ObservationIgnored let hider = MenuBarHider()
 
     func start() {
@@ -50,6 +54,8 @@ final class MenuBarTool: NookTool {
             return MenuBarApp(pid: app.processIdentifier, name: app.localizedName ?? url.deletingPathExtension().lastPathComponent, url: url)
         }
         .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        let old = appTiles
+        appTiles = apps.map { app in old.first { $0.app == app } ?? MenuBarAppTile(app: app, owner: self) }
     }
 
     /// An app you installed, not part of macOS and not a helper inside another app.
@@ -95,7 +101,6 @@ final class MenuBarTool: NookTool {
 
     // MARK: Folder
 
-    func panel() -> AnyView { AnyView(MenuBarPanel(tool: self)) }
     func settings() -> AnyView { AnyView(MenuBarSettingsPage(tool: self)) }
 
     func menu() -> NSMenu? {
@@ -283,55 +288,65 @@ final class MenuBarHider {
     func folderClosed() { hide() }
 }
 
-// MARK: - Panel
+// MARK: - The folder's tiles
 
-private struct MenuBarPanel: View {
+/// One running menu bar app, as a tile in the Menu Bar folder.
+final class MenuBarAppTile: NookTool {
+    let app: MenuBarApp
+    @ObservationIgnored private unowned let owner: MenuBarTool
+    init(app: MenuBarApp, owner: MenuBarTool) { self.app = app; self.owner = owner }
+
+    var id: String { "menubar.\(app.pid)" }
+    var name: String { app.name }
+    var symbol: String { "app" }
+    var tint: Color { .teal }
+    var tileIcon: AnyView? { AnyView(Image(nsImage: IconCache.app(app.url.path)).resizable().scaledToFit()) }
+
+    func click(from origin: NSRect?) { owner.open(app) }
+    func menu() -> NSMenu? {
+        let url = app.url
+        let added = AppModel.shared.apps.state.items.contains { $0.path == url.path }
+        return NSMenu(items: [
+            ClosureMenuItem("Open Its Menu", symbol: "menubar.arrow.down.rectangle") { self.owner.open(self.app) },
+            ClosureMenuItem("Open \(app.name)", symbol: "arrow.up.forward.app") {
+                AppModel.shared.folder.close()
+                NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+            },
+            ClosureMenuItem(added ? "In Your Apps" : "Add to Apps", symbol: "square.grid.2x2") {
+                if !added { AppModel.shared.apps.add([url]) }
+            },
+            ClosureMenuItem("Show in Finder", symbol: "folder") { NSWorkspace.shared.activateFileViewerSelecting([url]) },
+        ])
+    }
+    func settings() -> AnyView { owner.settings() }
+    func cli(_ cmd: NookCommand) -> CLIResult { .failure("") }
+    var cliUsage: [String] { [] }
+}
+
+/// Shown alone in the Menu Bar folder when no other menu bar app is running.
+final class NoMenuBarAppsTile: NookTool {
+    let id = "menubar.none"
+    let name = "None open"
+    let symbol = "moon.zzz"
+    var tint: Color { .teal }
+    func click(from origin: NSRect?) {}
+    func settings() -> AnyView { AnyView(EmptyView()) }
+    func cli(_ cmd: NookCommand) -> CLIResult { .failure("") }
+    var cliUsage: [String] { [] }
+}
+
+/// Beside the open folder's back button: tuck icons away, on or off.
+private struct TuckButton: View {
     let tool: MenuBarTool
     @AppStorage(Pref.menuBarHide) private var tuck = false
-    // As many as fit the folder, which is the size of the tiles it covers.
-    private let columns = [GridItem(.adaptive(minimum: 64, maximum: 76), spacing: 6)]
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                FolderTitle(text: "Menu Bar")
-                if tool.apps.isEmpty {
-                    Text("No other menu bar apps are running.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                } else {
-                    LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
-                        ForEach(Array(tool.apps.enumerated()), id: \.element.id) { i, app in
-                            Button { tool.open(app) } label: {
-                                VStack(spacing: 4) {
-                                    Image(nsImage: IconCache.app(app.url.path))
-                                        .resizable()
-                                        .frame(width: 40, height: 40)
-                                    Text(app.name).font(.system(size: 10.5)).lineLimit(1).truncationMode(.middle)
-                                }
-                                .frame(width: 64)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(PressableStyle(scale: 0.92))
-                            .help("Open \(app.name)'s menu")
-                            .modifier(PopOut(index: i))
-                        }
-                    }
-                }
-                Toggle(isOn: $tuck) {
-                    VStack(alignment: .leading, spacing: 2) {
-                    Text("Tuck icons away").font(.callout)
-                    Text("⌘-drag icons left of the ‹ next to Nook").font(.caption).foregroundStyle(.secondary)
-                }
-                }
-                .toggleStyle(.switch)
-                .controlSize(.small)
-                .onChange(of: tuck) { tool.hider.sync() }
-            }
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        FolderPill(title: tuck ? "Tucking" : "Tuck Icons", symbol: "chevron.left.2", on: tuck, tint: tool.tint) {
+            tuck.toggle()
+            tool.hider.sync()
         }
-        .scrollBounceBehavior(.basedOnSize)
+        .help(tuck ? "Icons left of the ‹ next to Nook are tucked away while the folder is closed. Click to stop."
+                   : "Hide menu bar icons: ⌘-drag them left of the ‹ that appears next to Nook.")
     }
 }
 

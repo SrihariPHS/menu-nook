@@ -10,6 +10,7 @@ nonisolated enum Pref {
     static let updates = "general.updates"                    // UpdateMode
     static let folderPages = "general.pages"                  // Bool: swipe between pages
     static let onboarded = "general.onboarded"                // Bool: the tour has run
+    static let reopen = "general.reopen"                      // [selected tile, quit time] if quit while open
 
     // Mirror (camera), off until you turn it on
     static let mirrorShow = "mirror.show"                     // Bool
@@ -60,6 +61,7 @@ nonisolated enum Pref {
     static let planBanner = "plan.alert.banner"               // Bool
     static let planUpNext = "plan.upNext"                     // Bool
     static let planSnooze = "plan.snoozeMinutes"              // Int
+    static let planDraft = "plan.draft"                       // String: the add line, kept across quits
 
     // Speak
     static let speakSchedule = "speak.schedule"               // Bool
