@@ -31,10 +31,7 @@ final class StatusItemController: NSObject {
         defaultsObserver = NotificationCenter.default.addObserver(
             forName: UserDefaults.didChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.refresh()
-                self?.syncPinned()
-            }
+            MainActor.assumeIsolated { self?.prefsChanged() }
         }
     }
 
@@ -142,6 +139,18 @@ final class StatusItemController: NSObject {
     // MARK: Icon
 
     /// Redraw now and schedule the next visible change, if any.
+    /// Any defaults write lands here (Plan's draft writes one per keystroke), so only redraw
+    /// when a setting the menu bar shows actually changed.
+    private var lastPrefs: [String] = []
+    private func prefsChanged() {
+        let now = [Pref.timerMenuBar, Pref.ringSteps, Pref.precision].map(Pref.string)
+            + AppModel.shared.tools.map { Pref.bool(Pref.pinned($0.id)) ? "1" : "0" }
+        guard now != lastPrefs else { return }
+        lastPrefs = now
+        refresh()
+        syncPinned()
+    }
+
     func refresh() {
         guard let button = item?.button else { return }
         redraw?.cancel()
@@ -155,7 +164,8 @@ final class StatusItemController: NSObject {
         }
         let now = Date()
         let left = timer.remaining(at: now)
-        button.image = Self.ring(progress: timer.progress(at: now), paused: timer.state == .paused)
+        let steps = RingSteps.current(Pref.ringSteps).count
+        button.image = Self.ring(progress: steps > 0 ? timer.progress(at: now) : 0, paused: timer.state == .paused)
         let text: String = switch mode {
         case .minutes: Fmt.minutes(left)
         case .seconds: Fmt.clock(left)
@@ -167,7 +177,7 @@ final class StatusItemController: NSObject {
         button.imagePosition = text.isEmpty ? .imageOnly : .imageLeading
         guard timer.state == .running, left > 0 else { return }
 
-        var next = max(1, timer.duration / 100)
+        var next = steps > 0 ? max(1, timer.duration / steps) : left + 0.05
         if mode == .seconds { next = left.truncatingRemainder(dividingBy: 1) + 0.02 }
         if mode == .minutes {
             let toMinute = left.truncatingRemainder(dividingBy: 60)
@@ -175,7 +185,7 @@ final class StatusItemController: NSObject {
         }
         next = min(next, left + 0.05)
         let t = DispatchSource.makeTimerSource(queue: .main)
-        t.schedule(wallDeadline: .now() + next, leeway: .milliseconds(Int(next * 100)))
+        t.schedule(wallDeadline: .now() + next, leeway: Precision.leeway(.milliseconds(Int(next * 100))))
         t.setEventHandler { [weak self] in MainActor.assumeIsolated { self?.refresh() } }
         t.resume()
         redraw = t

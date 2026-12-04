@@ -61,7 +61,9 @@ Two-finger swipe between pages of tiles if you turn Pages on, and a short guided
 
 Nook is native Swift (AppKit + SwiftUI) and translucent. It costs nothing while idle: no polling
 and no timers ticking in the background. Everything runs on your Mac. The coach and the wisdom
-judge use Apple's on-device model where available.
+judge use Apple's on-device model where available. Settings › Advanced shows what Nook is using
+and everything that can wake it, with a switch for each, plus a stiller menu bar ring, relaxed
+timing, and Apple Intelligence off.
 
 <p align="center">
   <img src="docs/images/apps.jpg" width="48%" alt="The Apps folder open, its apps as tiles">

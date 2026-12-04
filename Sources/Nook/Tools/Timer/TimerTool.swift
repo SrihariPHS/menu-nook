@@ -33,10 +33,12 @@ final class TimerTool: NookTool {
         return n > 0 ? "\(n)" : nil
     }
 
-    /// The timer the menu bar ring shows: soonest running, else most recent paused.
+    /// The timer the menu bar ring shows: soonest running, else most recent paused. Speak's and
+    /// Wisdom's schedules are left out: they run all day, and showing them kept the ring redrawing.
     var soonest: NookTimer? {
-        timers.filter { $0.state == .running }.min { $0.endDate! < $1.endDate! }
-            ?? timers.last { $0.state == .paused }
+        let mine = timers.filter { $0.owner == nil }
+        return mine.filter { $0.state == .running }.min { $0.endDate! < $1.endDate! }
+            ?? mine.last { $0.state == .paused }
     }
 
     @ObservationIgnored private let store = JSONStore<[NookTimer]>.appSupport("timer")
@@ -184,7 +186,7 @@ final class TimerTool: NookTool {
         guard let next = timers.compactMap(\.endDate).min() else { return }
         let src = DispatchSource.makeTimerSource(queue: .main)
         // Wall clock, so time asleep counts. Small leeway lets macOS batch the wakeup.
-        src.schedule(wallDeadline: .now() + max(0, next.timeIntervalSince(now)), leeway: .milliseconds(150))
+        src.schedule(wallDeadline: .now() + max(0, next.timeIntervalSince(now)), leeway: Precision.leeway(.milliseconds(150)))
         src.setEventHandler { [weak self] in MainActor.assumeIsolated { self?.reschedule() } }
         src.resume()
         fireSource = src

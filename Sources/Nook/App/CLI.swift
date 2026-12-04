@@ -70,7 +70,7 @@ enum CLI {
         Usage:
         \(tools)
           nook folder [close|<tool>]                open or close the folder, or click a tile
-          nook settings [general|appearance|<tool>|shortcuts|agents]
+          nook settings [general|appearance|<tool>|shortcuts|agents|advanced]
           nook tour                                 show the welcome tour again
           nook update                               install the newest release from GitHub
           nook version

@@ -65,6 +65,7 @@ struct SettingsView: View {
                 Section {
                     Label("Shortcuts", systemImage: "command").tag("shortcuts")
                     Label("Agents", systemImage: "terminal").tag("agents")
+                    Label("Advanced", systemImage: "leaf").tag("advanced")
                     Label("About", systemImage: "info.circle").tag("about")
                 }
             }
@@ -76,6 +77,7 @@ struct SettingsView: View {
                 case "appearance": AppearancePage()
                 case "shortcuts": ShortcutsPage()
                 case "agents": AgentsPage()
+                case "advanced": AdvancedPage()
                 case "about": AboutPage()
                 default:
                     if let tool = tools.first(where: { $0.id == model.section }) { tool.settings() } else { GeneralPage() }

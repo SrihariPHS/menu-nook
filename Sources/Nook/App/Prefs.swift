@@ -98,6 +98,12 @@ nonisolated enum Pref {
     static let wisdomInPlan = "wisdom.inPlan"                 // Bool: line of the day at the top of Plan
     static let wisdomClick = "wisdom.click"                   // WisdomClick
 
+    // Advanced: efficiency
+    static let ringSteps = "advanced.ringSteps"               // RingSteps
+    static let precision = "advanced.precision"               // Precision
+    static let useAI = "advanced.ai"                          // Bool: Apple Intelligence for Wisdom and Speak
+    static let readerMemory = "advanced.readerMemory"         // ReaderMemory
+
     // Shortcuts
     static let shortcutSpeak = "shortcut.speak"
     static let shortcutWisdom = "shortcut.wisdom"
@@ -114,6 +120,10 @@ nonisolated enum Pref {
             folderAway: FolderAway.far.rawValue,
             updates: UpdateMode.automatic.rawValue,
             folderPages: false,
+            ringSteps: RingSteps.smooth.rawValue,
+            precision: Precision.exact.rawValue,
+            useAI: true,
+            readerMemory: ReaderMemory.keep.rawValue,
             mirrorShow: false,
             mirrorSize: MirrorSize.medium.rawValue,
             mirrorFlip: false,
@@ -194,6 +204,42 @@ nonisolated protocol Choice: RawRepresentable<String>, CaseIterable, Identifiabl
 nonisolated extension Choice {
     var id: String { rawValue }
     static func current(_ key: String) -> Self { Self(rawValue: Pref.string(key)) ?? allCases[0] }
+}
+
+/// How often the menu bar ring redraws while a timer runs.
+nonisolated enum RingSteps: String, Choice {
+    case smooth, steps, still
+    var label: String {
+        switch self {
+        case .smooth: "Smooth"
+        case .steps: "In steps"
+        case .still: "Still"
+        }
+    }
+    /// Redraws per timer; 0 = never (the ring stays full while it runs).
+    var count: Double {
+        switch self {
+        case .smooth: 100
+        case .steps: 12
+        case .still: 0
+        }
+    }
+}
+
+/// How exactly wall-clock wakeups (timers, reminders, the ring) land.
+nonisolated enum Precision: String, Choice {
+    case exact, relaxed
+    var label: String { self == .exact ? "Exact" : "Relaxed" }
+    /// Relaxed lets macOS fold Nook's wakeup into one it was making anyway.
+    static func leeway(_ exact: DispatchTimeInterval) -> DispatchTimeInterval {
+        current(Pref.precision) == .relaxed ? .seconds(5) : exact
+    }
+}
+
+/// When a closed book's pages leave memory.
+nonisolated enum ReaderMemory: String, Choice {
+    case keep, free
+    var label: String { self == .keep ? "After 2 minutes" : "Right away" }
 }
 
 nonisolated enum FolderLayout: String, Choice {

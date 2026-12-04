@@ -272,7 +272,7 @@ final class PlanTool: NookTool {
         }
         guard let next = Plan.nextFire(items) else { return }
         let src = DispatchSource.makeTimerSource(queue: .main)
-        src.schedule(wallDeadline: .now() + max(0, next.timeIntervalSince(now)), leeway: .seconds(1))
+        src.schedule(wallDeadline: .now() + max(0, next.timeIntervalSince(now)), leeway: Precision.leeway(.seconds(1)))
         src.setEventHandler { [weak self] in MainActor.assumeIsolated { self?.reschedule() } }
         src.resume()
         fireSource = src

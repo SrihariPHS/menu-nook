@@ -180,7 +180,8 @@ final class ReaderController: NSObject, NSWindowDelegate {
             loadedID = nil
         }
         unloadWork = unload
-        DispatchQueue.main.asyncAfter(deadline: .now() + 120, execute: unload)
+        let keep: Double = ReaderMemory.current(Pref.readerMemory) == .keep ? 120 : 1
+        DispatchQueue.main.asyncAfter(deadline: .now() + keep, execute: unload)
 
         // Closing mid-open: the window isn't visible yet, so fly back from where the card is.
         if animated && Motion.moves && (panel.alphaValue > 0 || inFlight != nil) {
@@ -231,7 +232,7 @@ final class ReaderController: NSObject, NSWindowDelegate {
         // Settings changes (page look, layout, ghost) apply live. Fires only when a default changes.
         defaultsObserver = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil,
                                                                   queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.applyDisplay() }
+            MainActor.assumeIsolated { self?.displayPrefsChanged() }
         }
         return p
     }
@@ -496,6 +497,16 @@ final class ReaderController: NSObject, NSWindowDelegate {
     }
 
     // MARK: Look
+
+    /// Any defaults write lands here; resetting PDFView's filters redraws every page, so only
+    /// when a reader setting changed.
+    private var lastDisplay: [String] = []
+    private func displayPrefsChanged() {
+        let now = [Pref.bookLayout, Pref.bookPageLook, Pref.bookGhost, Pref.bookGhostOpacity].map(Pref.string)
+        guard now != lastDisplay else { return }
+        lastDisplay = now
+        applyDisplay()
+    }
 
     func applyDisplay() {
         switch PageLayout.current(Pref.bookLayout) {

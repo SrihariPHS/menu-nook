@@ -23,11 +23,12 @@ struct SpeakFeedbackPhrase {
 }
 
 enum SpeakCoach {
-    static var available: Bool { SystemLanguageModel.default.isAvailable }
+    static var available: Bool { Pref.bool(Pref.useAI) && SystemLanguageModel.default.isAvailable }
 
     /// Why coaching can't run, in plain words, or nil if it can.
     static var unavailableReason: String? {
-        switch SystemLanguageModel.default.availability {
+        if !Pref.bool(Pref.useAI) { return "Apple Intelligence is off in Settings › Advanced." }
+        return switch SystemLanguageModel.default.availability {
         case .available: nil
         case .unavailable(.deviceNotEligible): "This Mac doesn't support Apple Intelligence."
         case .unavailable(.appleIntelligenceNotEnabled): "Turn on Apple Intelligence in System Settings to get coaching."

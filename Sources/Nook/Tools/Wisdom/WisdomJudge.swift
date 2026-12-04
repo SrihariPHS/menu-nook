@@ -13,7 +13,7 @@ struct WisdomPicks {
 enum WisdomJudge {
     static func pick(_ lines: [String]) async -> [String] {
         let lines = lines.filter(spelledRight)
-        guard !lines.isEmpty, SystemLanguageModel.default.isAvailable else { return lines }
+        guard !lines.isEmpty, Pref.bool(Pref.useAI), SystemLanguageModel.default.isAvailable else { return lines }
         let numbered = lines.enumerated().map { "\($0.offset + 1). \($0.element)" }.joined(separator: "\n")
         let session = LanguageModelSession(instructions: """
             You choose lines worth remembering. Keep only sentences that state a timeless, general \

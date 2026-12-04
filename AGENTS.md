@@ -42,7 +42,7 @@ nook mirror photo                 # saves a photo (Pictures › Nook, or Desktop
 nook folder                       # open the folder; nook folder close; nook folder plan clicks a tile
 nook tour                         # the welcome tour
 nook update                       # install the newest GitHub release now; nook version
-nook settings timer               # open a Settings page
+nook settings timer               # open a Settings page (advanced: battery, CPU and memory switches)
 ```
 
 Without the link: `/Applications/Nook.app/Contents/MacOS/Nook <same arguments>`.
