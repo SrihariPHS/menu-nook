@@ -12,7 +12,7 @@ A small folder in your Mac's menu bar. Click it and it opens into tool tiles:
 - **Wisdom**: a quiet line on a schedule, drawn from timeless classics, the books you're reading
   and lines you keep. Kept lines go to Plan as notes to remember.
 
-Nook is native Swift (AppKit + SwiftUI) with Liquid Glass. It costs nothing while idle: no polling
+Nook is native Swift (AppKit + SwiftUI) and translucent. It costs nothing while idle: no polling
 and no timers ticking in the background. Everything runs on your Mac. The coach and the wisdom
 judge use Apple's on-device model where available.
 
@@ -22,8 +22,6 @@ judge use Apple's on-device model where available.
   <img src="docs/images/folder.jpg" width="32%" alt="The folder's tool tiles">
 </p>
 <p align="center"><img src="docs/images/wisdom-card.jpg" width="440" alt="A Wisdom card below the menu bar"></p>
-
-Shown in the Expressive look; Liquid Glass and Hybrid are a click away in Settings.
 
 ## Install
 

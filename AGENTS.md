@@ -107,8 +107,8 @@ dropped on the tile), `perform(_:)` (commands inside the app), `start()`, `willT
 - **Interruptible motion.** Anything can be clicked again mid-animation. Use springs (they
   retarget), never keyframes for repeatable interactions; guard deferred work with the latest
   intent or a token; let overlapping enter/exit views share a ZStack so layout doesn't jump.
-- **Surfaces use `.nookSurface()` / `.nookTile()`** so the three looks (Liquid Glass, Hybrid,
-  Expressive) apply to your tool for free.
+- **Surfaces use `.nookSurface()` / `.nookTile()`** so every look in Settings applies to your
+  tool for free.
 - **Every choice is a setting.** When two behaviours are both reasonable, build both and add a
   picker on your Settings page (`ChoicePicker` with a `Choice` enum, keys in `Pref`).
 - **The CLI is part of the tool.** Every action gets a command; reads support `--json`.
@@ -116,4 +116,4 @@ dropped on the tile), `perform(_:)` (commands inside the app), `start()`, `willT
 ## Where things are decided
 
 - Design and reasoning: `docs/superpowers/specs/2026-12-03-nook-design.md`
-- Why native Swift and not Rust/Tauri/Electron: spec §1 (idle cost, Liquid Glass, haptics, size).
+- Why native Swift and not Rust/Tauri/Electron: spec §1 (idle cost, translucency, haptics, size).
