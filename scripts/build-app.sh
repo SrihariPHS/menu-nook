@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Builds Nook.app from the Swift package, ad-hoc signs it and installs it to ~/Applications.
+# Builds Nook.app from the Swift package, signs it and installs it to ~/Applications.
 # Usage: scripts/build-app.sh [--debug] [--no-install] [--run] [--universal]
 set -euo pipefail
 cd "${0:A:h}/.."
@@ -27,7 +27,11 @@ cp Resources/Info.plist $app/Contents/Info.plist
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $(git rev-list --count HEAD 2>/dev/null || echo 1)" $app/Contents/Info.plist
 [[ -f Resources/AppIcon.icns ]] && cp Resources/AppIcon.icns $app/Contents/Resources/
 [[ -f AGENTS.md ]] && cp AGENTS.md $app/Contents/Resources/
-codesign --force --sign - $app
+# Signed as "Nook Developer" when this Mac has that certificate (scripts/make-signing-cert.sh):
+# the same identity every build, so macOS keeps Nook's permissions (Accessibility, camera)
+# across rebuilds and updates. Without it, ad-hoc: macOS sees each build as a new app.
+identity=$(security find-identity -p codesigning 2>/dev/null | awk '/"Nook Developer"/ { print $2; exit }')
+codesign --force --sign "${identity:--}" --timestamp=none $app
 
 if (( install )); then
   # SIGTERM is handled by the app as a normal quit, so state is saved.
