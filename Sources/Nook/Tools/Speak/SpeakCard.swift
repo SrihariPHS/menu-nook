@@ -17,6 +17,8 @@ final class SpeakSession {
     /// What the coach asks before rewriting, and what you picked or typed for each.
     var questions: [(question: String, choices: [String])] = []
     var meant: [String] = []
+    /// Which question is showing: they come one at a time.
+    var step = 0
     var error: String?
     var visible = false
     /// The saved answer this session is filling in.
@@ -133,6 +135,7 @@ final class SpeakCardController {
             session.tip = ""
             session.questions = []
             session.meant = []
+            session.step = 0
             session.error = nil
         }
     }
@@ -161,6 +164,7 @@ final class SpeakCardController {
             let questions = (check?.questions ?? []).map { ($0.question, $0.choices) }.filter { !$0.1.isEmpty }
             if questions.isEmpty { return polish() }
             session.meant = Array(repeating: "", count: questions.count)
+            session.step = 0
             withAnimation(Motion.pop) {
                 session.questions = questions
                 session.phase = .clarify
@@ -368,35 +372,40 @@ private struct SpeakCardView: View {
                 .font(.system(size: 12))
                 .foregroundStyle(.tertiary)
                 .lineLimit(3)
-            section("So I get it right", symbol: "questionmark.bubble") {
-                VStack(alignment: .leading, spacing: 14) {
-                    ForEach(session.questions.indices, id: \.self) { i in
-                        VStack(alignment: .leading, spacing: 7) {
-                            Text(session.questions[i].question)
-                                .font(.system(size: 14, weight: .medium))
-                                .fixedSize(horizontal: false, vertical: true)
-                            VStack(alignment: .leading, spacing: 6) {
-                                ForEach(session.questions[i].choices, id: \.self) { c in
-                                    Button(c) { withAnimation(Motion.tick) { session.meant[i] = session.meant[i] == c ? "" : c } }
-                                        .buttonStyle(PickStyle(on: session.meant[i] == c))
-                                }
-                            }
-                            TextField("Or say it your way…", text: Binding(
-                                get: { session.questions[i].choices.contains(session.meant[i]) ? "" : session.meant[i] },
-                                set: { session.meant[i] = $0 }))
-                                .textFieldStyle(.plain)
-                                .font(.system(size: 13))
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
-                                .background(.quaternary.opacity(0.5), in: .capsule)
+            let i = min(session.step, session.questions.count - 1)
+            section("So I get it right · \(i + 1) of \(session.questions.count)", symbol: "questionmark.bubble") {
+                VStack(alignment: .leading, spacing: 7) {
+                    Text(session.questions[i].question)
+                        .font(.system(size: 14, weight: .medium))
+                        .fixedSize(horizontal: false, vertical: true)
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(session.questions[i].choices, id: \.self) { c in
+                            Button(c) { pick(c, at: i) }
+                                .buttonStyle(PickStyle(on: session.meant[i] == c))
                         }
                     }
+                    TextField("Or say it your way…", text: Binding(
+                        get: { session.questions[i].choices.contains(session.meant[i]) ? "" : session.meant[i] },
+                        set: { session.meant[i] = $0 }))
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 13))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(.quaternary.opacity(0.5), in: .capsule)
+                        .onSubmit { advance(from: i) }
                 }
+                .id(i)
+                .transition(Motion.moves
+                    ? .asymmetric(insertion: .opacity.combined(with: .offset(x: 28)), removal: .opacity.combined(with: .offset(x: -28)))
+                    : .opacity)
             }
             HStack {
+                if i > 0 {
+                    Button("Back") { withAnimation(Motion.pop) { session.step = i - 1 } }.buttonStyle(.glass)
+                }
                 Button("Skip") { controller.polish(skip: true) }.buttonStyle(.glass)
                 Spacer()
-                Button("Rewrite it") { controller.polish() }
+                Button(i == session.questions.count - 1 ? "Rewrite it" : "Rewrite now") { controller.polish() }
                     .keyboardShortcut(.return, modifiers: .command)
                     .buttonStyle(.glassProminent)
                     .tint(.purple)
@@ -404,6 +413,23 @@ private struct SpeakCardView: View {
             }
         }
         .transition(.opacity.combined(with: .offset(y: 6)))
+    }
+
+    /// A pick shows filled for a beat, then the next question slides in; the last one rewrites.
+    private func pick(_ c: String, at i: Int) {
+        withAnimation(Motion.tick) { session.meant[i] = c }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) {
+            guard session.phase == .clarify, session.step == i else { return } // moved on meanwhile
+            advance(from: i)
+        }
+    }
+
+    private func advance(from i: Int) {
+        if i + 1 < session.questions.count {
+            withAnimation(Motion.pop) { session.step = i + 1 }
+        } else {
+            controller.polish()
+        }
     }
 
     // MARK: Feedback

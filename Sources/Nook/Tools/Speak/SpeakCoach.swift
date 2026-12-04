@@ -16,15 +16,15 @@ struct SpeakFeedback {
 
 @Generable
 struct SpeakCheck {
-    @Guide(description: "Questions about what the speaker meant, where their answer is unclear or could be read more than one way", .count(1...2))
+    @Guide(description: "Four questions that pin down what they mean and how they want it to sound, each about a different part of their answer", .count(4))
     var questions: [SpeakCheckQuestion]
 }
 
 @Generable
 struct SpeakCheckQuestion {
-    @Guide(description: "A short, friendly question about what they meant by one unclear part, quoting their words, under 16 words")
+    @Guide(description: "A plain, everyday question under 12 words, like: Which is closest to why people quit?")
     var question: String
-    @Guide(description: "What they might have meant, each a full first-person sentence as they'd say it, under 14 words, and each meaning something different", .count(2...3))
+    @Guide(description: "Sayings: each a complete sentence of 7 to 16 plain words that someone could say aloud and quote, putting that part of their point. Every one agrees with them; they differ in emphasis and feel", .count(2...3))
     var choices: [String]
 }
 
@@ -55,8 +55,9 @@ enum SpeakCoach {
         let shared = """
         They answered a practice question by typing or dictating, so expect missing punctuation, \
         misspellings and filler words. Rewrite the answer as they could say it aloud. Keep their \
-        meaning, views and facts; never invent achievements or details they didn't give. If they \
-        told you what they meant, follow that. Be warm and specific.
+        meaning, views and facts; never invent achievements or details they didn't give. Agree with \
+        their view and make it stronger: never argue with it, soften it, hedge it or turn it around. \
+        If they picked sayings, match their meaning and feel. Be warm and specific.
         """
         let close = """
         Stay close to their own words: keep their ideas in their order, keep the words and images \
@@ -102,8 +103,10 @@ enum SpeakCoach {
 
         Their answer: \(answer)
 
-        Don't rewrite yet. Find the one or two places where their meaning is unclear or could be \
-        read more than one way, and ask about each, offering the likely readings to choose from.
+        Don't rewrite yet. Ask four short, plain questions that show you what they're getting at \
+        and how they want it to sound. For each, offer two or three sayings: complete, memorable \
+        sentences in plain words, each putting one part of their point, all on their side, each \
+        with a different emphasis or feel.
         """
     }
 
@@ -111,7 +114,7 @@ enum SpeakCoach {
     static func prompt(question: String, answer: String, meant: [(String, String)] = []) -> String {
         let notes = meant.map { "- \($0.0) \($0.1)" }.joined(separator: "\n")
         return "Practice question: \(question)\n\nTheir answer: \(answer)"
-            + (notes.isEmpty ? "" : "\n\nWhat they meant:\n\(notes)\n\nRewrite it to say that.")
+            + (notes.isEmpty ? "" : "\n\nThe sayings they picked as closest to what they mean:\n\(notes)\n\nRewrite their answer so it says that and sounds like that: weave the spirit and best words of these sayings into one flowing answer that follows their own line of thought. Don't list the sayings one after another, and stay near the length of their answer.")
     }
 
     static func describe(_ error: any Error) -> String {
