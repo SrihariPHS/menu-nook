@@ -1,26 +1,30 @@
 #!/bin/zsh
 # Builds Nook.app from the Swift package, ad-hoc signs it and installs it to ~/Applications.
-# Usage: scripts/build-app.sh [--debug] [--no-install] [--run]
+# Usage: scripts/build-app.sh [--debug] [--no-install] [--run] [--universal]
 set -euo pipefail
 cd "${0:A:h}/.."
 
-config=release install=1 run=0
+config=release install=1 run=0 archs=()
 for a in "$@"; do
   case $a in
     --debug) config=debug ;;
     --no-install) install=0 ;;
     --run) run=1 ;;
+    --universal) archs=(--arch arm64 --arch x86_64) ;; # Apple silicon and Intel, for releases
   esac
 done
 
-swift build -c $config --product Nook
-bin="$(swift build -c $config --show-bin-path)/Nook"
+swift build -c $config $archs --product Nook
+bin="$(swift build -c $config $archs --show-bin-path)/Nook"
 app=build/Nook.app
 
 rm -rf $app
 mkdir -p $app/Contents/MacOS $app/Contents/Resources
 cp "$bin" $app/Contents/MacOS/Nook
 cp Resources/Info.plist $app/Contents/Info.plist
+# Version from VERSION; build number from the commit count, so every build is distinct.
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $(<VERSION)" $app/Contents/Info.plist
+/usr/libexec/PlistBuddy -c "Set :CFBundleVersion $(git rev-list --count HEAD 2>/dev/null || echo 1)" $app/Contents/Info.plist
 [[ -f Resources/AppIcon.icns ]] && cp Resources/AppIcon.icns $app/Contents/Resources/
 [[ -f AGENTS.md ]] && cp AGENTS.md $app/Contents/Resources/
 codesign --force --sign - $app

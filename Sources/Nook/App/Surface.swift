@@ -5,7 +5,7 @@ extension View {
     /// A panel/card surface.
     func nookSurface(radius: CGFloat = 22) -> some View { modifier(SurfaceModifier(radius: radius, tint: nil, isTile: false)) }
 
-    /// A tool tile surface. `tint` is the tool's colour for Hybrid/Expressive.
+    /// A tool tile surface. `tint` is the tool's colour for Hybrid and Animated.
     func nookTile(radius: CGFloat, tint: Color, selected: Bool) -> some View {
         modifier(SurfaceModifier(radius: radius, tint: tint, isTile: true, selected: selected))
     }
@@ -31,7 +31,7 @@ private struct SurfaceModifier: ViewModifier {
                 .foregroundStyle(isTile ? AnyShapeStyle(tint ?? .accentColor) : AnyShapeStyle(.primary))
                 .glassEffect(isTile ? .regular.tint((tint ?? .clear).opacity(selected ? 0.45 : 0.22)).interactive() : .regular,
                              in: shape)
-        case .expressive:
+        case .animated:
             let fill = isTile ? (tint ?? .accentColor).opacity(selected ? 0.34 : 0.18)
                               : Color(nsColor: .windowBackgroundColor)
             content

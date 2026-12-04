@@ -17,6 +17,11 @@ enum CLI {
             return forward(cmd, done)
         case "settings": return forward(cmd, "Opened Nook settings.")
         case "quit": return forward(cmd, "Quit Nook.")
+        case "tour": return forward(cmd, "Starting the tour.")
+        case "update": return forward(cmd, "Checking for a newer Nook; it installs and restarts if there is one.")
+        case "version", "--version":
+            print(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown")
+            return 0
         default: break
         }
         guard let tool = Registry.makeTools().first(where: { $0.id == cmd.tool }) else {
@@ -66,6 +71,9 @@ enum CLI {
         \(tools)
           nook folder [close|<tool>]                open or close the folder, or click a tile
           nook settings [general|appearance|<tool>|shortcuts|agents]
+          nook tour                                 show the welcome tour again
+          nook update                               install the newest release from GitHub
+          nook version
           nook quit
           nook help
 

@@ -40,7 +40,7 @@ final class WisdomTool: NookTool {
 
     func syncSchedule() {
         guard let timer else { return }
-        let every = Double(max(5, UserDefaults.standard.integer(forKey: Pref.wisdomEvery))) * 60
+        let every = Double(max(1, UserDefaults.standard.integer(forKey: Pref.wisdomEvery))) * 60
         let current = timer.owned(by: id)
         if !Pref.bool(Pref.wisdomSchedule) {
             if let current { timer.stop(current.id, notifyOwner: false) }
@@ -69,14 +69,23 @@ final class WisdomTool: NookTool {
 
     var today: WisdomLine? { Wisdom.ofTheDay(pool, hidden: state.hidden, on: .now) }
 
+    /// A different line every time: the one shown longest ago (never one on screen right now),
+    /// remembered as shown so the next ask moves on again.
+    func fresh(not current: WisdomLine? = nil) -> WisdomLine? {
+        var rng = SystemRandomNumberGenerator()
+        let candidates = pool.filter { $0.id != current?.id }
+        guard let line = Wisdom.next(from: candidates.isEmpty ? pool : candidates, shown: state.shown, hidden: state.hidden, using: &rng)
+        else { return nil }
+        state.shown[line.id] = .now
+        saveSoon()
+        return line
+    }
+
     /// Shows the next line on the card (replacing the one there, if any).
     func show() {
         harvest { [weak self] in
             guard let self else { return }
-            var rng = SystemRandomNumberGenerator()
-            guard let line = Wisdom.next(from: pool, shown: state.shown, hidden: state.hidden, using: &rng) else { return }
-            state.shown[line.id] = .now
-            saveSoon()
+            guard let line = fresh(not: card.line) else { return }
             card.show(line, tool: self)
         }
     }
@@ -153,14 +162,23 @@ final class WisdomTool: NookTool {
 
     // MARK: Tool surface
 
+    /// Settings → Wisdom → "Clicking the tile": a new line on the card at the top, or the panel.
     func click(from origin: NSRect?) {
         let folder = AppModel.shared.folder
-        if folder.isOpen { folder.toggleSelection(id) } else { folder.open(select: id) }
+        if WisdomClick.current(Pref.wisdomClick) == .card {
+            folder.close()
+            show()
+        } else if folder.isOpen {
+            folder.toggleSelection(id)
+        } else {
+            folder.open(select: id)
+        }
     }
 
     func menu() -> NSMenu? {
         NSMenu(items: [
             ClosureMenuItem("Show a line now", symbol: "quote.opening") { self.show() },
+            ClosureMenuItem("Open the Wisdom panel", symbol: "rectangle.bottomhalf.filled") { AppModel.shared.folder.open(select: self.id) },
             ClosureMenuItem("Lines through the day", checked: Pref.bool(Pref.wisdomSchedule)) {
                 self.setSchedule(!Pref.bool(Pref.wisdomSchedule))
             },
@@ -231,8 +249,8 @@ final class WisdomTool: NookTool {
         case "every":
             let arg = cmd.args.joined(separator: " ")
             if arg.lowercased() == "off" { return .forward("Lines off", NookCommand(tool: id, action: "every", args: ["0"])) }
-            guard case .duration(let s)? = TimeInput.parse(arg), s >= 300 else {
-                return .failure("Try: nook wisdom every 2h (5m or more), or nook wisdom every off")
+            guard case .duration(let s)? = TimeInput.parse(arg), s >= 60 else {
+                return .failure("Try: nook wisdom every 2h (1m or more), or nook wisdom every off")
             }
             return .forward("A line every \(Fmt.short(s))", NookCommand(tool: id, action: "every", args: ["\(Int(s / 60))"]))
         default:
@@ -264,7 +282,7 @@ struct WisdomPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if let line = line ?? tool.today {
+            if let line {
                 WisdomQuote(line: line, size: 18)
                     .id(line.id)
                     .transition(.blurFade)
@@ -273,10 +291,7 @@ struct WisdomPanel: View {
                         withAnimation(Motion.pop) { tool.keep(line) }
                     }
                     WisdomButton("Another", symbol: "arrow.clockwise") {
-                        var rng = SystemRandomNumberGenerator()
-                        let next = Wisdom.next(from: tool.pool.filter { $0.id != line.id }, shown: tool.state.shown,
-                                               hidden: tool.state.hidden, using: &rng)
-                        withAnimation(Motion.pop) { self.line = next }
+                        withAnimation(Motion.pop) { self.line = tool.fresh(not: line) }
                     }
                     Spacer()
                 }
@@ -314,6 +329,8 @@ struct WisdomPanel: View {
         }
         .padding(14)
         .frame(width: 372, alignment: .leading)
+        // A new line every time the panel opens, never the same one twice in a row.
+        .onAppear { if line == nil { line = tool.fresh() } }
     }
 }
 
@@ -385,8 +402,9 @@ struct WisdomSettingsPage: View {
             Section {
                 Toggle("Show lines through the day", isOn: Binding(get: { on }, set: { tool.setSchedule($0) }))
                 Picker("Every", selection: Binding(get: { every }, set: { every = $0; tool.syncSchedule() })) {
-                    ForEach([30, 60, 90, 120, 180, 240, 360], id: \.self) { Text(Fmt.short(Double($0) * 60)).tag($0) }
+                    ForEach([1, 3, 5, 10, 15, 30, 45, 60, 90, 120, 180, 240, 360], id: \.self) { Text(Fmt.short(Double($0) * 60)).tag($0) }
                 }
+                ChoicePicker("Clicking the Wisdom tile", key: Pref.wisdomClick, WisdomClick.self, segmented: false)
                 LabeledContent("Between") {
                     HStack {
                         DatePicker("", selection: minutes($from), displayedComponents: .hourAndMinute).labelsHidden()

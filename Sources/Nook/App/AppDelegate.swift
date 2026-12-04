@@ -33,6 +33,8 @@ final class AppModel {
     let status = StatusItemController()
     let settings = SettingsWindowController()
     let hotkeys = Hotkeys()
+    let updater = Updater()
+    let tour = Onboarding()
     private var started = false
 
     private init() {
@@ -40,7 +42,12 @@ final class AppModel {
         tools = Registry.makeTools()
     }
 
-    func tool(_ id: String) -> (any NookTool)? { tools.first { $0.id == id } }
+    func tool(_ id: String) -> (any NookTool)? { tools.first { $0.id == id } ?? apps.tiles.first { $0.id == id } }
+
+    var apps: AppsTool { tool("apps") as! AppsTool }
+
+    /// What the folder shows, in order: the tools that are on, then apps given their own tile.
+    var folderItems: [any NookTool] { tools.filter(\.showsTile) + apps.tiles }
 
     func startIfNeeded() {
         guard !started else { return }
@@ -48,6 +55,8 @@ final class AppModel {
         tools.forEach { $0.start() }
         status.install()
         hotkeys.install()
+        updater.start()
+        tour.startIfFirstRun()
     }
 
     /// `nook://folder[/close|/<tool>]`, `nook://settings`, `nook://quit`, or `nook://<tool>/<action>?arg=…`.
@@ -63,6 +72,8 @@ final class AppModel {
             }
         case "settings": settings.show(cmd.action.isEmpty ? nil : cmd.action)
         case "quit": NSApp.terminate(nil)
+        case "update": Task { await updater.check(userAsked: true) }
+        case "tour": tour.start()
         case "debug" where cmd.action == "shot": FrameProbe.shoot(to: URL(fileURLWithPath: cmd.args.first ?? NSTemporaryDirectory()))
         default: tool(cmd.tool)?.perform(cmd)
         }

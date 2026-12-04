@@ -14,8 +14,8 @@ enum Motion {
     static func spring(_ duration: Double, bounce: Double) -> Animation {
         switch mode {
         case .bouncy:
-            // The Expressive style is deliberately a touch bouncier.
-            let extra = AppStyle.current(Pref.style) == .expressive ? 0.1 : 0
+            // The Animated style is deliberately a touch bouncier.
+            let extra = AppStyle.current(Pref.style) == .animated ? 0.1 : 0
             return .spring(duration: duration, bounce: min(0.45, bounce + extra))
         case .calm: return .spring(duration: duration, bounce: min(bounce, 0.08))
         case .reduced: return .easeOut(duration: 0.15)

@@ -9,8 +9,16 @@ A small folder in your Mac's menu bar. Click it and it opens into tool tiles:
 - **Plan**: quick to-dos and notes with reminders. A to-do's Start runs a timer named after it.
 - **Speak**: now and then, a big open question to answer out loud. An on-device coach polishes
   your answer in a calm, sure voice.
-- **Wisdom**: a quiet line on a schedule, drawn from timeless classics, the books you're reading
-  and lines you keep. Kept lines go to Plan as notes to remember.
+- **Wisdom**: a quiet line on a schedule (every minute to every few hours), drawn from timeless
+  classics, the books you're reading and lines you keep. Kept lines go to Plan as notes to remember.
+- **Apps**: add any app, file or folder so it opens from the menu bar. Keep them in the Apps
+  tile's folder or give each its own tile, with its own icon, a translucent one, a symbol from
+  the library, or your own SVG or PNG.
+- **Menu Bar**: your other menu bar apps in a folder of their own, and an option to tuck their
+  icons away behind Nook (like Ice) so the menu bar stays clear.
+- **Mirror** (off until you turn it on): a small camera preview to check how you look.
+
+Two-finger swipe between pages of tiles if you turn Pages on, and a short guided tour on first launch.
 
 Nook is native Swift (AppKit + SwiftUI) and translucent. It costs nothing while idle: no polling
 and no timers ticking in the background. Everything runs on your Mac. The coach and the wisdom
@@ -25,11 +33,17 @@ judge use Apple's on-device model where available.
 
 ## Install
 
-Needs macOS 26 and Swift 6.2 or later (Xcode 26).
+Needs macOS 26. Paste this into Terminal (it's also how you update by hand):
 
 ```bash
-scripts/build-app.sh --run   # builds, signs ad hoc, installs to ~/Applications/Nook.app, launches
+curl -fsSL https://raw.githubusercontent.com/SrihariPHS/menu-nook/main/scripts/install.sh | bash
 ```
+
+Nook then keeps itself up to date: it checks GitHub once a day, installs the new version and
+restarts (Settings → General → Updates, or `nook update`).
+
+To build it yourself (Xcode 26): `scripts/build-app.sh --run`. To publish a new version for
+everyone: `scripts/release.sh 1.2.0 "What changed"`.
 
 ## Control it from the terminal
 

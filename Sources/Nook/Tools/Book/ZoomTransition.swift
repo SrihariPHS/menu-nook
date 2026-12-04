@@ -247,7 +247,7 @@ final class FrameProbe: NSObject {
 
     /// Every visible Nook window drawn at 2x into `dir` as PNGs, for the README (with debugFrames
     /// on: `open -g "nook://debug/shot?arg=<dir>"`). Draws layers, so Liquid Glass comes out blank:
-    /// use the Expressive look.
+    /// use the Animated look.
     static func shoot(to dir: URL) {
         guard UserDefaults.standard.bool(forKey: "debugFrames") else { return }
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

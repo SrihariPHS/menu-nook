@@ -63,8 +63,8 @@ JSON files written atomically, only when state changes (debounced where it chang
 ## 4. Motion and look
 
 Default appearance **Liquid Glass** with "bouncy but damped, sleek" springs. Appearance
-setting also offers **Hybrid** (glass + Material 3 Expressive tinted tiles and shape morphs)
-and **Expressive** (solid tonal surfaces, bouncier springs).
+setting also offers **Hybrid** (glass + Material-style tinted tiles and shape morphs)
+and **Animated** (solid tonal surfaces, bouncier springs).
 
 Motion tokens (SwiftUI `.spring(duration:bounce:)`; all interruptible/retargetable):
 

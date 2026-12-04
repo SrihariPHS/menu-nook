@@ -7,6 +7,17 @@ nonisolated enum Pref {
     static let folderLayout = "general.folderLayout"          // FolderLayout
     static let folderAway = "general.folderAway"              // FolderAway
     static func pinned(_ toolID: String) -> String { "general.pinned.\(toolID)" }
+    static let updates = "general.updates"                    // UpdateMode
+    static let folderPages = "general.pages"                  // Bool: swipe between pages
+    static let onboarded = "general.onboarded"                // Bool: the tour has run
+
+    // Mirror (camera), off until you turn it on
+    static let mirrorShow = "mirror.show"                     // Bool
+    static let mirrorSize = "mirror.size"                     // MirrorSize
+
+    // Menu bar apps
+    static let menuBarHide = "menubar.hide"                   // Bool: tuck icons behind Nook
+    static let menuBarTile = "menubar.tile"                   // Bool: the Menu Bar tile
 
     // Appearance
     static let style = "appearance.style"                     // AppStyle
@@ -71,6 +82,7 @@ nonisolated enum Pref {
     static let wisdomSaved = "wisdom.saved"                   // Bool
     static let wisdomStay = "wisdom.stay"                     // WisdomStay
     static let wisdomInPlan = "wisdom.inPlan"                 // Bool: line of the day at the top of Plan
+    static let wisdomClick = "wisdom.click"                   // WisdomClick
 
     // Shortcuts
     static let shortcutSpeak = "shortcut.speak"
@@ -81,9 +93,17 @@ nonisolated enum Pref {
     static let shortcutFolder = "shortcut.folder"
 
     static func register() {
+        // "expressive" was renamed "animated".
+        if string(style) == "expressive" { UserDefaults.standard.set(AppStyle.animated.rawValue, forKey: style) }
         UserDefaults.standard.register(defaults: [
             folderLayout: FolderLayout.row.rawValue,
             folderAway: FolderAway.far.rawValue,
+            updates: UpdateMode.automatic.rawValue,
+            folderPages: false,
+            mirrorShow: false,
+            mirrorSize: MirrorSize.medium.rawValue,
+            menuBarHide: false,
+            menuBarTile: true,
             style: AppStyle.glass.rawValue,
             motion: MotionMode.bouncy.rawValue,
             accent: Accent.blue.rawValue,
@@ -128,6 +148,7 @@ nonisolated enum Pref {
             wisdomSaved: true,
             wisdomStay: WisdomStay.fade.rawValue,
             wisdomInPlan: true,
+            wisdomClick: WisdomClick.card.rawValue,
             shortcutWisdom: "",
             planStartMinutes: 25,
             planFinished: FinishedTodos.nextDay.rawValue,
@@ -185,14 +206,19 @@ nonisolated enum WisdomStay: String, Choice {
     var label: String { self == .fade ? "Fades after a while" : "Stays until I close it" }
 }
 
+nonisolated enum WisdomClick: String, Choice {
+    case card, panel
+    var label: String { self == .card ? "Shows a new line at the top" : "Opens the panel in the folder" }
+}
+
 nonisolated enum FinishedTodos: String, Choice {
     case nextDay, keep
     var label: String { self == .nextDay ? "Hide the next day" : "Keep until cleared" }
 }
 
 nonisolated enum AppStyle: String, Choice {
-    case glass, hybrid, expressive
-    var label: String { ["Liquid Glass", "Hybrid", "Expressive"][Self.allCases.firstIndex(of: self)!] }
+    case glass, hybrid, animated
+    var label: String { ["Liquid Glass", "Hybrid", "Animated"][Self.allCases.firstIndex(of: self)!] }
 }
 
 nonisolated enum MotionMode: String, Choice {

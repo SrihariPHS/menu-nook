@@ -60,6 +60,10 @@ final class StatusItemController: NSObject {
         }
         items += [
             .separator(),
+            ClosureMenuItem(model.updater.available.map { "Update to \($0)" } ?? "Check for Updates…", symbol: "arrow.down.circle") {
+                Task { await model.updater.check(userAsked: true) }
+            },
+            ClosureMenuItem("Take the Tour", symbol: "sparkles") { model.tour.start() },
             ClosureMenuItem("Settings…", symbol: "gearshape", key: ",") { model.settings.show() },
             ClosureMenuItem("Quit Nook", key: "q") { NSApp.terminate(nil) },
         ]

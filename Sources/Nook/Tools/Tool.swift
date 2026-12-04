@@ -13,10 +13,14 @@ protocol NookTool: AnyObject {
     var name: String { get }
     /// SF Symbol name for the tile.
     var symbol: String { get }
-    /// Tile colour in the Hybrid and Expressive styles.
+    /// Tile colour in the Hybrid and Animated styles.
     var tint: Color { get }
     /// Small text on the tile's corner ("2", "38%"). Read through Observation, so keep it on an @Observable.
     var badge: String? { get }
+    /// Drawn on the tile instead of `symbol` (an app's own icon, say).
+    var tileIcon: AnyView? { get }
+    /// False hides the tile (an opt-in tool that is off). It keeps its Settings page and commands.
+    var showsTile: Bool { get }
     /// If true, clicking the tile toggles `panel()` inside the folder.
     var hasPanel: Bool { get }
 
@@ -49,6 +53,8 @@ protocol NookTool: AnyObject {
 extension NookTool {
     var tint: Color { Accent.current }
     var badge: String? { nil }
+    var tileIcon: AnyView? { nil }
+    var showsTile: Bool { true }
     var hasPanel: Bool { false }
     func start() {}
     func click(from origin: NSRect?) { if hasPanel { AppModel.shared.folder.toggleSelection(id) } }

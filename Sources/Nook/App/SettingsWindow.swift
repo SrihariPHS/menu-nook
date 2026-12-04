@@ -40,6 +40,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         return w
     }
 
+    func close() { window?.close() }
+
     func windowWillClose(_ notification: Notification) {
         window = nil
         NSApp.setActivationPolicy(.accessory)
@@ -165,11 +167,18 @@ struct GeneralPage: View {
                     }
                 if let loginError { Note(loginError) }
             }
+            UpdatesSection()
             Section("Folder") {
                 ChoicePicker("Layout", key: Pref.folderLayout, FolderLayout.self)
                 ChoicePicker("Close when the pointer moves", key: Pref.folderAway, FolderAway.self)
                 Note("Once the pointer has been near the folder, taking it this far away puts the folder away. Not while you're dragging or have something typed.")
-                Button("Preview the folder") { AppModel.shared.folder.open() }
+                Toggle("Swipe between pages", isOn: Binding(
+                    get: { Pref.bool(Pref.folderPages) }, set: { UserDefaults.standard.set($0, forKey: Pref.folderPages) }))
+                Note("Your tools on one page; your apps and menu bar apps on the next. Swipe with two fingers on the trackpad, or click the dots.")
+                HStack {
+                    Button("Preview the folder") { AppModel.shared.folder.open() }
+                    Button("Take the tour again") { AppModel.shared.settings.close(); AppModel.shared.tour.start() }
+                }
             }
             Section {
                 ForEach(AppModel.shared.tools, id: \.id) { PinToggle(tool: $0) }
@@ -185,6 +194,27 @@ struct GeneralPage: View {
             } footer: {
                 Note("Resets every setting and shortcut. Timers and books are kept.")
             }
+        }
+    }
+}
+
+private struct UpdatesSection: View {
+    private let updater = AppModel.shared.updater
+
+    var body: some View {
+        Section {
+            ChoicePicker("Install updates", key: Pref.updates, UpdateMode.self)
+            LabeledContent("Version \(Updater.current)") {
+                Button(updater.available.map { "Update to \($0)" } ?? "Check now") {
+                    Task { await updater.check(userAsked: true) }
+                }
+                .disabled(updater.busy)
+            }
+            if !updater.status.isEmpty { Note(updater.status) }
+        } header: {
+            Text("Updates")
+        } footer: {
+            Note("Nook checks GitHub once a day, downloads the new version and restarts itself. Nothing runs in between.")
         }
     }
 }
@@ -208,7 +238,7 @@ struct AppearancePage: View {
         Form {
             Section {
                 ChoicePicker("Style", key: Pref.style, AppStyle.self)
-                Note("Liquid Glass is native macOS. Hybrid adds tinted Material-style tiles. Expressive uses solid colour and bouncier motion.")
+                Note("Liquid Glass is native macOS. Hybrid adds tinted Material-style tiles. Animated uses solid colour and bouncier motion.")
                 AccentPicker("Accent", key: Pref.accent)
                 ChoicePicker("Tile size", key: Pref.tileSize, TileSize.self)
             }

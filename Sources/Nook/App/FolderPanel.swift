@@ -87,6 +87,11 @@ final class FolderModel {
     var focusRequest = 0
     /// Horizontal position of the menu bar icon within the panel (0…1), for origin-aware scaling.
     var anchorX: CGFloat = 0.5
+    /// Pages (Settings → General → Pages): the one showing, how many, and how far a two-finger
+    /// swipe has dragged it (points, follows the fingers).
+    var page = 0
+    var pageCount = 1
+    var pageDrag: CGFloat = 0
 }
 
 /// Opens, positions and closes the folder. The panel is kept (ordered out, content unmounted)
@@ -129,6 +134,7 @@ final class FolderController {
         panel.makeKey()
         installMonitors()
         guard !model.isOpen else { return }
+        (AppModel.shared.tool("menubar") as? MenuBarTool)?.hider.folderOpened()
         probe("folder open")
         // Next runloop turn, so the collapsed state has rendered once and the pop animates.
         DispatchQueue.main.async {
@@ -148,6 +154,7 @@ final class FolderController {
             panel?.orderOut(nil)
             model.mounted = false
             model.selected = nil
+            (AppModel.shared.tool("menubar") as? MenuBarTool)?.hider.folderClosed()
         }
         closeWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.24, execute: work)
@@ -155,7 +162,7 @@ final class FolderController {
 
     /// Frame log for scripts/frame-check.sh: where the window is and how far each part has opened.
     private func probe(_ label: String) {
-        let tiles = (0..<AppModel.shared.tools.count).map { "t\($0)" }
+        let tiles = (0..<AppModel.shared.folderItems.count).map { "t\($0)" }
         FrameProbe.start(label, columns: ["shown", "x", "top", "w", "h", "anchor", "tiletop", "tilex", "folder"] + tiles, film: panel) { [weak self] in
             let f = self?.panel?.frame ?? .zero
             let v = FrameProbe.values
@@ -176,7 +183,7 @@ final class FolderController {
     private func makePanel() -> FloatingPanel {
         let p = FloatingPanel()
         p.onEscape = { [weak self] in self?.close() }
-        let root = FolderView(model: model, tools: AppModel.shared.tools) { [weak self] size in
+        let root = FolderView(model: model) { [weak self] size in
             self?.contentSizeChanged(size)
         }
         p.host(root)
@@ -225,7 +232,13 @@ final class FolderController {
     private func installMonitors() {
         guard monitors.isEmpty else { return }
         if let m = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: { [weak self] _ in
-            MainActor.assumeIsolated { self?.close() }
+            MainActor.assumeIsolated { if self?.holdOpen == false { self?.close() } }
+        }) { monitors.append(m) }
+        if let m = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel, handler: { [weak self] e in
+            // Local monitors run on the main thread; the event never leaves it.
+            nonisolated(unsafe) let event = e
+            let used = MainActor.assumeIsolated { self?.swipe(event) == true }
+            return used ? nil : e
         }) { monitors.append(m) }
         guard let limit = FolderAway.current(Pref.folderAway).distance else { return }
         // Opened from a shortcut with the pointer elsewhere: wait until it comes near first.
@@ -238,7 +251,7 @@ final class FolderController {
     private func pointerMoved(limit: CGFloat) {
         guard pointerDistance() > limit else { return armed = true }
         let typing = (panel?.firstResponder as? NSTextView)?.string.isEmpty == false
-        if armed, !typing, NSEvent.pressedMouseButtons == 0 { close() }
+        if armed, !typing, !holdOpen, NSEvent.pressedMouseButtons == 0 { close() }
     }
 
     /// How far the pointer is outside the folder (0 inside).
@@ -247,6 +260,68 @@ final class FolderController {
         let p = NSEvent.mouseLocation
         return hypot(max(f.minX - p.x, 0, p.x - f.maxX), max(f.minY - p.y, 0, p.y - f.maxY))
     }
+
+    // MARK: Two-finger swipe between pages
+
+    private var swiping = false
+    private var lastSwipeDelta: CGFloat = 0
+
+    /// Follows the fingers 1:1 (with rubber-banding past the first and last page), then springs
+    /// to the nearest page; a quick flick turns the page however short it was. Returns true when
+    /// it used the event, so vertical scrolls still reach lists inside the panels.
+    private func swipe(_ e: NSEvent) -> Bool {
+        guard e.window === panel, model.pageCount > 1, e.hasPreciseScrollingDeltas else { return false }
+        if e.momentumPhase != [] { return swiping || abs(e.scrollingDeltaX) > abs(e.scrollingDeltaY) }
+        // Content follows the fingers whichever way scrolling is set.
+        let dx = e.isDirectionInvertedFromDevice ? e.scrollingDeltaX : -e.scrollingDeltaX
+        switch e.phase {
+        case .began:
+            guard abs(e.scrollingDeltaX) > abs(e.scrollingDeltaY) else { return false }
+            swiping = true
+            lastSwipeDelta = 0
+        case .changed:
+            guard swiping else { return false }
+            let atEdge = (model.page == 0 && model.pageDrag + dx > 0) || (model.page == model.pageCount - 1 && model.pageDrag + dx < 0)
+            model.pageDrag += atEdge ? dx * 0.3 : dx
+            lastSwipeDelta = dx
+        case .ended, .cancelled:
+            guard swiping else { return false }
+            swiping = false
+            let flick = abs(lastSwipeDelta) > 5 ? lastSwipeDelta : 0
+            let push = abs(model.pageDrag) > 60 ? model.pageDrag : flick
+            let target = push < 0 ? model.page + 1 : push > 0 ? model.page - 1 : model.page
+            turn(to: target)
+        default:
+            return swiping
+        }
+        return true
+    }
+
+    func turn(to page: Int) {
+        let page = min(max(page, 0), model.pageCount - 1)
+        if page != model.page { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
+        withAnimation(Motion.pop) {
+            model.page = page
+            model.pageDrag = 0
+        }
+    }
+
+    /// Where a tile is on screen (for the tour's guide cursor).
+    func tileRect(_ id: String) -> NSRect? {
+        guard let root = panel?.contentView else { return nil }
+        var found: TileCatcher.CatcherView?
+        func walk(_ v: NSView) {
+            if let c = v as? TileCatcher.CatcherView, c.handlers?.id == id { found = c }
+            v.subviews.forEach(walk)
+        }
+        walk(root)
+        return found.flatMap { c in c.window.map { $0.convertToScreen(c.convert(c.bounds, to: nil)) } }
+    }
+
+    var frame: NSRect? { panel?.isVisible == true ? panel?.frame : nil }
+
+    /// The tour keeps the folder open while its cursor points things out.
+    var holdOpen = false
 
     private func removeMonitors() {
         monitors.forEach(NSEvent.removeMonitor)
@@ -258,35 +333,52 @@ final class FolderController {
 
 struct FolderView: View {
     let model: FolderModel
-    let tools: [any NookTool]
     var onSize: (CGSize) -> Void
 
     @AppStorage(Pref.folderLayout) private var layout = FolderLayout.row.rawValue
     @AppStorage(Pref.tileSize) private var tileSizeRaw = TileSize.medium.rawValue
+    @AppStorage(Pref.folderPages) private var pagesOn = false
+    // Opt-in tiles: reading these re-draws the folder when one is switched on or off.
+    @AppStorage(Pref.mirrorShow) private var mirrorShown = false
+    @AppStorage(Pref.menuBarTile) private var menuBarShown = true
 
-    private var items: [any NookTool] { tools } // Settings: ⌘, or the menu bar icon's right-click menu
+    /// One page, or (Pages on) your tools first and your apps and menu bar on the next.
+    private var pages: [[any NookTool]] {
+        _ = (mirrorShown, menuBarShown)
+        let all = AppModel.shared.folderItems
+        guard pagesOn else { return [all] }
+        let isApp = { (t: any NookTool) in t is AppTile || t.id == "apps" || t.id == "menubar" }
+        let tools = all.filter { !isApp($0) }, apps = all.filter(isApp)
+        return [tools, apps].filter { !$0.isEmpty }
+    }
     private var side: CGFloat { (TileSize(rawValue: tileSizeRaw) ?? .medium).side }
     private let spacing: CGFloat = 10
-    private var columns: Int { layout == FolderLayout.grid.rawValue ? min(3, items.count) : items.count }
-    private var tilesWidth: CGFloat { CGFloat(columns) * side + CGFloat(columns - 1) * spacing }
+    private let pageGap: CGFloat = 40
 
     var body: some View {
+        let pages = pages
+        let most = pages.map(\.count).max() ?? 1
+        let columns = layout == FolderLayout.grid.rawValue ? min(3, most) : min(8, most)
+        let width = CGFloat(columns) * side + CGFloat(columns - 1) * spacing
+        let all = pages.flatMap { $0 }
         VStack(spacing: 12) {
             if model.mounted {
                 GlassEffectContainer(spacing: 16) {
-                    Grid(horizontalSpacing: spacing, verticalSpacing: spacing) {
-                        ForEach(rows, id: \.self) { row in
-                            GridRow {
-                                ForEach(row, id: \.self) { i in
-                                    TileView(item: items[i], index: i, collapse: collapseOffset(i), side: side, model: model)
-                                }
-                            }
+                    HStack(alignment: .top, spacing: pageGap) {
+                        ForEach(pages.indices, id: \.self) { p in
+                            page(pages[p], columns: columns)
                         }
                     }
+                    .fixedSize()
+                    .frame(width: width, alignment: .leading)
+                    .offset(x: -CGFloat(model.page) * (width + pageGap) + model.pageDrag)
+                    // Neighbouring pages wait just out of sight; the margin leaves room for presses.
+                    .mask { Rectangle().padding(-12) }
                 }
-                if model.isOpen, let id = model.selected, let tool = tools.first(where: { $0.id == id }), tool.hasPanel {
+                if pages.count > 1 { dots(pages.count) }
+                if model.isOpen, let id = model.selected, let tool = all.first(where: { $0.id == id }), tool.hasPanel {
                     tool.panel()
-                        .frame(minWidth: max(tilesWidth, 300))
+                        .frame(minWidth: max(width, 300))
                         .nookSurface(radius: 22)
                         .transition((Motion.moves ? AnyTransition.scale(scale: 0.95, anchor: .top).combined(with: .opacity) : .opacity)
                             .animation(Motion.layout))
@@ -297,14 +389,48 @@ struct FolderView: View {
         .modifier(OpenEffect(progress: model.isOpen ? 1 : 0, from: 0.92, anchor: UnitPoint(x: model.anchorX, y: 0), key: "folder"))
         .fixedSize()
         .onGeometryChange(for: CGSize.self, of: \.size) { onSize($0) }
+        .onChange(of: pages.count, initial: true) { _, n in
+            model.pageCount = n
+            if model.page >= n { model.page = max(0, n - 1) }
+        }
     }
 
-    private var rows: [[Int]] {
-        stride(from: 0, to: items.count, by: columns).map { Array($0..<min($0 + columns, items.count)) }
+    private func page(_ items: [any NookTool], columns: Int) -> some View {
+        let rows = stride(from: 0, to: items.count, by: columns).map { Array($0..<min($0 + columns, items.count)) }
+        return Grid(horizontalSpacing: spacing, verticalSpacing: spacing) {
+            ForEach(rows, id: \.self) { row in
+                GridRow {
+                    ForEach(row, id: \.self) { i in
+                        TileView(item: items[i], index: i, collapse: collapseOffset(i, columns: columns), side: side, model: model)
+                            .id(items[i].id)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Page dots: the current one stretches into a pill. Click one to go there.
+    private func dots(_ count: Int) -> some View {
+        HStack(spacing: 6) {
+            ForEach(0..<count, id: \.self) { i in
+                Capsule()
+                    .fill(.primary.opacity(i == model.page ? 0.75 : 0.25))
+                    .frame(width: i == model.page ? 16 : 6, height: 6)
+                    .contentShape(Rectangle().inset(by: -6))
+                    .onTapGesture { AppModel.shared.folder.turn(to: i) }
+            }
+        }
+        .animation(Motion.pop, value: model.page)
+        .padding(.top, -4)
+        .accessibilityElement()
+        .accessibilityLabel("Page \(model.page + 1) of \(count)")
+        .accessibilityAdjustableAction { dir in
+            AppModel.shared.folder.turn(to: model.page + (dir == .increment ? 1 : -1))
+        }
     }
 
     /// Collapsed, every tile sits on the first row's centre: one glass blob that splits apart on open.
-    private func collapseOffset(_ i: Int) -> CGSize {
+    private func collapseOffset(_ i: Int, columns: Int) -> CGSize {
         let col = i % columns, row = i / columns
         let center = CGFloat(columns - 1) / 2
         return CGSize(width: (center - CGFloat(col)) * (side + spacing), height: -CGFloat(row) * (side + spacing) - 10)
@@ -322,12 +448,17 @@ struct TileView: View {
     var body: some View {
         let open = model.isOpen
         VStack(spacing: 5) {
-            Image(systemName: item.symbol)
-                .font(.system(size: side * 0.32, weight: .medium))
-                .symbolRenderingMode(.hierarchical)
+            if let icon = item.tileIcon {
+                icon.frame(width: side * 0.46, height: side * 0.46)
+            } else {
+                Image(systemName: item.symbol)
+                    .font(.system(size: side * 0.32, weight: .medium))
+                    .symbolRenderingMode(.hierarchical)
+            }
             Text(item.name)
                 .font(.system(size: 11, weight: .medium))
                 .lineLimit(1)
+                .padding(.horizontal, 4)
         }
         .frame(width: side, height: side)
         // Inside the tile's corner, not hanging past it: interactive glass clips its content to
@@ -361,6 +492,7 @@ struct TileView: View {
 
     private var catcher: some View {
         TileCatcher(
+            id: item.id,
             onPress: { pressed = $0 },
             onClick: item.click,
             menu: item.menu,
@@ -400,6 +532,7 @@ struct OpenEffect: ViewModifier, Animatable {
 /// AppKit keeps sending `mouseDragged` to the view that got `mouseDown`, even outside the
 /// window, which is what lets a timer drag continue across the whole screen.
 struct TileCatcher: NSViewRepresentable {
+    var id: String
     var onPress: (Bool) -> Void
     var onClick: (NSRect?) -> Void
     var menu: () -> NSMenu?

@@ -31,7 +31,14 @@ nook plan done "call mum"         # also start|revised|remove|pin|remember, by i
 nook speak now                    # ask a speaking question now; also: every 45m|off, history --json
 nook wisdom now                   # show a line now; also: close, today, every 2h|off, list [books] --json
 nook wisdom add Calm is a choice. -- Me   # keep a line of your own (text, then -- source)
+nook apps add Safari tile         # add any app (name or path); tile = its own tile in the folder
+nook apps icon safari symbol globe  # icon: app | translucent | symbol <sf name> | file <svg/png>
+nook apps list --json             # also: open|remove|tile <name> on|off|rename
+nook menubar list                 # other menu bar apps; also: open <app>, tuck on|off, show|hide
+nook mirror on                    # camera mirror tile (off by default); nook mirror open
 nook folder                       # open the folder; nook folder close; nook folder plan clicks a tile
+nook tour                         # the welcome tour
+nook update                       # install the newest GitHub release now; nook version
 nook settings timer               # open a Settings page
 ```
 
@@ -54,6 +61,8 @@ How it works, so you can rely on it:
 swift test                    # NookCore logic: parsing, drag scales, timer maths, book model, store
 scripts/build-app.sh --run    # release build → ~/Applications/Nook.app, signs, relaunches
 scripts/energy-check.sh 30    # CPU, idle wakeups and memory at idle (target: 0 wakeups/s)
+scripts/release.sh 1.2.0 "notes"  # tag, build universal, zip, publish a GitHub release (apps self-update)
+scripts/install.sh            # what friends run (curl … | bash): installs the latest release
 scripts/frame-check.sh        # frame-by-frame: folder, panels, cards, reader zoom (fails on jumps, clipping, choppiness)
 ```
 

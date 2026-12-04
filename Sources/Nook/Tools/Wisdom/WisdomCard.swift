@@ -19,6 +19,7 @@ final class WisdomCardController {
     private var fadeWork: DispatchWorkItem?
 
     var isShowing: Bool { panel != nil }
+    var line: WisdomLine? { model?.line }
 
     func show(_ line: WisdomLine, tool: WisdomTool) {
         self.tool = tool
