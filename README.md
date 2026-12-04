@@ -1,5 +1,33 @@
 # Nook
 
+> [!IMPORTANT]
+> **Nook is a portfolio project.** I built it to show how I design and engineer a native Mac app
+> from start to finish: product idea, interaction design, motion, performance, testing and
+> releases. It's a real app that I use every day, and you're welcome to install it. It is not a
+> commercial product, though: it comes with no warranty or support promises, and features change
+> as I experiment.
+
+## What this project shows
+
+- **Native macOS engineering.** Swift 6 with strict concurrency checking, AppKit and SwiftUI
+  working together, Liquid Glass, a menu bar status item, global hotkeys, notifications,
+  Accessibility and the camera.
+- **Motion design held to a standard.** Spring-based, interruptible animations built from shared
+  motion tokens, with Reduced Motion respected. A frame-by-frame check (`scripts/frame-check.sh`)
+  films each transition and fails on jumps, clipping or dropped frames.
+- **Battery first.** No polling and no repeating timers. Each tool schedules only its next real
+  event, so Nook sits at 0% CPU with no wakeups while idle (`scripts/energy-check.sh`).
+- **Tested core logic.** Parsing, timer maths, the book model and storage live in a UI-free
+  `NookCore` module covered by Swift Testing suites.
+- **Built to be driven by scripts and AI agents.** Every action has a CLI command, reads support
+  `--json`, and [AGENTS.md](AGENTS.md) explains how to control Nook and add a tool.
+- **A full release pipeline.** A stable self-signed code-signing identity, GitHub releases, a
+  one-line installer and in-app self-updates.
+- **On-device AI.** Apple's on-device model coaches spoken answers and picks lines of wisdom.
+  Nothing leaves the Mac.
+
+## What it is
+
 A small folder in your Mac's menu bar. Click it and it opens into tool tiles:
 
 <p align="center"><img src="docs/images/plan.jpg" width="520" alt="Nook open on Plan, with to-dos under the tool tiles"></p>
@@ -29,9 +57,12 @@ and no timers ticking in the background. Everything runs on your Mac. The coach 
 judge use Apple's on-device model where available.
 
 <p align="center">
-  <img src="docs/images/timer.jpg" width="32%" alt="Timer with two running timers">
-  <img src="docs/images/wisdom.jpg" width="32%" alt="Wisdom panel">
-  <img src="docs/images/folder.jpg" width="32%" alt="The folder's tool tiles">
+  <img src="docs/images/apps.jpg" width="48%" alt="The Apps folder open, its apps as tiles">
+  <img src="docs/images/menubar.jpg" width="48%" alt="The Menu Bar folder open, with Tucking on">
+</p>
+<p align="center">
+  <img src="docs/images/timer.jpg" width="40%" alt="Timer with running timers">
+  <img src="docs/images/folder.jpg" width="40%" alt="The folder's tool tiles">
 </p>
 <p align="center"><img src="docs/images/wisdom-card.jpg" width="440" alt="A Wisdom card below the menu bar"></p>
 
