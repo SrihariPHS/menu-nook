@@ -274,7 +274,7 @@ struct SpeakSettingsPage: View {
     @AppStorage(Pref.speakTopics) private var topicsRaw = SpeakTopic.defaults.map(\.rawValue).joined(separator: ",")
     @AppStorage(Pref.speakCoach) private var coach = true
     @AppStorage(Pref.speakHints) private var hints = true
-    @AppStorage(Pref.speakAskFirst) private var askFirst = true
+    @AppStorage(Pref.speakAskFirst) private var askFirst = false
 
     var body: some View {
         Form {

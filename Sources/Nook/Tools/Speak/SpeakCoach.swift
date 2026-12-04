@@ -6,7 +6,7 @@ import NookCore
 /// you submit an answer (nothing runs in the background).
 @Generable
 struct SpeakFeedback {
-    @Guide(description: "The answer rewritten as the speaker could say it aloud, in the voice the instructions describe: same meaning and facts, first person, natural spoken English, no jargon or clichés, at most about 90 words")
+    @Guide(description: "The answer rewritten as the speaker could say it aloud, in the voice and form the instructions describe: same meaning and facts, natural spoken English, no jargon or clichés, at most about 90 words")
     var polished: String
     @Guide(description: "Two to four words or short phrases taken from the rewrite that are worth adopting", .count(2...4))
     var phrases: [SpeakFeedbackPhrase]
@@ -67,6 +67,19 @@ enum SpeakCoach {
         metaphors, examples or claims. Never hand back a sentence unchanged if it could be said \
         better. Someone who knows them should hear them, only clearer.
         """
+        let saying = """
+        Turn their main idea into a saying they could say in an interview and be quoted on: their \
+        idea, cleaned, sharpened and lifted to a principle, said as a general truth. Two to four \
+        short sentences, five at most, under 50 words in all. Speak with quiet certainty and punch: short declarative \
+        sentences, plain strong words, no hedging. Make it quotable with one or two of these moves, \
+        built from their own idea: a sharp contrast between two kinds of people or choices; two \
+        lines that mirror each other; a turn that flips the expected; a dare or a condition and its \
+        result. End on the line most worth remembering. Keep their key words where they work, add \
+        no new claims or facts, and never copy these instructions or the example's words. \
+        For example, someone who said "people who read a lot just know more and the ones who \
+        don't kind of stay the same" might say: "Readers keep growing. Everyone else stays where \
+        they stopped. Show me what you read, and I'll show you who you'll become."
+        """
         let voice = switch tone {
         case .wise: """
             You coach someone learning to speak with calm, measured wisdom: the composed, unhurried \
@@ -87,13 +100,17 @@ enum SpeakCoach {
             (a contrast, an inversion or a consequence), and land on a line worth remembering. If they \
             echo a famous saying, keep the idea but make the words their own.
             """
-        return rewrite == .close ? "\(voice) \(close) \(shared)" : "\(voice) \(free) \(shared)"
+        return switch rewrite {
+        case .saying: "\(voice) \(saying) \(shared)"
+        case .close: "\(voice) \(close) \(shared)"
+        case .free: "\(voice) \(free) \(shared)"
+        }
     }
 
     static func session() -> LanguageModelSession {
         LanguageModelSession(instructions: instructions(
             SpeakTone(rawValue: Pref.string(Pref.speakTone)) ?? .wise,
-            SpeakRewrite(rawValue: Pref.string(Pref.speakRewrite)) ?? .close))
+            SpeakRewrite(rawValue: Pref.string(Pref.speakRewrite)) ?? .saying))
     }
 
     /// Before rewriting: what could their answer mean? Asked so the rewrite says what they meant.

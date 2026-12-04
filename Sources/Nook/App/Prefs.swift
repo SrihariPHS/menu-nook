@@ -164,8 +164,8 @@ nonisolated enum Pref {
             speakTo: 21 * 60,
             speakTopics: SpeakTopic.defaults.map(\.rawValue).joined(separator: ","),
             speakTone: SpeakTone.wise.rawValue,
-            speakRewrite: SpeakRewrite.close.rawValue,
-            speakAskFirst: true,
+            speakRewrite: SpeakRewrite.saying.rawValue,
+            speakAskFirst: false,
             speakArrival: SpeakArrival.wait.rawValue,
             speakCoach: true,
             speakHints: true,
@@ -269,8 +269,14 @@ nonisolated enum SpeakTone: String, Choice {
 }
 
 nonisolated enum SpeakRewrite: String, Choice {
-    case close, free
-    var label: String { self == .close ? "Close to my words" : "Freer, in the coach’s voice" }
+    case saying, close, free
+    var label: String {
+        switch self {
+        case .saying: "Turned into a saying"
+        case .close: "Close to my words"
+        case .free: "Freer, in the coach’s voice"
+        }
+    }
 }
 
 nonisolated enum WisdomStay: String, Choice {
