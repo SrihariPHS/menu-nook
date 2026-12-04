@@ -114,7 +114,8 @@ final class FolderController {
     func toggle() { model.isOpen ? close() : open() }
 
     func toggleSelection(_ id: String) {
-        probe(model.selected == id ? "panel close" : "panel open")
+        let kind = AppModel.shared.tool(id)?.isFolder == true || subfolderOpen ? "subfolder" : "panel"
+        probe(model.selected == id ? "\(kind) close" : "\(kind) open")
         // Not animated: the folder takes its new size at once (the tiles are centred, so they don't
         // move) and only the panel animates, in place. Animating the whole layout let the panel
         // drift sideways while the folder widened under it.
@@ -163,14 +164,14 @@ final class FolderController {
     /// Frame log for scripts/frame-check.sh: where the window is and how far each part has opened.
     private func probe(_ label: String) {
         let tiles = (0..<AppModel.shared.folderItems.count).map { "t\($0)" }
-        FrameProbe.start(label, columns: ["shown", "x", "top", "w", "h", "anchor", "tiletop", "tilex", "folder"] + tiles, film: panel) { [weak self] in
+        FrameProbe.start(label, columns: ["shown", "x", "top", "w", "h", "anchor", "tiletop", "tilex", "folder", "sub"] + tiles, film: panel) { [weak self] in
             let f = self?.panel?.frame ?? .zero
             let v = FrameProbe.values
             // Where the first tile really is on screen: its click catcher is an NSView SwiftUI moves.
             let catcher = self?.panel?.contentView.flatMap { Self.first(TileCatcher.CatcherView.self, in: $0) }
             let tile = catcher.flatMap { c in c.window.map { $0.convertToScreen(c.convert(c.bounds, to: nil)) } }
             return [self?.panel?.isVisible == true ? 1 : 0, f.minX, f.maxY, f.width, f.height,
-                    self?.model.anchorX ?? 0, tile?.maxY ?? -1, tile?.midX ?? -1, v["folder"] ?? -1] + tiles.map { v[$0] ?? -1 }
+                    self?.model.anchorX ?? 0, tile?.maxY ?? -1, tile?.midX ?? -1, v["folder"] ?? -1, v["subfolder"] ?? -1] + tiles.map { v[$0] ?? -1 }
         }
     }
 
@@ -182,7 +183,11 @@ final class FolderController {
 
     private func makePanel() -> FloatingPanel {
         let p = FloatingPanel()
-        p.onEscape = { [weak self] in self?.close() }
+        // Esc closes an open app folder first, then the whole folder.
+        p.onEscape = { [weak self] in
+            guard let self else { return }
+            if subfolderOpen { closeSubfolder() } else { close() }
+        }
         let root = FolderView(model: model) { [weak self] size in
             self?.contentSizeChanged(size)
         }
@@ -306,6 +311,15 @@ final class FolderController {
         }
     }
 
+    /// An app folder (Apps, Menu Bar) is open over the tiles.
+    var subfolderOpen: Bool { model.selected.flatMap { AppModel.shared.tool($0) }?.isFolder == true }
+
+    func closeSubfolder() {
+        guard subfolderOpen else { return }
+        probe("subfolder close")
+        model.selected = nil
+    }
+
     /// Where a tile is on screen (for the tour's guide cursor).
     func tileRect(_ id: String) -> NSRect? {
         guard let root = panel?.contentView else { return nil }
@@ -361,8 +375,11 @@ struct FolderView: View {
         let columns = layout == FolderLayout.grid.rawValue ? min(3, most) : min(8, most)
         let width = CGFloat(columns) * side + CGFloat(columns - 1) * spacing
         let all = pages.flatMap { $0 }
+        let folder = model.isOpen ? all.first(where: { $0.id == model.selected && $0.isFolder }) : nil
         VStack(spacing: 12) {
             if model.mounted {
+                ZStack(alignment: .top) {
+                VStack(spacing: 12) {
                 GlassEffectContainer(spacing: 16) {
                     HStack(alignment: .top, spacing: pageGap) {
                         ForEach(pages.indices, id: \.self) { p in
@@ -376,15 +393,35 @@ struct FolderView: View {
                     .mask { Rectangle().padding(-12) }
                 }
                 if pages.count > 1 { dots(pages.count) }
-                if model.isOpen, let id = model.selected, let tool = all.first(where: { $0.id == id }), tool.hasPanel {
+                }
+                // An open folder: the tiles step back (smaller, blurred, dimmed) like the iOS home
+                // screen, and a tap anywhere on them closes it.
+                .scaleEffect(folder != nil && Motion.moves ? 0.94 : 1)
+                .blur(radius: folder != nil && Motion.moves ? 7 : 0)
+                .opacity(folder != nil ? 0.35 : 1)
+                .animation(folder != nil ? Motion.pop : Motion.exit, value: folder != nil)
+                .overlay {
+                    if folder != nil {
+                        Color.clear.contentShape(Rectangle()).onTapGesture { AppModel.shared.folder.closeSubfolder() }
+                    }
+                }
+                if let folder {
+                    // Exactly over the tiles, so opening it never moves or widens the window.
+                    let size = folderCard(pages, columns: columns, width: width)
+                    folder.panel()
+                        .frame(width: size.width, height: size.height, alignment: .top)
+                        .nookSurface(radius: 28)
+                        .transition(folderZoom(from: folder.id, in: pages, columns: columns, width: width, card: size))
+                }
+                }
+                if model.isOpen, let id = model.selected, let tool = all.first(where: { $0.id == id }), tool.hasPanel, !tool.isFolder {
                     let from = anchor(of: id, in: pages, columns: columns, width: width)
                     tool.panel()
                         .frame(minWidth: max(width, 300))
                         .nookSurface(radius: 22)
-                        // Grows out of the tile that opened it (Emil: origin-aware), folders from
-                        // further in, like an iOS folder opening.
-                        .transition((Motion.moves ? AnyTransition.scale(scale: tool.isFolder ? 0.85 : 0.95, anchor: from).combined(with: .opacity) : .opacity)
-                            .animation(tool.isFolder ? Motion.pop : Motion.layout))
+                        // Grows out of the tile that opened it (Emil: origin-aware).
+                        .transition((Motion.moves ? AnyTransition.scale(scale: 0.95, anchor: from).combined(with: .opacity) : .opacity)
+                            .animation(Motion.layout))
                 }
             }
         }
@@ -410,6 +447,26 @@ struct FolderView: View {
                 }
             }
         }
+    }
+
+    /// A folder zooms out of its tile, and back into it on close, like iOS: it starts the tile's
+    /// size and place and springs to full size over the tiles. With Reduce Motion, a fade.
+    private func folderZoom(from id: String, in pages: [[any NookTool]], columns: Int, width: CGFloat, card: CGSize) -> AnyTransition {
+        guard Motion.moves, model.page < pages.count, let i = pages[model.page].firstIndex(where: { $0.id == id }) else { return .opacity }
+        let tile = CGPoint(x: CGFloat(i % columns) * (side + spacing) + side / 2 - width / 2,
+                           y: CGFloat(i / columns) * (side + spacing) + side / 2)
+        let zoom = FolderZoom(offset: CGSize(width: tile.x, height: tile.y - card.height / 2),
+                              scale: side / min(card.width, card.height), opacity: 0, key: "subfolder")
+        let modifier = AnyTransition.modifier(active: zoom, identity: FolderZoom(offset: .zero, scale: 1, opacity: 1, key: "subfolder"))
+        // Out with a small bounce, back into the tile quicker and without one (Emil: exits are faster).
+        return .asymmetric(insertion: modifier.animation(Motion.zoom), removal: modifier.animation(Motion.exit))
+    }
+
+    /// The open folder covers the current page of tiles (at least a comfortable size).
+    private func folderCard(_ pages: [[any NookTool]], columns: Int, width: CGFloat) -> CGSize {
+        let count = model.page < pages.count ? pages[model.page].count : 1
+        let rows = CGFloat((count + columns - 1) / max(columns, 1))
+        return CGSize(width: max(width, 248), height: max(rows * side + (rows - 1) * spacing, 236))
     }
 
     /// The top edge of the panel, under the tile with this id (0…1 across the tiles).
@@ -490,6 +547,9 @@ struct TileView: View {
         .scaleEffect(pressed && Motion.moves ? 0.94 : 1)
         .animation(Motion.press, value: pressed)
         .overlay { catcher }
+        // The tile becomes its open folder, so it isn't also left behind.
+        .opacity(model.isOpen && item.isFolder && model.selected == item.id ? 0 : 1)
+        .animation(model.selected == item.id ? .linear(duration: 0.05) : Motion.exit.delay(0.12), value: model.selected == item.id)
         .modifier(OpenEffect(progress: open ? 1 : 0, from: 0.6, offset: collapse, key: "t\(index)"))
         // Staggered by distance from where the tiles burst out, not by index: the centre tile
         // first and mirror pairs together, so the group opens as one symmetric motion.
@@ -516,6 +576,28 @@ struct TileView: View {
 /// Opening as one animated value (0 closed, 1 open, a little past 1 on a bounce): scales up from
 /// `from` and slides in from `offset` while fading in. With Reduce Motion only the fade is left.
 /// One value instead of three modifiers so `FrameProbe` can log what is drawn each frame.
+struct FolderZoom: ViewModifier, Animatable {
+    var offset: CGSize
+    var scale: CGFloat
+    var opacity: Double
+    var key: String
+
+    var animatableData: AnimatablePair<AnimatablePair<CGFloat, CGFloat>, AnimatablePair<CGFloat, Double>> {
+        get { AnimatablePair(AnimatablePair(offset.width, offset.height), AnimatablePair(scale, opacity)) }
+        set {
+            offset = CGSize(width: newValue.first.first, height: newValue.first.second)
+            scale = newValue.second.first
+            opacity = newValue.second.second
+        }
+    }
+
+    func body(content: Content) -> some View {
+        if FrameProbe.isRecording { FrameProbe.values[key] = Double(scale) }
+        // Fully opaque by the time it's 60% grown, so it reads as the tile itself growing.
+        return content.scaleEffect(scale).offset(offset).opacity(min(1, opacity * 1.6))
+    }
+}
+
 struct OpenEffect: ViewModifier, Animatable {
     var progress: Double
     var from: CGFloat
@@ -569,6 +651,11 @@ struct TileCatcher: NSViewRepresentable {
         private var screenRect: NSRect? { window.map { $0.convertToScreen(convert(bounds, to: nil)) } }
 
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+        /// While an app folder is open the tiles behind it don't take clicks: a click there closes it.
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            AppModel.shared.folder.subfolderOpen ? nil : super.hitTest(point)
+        }
 
         override func mouseDown(with event: NSEvent) {
             downAt = NSEvent.mouseLocation

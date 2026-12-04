@@ -7,6 +7,9 @@
 #   panel   (clicking a tile to open, switch or close its panel) the tiles moving by half a point
 #           or more; filmed: anything drawn touching the window's edge (clipped), or the panel's
 #           top centre moving (it should grow and fade in place)
+#   subfolder (the Apps and Menu Bar folders zooming out of their tile and back) the window
+#           moving or resizing at all (the folder covers the tiles, so nothing shifts), not
+#           starting from tile size (under half) or not reaching full size
 #   card    (a new line swapped into the Wisdom card) filmed: the card's top moving, or clipping
 #   reader  what you see dipping once the page is fully shown (flicker), brightening on close, or
 #           the card leaping more than 12% of its size in one 60 Hz frame (reads as choppy)
@@ -21,6 +24,7 @@ dir="$HOME/Library/Application Support/Nook"
 log="$dir/frames.log"
 sheets="${TMPDIR:-/tmp/}nook-frames"
 panels=(timer plan speak wisdom) # tools with a panel under the tiles
+subfolders=(apps menubar)        # folders that zoom open over the tiles
 mkdir -p "$sheets"
 defaults write app.nook.Nook debugFrames -bool YES
 trap 'defaults delete app.nook.Nook debugFrames 2>/dev/null; defaults delete app.nook.Nook debugNoFilm 2>/dev/null' EXIT
@@ -47,6 +51,13 @@ check() {  # $1 = label the log must start with, $2 = name for the contact sheet
                 if (tiles && hi - lo > spread) spread = hi - lo
                 if ($col["folder"] >= 0.99 && tiles && lo >= 0.99) full = 1
             }
+        }
+        want ~ /^subfolder/ {
+            frame = $col["x"] " " $col["top"] " " $col["w"] " " $col["h"]
+            if (was != "" && frame != was && !shifted) { print "  window shifts at " $1 " ms: " was " -> " frame; bad = shifted = 1 }
+            was = frame
+            s = $col["sub"]
+            if (s >= 0) { if (first == "") first = s; if (s > most) most = s; if (least == "" || s < least) least = s }
         }
         want == "wisdom swap" && filmed {
             if ($col["edge"] == 1 && !clipped) { print "  clipped at " $1 " ms (content touches the window edge)"; bad = clipped = 1 }
@@ -80,10 +91,14 @@ check() {  # $1 = label the log must start with, $2 = name for the contact sheet
         { prev = $4 }
         END {
             if (want ~ /^(folder )?open$/ && !full) { print "  never fully open"; bad = 1 }
+            if (want == "subfolder open" && (first == "" || first > 0.5)) { print "  doesn'"'"'t zoom from its tile (starts at " first ")"; bad = 1 }
+            if (want == "subfolder open" && most < 0.99) { print "  never fully open"; bad = 1 }
+            if (want == "subfolder close" && (least == "" || least > 0.6)) { print "  doesn'"'"'t zoom back into its tile (smallest " least ")"; bad = 1 }
+            if (want ~ /^subfolder/) extra = sprintf(", zoom %.2f..%.2f", want ~ /open/ ? first : least, most)
             if (want == "folder open" && spread > 0.5) { printf "  tiles drift apart: %.2f between first and last\n", spread; bad = 1 }
             if (!filmed && late > 3) { print "  stutters: " late " dropped frames"; bad = 1 }
             if (maxleap > 0.12) { printf "  choppy: the card leaps %.0f%% of its size in one frame\n", maxleap * 100; bad = 1 }
-            extra = want == "folder open" ? sprintf(", spread %.2f", spread) : maxleap ? sprintf(", max leap %.0f%%", maxleap * 100) : ""
+            if (extra == "") extra = want == "folder open" ? sprintf(", spread %.2f", spread) : maxleap ? sprintf(", max leap %.0f%%", maxleap * 100) : ""
             smooth = filmed ? "filmed" : late + 0 " late"
             printf "  %-20s %d frames, %s%s%s\n", name, n, smooth, extra, bad ? "  FAIL" : "  ok"
             exit bad
@@ -109,6 +124,10 @@ for i in $(seq "$runs"); do
     for p in "${panels[@]}"; do
         step "folder $p" "panel open" "$p-open"
         step "folder $p" "panel close" "$p-close"
+    done
+    for f in "${subfolders[@]}"; do
+        step "folder $f" "subfolder open" "$f-open"
+        step "folder $f" "subfolder close" "$f-close"
     done
     step "folder plan" "panel open" "plan-open"
     step "folder timer" "panel open" "switch-plan-to-timer"

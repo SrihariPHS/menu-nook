@@ -63,7 +63,7 @@ scripts/build-app.sh --run    # release build → ~/Applications/Nook.app, signs
 scripts/energy-check.sh 30    # CPU, idle wakeups and memory at idle (target: 0 wakeups/s)
 scripts/release.sh 1.2.0 "notes"  # tag, build universal, zip, publish a GitHub release (apps self-update)
 scripts/install.sh            # what friends run (curl … | bash): installs the latest release
-scripts/frame-check.sh        # frame-by-frame: folder, panels, cards, reader zoom (fails on jumps, clipping, choppiness)
+scripts/frame-check.sh        # frame-by-frame: folder, panels, app folders, cards, reader zoom (fails on jumps, clipping, choppiness)
 ```
 
 ## Layout

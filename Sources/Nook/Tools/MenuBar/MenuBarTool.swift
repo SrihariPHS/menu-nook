@@ -161,14 +161,32 @@ struct MenuBarApp: Identifiable, Hashable {
 
 // MARK: - Tucking icons away
 
-/// A divider status item left of Nook's icon. Tucked, it grows thousands of points wide, so the
-/// menu bar has no room for the icons to its left and macOS leaves them off. Shown, it shrinks
-/// to a small chevron. Never tucks if Nook's own icon has been dragged left of it.
+/// A divider status item left of Nook's icon. Tucked, it grows wide, so the menu bar has no room
+/// for the icons to its left and macOS leaves them off (on macOS 27, in its own « overflow menu).
+/// Shown, it shrinks to a small chevron. Never tucks if Nook's own icon has been dragged left of it.
+///
+/// macOS 27 drops a status item outright once it's half the display wide (older systems clamp it),
+/// so the divider stays just under that, and a few spacers widen with it until together they
+/// cover the widest display (the technique MenubarHide documents). Spacers exist only while
+/// tucked: even at zero length macOS gives each a gap, so shown icons would have holes between.
 final class MenuBarHider {
     private var divider: NSStatusItem?
+    private var spacers: [NSStatusItem] = []
     private(set) var isTucked = false
     private var holdUntil = Date.distantPast
     private var retuck: DispatchWorkItem?
+
+    /// Just under half the narrowest display.
+    private var piece: CGFloat {
+        let narrowest = NSScreen.screens.map(\.frame.width).min() ?? 1440
+        return max(200, floor(narrowest / 2 - 64))
+    }
+
+    /// Spacers needed so divider plus spacers span the widest display.
+    private var spacerCount: Int {
+        let widest = NSScreen.screens.map(\.frame.width).max() ?? 1440
+        return min(6, max(0, Int(ceil(widest / piece)) - 1))
+    }
 
     func sync() {
         if Pref.bool(Pref.menuBarHide) {
@@ -184,8 +202,9 @@ final class MenuBarHider {
             divider = item
             showGlyph()
             // After the menu bar has placed it.
-            DispatchQueue.main.async { self.hide() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.hide() }
         } else if let divider {
+            removeSpacers()
             NSStatusBar.system.removeStatusItem(divider)
             self.divider = nil
             isTucked = false
@@ -193,6 +212,11 @@ final class MenuBarHider {
     }
 
     @objc private func clicked() { toggle() }
+
+    private func removeSpacers() {
+        spacers.forEach(NSStatusBar.system.removeStatusItem)
+        spacers = []
+    }
 
     func toggle() { isTucked ? show() : hide() }
 
@@ -204,13 +228,30 @@ final class MenuBarHider {
 
     func hide() {
         guard let divider, !isTucked, Date() >= holdUntil, isPlacedRight else { return }
-        divider.length = 10_000
+        // Only spacers left of the divider; one to its right would push Nook's own icon away.
+        let edge = divider.button?.window?.frame.minX ?? 0
+        let piece = piece
+        divider.length = piece
         divider.button?.image = nil
         isTucked = true
+        // Unnamed, so macOS doesn't remember them; placed once the menu bar has laid them out.
+        let fresh = (0..<spacerCount).map { _ in NSStatusBar.system.statusItem(withLength: 0) }
+        spacers = fresh
+        DispatchQueue.main.async { [self] in
+            for s in fresh where spacers.contains(where: { $0 === s }) {
+                if (s.button?.window?.frame.maxX ?? .infinity) <= edge + 1 {
+                    s.length = piece
+                } else {
+                    NSStatusBar.system.removeStatusItem(s)
+                    spacers.removeAll { $0 === s }
+                }
+            }
+        }
     }
 
     func show() {
         guard let divider, isTucked else { return }
+        removeSpacers()
         divider.length = 14
         showGlyph()
         isTucked = false
@@ -247,42 +288,50 @@ final class MenuBarHider {
 private struct MenuBarPanel: View {
     let tool: MenuBarTool
     @AppStorage(Pref.menuBarHide) private var tuck = false
-    private let columns = Array(repeating: GridItem(.fixed(64), spacing: 6), count: 5)
+    // As many as fit the folder, which is the size of the tiles it covers.
+    private let columns = [GridItem(.adaptive(minimum: 64, maximum: 76), spacing: 6)]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            FolderTitle(text: "Menu Bar")
-            if tool.apps.isEmpty {
-                Text("No other menu bar apps are running.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            } else {
-                LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
-                    ForEach(Array(tool.apps.enumerated()), id: \.element.id) { i, app in
-                        Button { tool.open(app) } label: {
-                            VStack(spacing: 4) {
-                                Image(nsImage: IconCache.app(app.url.path))
-                                    .resizable()
-                                    .frame(width: 40, height: 40)
-                                Text(app.name).font(.system(size: 10.5)).lineLimit(1).truncationMode(.middle)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                FolderTitle(text: "Menu Bar")
+                if tool.apps.isEmpty {
+                    Text("No other menu bar apps are running.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                } else {
+                    LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
+                        ForEach(Array(tool.apps.enumerated()), id: \.element.id) { i, app in
+                            Button { tool.open(app) } label: {
+                                VStack(spacing: 4) {
+                                    Image(nsImage: IconCache.app(app.url.path))
+                                        .resizable()
+                                        .frame(width: 40, height: 40)
+                                    Text(app.name).font(.system(size: 10.5)).lineLimit(1).truncationMode(.middle)
+                                }
+                                .frame(width: 64)
+                                .contentShape(Rectangle())
                             }
-                            .frame(width: 64)
-                            .contentShape(Rectangle())
+                            .buttonStyle(PressableStyle(scale: 0.92))
+                            .help("Open \(app.name)'s menu")
+                            .modifier(PopOut(index: i))
                         }
-                        .buttonStyle(PressableStyle(scale: 0.92))
-                        .help("Open \(app.name)'s menu")
-                        .modifier(PopOut(index: i))
                     }
                 }
+                Toggle(isOn: $tuck) {
+                    VStack(alignment: .leading, spacing: 2) {
+                    Text("Tuck icons away").font(.callout)
+                    Text("⌘-drag icons left of the ‹ next to Nook").font(.caption).foregroundStyle(.secondary)
+                }
+                }
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .onChange(of: tuck) { tool.hider.sync() }
             }
-            Toggle(isOn: $tuck) {
-                Text("Tuck icons left of Nook's divider away").font(.callout)
-            }
-            .toggleStyle(.switch)
-            .controlSize(.small)
-            .onChange(of: tuck) { tool.hider.sync() }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(14)
+        .scrollBounceBehavior(.basedOnSize)
     }
 }
 

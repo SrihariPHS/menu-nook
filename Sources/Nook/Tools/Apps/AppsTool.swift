@@ -398,7 +398,7 @@ struct PopOut: ViewModifier {
 struct FolderTitle: View {
     let text: String
     var body: some View {
-        Text(text).font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary)
+        Text(text).font(.system(size: 17, weight: .semibold))
     }
 }
 
@@ -406,38 +406,43 @@ struct FolderTitle: View {
 
 private struct AppsPanel: View {
     let tool: AppsTool
-    private let columns = Array(repeating: GridItem(.fixed(64), spacing: 6), count: 5)
+    // As many as fit the folder, which is the size of the tiles it covers.
+    private let columns = [GridItem(.adaptive(minimum: 64, maximum: 76), spacing: 6)]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            FolderTitle(text: "Apps")
-            if tool.state.items.isEmpty {
-                Text("Add the apps you open most. Drop them on this tile, or:")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
-            LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
-                ForEach(Array(tool.state.items.enumerated()), id: \.element.id) { i, item in
-                    AppButton(item: item, tool: tool)
-                        .modifier(PopOut(index: i))
-                        .transition(.scale(scale: 0.8).combined(with: .opacity))
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                FolderTitle(text: "Apps")
+                if tool.state.items.isEmpty {
+                    Text("Add the apps you open most. Drop them on this tile, or:")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
                 }
-                Button { tool.chooseApps() } label: {
-                    VStack(spacing: 4) {
-                        Image(systemName: "plus")
-                            .font(.system(size: 18, weight: .semibold))
-                            .frame(width: 40, height: 40)
-                            .background(.primary.opacity(0.07), in: .rect(cornerRadius: 11, style: .continuous))
-                        Text("Add").font(.system(size: 10.5)).foregroundStyle(.secondary)
+                LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
+                    ForEach(Array(tool.state.items.enumerated()), id: \.element.id) { i, item in
+                        AppButton(item: item, tool: tool)
+                            .modifier(PopOut(index: i))
+                            .transition(.scale(scale: 0.8).combined(with: .opacity))
                     }
-                    .frame(width: 64)
+                    Button { tool.chooseApps() } label: {
+                        VStack(spacing: 4) {
+                            Image(systemName: "plus")
+                                .font(.system(size: 18, weight: .semibold))
+                                .frame(width: 40, height: 40)
+                                .background(.primary.opacity(0.07), in: .rect(cornerRadius: 11, style: .continuous))
+                            Text("Add").font(.system(size: 10.5)).foregroundStyle(.secondary)
+                        }
+                        .frame(width: 64)
+                    }
+                    .buttonStyle(PressableStyle(scale: 0.92))
+                    .modifier(PopOut(index: tool.state.items.count))
+                    .help("Add an app, file or folder")
                 }
-                .buttonStyle(PressableStyle(scale: 0.92))
-                .modifier(PopOut(index: tool.state.items.count))
-                .help("Add an app, file or folder")
             }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(14)
+        .scrollBounceBehavior(.basedOnSize)
         .animation(Motion.pop, value: tool.state.items.map(\.id))
     }
 }
