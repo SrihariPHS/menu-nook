@@ -22,6 +22,7 @@ nonisolated enum Pref {
 
     // Menu bar apps
     static let menuBarHide = "menubar.hide"                   // Bool: tuck icons behind Nook
+    static let menuBarKnown = "menubar.known"                 // [bundle id]: apps seen with a menu bar icon (tucked ones can't be seen)
     static let menuBarTile = "menubar.tile"                   // Bool: the Menu Bar tile
 
     // Appearance

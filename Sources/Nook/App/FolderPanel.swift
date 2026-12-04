@@ -416,7 +416,8 @@ struct FolderView: View {
                     .scaleEffect(subOpen && Motion.moves ? 0.9 : 1)
                     .blur(radius: subOpen && Motion.moves ? 6 : 0)
                     .opacity(subOpen ? 0 : 1)
-                    .animation(subOpen ? Motion.pop : Motion.exit.delay(0.06), value: subOpen)
+                    // Back at once on close, so the folder's tile is there to take its apps in.
+                    .animation(subOpen ? Motion.pop : Motion.exit, value: subOpen)
                     if let sub {
                         // Right under the apps, so a short folder has no gap to cross.
                         VStack(spacing: 14) {
@@ -505,27 +506,34 @@ struct FolderView: View {
         }
     }
 
-    /// The folder's apps, laid out like Nook's tiles and in their place. Each starts stacked on
-    /// the folder's tile and springs out to its spot, nearest first (iOS folders, without the box).
+    /// The folder's apps, laid out like Nook's tiles and in their place. Each starts as its little
+    /// icon in the folder's tile and springs out to its spot, nearest first; closing, each drops
+    /// back into its little icon and fades into it (iOS folders, without the box).
     private func subfolder(_ folder: any NookTool, pages: [[any NookTool]], columns: Int, width: CGFloat) -> some View {
         let items = folder.contents
         let step = side + spacing
         let index = model.page < pages.count ? pages[model.page].firstIndex(where: { $0.id == folder.id }) ?? 0 : 0
         let source = CGPoint(x: CGFloat(index % columns) * step, y: CGFloat(index / columns) * step)
+        let previewed = folder.tileIcon == nil ? 0 : items.filter { $0.tileIcon != nil }.count
         let rows = stride(from: 0, to: items.count, by: columns).map { Array($0..<min($0 + columns, items.count)) }
-        return GlassEffectContainer(spacing: 16) {
-            Grid(horizontalSpacing: spacing, verticalSpacing: spacing) {
+        // No GlassEffectContainer: inside one, glass ignores the fade and stops following the
+        // flight near the end, so the apps hung under their folder before vanishing.
+        return Grid(horizontalSpacing: spacing, verticalSpacing: spacing) {
                 ForEach(rows, id: \.self) { row in
                     GridRow {
                         ForEach(row, id: \.self) { i in
                             let at = CGPoint(x: CGFloat(i % columns) * step, y: CGFloat(i / columns) * step)
-                            TileView(item: items[i], index: i, collapse: CGSize(width: source.x - at.x, height: source.y - at.y),
-                                     side: side, model: model, open: subOpen, key: "s\(i)", enabled: subOpen, from: 0.4)
+                            let home = miniIcon(i, of: previewed)
+                            // Scaled about its centre, the app's icon sits above it: allow for that.
+                            let lift = home.scale * (iconCenterY(side * 0.46) - side / 2)
+                            TileView(item: items[i], index: i,
+                                     collapse: CGSize(width: source.x + home.center.x - at.x - side / 2,
+                                                      height: source.y + home.center.y - at.y - side / 2 - lift),
+                                     side: side, model: model, open: subOpen, key: "s\(i)", enabled: subOpen, from: home.scale, fade: 0.3)
                                 .id(items[i].id)
                         }
                     }
                 }
-            }
         }
         .frame(width: width, alignment: .topLeading)
         // A click between or around the apps goes back, like tapping outside an iOS folder.
@@ -536,6 +544,23 @@ struct FolderView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(folder.name)
+    }
+
+    /// Where a tile's icon centre is, down from its top: icon, 5 pt gap, name (11 pt, ~13 tall),
+    /// centred together in the tile (see `TileView`).
+    private func iconCenterY(_ icon: CGFloat) -> CGFloat { (side - (icon + 5 + 13)) / 2 + icon / 2 }
+
+    /// The little icon an app shows as in its folder's tile (`FolderPreview`): where its centre
+    /// is in the tile, and how big it is next to the app's own tile icon. Apps the preview has no
+    /// room for (and Add) go into the middle, small.
+    private func miniIcon(_ i: Int, of count: Int) -> (center: CGPoint, scale: CGFloat) {
+        let w = side * 0.56, app = side * 0.46
+        let top = CGPoint(x: (side - w) / 2, y: iconCenterY(w) - w / 2)
+        let n = count > 4 ? 3 : 2
+        guard i < min(count, n * n) else { return (CGPoint(x: side / 2, y: top.y + w / 2), 0.2) }
+        let pad = w * 0.1, gap = w * 0.06, size = (w - pad * 2 - gap * CGFloat(n - 1)) / CGFloat(n)
+        let c = CGPoint(x: top.x + pad + CGFloat(i % n) * (size + gap) + size / 2, y: top.y + pad + CGFloat(i / n) * (size + gap) + size / 2)
+        return (c, size / app)
     }
 
     /// Under the open folder: back to Nook's tiles, named for the folder, and its own control.
@@ -653,6 +678,8 @@ struct TileView: View {
     var enabled = true
     /// Scale it opens from.
     var from: CGFloat = 0.6
+    /// See `OpenEffect.fade`.
+    var fade: Double = 1
     @State private var pressed = false
 
     var body: some View {
@@ -690,7 +717,7 @@ struct TileView: View {
         .scaleEffect(pressed && Motion.moves ? 0.94 : 1)
         .animation(Motion.press, value: pressed)
         .overlay { catcher }
-        .modifier(OpenEffect(progress: open ? 1 : 0, from: from, offset: collapse, key: key ?? "t\(index)"))
+        .modifier(OpenEffect(progress: open ? 1 : 0, from: from, offset: collapse, key: key ?? "t\(index)", fade: fade))
         // Staggered by distance from where the tiles burst out, not by index: the nearest first
         // and mirror pairs together, so the group opens as one motion. Capped, so a full folder
         // has landed within a quarter second.
@@ -762,6 +789,8 @@ struct OpenEffect: ViewModifier, Animatable {
     var offset: CGSize = .zero
     var anchor: UnitPoint = .center
     var key: String
+    /// The last part of the way (0…1) over which it fades. 1: fades the whole way.
+    var fade: Double = 1
 
     var animatableData: Double {
         get { progress }
@@ -774,7 +803,7 @@ struct OpenEffect: ViewModifier, Animatable {
         return content
             .scaleEffect(from + (1 - from) * p, anchor: anchor)
             .offset(x: offset.width * (1 - p), y: offset.height * (1 - p))
-            .opacity(min(max(progress, 0), 1))
+            .opacity(min(max(progress / fade, 0), 1))
     }
 }
 

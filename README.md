@@ -15,7 +15,9 @@ A small folder in your Mac's menu bar. Click it and it opens into tool tiles:
   click it and your apps spring out of it as tiles, like an iOS folder. Or give an app its own
   tile, with its own icon, a translucent one, a symbol from the library, or your own SVG or PNG.
 - **Menu Bar**: a folder of your other menu bar apps, opening the same way; click one for its
-  menu. You can also tuck their icons away behind Nook (like Ice) so the menu bar stays clear.
+  menu, even while its icon is tucked. Turn on Tucking and Nook gathers every icon behind its
+  divider, so the menu bar stays clear (needs Accessibility: it ⌘-drags each icon once, so the
+  pointer flicks for a moment). Right-click an app's tile for Always Show or Tuck Away.
 - **Mirror** (off until you turn it on): a camera preview that grows out of its tile, to check how you
   look. Shows you as others see you on a call (or flipped, in Settings). The small save button keeps a
   photo; drag the photo, or the mirror itself, anywhere to drop one there.

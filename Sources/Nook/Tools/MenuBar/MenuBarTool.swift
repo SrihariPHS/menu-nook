@@ -32,7 +32,9 @@ final class MenuBarTool: NookTool {
     @ObservationIgnored let hider = MenuBarHider()
 
     func start() {
-        hider.sync()
+        // After Nook's own icon exists (tools start first): a new menu bar item goes left of
+        // the ones already there, so made second, the divider lands just left of Nook.
+        DispatchQueue.main.async { self.hider.sync() }
         refresh()
     }
 
@@ -43,17 +45,26 @@ final class MenuBarTool: NookTool {
     func refresh() {
         let trusted = AXIsProcessTrusted()
         let me = ProcessInfo.processInfo.processIdentifier
+        // A tucked icon is gone from Accessibility too, so apps seen with an icon are remembered.
+        let known = Set(UserDefaults.standard.stringArray(forKey: Pref.menuBarKnown) ?? [])
+        var seen = known
         apps = NSWorkspace.shared.runningApplications.compactMap { app in
             guard app.processIdentifier != me, app.bundleIdentifier != Bundle.main.bundleIdentifier ?? "app.nook.Nook",
                   let url = app.bundleURL, Self.isUserApp(url) else { return nil }
             if trusted {
-                guard Self.statusItems(app.processIdentifier).isEmpty == false else { return nil }
+                let key = app.bundleIdentifier ?? url.path
+                if !Self.statusItems(app.processIdentifier).isEmpty {
+                    seen.insert(key)
+                } else if !(hider.isTucked && known.contains(key)) {
+                    return nil
+                }
             } else if app.activationPolicy != .accessory {
                 return nil
             }
             return MenuBarApp(pid: app.processIdentifier, name: app.localizedName ?? url.deletingPathExtension().lastPathComponent, url: url)
         }
         .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        if seen != known { UserDefaults.standard.set(Array(seen).sorted(), forKey: Pref.menuBarKnown) }
         let old = appTiles
         appTiles = apps.map { app in old.first { $0.app == app } ?? MenuBarAppTile(app: app, owner: self) }
     }
@@ -79,15 +90,12 @@ final class MenuBarTool: NookTool {
 
     /// For `nook://debug/status`: where each app's icon is (x < 0 or off the bar: tucked).
     var debugLines: [String] {
-        ["trusted=\(AXIsProcessTrusted())"] + apps.flatMap { app in
-            Self.statusItems(app.pid).map { item in
-                var pos: CFTypeRef?
-                AXUIElementCopyAttributeValue(item, kAXPositionAttribute as CFString, &pos)
-                var p = CGPoint.zero
-                if let pos { AXValueGetValue(pos as! AXValue, .cgPoint, &p) }
-                return "\(app.name) at \(p)"
-            }
-        }
+        ["trusted=\(AXIsProcessTrusted())"] + NSWorkspace.shared.runningApplications.filter { $0.bundleURL.map(Self.isUserApp) == true }.map { app in
+            let el = AXUIElementCreateApplication(app.processIdentifier)
+            var bar: CFTypeRef?
+            let err = AXUIElementCopyAttributeValue(el, kAXExtrasMenuBarAttribute as CFString, &bar)
+            return "\(app.localizedName ?? "?") extras=\(err.rawValue)"
+        } + apps.map { app in "listed \(app.name): \(Self.iconFrames(app.pid).map { "\($0.origin)" }.joined(separator: " ").ifEmpty("tucked"))" }
     }
 
     // MARK: Opening
@@ -97,7 +105,8 @@ final class MenuBarTool: NookTool {
     func open(_ app: MenuBarApp) {
         hider.holdShown(for: 20)
         AppModel.shared.folder.close()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+        // A tucked icon takes a moment to come back (and be reachable) once shown.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
             if let item = Self.statusItems(app.pid).first, AXUIElementPerformAction(item, kAXPressAction as CFString) == .success { return }
             if !AXIsProcessTrusted() { Self.askForAccessibility() }
             NSWorkspace.shared.openApplication(at: app.url, configuration: NSWorkspace.OpenConfiguration())
@@ -112,6 +121,46 @@ final class MenuBarTool: NookTool {
         _ = AXIsProcessTrustedWithOptions(options)
     }
 
+    // MARK: Tucking
+
+    /// Tucking on: the divider appears, then every app's icon is moved to its left and tucked.
+    func setTucking(_ on: Bool) {
+        UserDefaults.standard.set(on, forKey: Pref.menuBarHide)
+        hider.sync()
+        if on { DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { self.tuckAll() } }
+    }
+
+    /// Shows the icons first: tucked ones can't be found, or moved.
+    func tuckAll() {
+        hider.holdShown(for: 30)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            self.refresh()
+            IconMover.run(self.apps, tuck: true, hider: self.hider)
+        }
+    }
+
+    /// Whether this app's icon is left of the divider, so tucked away.
+    func isTucked(_ app: MenuBarApp) -> Bool {
+        // Tucked icons aren't reported at all.
+        guard let icon = Self.iconFrames(app.pid).first else { return hider.isTucked }
+        guard let d = hider.dividerRect else { return false }
+        return icon.midX < d.minX
+    }
+
+    /// Each of the app's menu bar icons, in screen points from the top left (as events use).
+    static func iconFrames(_ pid: pid_t) -> [CGRect] {
+        statusItems(pid).compactMap { item in
+            var pos: CFTypeRef?, size: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(item, kAXPositionAttribute as CFString, &pos) == .success,
+                  AXUIElementCopyAttributeValue(item, kAXSizeAttribute as CFString, &size) == .success,
+                  let pos, let size else { return nil }
+            var p = CGPoint.zero, z = CGSize.zero
+            AXValueGetValue(pos as! AXValue, .cgPoint, &p)
+            AXValueGetValue(size as! AXValue, .cgSize, &z)
+            return CGRect(origin: p, size: z)
+        }
+    }
+
     // MARK: Folder
 
     func settings() -> AnyView { AnyView(MenuBarSettingsPage(tool: self)) }
@@ -119,6 +168,7 @@ final class MenuBarTool: NookTool {
     func menu() -> NSMenu? {
         NSMenu(items: [
             ClosureMenuItem(hider.isTucked ? "Show Tucked Icons" : "Tuck Icons Away", symbol: "chevron.left.2") { self.hider.toggle() },
+            ClosureMenuItem("Tuck All Icons Now", symbol: "arrow.left.to.line") { self.tuckAll() },
             ClosureMenuItem("Menu Bar Settings…", symbol: "slider.horizontal.3") { AppModel.shared.settings.show(self.id) },
         ])
     }
@@ -134,8 +184,7 @@ final class MenuBarTool: NookTool {
         case "show": hider.show()
         case "hide": hider.hide()
         case "tuck":
-            UserDefaults.standard.set(cmd.args.first != "off", forKey: Pref.menuBarHide)
-            hider.sync()
+            setTucking(cmd.args.first != "off")
         default: break
         }
     }
@@ -154,7 +203,7 @@ final class MenuBarTool: NookTool {
         case "open": return cmd.args.isEmpty ? .failure(usage) : .forward("Opening \(cmd.args.joined(separator: " "))…")
         case "tuck":
             guard ["on", "off"].contains(cmd.args.first ?? "") else { return .failure(usage) }
-            return .forward(cmd.args.first == "on" ? "Icons left of the divider are tucked away." : "Divider removed; every icon shows.")
+            return .forward(cmd.args.first == "on" ? "Tucking your menu bar apps' icons away behind Nook." : "Divider removed; every icon shows.")
         case "show", "hide": return .forward(cmd.action == "show" ? "Showing tucked icons." : "Tucked icons away.")
         default: return .failure(usage)
         }
@@ -229,7 +278,7 @@ final class MenuBarHider {
                 }
             }
             let item = NSStatusBar.system.statusItem(withLength: 14)
-            item.autosaveName = "Nook.divider"
+            item.autosaveName = "Nook.tuck"
             if let b = item.button {
                 b.target = self
                 b.action = #selector(clicked)
@@ -265,6 +314,13 @@ final class MenuBarHider {
             let w = item?.button?.window
             return "\(name) len=\(item?.length ?? -1) frame=\(w?.frame ?? .zero) visible=\(item?.isVisible ?? false) onscreen=\(w?.occlusionState.contains(.visible) ?? false)"
         } + ["tucked=\(isTucked)"]
+    }
+
+    /// The divider and Nook's icon in screen points from the top left, as events and AX use.
+    var dividerRect: CGRect? { (divider?.button?.window?.frame).map(Self.fromTop) }
+    var nookRect: CGRect? { AppModel.shared.status.buttonRect.map(Self.fromTop) }
+    private static func fromTop(_ f: CGRect) -> CGRect {
+        CGRect(x: f.minX, y: (NSScreen.screens.first?.frame.height ?? 0) - f.maxY, width: f.width, height: f.height)
     }
 
     /// Order matters: the divider must be left of Nook's own icon, or tucking would hide Nook.
@@ -314,6 +370,11 @@ final class MenuBarHider {
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds + 0.1, execute: work)
     }
 
+    func endHold() {
+        retuck?.cancel()
+        holdUntil = .distantPast
+    }
+
     private func showGlyph() {
         let config = NSImage.SymbolConfiguration(pointSize: 11, weight: .semibold)
         let image = NSImage(systemSymbolName: "chevron.compact.left", accessibilityDescription: nil)?.withSymbolConfiguration(config)
@@ -326,6 +387,87 @@ final class MenuBarHider {
     func folderOpened() {
         (AppModel.shared.tool("menubar") as? MenuBarTool)?.refresh()
     }
+}
+
+/// Moves menu bar icons across Nook's divider with a ⌘-drag, as you would by hand (macOS lets
+/// no app place another's icon): left of the divider to tuck, right of Nook to always show. The
+/// divider itself goes left of Nook first if it isn't. One at a time, re-reading where everything
+/// is after each move; the pointer goes back where it was. Needs Accessibility.
+final class IconMover {
+    private static var current: IconMover?
+    private var queue: [(app: MenuBarApp, tries: Int)]
+    private let tuck: Bool
+    private let hider: MenuBarHider
+    private let back = CGEvent(source: nil)?.location
+    private var dividerTries = 0
+
+    private init(_ apps: [MenuBarApp], tuck: Bool, hider: MenuBarHider) {
+        queue = apps.map { ($0, 0) }
+        self.tuck = tuck
+        self.hider = hider
+    }
+
+    static func run(_ apps: [MenuBarApp], tuck: Bool, hider: MenuBarHider) {
+        guard current == nil else { return }
+        guard AXIsProcessTrusted() else { return MenuBarTool.askForAccessibility() }
+        let mover = IconMover(apps, tuck: tuck, hider: hider)
+        current = mover
+        AppModel.shared.folder.close()
+        hider.holdShown(for: 30) // the divider at its small size, so icons land beside it
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { mover.next() }
+    }
+
+    private func next() {
+        guard let d = hider.dividerRect, let nook = hider.nookRect else { return finish() }
+        if d.midX > nook.midX, dividerTries < 2 {
+            dividerTries += 1
+            return drag(from: CGPoint(x: d.midX, y: d.midY), to: CGPoint(x: nook.minX - 3, y: d.midY))
+        }
+        guard let (app, tries) = queue.first else { return finish() }
+        let wrongSide = { (icon: CGRect) in self.tuck ? icon.midX > d.maxX : icon.midX < d.minX }
+        guard tries < 3, let icon = MenuBarTool.iconFrames(app.pid).first(where: wrongSide) else {
+            queue.removeFirst()
+            return next()
+        }
+        queue[0].tries += 1
+        let to = tuck ? CGPoint(x: d.minX - 3, y: icon.midY) : CGPoint(x: nook.maxX + 3, y: icon.midY)
+        drag(from: CGPoint(x: icon.midX, y: icon.midY), to: to)
+    }
+
+    /// Press, move in small steps and let go, all with ⌘ held: the menu bar's own rearranging.
+    private func drag(from: CGPoint, to: CGPoint) {
+        func post(_ type: CGEventType, _ p: CGPoint) {
+            let e = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: p, mouseButton: .left)
+            e?.flags = .maskCommand
+            e?.post(tap: .cghidEventTap)
+        }
+        post(.mouseMoved, from)
+        post(.leftMouseDown, from)
+        let steps = 12
+        for i in 1...steps {
+            let t = CGFloat(i) / CGFloat(steps)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.06 + Double(i) * 0.016) {
+                post(.leftMouseDragged, CGPoint(x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t))
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.06 + Double(steps + 2) * 0.016) {
+            post(.leftMouseUp, to)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.next() }
+        }
+    }
+
+    private func finish() {
+        if let back { CGWarpMouseCursorPosition(back) }
+        Self.current = nil
+        // Tucked again now, not after the hold.
+        hider.endHold()
+        if Pref.bool(Pref.menuBarHide) { hider.hide() }
+        (AppModel.shared.tool("menubar") as? MenuBarTool)?.refresh()
+    }
+}
+
+private extension String {
+    func ifEmpty(_ other: String) -> String { isEmpty ? other : self }
 }
 
 // MARK: - The folder's tiles
@@ -348,6 +490,9 @@ final class MenuBarAppTile: NookTool {
         let added = AppModel.shared.apps.state.items.contains { $0.path == url.path }
         return NSMenu(items: [
             ClosureMenuItem("Open Its Menu", symbol: "menubar.arrow.down.rectangle") { self.owner.open(self.app) },
+        ] + (Pref.bool(Pref.menuBarHide) && AXIsProcessTrusted() ? [owner.isTucked(app)
+            ? ClosureMenuItem("Always Show", symbol: "eye") { IconMover.run([self.app], tuck: false, hider: self.owner.hider) }
+            : ClosureMenuItem("Tuck Away", symbol: "eye.slash") { IconMover.run([self.app], tuck: true, hider: self.owner.hider) }] : []) + [
             ClosureMenuItem("Open \(app.name)", symbol: "arrow.up.forward.app") {
                 AppModel.shared.folder.close()
                 NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
@@ -382,11 +527,10 @@ private struct TuckButton: View {
 
     var body: some View {
         FolderPill(title: tuck ? "Tucking" : "Tuck Icons", symbol: "chevron.left.2", on: tuck, tint: tool.tint) {
-            tuck.toggle()
-            tool.hider.sync()
+            tool.setTucking(!tuck)
         }
-        .help(tuck ? "Icons left of the ‹ next to Nook are tucked away while the folder is closed. Click to stop."
-                   : "Hide menu bar icons: ⌘-drag them left of the ‹ that appears next to Nook.")
+        .help(tuck ? "Your menu bar apps are tucked away behind Nook. Click to show them all."
+                   : "Tuck your menu bar apps' icons away behind Nook.")
     }
 }
 
@@ -404,11 +548,10 @@ private struct MenuBarSettingsPage: View {
                 Note("A folder inside the folder: your other menu bar apps, one click from Nook.")
             }
             Section {
-                Toggle("Tuck icons away behind Nook", isOn: $tuck)
-                    .onChange(of: tuck) { tool.hider.sync() }
-                Note("A small ‹ divider appears left of Nook's folder icon. ⌘-drag any menu bar icon to its left and it's tucked away. Opening the folder (or clicking the divider) shows them again; closing the folder tucks them back.")
-                if tuck, !tool.hider.isPlacedRight {
-                    Note("⌘-drag Nook's folder icon to the right of the divider, so Nook itself never gets tucked away.")
+                Toggle("Tuck icons away behind Nook", isOn: Binding(get: { tuck }, set: { tool.setTucking($0) }))
+                Note("Your menu bar apps' icons move behind a small divider left of Nook's icon and stay out of sight; they're all in the Menu Bar folder. Right-click one there to keep it showing. Moving them needs Accessibility (below): Nook ⌘-drags each icon for you, so the pointer jumps for a moment. Clicking the divider shows or tucks them.")
+                if tuck {
+                    Button("Tuck All Icons Now") { tool.tuckAll() }
                 }
             } header: {
                 Text("Declutter")
