@@ -236,7 +236,12 @@ final class FolderController {
     private func installMonitors() {
         guard monitors.isEmpty else { return }
         if let m = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: { [weak self] _ in
-            MainActor.assumeIsolated { if self?.holdOpen == false { self?.close() } }
+            MainActor.assumeIsolated {
+                // Nook's own icon reaches this monitor too, before its click toggles: closing here
+                // made that click reopen the folder. The icon's click does the closing.
+                if AppModel.shared.status.buttonRect?.contains(NSEvent.mouseLocation) == true { return }
+                if self?.holdOpen == false { self?.close() }
+            }
         }) { monitors.append(m) }
         if let m = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel, handler: { [weak self] e in
             // Local monitors run on the main thread; the event never leaves it.
