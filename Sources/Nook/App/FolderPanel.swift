@@ -377,11 +377,14 @@ struct FolderView: View {
                 }
                 if pages.count > 1 { dots(pages.count) }
                 if model.isOpen, let id = model.selected, let tool = all.first(where: { $0.id == id }), tool.hasPanel {
+                    let from = anchor(of: id, in: pages, columns: columns, width: width)
                     tool.panel()
                         .frame(minWidth: max(width, 300))
                         .nookSurface(radius: 22)
-                        .transition((Motion.moves ? AnyTransition.scale(scale: 0.95, anchor: .top).combined(with: .opacity) : .opacity)
-                            .animation(Motion.layout))
+                        // Grows out of the tile that opened it (Emil: origin-aware), folders from
+                        // further in, like an iOS folder opening.
+                        .transition((Motion.moves ? AnyTransition.scale(scale: tool.isFolder ? 0.85 : 0.95, anchor: from).combined(with: .opacity) : .opacity)
+                            .animation(tool.isFolder ? Motion.pop : Motion.layout))
                 }
             }
         }
@@ -407,6 +410,13 @@ struct FolderView: View {
                 }
             }
         }
+    }
+
+    /// The top edge of the panel, under the tile with this id (0…1 across the tiles).
+    private func anchor(of id: String, in pages: [[any NookTool]], columns: Int, width: CGFloat) -> UnitPoint {
+        guard model.page < pages.count, let i = pages[model.page].firstIndex(where: { $0.id == id }), width > 0 else { return .top }
+        let x = CGFloat(i % columns) * (side + spacing) + side / 2
+        return UnitPoint(x: x / width, y: 0)
     }
 
     /// Page dots: the current one stretches into a pill. Click one to go there.
@@ -449,7 +459,7 @@ struct TileView: View {
         let open = model.isOpen
         VStack(spacing: 5) {
             if let icon = item.tileIcon {
-                icon.frame(width: side * 0.46, height: side * 0.46)
+                icon.frame(width: side * (item.isFolder ? 0.56 : 0.46), height: side * (item.isFolder ? 0.56 : 0.46))
             } else {
                 Image(systemName: item.symbol)
                     .font(.system(size: side * 0.32, weight: .medium))

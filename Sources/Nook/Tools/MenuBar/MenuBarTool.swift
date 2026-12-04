@@ -18,11 +18,19 @@ final class MenuBarTool: NookTool {
     var tint: Color { .teal }
     var hasPanel: Bool { true }
     var showsTile: Bool { Pref.bool(Pref.menuBarTile) }
+    var isFolder: Bool { true }
+    var tileIcon: AnyView? {
+        let paths = apps.map(\.url.path)
+        return paths.isEmpty ? nil : AnyView(FolderPreview(count: paths.count) { Image(nsImage: IconCache.app(paths[$0])).resizable().scaledToFit() })
+    }
 
     private(set) var apps: [MenuBarApp] = []
     @ObservationIgnored let hider = MenuBarHider()
 
-    func start() { hider.sync() }
+    func start() {
+        hider.sync()
+        refresh()
+    }
 
     // MARK: Listing
 
@@ -226,7 +234,11 @@ final class MenuBarHider {
     }
 
     // The folder opening shows tucked icons; closing it tucks them again.
-    func folderOpened() { show() }
+    func folderOpened() {
+        show()
+        // The tile's preview shows what's running now. One read of the app list per open.
+        (AppModel.shared.tool("menubar") as? MenuBarTool)?.refresh()
+    }
     func folderClosed() { hide() }
 }
 
@@ -239,13 +251,14 @@ private struct MenuBarPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            FolderTitle(text: "Menu Bar")
             if tool.apps.isEmpty {
                 Text("No other menu bar apps are running.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             } else {
                 LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
-                    ForEach(tool.apps) { app in
+                    ForEach(Array(tool.apps.enumerated()), id: \.element.id) { i, app in
                         Button { tool.open(app) } label: {
                             VStack(spacing: 4) {
                                 Image(nsImage: IconCache.app(app.url.path))
@@ -258,7 +271,7 @@ private struct MenuBarPanel: View {
                         }
                         .buttonStyle(PressableStyle(scale: 0.92))
                         .help("Open \(app.name)'s menu")
-                        .transition(.scale(scale: 0.8).combined(with: .opacity))
+                        .modifier(PopOut(index: i))
                     }
                 }
             }
@@ -270,7 +283,6 @@ private struct MenuBarPanel: View {
             .onChange(of: tuck) { tool.hider.sync() }
         }
         .padding(14)
-        .onAppear { withAnimation(Motion.pop) { tool.refresh() } }
     }
 }
 

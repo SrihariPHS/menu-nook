@@ -21,6 +21,9 @@ protocol NookTool: AnyObject {
     var tileIcon: AnyView? { get }
     /// False hides the tile (an opt-in tool that is off). It keeps its Settings page and commands.
     var showsTile: Bool { get }
+    /// A folder of apps (Apps, Menu Bar): `tileIcon` is a preview grid, drawn larger, and its panel
+    /// grows out of the tile like an iOS folder.
+    var isFolder: Bool { get }
     /// If true, clicking the tile toggles `panel()` inside the folder.
     var hasPanel: Bool { get }
 
@@ -55,6 +58,7 @@ extension NookTool {
     var badge: String? { nil }
     var tileIcon: AnyView? { nil }
     var showsTile: Bool { true }
+    var isFolder: Bool { false }
     var hasPanel: Bool { false }
     func start() {}
     func click(from origin: NSRect?) { if hasPanel { AppModel.shared.folder.toggleSelection(id) } }

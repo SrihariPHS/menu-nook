@@ -13,6 +13,11 @@ final class AppsTool: NookTool {
     let symbol = "square.grid.2x2"
     var tint: Color { .indigo }
     var hasPanel: Bool { true }
+    var isFolder: Bool { true }
+    var tileIcon: AnyView? {
+        let items = state.items
+        return items.isEmpty ? nil : AnyView(FolderPreview(count: items.count) { LaunchIconView(item: items[$0]) })
+    }
 
     private(set) var state = LauncherState()
     /// Tiles for the apps that have their own, kept so the folder's identity for each is stable.
@@ -342,6 +347,61 @@ enum IconCache {
     }
 }
 
+// MARK: - Folders
+
+/// The tile of a folder of apps, like iOS: the first few apps in a small grid on a frosted well
+/// (2×2 up to four apps, 3×3 beyond).
+struct FolderPreview<Cell: View>: View {
+    let count: Int
+    @ViewBuilder var cell: (Int) -> Cell
+
+    var body: some View {
+        let n = count > 4 ? 3 : 2
+        GeometryReader { geo in
+            let w = geo.size.width, pad = w * 0.1, gap = w * 0.06
+            let size = (w - pad * 2 - gap * CGFloat(n - 1)) / CGFloat(n)
+            Grid(horizontalSpacing: gap, verticalSpacing: gap) {
+                ForEach(0..<n, id: \.self) { row in
+                    GridRow {
+                        ForEach(0..<n, id: \.self) { col in
+                            let i = row * n + col
+                            if i < count { cell(i).frame(width: size, height: size) } else { Color.clear.frame(width: size, height: size) }
+                        }
+                    }
+                }
+            }
+            .padding(pad)
+            .background(.primary.opacity(0.09), in: .rect(cornerRadius: w * 0.26, style: .continuous))
+        }
+        .aspectRatio(1, contentMode: .fit)
+    }
+}
+
+/// Apps popping out of an opened folder one after another. The stagger is short and capped, so
+/// even a full folder has landed within about a quarter of a second (Emil: stagger, don't wait).
+struct PopOut: ViewModifier {
+    let index: Int
+    @State private var shown = false
+
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(shown || !Motion.moves ? 1 : 0.5)
+            .offset(y: shown || !Motion.moves ? 0 : -12)
+            .opacity(shown ? 1 : 0)
+            .onAppear {
+                withAnimation(Motion.tile.delay(Motion.stagger * Double(min(index, 8)))) { shown = true }
+            }
+    }
+}
+
+/// An opened folder's name, like iOS shows above the apps.
+struct FolderTitle: View {
+    let text: String
+    var body: some View {
+        Text(text).font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary)
+    }
+}
+
 // MARK: - The Apps tile's folder
 
 private struct AppsPanel: View {
@@ -350,14 +410,16 @@ private struct AppsPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            FolderTitle(text: "Apps")
             if tool.state.items.isEmpty {
                 Text("Add the apps you open most. Drop them on this tile, or:")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
             LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
-                ForEach(tool.state.items) { item in
+                ForEach(Array(tool.state.items.enumerated()), id: \.element.id) { i, item in
                     AppButton(item: item, tool: tool)
+                        .modifier(PopOut(index: i))
                         .transition(.scale(scale: 0.8).combined(with: .opacity))
                 }
                 Button { tool.chooseApps() } label: {
@@ -371,6 +433,7 @@ private struct AppsPanel: View {
                     .frame(width: 64)
                 }
                 .buttonStyle(PressableStyle(scale: 0.92))
+                .modifier(PopOut(index: tool.state.items.count))
                 .help("Add an app, file or folder")
             }
         }
