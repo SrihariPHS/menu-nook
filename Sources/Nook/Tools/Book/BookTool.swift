@@ -16,6 +16,18 @@ final class BookTool: NookTool {
     /// Mirrors the reader so the tile icon opens and closes with it.
     var readerOpen = false
 
+    // The shelf: a two-finger swipe on the tile moves between up to six books.
+    /// How far the fingers are across the tile, while swiping.
+    private(set) var drag: CGFloat = 0
+    private(set) var dragging = false
+    /// Which way the last switch went (+1 on, -1 back): the new book slides in from that side.
+    private(set) var direction = 1
+    /// The shelf's dots, shown while swiping and for a moment after.
+    private(set) var dotsShown = false
+    @ObservationIgnored private var dotsToken = 0
+    /// Where a switch still landing is going, so a quick second swipe steps on from there.
+    @ObservationIgnored private var landing: UUID?
+
     var badge: String? {
         guard let r = state.current, r.pageCount > 0 else { return nil }
         return "\(Int((r.progress * 100).rounded()))%"
@@ -37,6 +49,8 @@ final class BookTool: NookTool {
         case .corrupt(let moved): notice("Nook couldn't read its book file, so it started fresh. The old file is at \(moved.path).")
         case .missing: break
         }
+        // Files from before the shelf: fix its order now, so it doesn't shift as books are opened.
+        if state.shelf == nil, !state.records.isEmpty { state.shelf = state.shelfIDs }
     }
 
     func willTerminate() {
@@ -114,6 +128,8 @@ final class BookTool: NookTool {
             (record.pointX, record.pointY) = (0, 0) // (0, 0) restores to the top of the page
         }
         record.lastOpened = .now
+        state.upsert(record)
+        state.shelve(record.id)
         commit(record)
         if page != nil, record.id == state.currentID, reader.isOpen { reader.go(toPage: record.pageIndex) }
         return record
@@ -170,9 +186,73 @@ final class BookTool: NookTool {
 
     func remove(_ id: UUID) {
         if state.currentID == id, reader.isOpen { reader.close(animated: true) }
+        state.unshelve(id)
         state.records.removeAll { $0.id == id }
         if state.currentID == id { state.currentID = state.recent.first?.id }
         saveNow()
+    }
+
+    // MARK: Shelf
+
+    var shelf: [BookRecord] { state.shelfIDs.compactMap { id in state.records.first { $0.id == id } } }
+
+    var swipesOnTile: Bool { state.shelfIDs.count > 1 }
+    var tileFace: AnyView? { AnyView(BookTileFace(tool: self)) }
+
+    func tileSwipe(drag: CGFloat) {
+        dragging = true
+        self.drag = drag
+        showDots()
+    }
+
+    /// Past a third of the tile, or a quick flick, switches; otherwise it springs back.
+    func tileSwipeEnded(drag: CGFloat, flick: CGFloat) {
+        dragging = false
+        let push = abs(drag) > 36 ? drag : abs(flick) > 4 ? flick : 0
+        // The book follows the fingers: pushing it left brings in the next one from the right.
+        if push != 0 { step(push < 0 ? 1 : -1) }
+        withAnimation(Motion.pop) { self.drag = 0 }
+        showDots()
+    }
+
+    /// Moves along the shelf. With the reader open, it switches to that book in place.
+    func step(_ by: Int) {
+        var from = state
+        from.currentID = landing ?? state.currentID
+        guard let id = from.stepped(by) else { return }
+        if state.shelf == nil { state.shelf = state.shelfIDs }
+        landing = id
+        direction = by < 0 ? -1 : 1
+        showDots()
+        // Next turn of the run loop, so the book leaving already knows which way to go.
+        AppModel.shared.folder.record("book swap")
+        DispatchQueue.main.async { [self] in
+            withAnimation(Motion.pop) { state.currentID = id }
+            if landing == id { landing = nil }
+            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+            saveNow()
+            if reader.isOpen, let r = state.current { open(url: URL(fileURLWithPath: r.path), animated: false) }
+        }
+    }
+
+    func moveOnShelf(_ id: UUID, to position: Int) {
+        withAnimation(Motion.layout) { state.move(id, to: position) }
+        saveNow()
+    }
+
+    func setShelved(_ id: UUID, _ on: Bool) {
+        withAnimation(Motion.layout) { on ? state.shelve(id) : state.unshelve(id) }
+        saveNow()
+    }
+
+    private func showDots() {
+        dotsToken += 1
+        let token = dotsToken
+        if !dotsShown { withAnimation(Motion.pop) { dotsShown = true } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.3) { [weak self] in
+            guard let self, token == dotsToken, !dragging else { return }
+            withAnimation(Motion.exit) { dotsShown = false }
+        }
     }
 
     // MARK: Pickers
@@ -284,6 +364,16 @@ final class BookTool: NookTool {
         case "", "show":
             if !reader.isOpen { reader.open(from: AppModel.shared.status.buttonRect, animated: true) }
         case "close": reader.close(animated: true)
+        case "next": step(1)
+        case "prev", "previous": step(-1)
+        case "shelf":
+            guard cmd.args.count >= 2, let id = UUID(uuidString: cmd.args[1]) else { break }
+            switch cmd.args[0] {
+            case "add": setShelved(id, true)
+            case "remove": setShelved(id, false)
+            case "move": moveOnShelf(id, to: (cmd.args.dropFirst(2).first.flatMap(Int.init) ?? 1) - 1)
+            default: break
+            }
         case "open":
             if let path = cmd.args.first { open(url: URL(fileURLWithPath: path), from: AppModel.shared.status.buttonRect) }
         case "add":
@@ -331,6 +421,31 @@ final class BookTool: NookTool {
             guard let n = cmd.args.first.flatMap(Int.init), n > 0 else { return .failure("Usage: nook book page <number>") }
             return .forward("Going to page \(n)")
         case "toggle", "show", "close": return .forward("")
+        case "next", "prev", "previous":
+            guard saved.shelfIDs.count > 1 else { return .failure("The shelf needs two books to switch between. Add one: nook book add <file.pdf>") }
+            return .forward("")
+        case "shelf":
+            let shelf = saved.shelfIDs.compactMap { id in saved.records.first { $0.id == id } }
+            guard let verb = cmd.args.first, verb != "list" else {
+                if cmd.json { return .output("[" + shelf.map { Self.json($0, locked: false) }.joined(separator: ",\n") + "]") }
+                return .output(shelf.isEmpty ? "The shelf is empty." : shelf.enumerated().map {
+                    "\($0.offset + 1). \($0.element.id == saved.currentID ? "▸" : " ") \($0.element.title)"
+                }.joined(separator: "\n"))
+            }
+            let usage = "Usage: nook book shelf [list] | add|remove <title> | move <title> <position 1-6>"
+            guard ["add", "remove", "move"].contains(verb), cmd.args.count >= 2 else { return .failure(usage) }
+            var words = Array(cmd.args.dropFirst())
+            var position: String?
+            if verb == "move" {
+                guard let last = words.last, let n = Int(last), (1...BookState.shelfSize).contains(n), words.count >= 2 else { return .failure(usage) }
+                position = last
+                words.removeLast()
+            }
+            let query = words.joined(separator: " ").lowercased()
+            guard let hit = saved.recent.first(where: { $0.title.lowercased().contains(query) || $0.id.uuidString.lowercased().hasPrefix(query) }) else {
+                return .failure("No book matches '\(query)'. See: nook book list")
+            }
+            return .forward("\(verb.capitalized): \(hit.title)", NookCommand(tool: id, action: "shelf", args: [verb, hit.id.uuidString] + (position.map { [$0] } ?? [])))
         default: return .failure("Unknown book command '\(cmd.action)'. Run `nook help`.")
         }
     }
@@ -343,6 +458,10 @@ final class BookTool: NookTool {
             "nook book add <file.pdf> [page]           add to the library without opening",
             "nook book toggle|show|close               show or hide the reader",
             "nook book page <n>                        jump to a page",
+            "nook book next|prev                       switch to the next book on the shelf (or swipe the tile)",
+            "nook book shelf [list] [--json]           the up-to-6 books a swipe moves between",
+            "nook book shelf add|remove <title>        put a book on the shelf, or take it off",
+            "nook book shelf move <title> <1-6>        change its place",
         ]
     }
 

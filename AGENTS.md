@@ -24,6 +24,7 @@ nook book open ~/Books/novel.pdf  # opens at the saved page
 nook book add ~/Books/essay.pdf 40  # adds to the library without opening (optional start page)
 nook book status --json           # title, page, progress, time left
 nook book page 120
+nook book next                    # also prev; shelf [list|add|remove|move <title> <1-6>] (up to 6 books)
 nook plan add call mum tomorrow 4pm   # to-do; time words become a reminder
 nook plan note Spanish verbs      # note
 nook plan list --json             # to-dos (or: nook plan notes)

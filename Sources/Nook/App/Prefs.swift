@@ -56,6 +56,7 @@ nonisolated enum Pref {
     static let bookLayout = "book.layout"                     // PageLayout
     static let bookTimeLeft = "book.showTimeLeft"             // Bool
     static let bookAnimateShortcut = "book.animateShortcut"   // Bool
+    static let bookTileTitle = "book.tileTitle"               // Bool: the Book tile shows the book's title
 
     // Plan
     static let planStartMinutes = "plan.startMinutes"         // Int
@@ -138,6 +139,7 @@ nonisolated enum Pref {
             timerSnooze: 5,
             timerMenuBar: MenuBarCountdown.ring.rawValue,
             bookStyle: ReaderStyle.quickLook.rawValue,
+            bookTileTitle: true,
             bookGhost: true,
             bookGhostOpacity: 0.35,
             bookPageLook: PageLook.original.rawValue,

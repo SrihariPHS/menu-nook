@@ -166,7 +166,7 @@ struct TourStep {
         let shown = Set(AppModel.shared.folderItems.map(\.id))
         let tiles: [(String, String, String)] = [
             ("timer", "Timer", "Press on the tile and drag down to pick a time. Let go to start it."),
-            ("book", "Book", "Drop a PDF on this tile. It opens where you left off and tells you how long is left."),
+            ("book", "Book", "Drop a PDF on this tile. It opens where you left off. Reading a few? Swipe two fingers across the tile to switch between up to six."),
             ("plan", "Plan", "Type a to-do with a time, like “call mum 4pm”, and Nook reminds you."),
             ("speak", "Speak", "Now and then, a big question to answer out loud. A coach polishes your answer."),
             ("wisdom", "Wisdom", "A quiet line every so often, from the classics and your books. Keep the ones you like."),

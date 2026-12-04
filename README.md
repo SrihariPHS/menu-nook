@@ -36,6 +36,8 @@ A small folder in your Mac's menu bar. Click it and it opens into tool tiles:
 
 - **Timer**: press on the tile and drag down to set it. Repeating and daily timers too.
 - **Book**: a Quick Look–style PDF reader that keeps your place and tells you how long is left.
+  Reading a few? Swipe two fingers across the Book tile to switch between up to six books on
+  your shelf (put them in your order in Settings).
 - **Plan**: quick to-dos and notes with reminders. A to-do's Start runs a timer named after it.
   Optional, off until you turn it on: to-dos sync both ways with a “Nook” list in Apple
   Reminders (so they're on your phone), timed ones go on a “Nook” calendar, and Plan can show

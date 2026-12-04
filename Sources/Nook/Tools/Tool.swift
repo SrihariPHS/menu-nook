@@ -28,6 +28,14 @@ protocol NookTool: AnyObject {
     var contents: [any NookTool] { get }
     /// A small control shown beside the open folder's back button (Menu Bar: tuck icons away).
     var folderAccessory: AnyView? { get }
+    /// Draws the inside of the tile (icon and name) itself, for tiles that change (Book's shelf).
+    var tileFace: AnyView? { get }
+    /// A two-finger sideways swipe that starts on this tile is the tile's, not the folder's pages.
+    var swipesOnTile: Bool { get }
+    /// While the fingers move: how far, in points (positive is rightward).
+    func tileSwipe(drag: CGFloat)
+    /// Fingers up: `flick` is the last movement, so a quick flick counts too.
+    func tileSwipeEnded(drag: CGFloat, flick: CGFloat)
     /// If true, clicking the tile toggles `panel()` inside the folder.
     var hasPanel: Bool { get }
     /// The panel has no card of its own: the tile stretches into it and shrinks back on close.
@@ -68,6 +76,10 @@ extension NookTool {
     var isFolder: Bool { false }
     var contents: [any NookTool] { [] }
     var folderAccessory: AnyView? { nil }
+    var tileFace: AnyView? { nil }
+    var swipesOnTile: Bool { false }
+    func tileSwipe(drag: CGFloat) {}
+    func tileSwipeEnded(drag: CGFloat, flick: CGFloat) {}
     var hasPanel: Bool { false }
     var panelMorphs: Bool { false }
     func start() {}

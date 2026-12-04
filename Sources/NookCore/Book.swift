@@ -74,8 +74,55 @@ public struct BookState: Codable, Equatable, Sendable {
     /// Reader window frame: x, y, width, height.
     public var frame: [Double]?
     public var locked = false
+    /// The books a two-finger swipe on the Book tile moves between, in the order you set.
+    /// nil in files from before the shelf: it starts as the most recent books.
+    public var shelf: [UUID]?
+
+    public static let shelfSize = 6
 
     public init() {}
+
+    /// The shelf as it stands: only books still in the library, at most six.
+    public var shelfIDs: [UUID] {
+        let known = Set(records.map(\.id))
+        let ids = shelf ?? recent.map(\.id)
+        return Array(ids.filter(known.contains).prefix(Self.shelfSize))
+    }
+
+    /// A book you open or add goes on the shelf. When it's full, it takes the place of the book
+    /// you've gone longest without opening (never the one you're reading).
+    public mutating func shelve(_ id: UUID) {
+        var ids = shelfIDs
+        guard !ids.contains(id) else { return shelf = ids }
+        if ids.count < Self.shelfSize {
+            ids.append(id)
+        } else if let oldest = ids.filter({ $0 != currentID })
+                    .min(by: { lastOpened($0) < lastOpened($1) }), let i = ids.firstIndex(of: oldest) {
+            ids[i] = id
+        }
+        shelf = ids
+    }
+
+    public mutating func unshelve(_ id: UUID) { shelf = shelfIDs.filter { $0 != id } }
+
+    /// Moves a book to `position` (0-based) on the shelf.
+    public mutating func move(_ id: UUID, to position: Int) {
+        var ids = shelfIDs
+        guard let from = ids.firstIndex(of: id) else { return }
+        ids.remove(at: from)
+        ids.insert(id, at: min(max(position, 0), ids.count))
+        shelf = ids
+    }
+
+    /// The book `by` steps along the shelf from the current one, wrapping round. Nil with fewer than two.
+    public func stepped(_ by: Int) -> UUID? {
+        let ids = shelfIDs
+        guard ids.count > 1 else { return nil }
+        let i = currentID.flatMap { ids.firstIndex(of: $0) } ?? 0
+        return ids[((i + by) % ids.count + ids.count) % ids.count]
+    }
+
+    private func lastOpened(_ id: UUID) -> Date { records.first { $0.id == id }?.lastOpened ?? .distantPast }
 
     public var current: BookRecord? { records.first { $0.id == currentID } }
     public var recent: [BookRecord] { records.sorted { $0.lastOpened > $1.lastOpened } }

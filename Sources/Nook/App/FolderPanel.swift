@@ -161,6 +161,9 @@ final class FolderController {
     }
 
     /// Frame log for scripts/frame-check.sh: where the window is and how far each part has opened.
+    /// For a tile's own motion (Book switching books): log and film the folder for a moment.
+    func record(_ label: String) { if model.isOpen { probe(label) } }
+
     private func probe(_ label: String) {
         let tiles = (0..<AppModel.shared.folderItems.count).map { "t\($0)" }
         FrameProbe.start(label, columns: ["shown", "x", "top", "w", "h", "anchor", "tiletop", "tilex", "folder", "sub", "morph"] + tiles, film: panel) { [weak self] in
@@ -274,12 +277,19 @@ final class FolderController {
 
     private var swiping = false
     private var lastSwipeDelta: CGFloat = 0
+    /// A tile that took this swipe (Book), and how far the fingers have gone.
+    private var tileSwiper: (any NookTool)?
+    private var tileDrag: CGFloat = 0
+    /// After a tile's swipe ends, the momentum that follows is swallowed, not paged.
+    private var swallowMomentum = false
 
     /// Follows the fingers 1:1 (with rubber-banding past the first and last page), then springs
     /// to the nearest page; a quick flick turns the page however short it was. Returns true when
     /// it used the event, so vertical scrolls still reach lists inside the panels.
     private func swipe(_ e: NSEvent) -> Bool {
-        guard e.window === panel, model.pageCount > 1, e.hasPreciseScrollingDeltas else { return false }
+        guard e.window === panel, e.hasPreciseScrollingDeltas else { return false }
+        if tileSwipe(e) { return true }
+        guard model.pageCount > 1 else { return false }
         if e.momentumPhase != [] { return swiping || abs(e.scrollingDeltaX) > abs(e.scrollingDeltaY) }
         // Content follows the fingers whichever way scrolling is set.
         let dx = e.isDirectionInvertedFromDevice ? e.scrollingDeltaX : -e.scrollingDeltaX
@@ -304,6 +314,44 @@ final class FolderController {
             return swiping
         }
         return true
+    }
+
+    /// A sideways swipe that starts on a tile that wants it (Book: switch book) goes to that tile.
+    private func tileSwipe(_ e: NSEvent) -> Bool {
+        if e.momentumPhase != [] {
+            if e.momentumPhase == .ended { defer { swallowMomentum = false }; return swallowMomentum }
+            return swallowMomentum
+        }
+        let dx = e.isDirectionInvertedFromDevice ? e.scrollingDeltaX : -e.scrollingDeltaX
+        switch e.phase {
+        case .began:
+            swallowMomentum = false
+            guard !subfolderOpen, abs(e.scrollingDeltaX) > abs(e.scrollingDeltaY),
+                  let tool = toolUnderPointer(), tool.swipesOnTile else { return false }
+            tileSwiper = tool
+            tileDrag = dx
+            lastSwipeDelta = dx
+            tool.tileSwipe(drag: tileDrag)
+        case .changed:
+            guard let tool = tileSwiper else { return false }
+            tileDrag += dx
+            lastSwipeDelta = dx
+            tool.tileSwipe(drag: tileDrag)
+        case .ended, .cancelled:
+            guard let tool = tileSwiper else { return false }
+            tileSwiper = nil
+            swallowMomentum = true
+            tool.tileSwipeEnded(drag: tileDrag, flick: lastSwipeDelta)
+        default:
+            return tileSwiper != nil
+        }
+        return true
+    }
+
+    /// The tile under the pointer on the page showing.
+    private func toolUnderPointer() -> (any NookTool)? {
+        let p = NSEvent.mouseLocation
+        return AppModel.shared.folderItems.first { $0.swipesOnTile && (tileRect($0.id)?.contains(p) ?? false) }
     }
 
     func turn(to page: Int) {
@@ -689,7 +737,11 @@ struct TileView: View {
 
     var body: some View {
         let open = self.open ?? model.isOpen
-        VStack(spacing: 5) {
+        Group {
+          if let face = item.tileFace {
+            face
+          } else {
+            VStack(spacing: 5) {
             if let icon = item.tileIcon {
                 icon.frame(width: side * (item.isFolder ? 0.56 : 0.46), height: side * (item.isFolder ? 0.56 : 0.46))
             } else {
@@ -701,6 +753,8 @@ struct TileView: View {
                 .font(.system(size: 11, weight: .medium))
                 .lineLimit(1)
                 .padding(.horizontal, 4)
+            }
+          }
         }
         .frame(width: side, height: side)
         // Inside the tile's corner, not hanging past it: interactive glass clips its content to

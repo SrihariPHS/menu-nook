@@ -2,16 +2,61 @@ import NookCore
 import SwiftUI
 
 struct BookSettingsPage: View {
+    /// Up to six books; drag to reorder. A two-finger swipe on the tile moves along them.
+    @ViewBuilder private func shelf(_ tool: BookTool) -> some View {
+        let books = tool.shelf
+        let others = tool.state.recent.filter { r in !books.contains { $0.id == r.id } }
+        Section {
+            if books.isEmpty {
+                Note("Drop PDFs on the Book tile, or open them from its menu, and they go on the shelf.")
+            } else {
+                List {
+                    ForEach(books) { r in
+                        HStack(spacing: 8) {
+                            Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary)
+                            Text(r.title).lineLimit(1)
+                            if r.id == tool.state.currentID { Text("Reading").font(.caption).foregroundStyle(.secondary) }
+                            Spacer()
+                            Text("\(Int((r.progress * 100).rounded()))%").monospacedDigit().foregroundStyle(.secondary)
+                            Button { tool.setShelved(r.id, false) } label: { Image(systemName: "minus.circle") }
+                                .buttonStyle(.borderless)
+                                .help("Take off the shelf (it stays in your library)")
+                        }
+                    }
+                    .onMove { from, to in
+                        guard let i = from.first else { return }
+                        tool.moveOnShelf(books[i].id, to: to > i ? to - 1 : to)
+                    }
+                }
+                .frame(height: CGFloat(books.count) * 30 + 10)
+            }
+            if !others.isEmpty {
+                Menu("Put a book on the shelf") {
+                    ForEach(others) { r in Button(r.title) { tool.setShelved(r.id, true) } }
+                }
+                .disabled(books.count >= BookState.shelfSize)
+            }
+            Toggle("The Book tile shows the book's title", isOn: $tileTitle)
+        } header: {
+            Text("Shelf")
+        } footer: {
+            Note("Swipe two fingers left or right across the Book tile to switch between these books (\(BookState.shelfSize) at most). Drag to put them in your order. A new book takes the place of the one you've gone longest without opening.")
+        }
+    }
+
+
     @AppStorage(Pref.bookStyle) private var style = ReaderStyle.quickLook.rawValue
     @AppStorage(Pref.bookGhost) private var ghost = true
     @AppStorage(Pref.bookGhostOpacity) private var ghostOpacity = 0.35
     @AppStorage(Pref.bookTimeLeft) private var timeLeft = true
     @AppStorage(Pref.bookAnimateShortcut) private var animateShortcut = false
+    @AppStorage(Pref.bookTileTitle) private var tileTitle = true
 
     private var tool: BookTool? { AppModel.shared.tool("book") as? BookTool }
 
     var body: some View {
         Form {
+            if let tool { shelf(tool) }
             Section("Reader") {
                 ChoicePicker("Opens as", key: Pref.bookStyle, ReaderStyle.self)
                 Note(styleNote)
