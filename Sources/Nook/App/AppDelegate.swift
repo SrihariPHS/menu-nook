@@ -1,4 +1,5 @@
 import AppKit
+import ServiceManagement
 import NookCore
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -63,6 +64,19 @@ final class AppModel {
         updater.start()
         tour.startIfFirstRun()
         reopenIfJustRestarted()
+        keepLoginItem()
+    }
+
+    /// macOS's login entry names the copy that registered it. Moved (from ~/Applications, say) or
+    /// re-registered elsewhere, it points at nothing, so Nook re-points it at itself.
+    private func keepLoginItem() {
+        let d = UserDefaults.standard, here = Bundle.main.bundlePath
+        guard Bundle.main.bundleURL.pathExtension == "app" else { return }
+        if d.object(forKey: Pref.loginItem) == nil { d.set(SMAppService.mainApp.status == .enabled, forKey: Pref.loginItem) }
+        if d.bool(forKey: Pref.loginItem), SMAppService.mainApp.status != .enabled || d.string(forKey: Pref.installedAt) != here {
+            try? SMAppService.mainApp.register()
+        }
+        d.set(here, forKey: Pref.installedAt)
     }
 
     /// Quit with the folder open and back within half a minute (an update, a restart): open it

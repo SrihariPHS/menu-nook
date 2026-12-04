@@ -157,6 +157,7 @@ struct GeneralPage: View {
             Section {
                 Toggle("Open Nook at login", isOn: $launchAtLogin)
                     .onChange(of: launchAtLogin) { _, on in
+                        UserDefaults.standard.set(on, forKey: Pref.loginItem)
                         do {
                             if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
                             loginError = nil

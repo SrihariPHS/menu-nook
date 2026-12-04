@@ -11,6 +11,8 @@ nonisolated enum Pref {
     static let folderPages = "general.pages"                  // Bool: swipe between pages
     static let onboarded = "general.onboarded"                // Bool: the tour has run
     static let reopen = "general.reopen"                      // [selected tile, quit time] if quit while open
+    static let loginItem = "general.loginItem"                // Bool: you want Nook at login (macOS's own entry can go stale)
+    static let installedAt = "general.installedAt"            // path Nook last ran from (moved: re-point the login item)
 
     // Mirror (camera), off until you turn it on
     static let mirrorShow = "mirror.show"                     // Bool
