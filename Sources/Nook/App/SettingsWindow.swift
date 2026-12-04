@@ -233,6 +233,7 @@ struct ShortcutsPage: View {
                 LabeledContent("Type a timer") { ShortcutRecorder(key: Pref.shortcutTimer) }
                 LabeledContent("Add to Plan") { ShortcutRecorder(key: Pref.shortcutPlan) }
                 LabeledContent("Ask me a speaking question") { ShortcutRecorder(key: Pref.shortcutSpeak) }
+                LabeledContent("Show a line of wisdom") { ShortcutRecorder(key: Pref.shortcutWisdom) }
                 LabeledContent("Open the folder") { ShortcutRecorder(key: Pref.shortcutFolder) }
             } footer: {
                 Note("Uses the macOS hotkey service: works in every app, needs no Accessibility permission and costs no battery.")

@@ -23,6 +23,16 @@ struct ReaderView: View {
         }
         .overlay(alignment: .top) { chrome(topBar) }
         .overlay(alignment: .bottom) { chrome(pagePill) }
+        .overlay {
+            if model.kept {
+                Label("Kept as wisdom", systemImage: "quote.opening")
+                    .font(.system(size: 13, weight: .semibold))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .glassEffect(.regular, in: .capsule)
+                    .transition(.scale(scale: 0.92).combined(with: .opacity))
+            }
+        }
         .nookSurface(radius: ReaderController.radius)
         .animation(.easeOut(duration: 0.15), value: model.showChrome)
         .animation(Motion.layout, value: model.finding)
@@ -104,6 +114,8 @@ struct ReaderView: View {
             if model.bookmarks.isEmpty {
                 Text("No bookmarks yet. Press ⌘D on a page.")
             }
+            Divider()
+            Button("Keep selected text as wisdom  ⌘K") { controller.keepSelection() }
             ForEach(model.bookmarks, id: \.self) { p in
                 Button("Page \(p + 1)") { controller.go(toPage: p) }
             }

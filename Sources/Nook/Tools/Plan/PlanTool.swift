@@ -87,8 +87,8 @@ final class PlanTool: NookTool {
 
     /// The add line. Time words become a reminder. Returns the new item.
     @discardableResult
-    func add(_ line: String, kind: PlanItem.Kind) -> PlanItem? {
-        let parsed = PlanInput.parse(line, now: .now)
+    func add(_ line: String, kind: PlanItem.Kind, parse: Bool = true) -> PlanItem? {
+        let parsed = parse ? PlanInput.parse(line, now: .now) : (title: line.trimmingCharacters(in: .whitespacesAndNewlines), remindAt: nil)
         guard !parsed.title.isEmpty else { return nil }
         let item = PlanItem(kind: kind, title: parsed.title, remindAt: parsed.remindAt, now: .now)
         withAnimation(Motion.pop) { items.append(item) }

@@ -2,8 +2,11 @@
 
 Nook is a native macOS menu bar app (Swift 6, AppKit + SwiftUI, macOS 26+). A folder icon in the
 menu bar pops open into tool tiles: **Timer** (drag down from the tile to set it), **Book**
-(a Quick Look–style PDF reader that keeps your place) and **Plan** (quick to-dos and notes with
-reminders; a to-do's Start runs a Timer named after it). This file tells you how to **control**
+(a Quick Look–style PDF reader that keeps your place; ⌘K keeps the selected text as wisdom),
+**Plan** (quick to-dos and notes with reminders; a to-do's Start runs a Timer named after it),
+**Speak** (a big, open question now and then to answer out loud or typed; an on-device coach
+polishes the answer) and **Wisdom** (a quiet line on a schedule: timeless classics, lines found in
+the books you're reading, and lines you keep, which go to Plan as notes to remember). This file tells you how to **control**
 Nook and how to **add a tool** to it.
 
 ## Control it
@@ -25,6 +28,10 @@ nook plan add call mum tomorrow 4pm   # to-do; time words become a reminder
 nook plan note Spanish verbs      # note
 nook plan list --json             # to-dos (or: nook plan notes)
 nook plan done "call mum"         # also start|revised|remove|pin|remember, by id prefix or title
+nook speak now                    # ask a speaking question now; also: every 45m|off, history --json
+nook wisdom now                   # show a line now; also: today, every 2h|off, list [books] --json
+nook wisdom add Calm is a choice. -- Me   # keep a line of your own (text, then -- source)
+nook folder                       # open the folder; nook folder close
 nook settings timer               # open a Settings page
 ```
 
@@ -47,6 +54,7 @@ How it works, so you can rely on it:
 swift test                    # NookCore logic: parsing, drag scales, timer maths, book model, store
 scripts/build-app.sh --run    # release build → ~/Applications/Nook.app, signs, relaunches
 scripts/energy-check.sh 30    # CPU, idle wakeups and memory at idle (target: 0 wakeups/s)
+scripts/frame-check.sh        # frame-by-frame: folder opening, reader zoom (fails on jumps/flicker)
 ```
 
 ## Layout
@@ -92,6 +100,10 @@ dropped on the tile), `perform(_:)` (commands inside the app), `start()`, `willT
   `Alerts.card(...)`. For system notifications, put `["tool": <your id>, "id": …]` in `userInfo`
   and prefix request ids with your tool id; their buttons arrive as `perform(_:)` commands, and
   you must remove only your own pending requests.
+- **Check motion frame by frame.** `FrameProbe` (in `ZoomTransition.swift`) logs every display
+  frame while `defaults write app.nook.Nook debugFrames -bool YES` is set; animate through one
+  `Animatable` value (like `OpenEffect` in `FolderPanel.swift`) so the log shows what is drawn.
+  Add your case to `scripts/frame-check.sh`; one or two runs are enough.
 - **Interruptible motion.** Anything can be clicked again mid-animation. Use springs (they
   retarget), never keyframes for repeatable interactions; guard deferred work with the latest
   intent or a token; let overlapping enter/exit views share a ZStack so layout doesn't jump.

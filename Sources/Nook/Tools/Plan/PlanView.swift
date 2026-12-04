@@ -12,12 +12,16 @@ struct PlanView: View {
     @State private var direction: CGFloat = 1
     @FocusState private var inputFocused: Bool
     @Namespace private var tabs
+    @AppStorage(Pref.wisdomInPlan) private var wisdomInPlan = true
 
     private var rows: [PlanItem] { tool.tab == .todo ? tool.todos : tool.notes }
     private var parsed: Date? { text.isEmpty ? nil : PlanInput.parse(text, now: .now).remindAt }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if wisdomInPlan, let wisdom = AppModel.shared.tool("wisdom") as? WisdomTool, let line = wisdom.today {
+                lineOfTheDay(line, wisdom)
+            }
             tabBar
             input
             // A ZStack, so the outgoing and incoming lists overlap rather than stack while they
@@ -38,6 +42,26 @@ struct PlanView: View {
         .overlay(alignment: .bottom) { undoPill }
         .animation(Motion.pop, value: parsed)
         .onChange(of: folder.focusRequest, initial: true) { inputFocused = folder.focusRequest > 0 }
+    }
+
+    /// Today's line of wisdom, set quietly above the list. Right-click to keep or hide it.
+    private func lineOfTheDay(_ line: WisdomLine, _ wisdom: WisdomTool) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(line.text)
+                .font(.system(size: 13, design: .serif).italic())
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Text("— \(line.attribution)")
+                .font(.system(size: 10.5))
+                .foregroundStyle(.tertiary)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 4)
+        .contextMenu {
+            Button("Keep as a note") { wisdom.keep(line) }
+            Button("Hide the line of the day") { wisdomInPlan = false }
+        }
+        .help("Line of the day. Right-click to keep it.")
     }
 
     // MARK: Tabs

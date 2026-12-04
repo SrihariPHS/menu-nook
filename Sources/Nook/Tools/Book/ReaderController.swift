@@ -18,6 +18,8 @@ final class ReaderModel {
     var findMiss = false
     var goingTo = false
     var needsPassword = false
+    /// Brief "Kept as wisdom" confirmation after ⌘K.
+    var kept = false
     var passwordFailed = false
 
     var bookmarked: Bool { bookmarks.contains(page) }
@@ -351,6 +353,24 @@ final class ReaderController: NSObject, NSWindowDelegate {
         withAnimation(Motion.tick) { sync(r) }
     }
 
+    /// ⌘K: the selected text becomes a line of wisdom, credited to this book and page.
+    func keepSelection() {
+        guard let selection = pdfView.currentSelection, let text = selection.string, !text.isEmpty,
+              let wisdom = AppModel.shared.tool("wisdom") as? WisdomTool else { return NSSound.beep() }
+        let page = selection.pages.first.flatMap { p in pdfView.document.map { $0.index(for: p) + 1 } }
+        wisdom.add(text, source: model.title, page: page)
+        NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
+        keptToken += 1
+        let token = keptToken
+        withAnimation(Motion.pop) { model.kept = true }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { [weak self] in
+            guard let self, keptToken == token else { return }
+            withAnimation(Motion.exit) { model.kept = false }
+        }
+    }
+
+    private var keptToken = 0
+
     func setLocked(_ locked: Bool) {
         tool.setLocked(locked)
         model.locked = locked
@@ -429,6 +449,7 @@ final class ReaderController: NSObject, NSWindowDelegate {
         case ("g", [.shift]): find(backwards: true)
         case ("g", [.option]): model.goingTo = true
         case ("d", []): toggleBookmark()
+        case ("k", []): keepSelection()
         case ("l", []): setLocked(!model.locked)
         case ("w", []): close(animated: true)
         case ("0", []): zoom(0)
@@ -538,11 +559,12 @@ final class ReaderController: NSObject, NSWindowDelegate {
 
     /// Where the flight starts (opening) or ends (closing).
     private func probeFrames(_ label: String, frame: NSRect) {
-        FrameProbe.start(label) { [weak self] in
+        FrameProbe.start(label, columns: ["window", "card", "seen", "scale"]) { [weak self] in
             let panel = self?.panel
             let window = panel?.isVisible == true ? Double(panel?.alphaValue ?? 0) : 0
             let card = self?.transition?.current
-            return (window, Double(card?.opacity ?? 0), Double((card?.rect.width ?? frame.width) / frame.width))
+            let opacity = Double(card?.opacity ?? 0)
+            return [window, opacity, 1 - (1 - window) * (1 - opacity), Double((card?.rect.width ?? frame.width) / frame.width)]
         }
     }
 

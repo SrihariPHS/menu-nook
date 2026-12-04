@@ -50,11 +50,11 @@ final class AppModel {
         hotkeys.install()
     }
 
-    /// `nook://folder`, `nook://settings`, `nook://quit`, or `nook://<tool>/<action>?arg=…`.
+    /// `nook://folder[/close]`, `nook://settings`, `nook://quit`, or `nook://<tool>/<action>?arg=…`.
     func handle(_ url: URL) {
         guard let cmd = NookCommand(url: url) else { return }
         switch cmd.tool {
-        case "folder": folder.open()
+        case "folder": cmd.action == "close" ? folder.close() : folder.open()
         case "settings": settings.show(cmd.action.isEmpty ? nil : cmd.action)
         case "quit": NSApp.terminate(nil)
         default: tool(cmd.tool)?.perform(cmd)

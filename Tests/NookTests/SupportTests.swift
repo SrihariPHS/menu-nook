@@ -9,7 +9,7 @@ struct BookTests {
 
     @Test func titleSkipsJunkMetadata() {
         #expect(BookRecord.title(metadata: "Elon Musk", fileName: "x") == "Elon Musk")
-        #expect(BookRecord.title(metadata: "Eric-Jorgenson_The-Almanack.indd", fileName: "Almanack") == "Almanack")
+        #expect(BookRecord.title(metadata: "Jane-Doe_The-Handbook.indd", fileName: "Handbook") == "Handbook")
         #expect(BookRecord.title(metadata: "Microsoft Word - notes", fileName: "Notes") == "Notes")
         #expect(BookRecord.title(metadata: "  ", fileName: "Dune") == "Dune")
         #expect(BookRecord.title(metadata: nil, fileName: "Dune") == "Dune")

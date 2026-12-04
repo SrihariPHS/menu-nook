@@ -6,6 +6,7 @@ import AppKit
 let arguments = Array(CommandLine.arguments.dropFirst())
 let invokedAsCLI = URL(fileURLWithPath: CommandLine.arguments[0]).lastPathComponent == "nook"
 if invokedAsCLI || arguments.first.map({ !$0.hasPrefix("-") }) == true {
+    Pref.register() // so reads see the same defaults as the app
     exit(CLI.run(arguments))
 }
 

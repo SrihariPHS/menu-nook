@@ -113,6 +113,7 @@ final class FolderController {
         panel.makeKey()
         installMonitors()
         guard !model.isOpen else { return }
+        probe("folder open")
         // Next runloop turn, so the collapsed state has rendered once and the pop animates.
         DispatchQueue.main.async {
             guard self.wantsOpen else { return }
@@ -124,6 +125,7 @@ final class FolderController {
         guard model.mounted else { return }
         wantsOpen = false
         removeMonitors()
+        if model.isOpen { probe("folder close") }
         withAnimation(Motion.exit) { model.isOpen = false }
         let work = DispatchWorkItem { [weak self] in
             guard let self, !model.isOpen else { return }
@@ -133,6 +135,17 @@ final class FolderController {
         }
         closeWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.24, execute: work)
+    }
+
+    /// Frame log for scripts/frame-check.sh: where the window is and how far each part has opened.
+    private func probe(_ label: String) {
+        let tiles = (0..<AppModel.shared.tools.count).map { "t\($0)" }
+        FrameProbe.start(label, columns: ["shown", "x", "top", "w", "h", "anchor", "folder"] + tiles) { [weak self] in
+            let f = self?.panel?.frame ?? .zero
+            let v = FrameProbe.values
+            return [self?.panel?.isVisible == true ? 1 : 0, f.minX, f.maxY, f.width, f.height,
+                    self?.model.anchorX ?? 0, v["folder"] ?? -1] + tiles.map { v[$0] ?? -1 }
+        }
     }
 
     private func makePanel() -> FloatingPanel {
@@ -247,8 +260,7 @@ struct FolderView: View {
             }
         }
         .padding(18)
-        .scaleEffect(model.isOpen || !Motion.moves ? 1 : 0.92, anchor: UnitPoint(x: model.anchorX, y: 0))
-        .opacity(model.isOpen ? 1 : 0)
+        .modifier(OpenEffect(progress: model.isOpen ? 1 : 0, from: 0.92, anchor: UnitPoint(x: model.anchorX, y: 0), key: "folder"))
         .fixedSize()
         .onGeometryChange(for: CGSize.self, of: \.size) { onSize($0) }
     }
@@ -300,10 +312,10 @@ struct TileView: View {
         .scaleEffect(pressed && Motion.moves ? 0.94 : 1)
         .animation(Motion.press, value: pressed)
         .overlay { catcher }
-        .scaleEffect(open || !Motion.moves ? 1 : 0.6)
-        .offset(open || !Motion.moves ? .zero : collapse)
-        .opacity(open ? 1 : 0)
-        .animation(open ? Motion.tile.delay(Double(index) * Motion.stagger) : Motion.exit, value: open)
+        .modifier(OpenEffect(progress: open ? 1 : 0, from: 0.6, offset: collapse, key: "t\(index)"))
+        // Staggered by distance from where the tiles burst out, not by index: the centre tile
+        // first and mirror pairs together, so the group opens as one symmetric motion.
+        .animation(open ? Motion.tile.delay(Motion.stagger * hypot(collapse.width, collapse.height) / side) : Motion.exit, value: open)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(item.name)
         .accessibilityAddTraits(.isButton)
@@ -319,6 +331,31 @@ struct TileView: View {
             acceptsDrop: item.acceptsDrop,
             drop: item.drop
         )
+    }
+}
+
+/// Opening as one animated value (0 closed, 1 open, a little past 1 on a bounce): scales up from
+/// `from` and slides in from `offset` while fading in. With Reduce Motion only the fade is left.
+/// One value instead of three modifiers so `FrameProbe` can log what is drawn each frame.
+struct OpenEffect: ViewModifier, Animatable {
+    var progress: Double
+    var from: CGFloat
+    var offset: CGSize = .zero
+    var anchor: UnitPoint = .center
+    var key: String
+
+    var animatableData: Double {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        if FrameProbe.isRecording { FrameProbe.values[key] = progress }
+        let p = Motion.moves ? progress : 1
+        return content
+            .scaleEffect(from + (1 - from) * p, anchor: anchor)
+            .offset(x: offset.width * (1 - p), y: offset.height * (1 - p))
+            .opacity(min(max(progress, 0), 1))
     }
 }
 

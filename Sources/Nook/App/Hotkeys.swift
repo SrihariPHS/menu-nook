@@ -61,6 +61,7 @@ final class Hotkeys {
         (3, Pref.shortcutFolder, { AppModel.shared.folder.toggle() }),
         (4, Pref.shortcutPlan, { AppModel.shared.folder.open(select: "plan", focusInput: true) }),
         (5, Pref.shortcutSpeak, { AppModel.shared.tool("speak")?.perform(NookCommand(tool: "speak", action: "now")) }),
+        (6, Pref.shortcutWisdom, { AppModel.shared.tool("wisdom")?.perform(NookCommand(tool: "wisdom", action: "now")) }),
     ]
 
     func install() {

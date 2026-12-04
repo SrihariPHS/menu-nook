@@ -61,8 +61,20 @@ nonisolated enum Pref {
     static let speakHints = "speak.hints"                     // Bool
     static let speakTone = "speak.tone"                       // SpeakTone
 
+    // Wisdom
+    static let wisdomSchedule = "wisdom.schedule"             // Bool
+    static let wisdomEvery = "wisdom.everyMinutes"            // Int
+    static let wisdomFrom = "wisdom.fromMinutes"              // Int, minutes after midnight
+    static let wisdomTo = "wisdom.toMinutes"                  // Int
+    static let wisdomClassics = "wisdom.classics"             // Bool
+    static let wisdomBooks = "wisdom.books"                   // Bool
+    static let wisdomSaved = "wisdom.saved"                   // Bool
+    static let wisdomStay = "wisdom.stay"                     // WisdomStay
+    static let wisdomInPlan = "wisdom.inPlan"                 // Bool: line of the day at the top of Plan
+
     // Shortcuts
     static let shortcutSpeak = "shortcut.speak"
+    static let shortcutWisdom = "shortcut.wisdom"
     static let shortcutBook = "shortcut.book"
     static let shortcutPlan = "shortcut.plan"
     static let shortcutTimer = "shortcut.timer"
@@ -107,6 +119,16 @@ nonisolated enum Pref {
             speakCoach: true,
             speakHints: true,
             shortcutSpeak: "",
+            wisdomSchedule: true,
+            wisdomEvery: 120,
+            wisdomFrom: 9 * 60,
+            wisdomTo: 21 * 60,
+            wisdomClassics: true,
+            wisdomBooks: true,
+            wisdomSaved: true,
+            wisdomStay: WisdomStay.fade.rawValue,
+            wisdomInPlan: true,
+            shortcutWisdom: "",
             planStartMinutes: 25,
             planFinished: FinishedTodos.nextDay.rawValue,
             planCard: true,
@@ -156,6 +178,11 @@ nonisolated enum SpeakArrival: String, Choice {
 nonisolated enum SpeakTone: String, Choice {
     case wise, crisp
     var label: String { self == .wise ? "Calm and wise" : "Crisp and professional" }
+}
+
+nonisolated enum WisdomStay: String, Choice {
+    case fade, stay
+    var label: String { self == .fade ? "Fades after a while" : "Stays until I close it" }
 }
 
 nonisolated enum FinishedTodos: String, Choice {

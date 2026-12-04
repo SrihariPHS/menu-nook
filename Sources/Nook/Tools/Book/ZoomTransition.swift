@@ -142,31 +142,34 @@ final class FrameProbe: NSObject {
     static let url = FileManager.default.homeDirectoryForCurrentUser
         .appending(path: "Library/Application Support/Nook/frames.log")
     private static var active: FrameProbe?
+    /// Animated values views report while a probe runs (SwiftUI interpolates them per frame).
+    static var values: [String: Double] = [:]
+    static var isRecording: Bool { active != nil }
 
     private var link: CADisplayLink?
     private let start = CACurrentMediaTime()
-    private let sample: () -> (window: Double, card: Double, scale: Double)
+    private let sample: () -> [Double]
     private var rows: [String]
 
-    static func start(_ label: String, sample: @escaping () -> (window: Double, card: Double, scale: Double)) {
+    /// Logs one row per display frame for 0.9 s, only with `defaults write app.nook.Nook debugFrames -bool YES`.
+    static func start(_ label: String, columns: [String], sample: @escaping () -> [Double]) {
         guard UserDefaults.standard.bool(forKey: "debugFrames") else { return }
         active?.stop()
-        let probe = FrameProbe(label, sample: sample)
+        values = [:]
+        let probe = FrameProbe(label, columns: columns, sample: sample)
         probe.link = NSScreen.main?.displayLink(target: probe, selector: #selector(tick))
         probe.link?.add(to: .main, forMode: .common)
         active = probe
     }
 
-    private init(_ label: String, sample: @escaping () -> (window: Double, card: Double, scale: Double)) {
+    private init(_ label: String, columns: [String], sample: @escaping () -> [Double]) {
         self.sample = sample
-        rows = ["# \(label)", "ms\twindow\tcard\tseen\tscale"]
+        rows = ["# \(label)", (["ms"] + columns).joined(separator: "\t")]
     }
 
     @objc private func tick(_ link: CADisplayLink) {
         let t = CACurrentMediaTime() - start
-        let s = sample()
-        let seen = 1 - (1 - s.window) * (1 - s.card)
-        rows.append(String(format: "%.0f\t%.3f\t%.3f\t%.3f\t%.3f", t * 1000, s.window, s.card, seen, s.scale))
+        rows.append(([String(format: "%.0f", t * 1000)] + sample().map { String(format: "%.3f", $0) }).joined(separator: "\t"))
         if t > 0.9 { stop() }
     }
 
