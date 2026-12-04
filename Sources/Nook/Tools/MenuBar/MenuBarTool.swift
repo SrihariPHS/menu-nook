@@ -77,6 +77,19 @@ final class MenuBarTool: NookTool {
         return kids as? [AXUIElement] ?? []
     }
 
+    /// For `nook://debug/status`: where each app's icon is (x < 0 or off the bar: tucked).
+    var debugLines: [String] {
+        ["trusted=\(AXIsProcessTrusted())"] + apps.flatMap { app in
+            Self.statusItems(app.pid).map { item in
+                var pos: CFTypeRef?
+                AXUIElementCopyAttributeValue(item, kAXPositionAttribute as CFString, &pos)
+                var p = CGPoint.zero
+                if let pos { AXValueGetValue(pos as! AXValue, .cgPoint, &p) }
+                return "\(app.name) at \(p)"
+            }
+        }
+    }
+
     // MARK: Opening
 
     /// Opens the app's own menu, as if you'd clicked its icon. Without Accessibility, asks for it
@@ -187,15 +200,34 @@ final class MenuBarHider {
         return max(200, floor(narrowest / 2 - 64))
     }
 
-    /// Spacers needed so divider plus spacers span the widest display.
-    private var spacerCount: Int {
-        let widest = NSScreen.screens.map(\.frame.width).max() ?? 1440
-        return min(6, max(0, Int(ceil(widest / piece)) - 1))
+    /// Spacers needed so divider plus spacers fill the room left of Nook's icon on every display:
+    /// from the icon to the notch, or to the screen's edge where there's no notch. Usually none
+    /// (a laptop screen's room is far less than the divider), which matters: with any spacer, a
+    /// menu bar item appearing (the microphone dot while dictating) makes macOS 27 hide Nook's icon.
+    private func spacerCount(piece: CGFloat) -> Int {
+        guard let nook = AppModel.shared.status.buttonRect,
+              let home = NSScreen.screens.first(where: { $0.frame.intersects(nook) }) else { return 0 }
+        let fromRight = home.frame.maxX - nook.minX // the same on every display's menu bar
+        let room = NSScreen.screens.map { s in s.frame.maxX - fromRight - (s.auxiliaryTopRightArea?.minX ?? s.frame.minX) }.max() ?? 0
+        return min(6, max(0, Int(ceil(room / piece)) - 1))
     }
+
+    private var nookHidden: NSObjectProtocol?
 
     func sync() {
         if Pref.bool(Pref.menuBarHide) {
             guard divider == nil else { return }
+            // Backstop for wide displays that need spacers: should macOS hide Nook's own icon
+            // anyway, drop the spacers (Nook's icon matters more than a fully tucked bar).
+            let icon = AppModel.shared.status.buttonWindow
+            nookHidden = NotificationCenter.default.addObserver(
+                forName: NSWindow.didChangeOcclusionStateNotification, object: icon, queue: .main
+            ) { [weak self, weak icon] _ in
+                MainActor.assumeIsolated {
+                    guard let self, let icon, !icon.occlusionState.contains(.visible), !self.spacers.isEmpty else { return }
+                    self.removeSpacers()
+                }
+            }
             let item = NSStatusBar.system.statusItem(withLength: 14)
             item.autosaveName = "Nook.divider"
             if let b = item.button {
@@ -209,6 +241,8 @@ final class MenuBarHider {
             // After the menu bar has placed it.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.hide() }
         } else if let divider {
+            nookHidden.map(NotificationCenter.default.removeObserver)
+            nookHidden = nil
             removeSpacers()
             NSStatusBar.system.removeStatusItem(divider)
             self.divider = nil
@@ -225,6 +259,14 @@ final class MenuBarHider {
 
     func toggle() { isTucked ? show() : hide() }
 
+    /// For `nook://debug/status`: where the divider and spacers are and whether macOS shows them.
+    var debugLines: [String] {
+        ([("divider", divider)] + spacers.map { ("spacer", $0) }).map { name, item in
+            let w = item?.button?.window
+            return "\(name) len=\(item?.length ?? -1) frame=\(w?.frame ?? .zero) visible=\(item?.isVisible ?? false) onscreen=\(w?.occlusionState.contains(.visible) ?? false)"
+        } + ["tucked=\(isTucked)"]
+    }
+
     /// Order matters: the divider must be left of Nook's own icon, or tucking would hide Nook.
     var isPlacedRight: Bool {
         guard let d = divider?.button?.window?.frame, let nook = AppModel.shared.status.buttonRect else { return false }
@@ -240,7 +282,7 @@ final class MenuBarHider {
         divider.button?.image = nil
         isTucked = true
         // Unnamed, so macOS doesn't remember them; placed once the menu bar has laid them out.
-        let fresh = (0..<spacerCount).map { _ in NSStatusBar.system.statusItem(withLength: 0) }
+        let fresh = (0..<spacerCount(piece: piece)).map { _ in NSStatusBar.system.statusItem(withLength: 0) }
         spacers = fresh
         DispatchQueue.main.async { [self] in
             for s in fresh where spacers.contains(where: { $0 === s }) {
@@ -279,13 +321,11 @@ final class MenuBarHider {
         divider?.button?.image = image
     }
 
-    // The folder opening shows tucked icons; closing it tucks them again.
+    // Opening the folder leaves the bar as it is (its Menu Bar folder lists the tucked apps), so
+    // the divider never flashes out. It only reads the app list for the tile's preview.
     func folderOpened() {
-        show()
-        // The tile's preview shows what's running now. One read of the app list per open.
         (AppModel.shared.tool("menubar") as? MenuBarTool)?.refresh()
     }
-    func folderClosed() { hide() }
 }
 
 // MARK: - The folder's tiles

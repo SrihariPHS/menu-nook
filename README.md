@@ -16,7 +16,9 @@ A small folder in your Mac's menu bar. Click it and it opens into tool tiles:
   tile, with its own icon, a translucent one, a symbol from the library, or your own SVG or PNG.
 - **Menu Bar**: a folder of your other menu bar apps, opening the same way; click one for its
   menu. You can also tuck their icons away behind Nook (like Ice) so the menu bar stays clear.
-- **Mirror** (off until you turn it on): a small camera preview to check how you look.
+- **Mirror** (off until you turn it on): a camera preview that grows out of its tile, to check how you
+  look. Shows you as others see you on a call (or flipped, in Settings). The small save button keeps a
+  photo; drag the photo, or the mirror itself, anywhere to drop one there.
 
 Two-finger swipe between pages of tiles if you turn Pages on, and a short guided tour on first launch.
 

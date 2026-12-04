@@ -15,6 +15,8 @@ nonisolated enum Pref {
     // Mirror (camera), off until you turn it on
     static let mirrorShow = "mirror.show"                     // Bool
     static let mirrorSize = "mirror.size"                     // MirrorSize
+    static let mirrorFlip = "mirror.flip"                     // Bool: flipped like a real mirror
+    static let mirrorSaveTo = "mirror.saveTo"                 // MirrorSaveTo: where the save button puts photos
 
     // Menu bar apps
     static let menuBarHide = "menubar.hide"                   // Bool: tuck icons behind Nook
@@ -104,6 +106,8 @@ nonisolated enum Pref {
             folderPages: false,
             mirrorShow: false,
             mirrorSize: MirrorSize.medium.rawValue,
+            mirrorFlip: false,
+            mirrorSaveTo: MirrorSaveTo.pictures.rawValue,
             menuBarHide: false,
             menuBarTile: true,
             style: AppStyle.glass.rawValue,

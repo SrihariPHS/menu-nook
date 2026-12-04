@@ -33,8 +33,10 @@
 	<string>26.0</string>
 	<key>LSUIElement</key>
 	<true/>
+	<key>NSCameraReactionEffectGesturesEnabledDefault</key>
+	<false/>
 	<key>NSCameraUsageDescription</key>
-	<string>The Mirror shows your camera while it is open, so you can check how you look. Nothing is recorded.</string>
+	<string>The Mirror shows your camera while it is open, so you can check how you look. Nothing is recorded; a photo is saved only when you ask for one.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>

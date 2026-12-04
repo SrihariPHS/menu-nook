@@ -8,6 +8,8 @@
 #           sideways, or the tiles moving by half a point or more; filmed: anything drawn touching
 #           the window's edge (clipped), or the top of what's drawn moving (the panel grows out of
 #           its tile below the tiles, which stay put)
+#           A morphing panel (the mirror) also fails if it doesn't start as its tile, never grows
+#           all the way, or doesn't shrink back into the tile on close
 #   subfolder (the Apps and Menu Bar folders: their apps burst out of the tile as tiles, and
 #           fly back in) the window moving or getting wider (it may only grow downward), the
 #           apps not starting stacked on the tile, or never fully out
@@ -24,7 +26,7 @@ nook=~/Applications/Nook.app/Contents/MacOS/Nook
 dir="$HOME/Library/Application Support/Nook"
 log="$dir/frames.log"
 sheets="${TMPDIR:-/tmp/}nook-frames"
-panels=(timer plan speak wisdom) # tools with a panel under the tiles
+panels=(timer plan speak wisdom mirror) # tools with a panel under the tiles (the mirror morphs out of its tile)
 subfolders=(apps menubar)        # folders that zoom open over the tiles
 mkdir -p "$sheets"
 defaults write app.nook.Nook debugFrames -bool YES
@@ -77,6 +79,8 @@ check() {  # $1 = label the log must start with, $2 = name for the contact sheet
             # What is drawn may grow below the tiles (the panel, out of its tile), but its top is the
             # top of the tiles and must stay put. Sideways the box legitimately changes as the panel
             # (wider than the tiles) fades in, so only the top is judged.
+            m = $col["morph"]
+            if (m >= 0) { if (mfirst == "") mfirst = m; if (m > mmost) mmost = m; if (mleast == "" || m < mleast) mleast = m }
             if (filmed && $col["ctop"] > 0) { top = $col["ctop"]; drawn++ }
             if (drawn == 1) top0 = top
             if (drawn > 1 && !drift && (top - top0 > 1.5 || top0 - top > 1.5)) {
@@ -99,6 +103,10 @@ check() {  # $1 = label the log must start with, $2 = name for the contact sheet
             if (want == "subfolder open" && (first == "" || first > 0.5)) { print "  apps don'"'"'t start on their tile (start at " first ")"; bad = 1 }
             if (want == "subfolder open" && most < 0.99) { print "  never fully open"; bad = 1 }
             if (want == "subfolder close" && (least == "" || least > 0.6)) { print "  apps don'"'"'t fly back into their tile (smallest " least ")"; bad = 1 }
+            # A morphing panel (the mirror) must start as its tile, grow all the way, and shrink back into it.
+            if (want == "panel open" && mfirst != "" && (mfirst > 0.15 || mmost < 0.99)) { printf "  morph runs %.2f..%.2f, not tile to mirror\n", mfirst, mmost; bad = 1 }
+            if (want == "panel close" && mleast != "" && mleast > 0.2) { printf "  morph stops at %.2f, short of its tile\n", mleast; bad = 1 }
+            if (mfirst != "") extra = sprintf(", morph %.2f..%.2f", want ~ /open/ ? mfirst : mleast, mmost)
             if (want ~ /^subfolder/) extra = sprintf(", out %.2f..%.2f", want ~ /open/ ? first : least, most)
             if (want == "folder open" && spread > 0.5) { printf "  tiles drift apart: %.2f between first and last\n", spread; bad = 1 }
             if (!filmed && late > 3) { print "  stutters: " late " dropped frames"; bad = 1 }
@@ -114,6 +122,8 @@ step() {  # $1 = nook arguments, $2 = expected label, $3 = name
     rm -f "$log" "$dir/frames.png"
     "$nook" $1 >/dev/null
     sleep 1.2
+    # The log is written when recording stops; give a slow one up to 3 s more.
+    for _ in 1 2 3 4 5 6; do [[ -f $log ]] && break; sleep 0.5; done
     check "$2" "$3" || fail=1
 }
 

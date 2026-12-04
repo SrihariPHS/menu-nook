@@ -155,7 +155,6 @@ final class FolderController {
             panel?.orderOut(nil)
             model.mounted = false
             model.selected = nil
-            (AppModel.shared.tool("menubar") as? MenuBarTool)?.hider.folderClosed()
         }
         closeWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.24, execute: work)
@@ -164,14 +163,14 @@ final class FolderController {
     /// Frame log for scripts/frame-check.sh: where the window is and how far each part has opened.
     private func probe(_ label: String) {
         let tiles = (0..<AppModel.shared.folderItems.count).map { "t\($0)" }
-        FrameProbe.start(label, columns: ["shown", "x", "top", "w", "h", "anchor", "tiletop", "tilex", "folder", "sub"] + tiles, film: panel) { [weak self] in
+        FrameProbe.start(label, columns: ["shown", "x", "top", "w", "h", "anchor", "tiletop", "tilex", "folder", "sub", "morph"] + tiles, film: panel) { [weak self] in
             let f = self?.panel?.frame ?? .zero
             let v = FrameProbe.values
             // Where the first tile really is on screen: its click catcher is an NSView SwiftUI moves.
             let catcher = self?.panel?.contentView.flatMap { Self.first(TileCatcher.CatcherView.self, in: $0) }
             let tile = catcher.flatMap { c in c.window.map { $0.convertToScreen(c.convert(c.bounds, to: nil)) } }
             return [self?.panel?.isVisible == true ? 1 : 0, f.minX, f.maxY, f.width, f.height,
-                    self?.model.anchorX ?? 0, tile?.maxY ?? -1, tile?.midX ?? -1, v["folder"] ?? -1, v["s0"] ?? -1] + tiles.map { v[$0] ?? -1 }
+                    self?.model.anchorX ?? 0, tile?.maxY ?? -1, tile?.midX ?? -1, v["folder"] ?? -1, v["s0"] ?? -1, v["morph"] ?? -1] + tiles.map { v[$0] ?? -1 }
         }
     }
 
@@ -359,6 +358,12 @@ struct FolderView: View {
     @State private var subID: String?
     @State private var subOpen = false
     @State private var subToken = 0
+    /// Height of the tiles (and page dots) above the panel: where a morphing panel's tile is.
+    @State private var tilesHeight: CGFloat = 0
+    /// The panel morphing out of its tile (kept while it shrinks back), and whether it's out.
+    @State private var morphID: String?
+    @State private var morphOpen = false
+    @State private var morphToken = 0
 
     /// One page, or (Pages on) your tools first and your apps and menu bar on the next.
     private var pages: [[any NookTool]] {
@@ -388,7 +393,8 @@ struct FolderView: View {
         // apps shrink away with it instead of Nook's tiles flashing back in.
         let folderID = model.mounted ? all.first(where: { $0.id == model.selected && $0.isFolder })?.id : nil
         let sub = subID.flatMap { id in all.first { $0.id == id } }
-        VStack(spacing: 12) {
+        // No spacing here: each panel brings its own 12 pt gap, so the empty panel layer adds none.
+        VStack(spacing: 0) {
             if model.mounted {
                 ZStack(alignment: .top) {
                     VStack(spacing: 12) {
@@ -419,14 +425,29 @@ struct FolderView: View {
                         }
                     }
                 }
-                if model.isOpen, let id = model.selected, let tool = all.first(where: { $0.id == id }), tool.hasPanel, !tool.isFolder {
+                .onGeometryChange(for: CGFloat.self, of: \.size.height) { tilesHeight = $0 }
+                // Sharing a layer, a panel arriving and one leaving never push each other about.
+                ZStack(alignment: .top) {
+                if let id = morphID, let tool = all.first(where: { $0.id == id }) {
+                    let morph = PanelMorph(progress: 1, tile: tileRect(of: id, in: pages, columns: columns, width: width),
+                                           tileRadius: side * 0.3, width: max(width, Self.panelWidth))
+                    tool.panel()
+                        .frame(width: morph.width)
+                        .modifier(MorphDriver(progress: morphOpen || !Motion.moves ? 1 : 0, base: morph))
+                        .opacity(morphOpen || Motion.moves ? 1 : 0)
+                        .allowsHitTesting(morphOpen)
+                        .padding(.top, 12)
+                }
+                if model.isOpen, let id = model.selected, let tool = all.first(where: { $0.id == id }), tool.hasPanel, !tool.isFolder, !tool.panelMorphs {
                     let from = anchor(of: id, in: pages, columns: columns, width: width)
                     tool.panel()
                         .frame(minWidth: max(width, Self.panelWidth))
                         .nookSurface(radius: 22)
+                        .padding(.top, 12)
                         // Grows out of the tile that opened it (Emil: origin-aware).
                         .transition((Motion.moves ? AnyTransition.scale(scale: 0.95, anchor: from).combined(with: .opacity) : .opacity)
                             .animation(Motion.layout))
+                }
                 }
             }
         }
@@ -440,6 +461,9 @@ struct FolderView: View {
             if model.page >= n { model.page = max(0, n - 1) }
         }
         .onChange(of: folderID, initial: true) { _, id in showSubfolder(id) }
+        .onChange(of: model.isOpen ? all.first(where: { $0.id == model.selected && $0.hasPanel && $0.panelMorphs })?.id : nil, initial: true) { _, id in
+            showMorph(id)
+        }
     }
 
     /// Mounts the folder's tiles collapsed into their folder's tile, then opens them on the next
@@ -458,6 +482,25 @@ struct FolderView: View {
             withAnimation(Motion.exit) { subOpen = false }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
                 if token == subToken { subID = nil }
+            }
+        }
+    }
+
+    /// Same pattern as `showSubfolder`: mount as the tile, grow on the next frame (so the first
+    /// frame drawn is the tile, never the full panel), shrink back, unmount once it's in.
+    private func showMorph(_ id: String?) {
+        morphToken += 1
+        let token = morphToken
+        if let id {
+            if morphID != id { morphOpen = false; morphID = id }
+            DispatchQueue.main.async {
+                guard token == morphToken else { return }
+                withAnimation(Motion.pop) { morphOpen = true }
+            }
+        } else {
+            withAnimation(Motion.exit) { morphOpen = false }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                if token == morphToken { morphID = nil }
             }
         }
     }
@@ -522,6 +565,14 @@ struct FolderView: View {
                 }
             }
         }
+    }
+
+    /// The tile with this id, in the coordinates of the panel under the tiles (so above it: y < 0).
+    private func tileRect(of id: String, in pages: [[any NookTool]], columns: Int, width: CGFloat) -> CGRect {
+        guard model.page < pages.count, let i = pages[model.page].firstIndex(where: { $0.id == id }) else { return .zero }
+        let step = side + spacing
+        let left = (max(width, Self.panelWidth) - width) / 2
+        return CGRect(x: left + CGFloat(i % columns) * step, y: CGFloat(i / columns) * step - tilesHeight - 12, width: side, height: side)
     }
 
     /// The top edge of the panel, under the tile with this id (0…1 across the tiles).
@@ -667,6 +718,44 @@ struct TileView: View {
 /// Opening as one animated value (0 closed, 1 open, a little past 1 on a bounce): scales up from
 /// `from` and slides in from `offset` while fading in. With Reduce Motion only the fade is left.
 /// One value instead of three modifiers so `FrameProbe` can log what is drawn each frame.
+/// How far a morphing panel has come out of its tile (0 = the tile, 1 = the panel), and where that
+/// tile is, in the panel's own coordinates. Read by panels whose tool sets `panelMorphs`.
+struct PanelMorph {
+    var progress: Double
+    var tile: CGRect
+    var tileRadius: CGFloat
+    /// The panel's width; its content is centred in it.
+    var width: CGFloat
+
+    /// `rect` (the panel's own content) part-way back to the tile. Springs overshoot past 1 a little.
+    func rect(for rect: CGRect) -> CGRect {
+        let p = progress
+        return CGRect(x: tile.minX + (rect.minX - tile.minX) * p, y: tile.minY + (rect.minY - tile.minY) * p,
+                      width: tile.width + (rect.width - tile.width) * p, height: tile.height + (rect.height - tile.height) * p)
+    }
+    func radius(to r: CGFloat) -> CGFloat { max(0, tileRadius + (r - tileRadius) * progress) }
+}
+
+extension EnvironmentValues {
+    @Entry var panelMorph = PanelMorph(progress: 1, tile: .zero, tileRadius: 0, width: 0)
+}
+
+/// Animates `PanelMorph.progress` into the environment, frame by frame (logged as "morph").
+struct MorphDriver: ViewModifier, Animatable {
+    var progress: Double
+    var base: PanelMorph
+    var animatableData: Double {
+        get { progress }
+        set { progress = newValue }
+    }
+    func body(content: Content) -> some View {
+        if FrameProbe.isRecording { FrameProbe.values["morph"] = progress }
+        var morph = base
+        morph.progress = progress
+        return content.environment(\.panelMorph, morph)
+    }
+}
+
 struct OpenEffect: ViewModifier, Animatable {
     var progress: Double
     var from: CGFloat

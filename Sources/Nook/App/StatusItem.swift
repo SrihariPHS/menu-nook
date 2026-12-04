@@ -13,7 +13,8 @@ final class StatusItemController: NSObject {
     private var defaultsObserver: NSObjectProtocol?
 
     /// The icon's frame on screen: the folder and book zoom from here.
-    var buttonRect: NSRect? { item?.button?.window?.frame }
+    var buttonRect: NSRect? { buttonWindow?.frame }
+    var buttonWindow: NSWindow? { item?.button?.window }
 
     func install() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)

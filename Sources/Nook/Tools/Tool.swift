@@ -30,6 +30,9 @@ protocol NookTool: AnyObject {
     var folderAccessory: AnyView? { get }
     /// If true, clicking the tile toggles `panel()` inside the folder.
     var hasPanel: Bool { get }
+    /// The panel has no card of its own: the tile stretches into it and shrinks back on close.
+    /// The panel reads `\.panelMorph` and draws itself between the tile's rect and its own.
+    var panelMorphs: Bool { get }
 
     /// App launch: load state, schedule work. Not called in CLI mode, so keep `init` cheap.
     func start()
@@ -66,6 +69,7 @@ extension NookTool {
     var contents: [any NookTool] { [] }
     var folderAccessory: AnyView? { nil }
     var hasPanel: Bool { false }
+    var panelMorphs: Bool { false }
     func start() {}
     func click(from origin: NSRect?) { if hasPanel || isFolder { AppModel.shared.folder.toggleSelection(id) } }
     func makeDrag(from origin: NSRect) -> (any DragHandler)? { nil }
