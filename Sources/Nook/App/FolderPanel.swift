@@ -416,6 +416,7 @@ struct FolderView: View {
     @AppStorage(Pref.mirrorShow) private var mirrorShown = false
     @AppStorage(Pref.menuBarTile) private var menuBarShown = true
     @AppStorage(Pref.clipboardShow) private var clipboardShown = true
+    @AppStorage(Pref.saverShow) private var saverShown = false
     /// The app folder whose tiles are on screen (kept while they fly back in), and whether it's open.
     @State private var subID: String?
     @State private var subOpen = false
@@ -429,7 +430,7 @@ struct FolderView: View {
 
     /// One page, or (Pages on) your tools first and your apps and menu bar on the next.
     private var pages: [[any NookTool]] {
-        _ = (mirrorShown, menuBarShown, clipboardShown)
+        _ = (mirrorShown, menuBarShown, clipboardShown, saverShown)
         let all = AppModel.shared.folderItems
         guard pagesOn else { return [all] }
         let isApp = { (t: any NookTool) in t is AppTile || t.id == "apps" || t.id == "menubar" }

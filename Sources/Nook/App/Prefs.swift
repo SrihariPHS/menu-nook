@@ -26,6 +26,13 @@ nonisolated enum Pref {
     static let clipboardKeep = "clipboard.keep"               // ClipboardKeep
     static let clipboardAfter = "clipboard.after"             // ClipboardAfter
 
+    // Saver (battery, CPU and memory), off until you turn it on
+    static let saverShow = "saver.show"                       // Bool: the tile
+    static let saverOn = "saver.on"                           // Bool: your app rules run
+    static let saverWait = "saver.wait"                       // SaverWait: before pausing or unloading
+    static let saverQuitAfter = "saver.quitAfter"             // SaverQuitAfter
+    static let saverHeavy = "saver.heavy"                     // SaverHeavy: what counts as a heavy page
+
     // Menu bar apps
     static let menuBarHide = "menubar.hide"                   // Bool: tuck icons behind Nook
     static let menuBarKnown = "menubar.known"                 // [bundle id]: apps seen with a menu bar icon (tucked ones can't be seen)
@@ -140,6 +147,11 @@ nonisolated enum Pref {
             clipboardWatch: ClipboardWatch.often.rawValue,
             clipboardKeep: ClipboardKeep.medium.rawValue,
             clipboardAfter: ClipboardAfter.close.rawValue,
+            saverShow: false,
+            saverOn: true,
+            saverWait: SaverWait.medium.rawValue,
+            saverQuitAfter: SaverQuitAfter.medium.rawValue,
+            saverHeavy: SaverHeavy.medium.rawValue,
             menuBarHide: false,
             menuBarTile: true,
             style: AppStyle.glass.rawValue,

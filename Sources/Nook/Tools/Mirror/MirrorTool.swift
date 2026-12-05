@@ -338,7 +338,7 @@ final class MirrorLayerView: NSView, NSDraggingSource, NSFilePromiseProviderDele
 // MARK: - Views
 
 /// A rounded rect anywhere in the view's space (it may reach outside its frame while morphing).
-nonisolated private struct MorphShape: Shape {
+nonisolated struct MorphShape: Shape {
     var rect: CGRect
     var radius: CGFloat
     func path(in _: CGRect) -> Path { Path(roundedRect: rect, cornerRadius: radius, style: .continuous) }

@@ -40,6 +40,8 @@ nook menubar list                 # other menu bar apps; also: open <app>, tuck 
 nook mirror on                    # camera mirror tile (off by default); nook mirror open
 nook mirror photo                 # saves a photo (Pictures › Nook, or Desktop in Settings)
 nook clipboard list --json        # clipboard history (like Maccy); also open|copy <n>|clear|on|off
+nook saver on                     # battery/CPU/memory saver (off by default); also list --json, pause|resume|unload <app>,
+                                  #   rule <app> leave|pause|quit|unload, resume all, off
 nook folder                       # open the folder; nook folder close; nook folder plan clicks a tile
 nook tour                         # the welcome tour
 nook update                       # install the newest GitHub release now; nook version
