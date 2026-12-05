@@ -106,6 +106,8 @@ final class FolderController {
     /// from this, so the folder shrinking under the pointer (a note deleted or collapsed) isn't
     /// mistaken for the pointer moving away.
     private var reach = NSRect.zero
+    /// Nook's own windows made to report pointer moves while the folder is open (put back on close).
+    private var movesFrom: [NSWindow] = []
     private var closeWork: DispatchWorkItem?
     /// The latest intent. The deferred open checks it, so a quick open-close can't reopen.
     private var wantsOpen = false
@@ -264,6 +266,15 @@ final class FolderController {
         if let m = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved, handler: { [weak self] _ in
             MainActor.assumeIsolated { self?.pointerMoved(limit: limit) }
         }) { monitors.append(m) }
+        // A global monitor never hears moves over Nook's own windows (Settings, a note, the
+        // reader), so with Settings open behind everything the folder never closed. Those
+        // windows report moves too while the folder is open, and a local monitor hears them.
+        if let m = NSEvent.addLocalMonitorForEvents(matching: .mouseMoved, handler: { [weak self] e in
+            MainActor.assumeIsolated { self?.pointerMoved(limit: limit) }
+            return e
+        }) { monitors.append(m) }
+        movesFrom = NSApp.windows.filter { $0.isVisible && !$0.acceptsMouseMovedEvents }
+        movesFrom.forEach { $0.acceptsMouseMovedEvents = true }
     }
 
     private func pointerMoved(limit: CGFloat) {
@@ -400,6 +411,8 @@ final class FolderController {
     private func removeMonitors() {
         monitors.forEach(NSEvent.removeMonitor)
         monitors.removeAll()
+        movesFrom.forEach { $0.acceptsMouseMovedEvents = false }
+        movesFrom = []
     }
 }
 
