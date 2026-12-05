@@ -4,6 +4,9 @@ import Foundation
 public enum SaverRule: String, Codable, CaseIterable, Sendable {
     /// Nothing.
     case leave
+    /// Hide it: macOS's App Nap then slows its timers and drawing (gentler than pausing; it
+    /// keeps playing sound and syncing).
+    case hide
     /// Freeze it and its helper processes (zero CPU) until you switch back to it.
     case pause
     /// Quit it politely (it can still ask to save) after a longer while unused.
@@ -15,6 +18,7 @@ public enum SaverRule: String, Codable, CaseIterable, Sendable {
     public var label: String {
         switch self {
         case .leave: "Leave it alone"
+        case .hide: "Hide it in the background"
         case .pause: "Pause it in the background"
         case .quit: "Quit it when unused"
         case .unload: "Unload heavy pages in the background"
@@ -37,13 +41,29 @@ public struct SaverPaused: Codable, Equatable, Sendable {
     }
 }
 
+/// What Saver did today, for the panel's one-line summary.
+public struct SaverDay: Codable, Equatable, Sendable {
+    public var day: String
+    public var paused = 0, quit = 0, unloaded = 0
+    public var freed: UInt64 = 0
+    public init(day: String) { self.day = day }
+}
+
 public struct SaverState: Codable, Equatable, Sendable {
     /// By bundle id.
     public var rules: [String: SaverRule] = [:]
     public var paused: [SaverPaused] = []
+    public var today: SaverDay?
     public init(rules: [String: SaverRule] = [:], paused: [SaverPaused] = []) {
         self.rules = rules
         self.paused = paused
+    }
+
+    /// Today's tally, starting a fresh one on a new day.
+    public mutating func tally(on day: String, _ change: (inout SaverDay) -> Void) {
+        var t = today?.day == day ? today! : SaverDay(day: day)
+        change(&t)
+        today = t
     }
 
     public func rule(_ bundle: String?) -> SaverRule { bundle.flatMap { rules[$0] } ?? .leave }
@@ -55,6 +75,11 @@ public enum SaverMath {
     public static func cpuPercent(before: UInt64, after: UInt64, seconds: Double) -> Double {
         guard after > before, seconds > 0 else { return 0 }
         return Double(after - before) / 1e9 / seconds * 100
+    }
+
+    /// Over the line for long enough: the last `needed` readings (percent of one core) all at or above `limit`.
+    public static func runaway(_ readings: [Double], limit: Double, needed: Int = 2) -> Bool {
+        readings.count >= needed && readings.suffix(needed).allSatisfy { $0 >= limit }
     }
 
     /// The soonest of the pending deadlines, if any.

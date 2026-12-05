@@ -9,6 +9,23 @@ struct SaverTests {
         #expect(SaverMath.cpuPercent(before: 9, after: 3, seconds: 1) == 0)
     }
 
+    @Test func runawayNeedsSustainedUse() {
+        #expect(SaverMath.runaway([120, 130], limit: 100))
+        #expect(!SaverMath.runaway([120, 90], limit: 100))
+        #expect(!SaverMath.runaway([150], limit: 100))
+        #expect(SaverMath.runaway([10, 200, 250], limit: 100))
+    }
+
+    @Test func tallyStartsFreshEachDay() {
+        var s = SaverState()
+        s.tally(on: "2026-12-05") { $0.paused += 1; $0.freed += 500 }
+        s.tally(on: "2026-12-05") { $0.paused += 1 }
+        #expect(s.today?.paused == 2)
+        #expect(s.today?.freed == 500)
+        s.tally(on: "2026-12-06") { $0.quit += 1 }
+        #expect(s.today == { var d = SaverDay(day: "2026-12-06"); d.quit = 1; return d }())
+    }
+
     @Test func stateRoundTripsAndDefaultsToLeave() throws {
         var s = SaverState()
         s.rules["com.apple.Safari"] = .unload

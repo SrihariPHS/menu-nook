@@ -1,5 +1,6 @@
 import AppKit
 import Darwin
+import IOKit.pwr_mgt
 
 /// Reading other processes, as your own user (no admin): who they belong to, how much memory and
 /// CPU they use, and freezing or ending them. Grouped by app the way Activity Monitor does: an
@@ -19,6 +20,8 @@ nonisolated enum Procs {
         return Double(info.numer) / Double(info.denom)
     }()
 
+    static func nanos(_ ticks: UInt64) -> UInt64 { UInt64(Double(ticks) * tick) }
+
     static func all() -> [pid_t] {
         let n = proc_listallpids(nil, 0)
         guard n > 0 else { return [] }
@@ -34,13 +37,13 @@ nonisolated enum Procs {
     }
 
     /// Memory as Activity Monitor's "Memory" column counts it, and CPU time used so far (ns).
-    static func usage(_ pid: pid_t) -> (memory: UInt64, cpu: UInt64)? {
-        var info = rusage_info_v4()
+    static func usage(_ pid: pid_t) -> (memory: UInt64, cpu: UInt64, energy: UInt64)? {
+        var info = rusage_info_v6()
         let ok = withUnsafeMutablePointer(to: &info) {
-            $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V4, $0) }
+            $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V6, $0) }
         }
         guard ok == 0 else { return nil }
-        return (info.ri_phys_footprint, UInt64(Double(info.ri_user_time + info.ri_system_time) * tick))
+        return (info.ri_phys_footprint, UInt64(Double(info.ri_user_time + info.ri_system_time) * tick), info.ri_energy_nj)
     }
 
     /// When the process started (µs since 1970): tells a live process from a reused pid.
@@ -64,6 +67,8 @@ nonisolated enum Procs {
     struct Reading: Sendable {
         var memory: [pid_t: UInt64] = [:]
         var cpu: [pid_t: UInt64] = [:]
+        /// Energy used so far (nJ), as the kernel accounts it.
+        var energy: [pid_t: UInt64] = [:]
         /// Apps with web page processes (Safari, Mail…): they can unload pages.
         var web: Set<pid_t> = []
         var at = Date()
@@ -77,9 +82,28 @@ nonisolated enum Procs {
             guard apps.contains(owner), let u = usage(pid) else { continue }
             r.memory[owner, default: 0] += u.memory
             r.cpu[owner, default: 0] += u.cpu
+            r.energy[owner, default: 0] += u.energy
             if owner != pid, !r.web.contains(owner), path(pid).contains("/com.apple.WebKit.WebContent") { r.web.insert(owner) }
         }
         return r
+    }
+
+    /// Apps busy with something you'd notice stopping: playing sound or video, on a call,
+    /// downloading or keeping the Mac awake. Read from macOS's power assertions (what
+    /// `pmset -g assertions` lists), credited to the app the asserting process works for.
+    static func busyApps() -> Set<pid_t> {
+        var d: Unmanaged<CFDictionary>?
+        guard IOPMCopyAssertionsByProcess(&d) == kIOReturnSuccess, let dict = d?.takeRetainedValue() as? [NSNumber: [[String: Any]]] else { return [] }
+        let kinds: Set<String> = ["PreventUserIdleSystemSleep", "PreventUserIdleDisplaySleep", "NoIdleSleepAssertion", "NoDisplaySleepAssertion", "PreventSystemSleep"]
+        var out = Set<pid_t>()
+        for (pid, list) in dict {
+            for a in list where kinds.contains(a["AssertType"] as? String ?? "") {
+                let who = (a["AssertionOnBehalfOfPID"] as? NSNumber)?.int32Value ?? pid.int32Value
+                out.insert(who)
+                out.insert(responsible(who))
+            }
+        }
+        return out
     }
 
     /// Web page processes (Safari, Mail, any WebKit app) of an app, heaviest first.

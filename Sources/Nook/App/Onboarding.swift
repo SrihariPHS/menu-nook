@@ -192,6 +192,13 @@ struct TourStep {
                                        TourToggle(label: "Today's calendar in Plan", key: Pref.planAgenda),
                                    ])]
         }
+        + [TourStep(title: "Extras", text: "Optional tools, all off until you turn them on, and costing nothing while off. Stats shows CPU, GPU, memory, disk, network, battery and temperatures. Saver pauses or unloads apps you're not using. Change them any time in Settings.",
+                    target: .center, toggles: [
+                        TourToggle(label: "Stats", key: Pref.statsShow),
+                        TourToggle(label: "Stats in the menu bar", key: Pref.statsBar),
+                        TourToggle(label: "Saver", key: Pref.saverShow),
+                        TourToggle(label: "Clipboard history", key: Pref.clipboardShow),
+                    ])]
         + [TourStep(title: "You're set", text: "Looks, shortcuts and every option are in Settings (⌘,). You can take this tour again from there.", target: .center)]
     }
 }
@@ -199,6 +206,24 @@ struct TourStep {
 struct TourToggle: Hashable {
     var label: String
     var key: String
+}
+
+/// One opt-in switch, live: @AppStorage redraws it the moment it (or Settings) changes it.
+private struct TourToggleRow: View {
+    let toggle: TourToggle
+    @AppStorage private var on: Bool
+
+    init(toggle: TourToggle) {
+        self.toggle = toggle
+        _on = AppStorage(wrappedValue: false, toggle.key)
+    }
+
+    var body: some View {
+        Toggle(toggle.label, isOn: $on.animation(Motion.tick))
+            .toggleStyle(.switch)
+            .controlSize(.small)
+            .font(.callout)
+    }
 }
 
 // MARK: - Views
@@ -259,14 +284,8 @@ private struct TourView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(model.title).font(.system(size: 17, weight: .semibold))
                 Text(model.text).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                ForEach(model.toggles, id: \.self) { t in
-                    Toggle(t.label, isOn: Binding(get: { UserDefaults.standard.bool(forKey: t.key) },
-                                                  set: { UserDefaults.standard.set($0, forKey: t.key) }))
-                        .toggleStyle(.switch)
-                        .controlSize(.small)
-                        .font(.callout)
-                }
-                .padding(.top, 2)
+                ForEach(model.toggles, id: \.self) { TourToggleRow(toggle: $0) }
+                    .padding(.top, 2)
             }
             .id(model.step)
             .transition(.blurFade)

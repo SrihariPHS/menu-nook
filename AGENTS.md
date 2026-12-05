@@ -41,7 +41,9 @@ nook mirror on                    # camera mirror tile (off by default); nook mi
 nook mirror photo                 # saves a photo (Pictures › Nook, or Desktop in Settings)
 nook clipboard list --json        # clipboard history (like Maccy); also open|copy <n>|clear|on|off
 nook saver on                     # battery/CPU/memory saver (off by default); also list --json, pause|resume|unload <app>,
-                                  #   rule <app> leave|pause|quit|unload, resume all, off
+                                  #   pause background, rule <app> leave|hide|pause|quit|unload, resume all, off
+nook stats --json                 # CPU, GPU, memory, disk, network, battery, temperatures (works with Nook closed)
+nook stats on                     # Stats tile (off by default); also open <tab>, bar on|off (menu bar readout), off
 nook folder                       # open the folder; nook folder close; nook folder plan clicks a tile
 nook tour                         # the welcome tour
 nook update                       # install the newest GitHub release now; nook version

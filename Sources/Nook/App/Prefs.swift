@@ -32,6 +32,26 @@ nonisolated enum Pref {
     static let saverWait = "saver.wait"                       // SaverWait: before pausing or unloading
     static let saverQuitAfter = "saver.quitAfter"             // SaverQuitAfter
     static let saverHeavy = "saver.heavy"                     // SaverHeavy: what counts as a heavy page
+    static let saverSkipBusy = "saver.skipBusy"               // Bool: rules skip apps playing sound/video, on a call or downloading
+    static let saverBatteryOnly = "saver.batteryOnly"         // Bool: rules run only on battery
+    static let saverRunaway = "saver.runaway"                 // SaverRunaway: watch for apps stuck using lots of CPU
+    static let saverRunawayLevel = "saver.runawayLevel"       // SaverRunawayLevel
+
+    // Stats (system monitor), off until you turn it on
+    static let statsShow = "stats.show"                       // Bool: the tile
+    static let statsBar = "stats.bar"                         // Bool: readout in the menu bar
+    static let statsInterval = "stats.interval"               // StatsInterval
+    static let statsUnit = "stats.unit"                       // TempUnit
+    static let statsTab = "stats.tab"                         // StatsTab: the page last shown
+    static let statsBarCPU = "stats.bar.cpu"                  // Bool
+    static let statsBarGPU = "stats.bar.gpu"                  // Bool
+    static let statsBarRAM = "stats.bar.ram"                  // Bool
+    static let statsBarNet = "stats.bar.net"                  // Bool
+    static let statsBarTemp = "stats.bar.temp"                // Bool
+    static let statsBarPower = "stats.bar.power"              // Bool
+    static let statsBarDisk = "stats.bar.disk"                // Bool
+    static let statsBluetooth = "stats.bluetooth"             // Bool: Bluetooth batteries (asks permission)
+    static let statsPublicIP = "stats.publicIP"               // Bool: asks api.ipify.org
 
     // Menu bar apps
     static let menuBarHide = "menubar.hide"                   // Bool: tuck icons behind Nook
@@ -147,11 +167,28 @@ nonisolated enum Pref {
             clipboardWatch: ClipboardWatch.often.rawValue,
             clipboardKeep: ClipboardKeep.medium.rawValue,
             clipboardAfter: ClipboardAfter.close.rawValue,
+            statsShow: false,
+            statsBar: false,
+            statsInterval: StatsInterval.normal.rawValue,
+            statsUnit: TempUnit.celsius.rawValue,
+            statsBarCPU: true,
+            statsBarGPU: false,
+            statsBarRAM: true,
+            statsBarNet: true,
+            statsBarTemp: false,
+            statsBarPower: false,
+            statsBarDisk: false,
+            statsBluetooth: false,
+            statsPublicIP: false,
             saverShow: false,
             saverOn: true,
             saverWait: SaverWait.medium.rawValue,
             saverQuitAfter: SaverQuitAfter.medium.rawValue,
             saverHeavy: SaverHeavy.medium.rawValue,
+            saverSkipBusy: true,
+            saverBatteryOnly: false,
+            saverRunaway: SaverRunaway.off.rawValue,
+            saverRunawayLevel: SaverRunawayLevel.medium.rawValue,
             menuBarHide: false,
             menuBarTile: true,
             style: AppStyle.glass.rawValue,
