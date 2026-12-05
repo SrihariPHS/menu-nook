@@ -14,11 +14,9 @@ major=$(sw_vers -productVersion | cut -d. -f1)
 work=$(mktemp -d)
 trap 'rm -rf "${work:?}"' EXIT
 
-url=$(curl -fsSL "https://api.github.com/repos/$repo/releases/latest" 2>/dev/null \
-  | grep -o '"browser_download_url": *"[^"]*/Nook.zip"' | cut -d'"' -f4 || true)
-if [[ -n $url ]]; then
-  echo "Downloading Nook…"
-  curl -fL# "$url" -o "$work/Nook.zip"
+# The newest build lives on the dist branch (scripts/release.sh), not as a release download.
+if curl -fsL "https://raw.githubusercontent.com/$repo/dist/Nook.zip" -o "$work/Nook.zip"; then
+  echo "Downloaded Nook."
   ditto -x -k "$work/Nook.zip" "$work"
 else
   # No release yet: build from source (needs Xcode 26 or its command line tools).

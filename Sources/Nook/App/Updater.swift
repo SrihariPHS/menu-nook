@@ -1,7 +1,7 @@
 import AppKit
 import NookCore
 
-/// Keeps Nook current from the GitHub releases of `repo`.
+/// Keeps Nook current from the `dist` branch of `repo`.
 ///
 /// Battery: one wall-clock check a day (and a minute after launch if a day has passed), a
 /// one-shot timer with an hour of leeway. Nothing else runs. A release is a zipped `Nook.app`
@@ -68,16 +68,15 @@ final class Updater {
 
     private struct Release { var version: String; var zip: URL }
 
+    /// The `dist` branch holds the newest build: `VERSION` and `Nook.zip` (see `scripts/release.sh`).
     private func latest() async throws -> Release {
-        struct Asset: Decodable { let name: String; let browser_download_url: URL }
-        struct Payload: Decodable { let tag_name: String; let assets: [Asset] }
-        var request = URLRequest(url: URL(string: "https://api.github.com/repos/\(Self.repo)/releases/latest")!)
-        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        let base = "https://raw.githubusercontent.com/\(Self.repo)/dist/"
+        let request = URLRequest(url: URL(string: base + "VERSION")!, cachePolicy: .reloadIgnoringLocalCacheData)
         let (data, response) = try await URLSession.shared.data(for: request)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw Failure("no release published yet") }
-        let payload = try JSONDecoder().decode(Payload.self, from: data)
-        guard let zip = payload.assets.first(where: { $0.name == "Nook.zip" }) else { throw Failure("the release has no Nook.zip") }
-        return Release(version: payload.tag_name.trimmingCharacters(in: CharacterSet(charactersIn: "v")), zip: zip.browser_download_url)
+        guard (response as? HTTPURLResponse)?.statusCode == 200,
+              let version = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines), !version.isEmpty
+        else { throw Failure("no release published yet") }
+        return Release(version: version, zip: URL(string: base + "Nook.zip")!)
     }
 
     /// Download, unzip, check it's really Nook and the version promised, swap the bundle, relaunch.

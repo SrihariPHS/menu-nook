@@ -46,7 +46,7 @@ nook stats --json                 # CPU, GPU, memory, disk, network, battery, te
 nook stats on                     # Stats tile (off by default); also open <tab>, bar on|off (menu bar readout), off
 nook folder                       # open the folder; nook folder close; nook folder plan clicks a tile
 nook tour                         # the welcome tour
-nook update                       # install the newest GitHub release now; nook version
+nook update                       # install the newest version now; nook version
 nook settings timer               # open a Settings page (advanced: battery, CPU and memory switches)
 ```
 
@@ -70,8 +70,8 @@ swift test                    # NookCore logic: parsing, drag scales, timer math
 scripts/build-app.sh --run    # release build → /Applications/Nook.app, signs, relaunches
 scripts/make-signing-cert.sh  # once per Mac: a fixed signing identity, so macOS keeps Nook's permissions across builds
 scripts/energy-check.sh 30    # CPU, idle wakeups and memory at idle (target: 0 wakeups/s)
-scripts/release.sh 1.2.0 "notes"  # tag, build universal, zip, publish a GitHub release (apps self-update)
-scripts/install.sh            # what friends run (curl … | bash): installs the latest release
+scripts/release.sh 1.2.0 "notes"  # tag, build universal, push the app to the dist branch, publish release notes (apps self-update)
+scripts/install.sh            # what friends run (curl … | bash): installs the newest build from the dist branch
 scripts/frame-check.sh        # frame-by-frame: folder, panels, app folders, cards, reader zoom (fails on jumps, clipping, choppiness)
 ```
 
