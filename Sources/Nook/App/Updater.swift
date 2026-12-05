@@ -53,7 +53,10 @@ final class Updater {
             }
             if userAsked || UpdateMode.current(Pref.updates) == .automatic {
                 status = "Downloading Nook \(release.version)…"
-                try await install(release)
+                do { try await install(release) } catch {
+                    status = "Couldn't install Nook \(release.version): \(error.localizedDescription)"
+                    return
+                }
             } else {
                 available = release.version
                 status = "Nook \(release.version) is available."
@@ -88,10 +91,28 @@ final class Updater {
         guard info?["CFBundleIdentifier"] as? String == Bundle.main.bundleIdentifier,
               info?["CFBundleShortVersionString"] as? String == release.version
         else { throw Failure("the download wasn't the expected Nook") }
-        let here = Bundle.main.bundleURL
-        _ = try FileManager.default.replaceItemAt(here, withItemAt: app)
+        let here = Self.destination
+        if FileManager.default.fileExists(atPath: here.path) {
+            _ = try FileManager.default.replaceItemAt(here, withItemAt: app)
+        } else {
+            try FileManager.default.createDirectory(at: here.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try FileManager.default.moveItem(at: app, to: here)
+        }
         status = "Updated to \(release.version). Restarting…"
         relaunch(here)
+    }
+
+    /// Where the new copy goes: over this one, unless its folder is read-only. A downloaded app
+    /// opened where it landed runs from a read-only copy macOS makes (App Translocation, a folder
+    /// named "d"), and a disk image is read-only too; then the update installs into Applications.
+    static var destination: URL {
+        let here = Bundle.main.bundleURL
+        let fm = FileManager.default
+        if fm.isWritableFile(atPath: here.deletingLastPathComponent().path), !here.path.contains("/AppTranslocation/") { return here }
+        let name = here.lastPathComponent
+        let system = URL(fileURLWithPath: "/Applications")
+        if fm.isWritableFile(atPath: system.path) { return system.appending(path: name) }
+        return fm.homeDirectoryForCurrentUser.appending(path: "Applications/\(name)")
     }
 
     /// A tiny shell waits for this process to quit, then opens the new copy.
