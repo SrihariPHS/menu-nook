@@ -117,7 +117,17 @@ final class FolderController {
 
     var isOpen: Bool { model.isOpen }
 
-    func toggle() { model.isOpen ? close() : open() }
+    func toggle() {
+        if model.isOpen { return close() }
+        // The click that just closed the folder from outside may be this same click on the icon
+        // (its top edge at the very top of the screen, or the icon on another display's menu bar
+        // falls outside `buttonRect`): don't let it reopen what it closed.
+        if let t = closedByClick, Date().timeIntervalSince(t) < 0.3 { return }
+        open()
+    }
+
+    /// When a click outside last closed the folder.
+    private var closedByClick: Date?
 
     func toggleSelection(_ id: String) {
         let kind = AppModel.shared.tool(id)?.isFolder == true || subfolderOpen ? "subfolder" : "panel"
@@ -250,7 +260,10 @@ final class FolderController {
                 // Nook's own icon reaches this monitor too, before its click toggles: closing here
                 // made that click reopen the folder. The icon's click does the closing.
                 if AppModel.shared.status.buttonRect?.contains(NSEvent.mouseLocation) == true { return }
-                if self?.holdOpen == false { self?.close() }
+                if self?.holdOpen == false, self?.model.isOpen == true {
+                    self?.closedByClick = .now
+                    self?.close()
+                }
             }
         }) { monitors.append(m) }
         if let m = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel, handler: { [weak self] e in

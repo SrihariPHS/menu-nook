@@ -516,6 +516,8 @@ enum SystemHelpers {
         if n.contains("photoanalysis") || n.contains("mediaanalysis") { return "Photos analysing your library; it stops when done (faster plugged in)." }
         if n == "bird" || n.contains("cloudd") || n.contains("fileprovider") { return "iCloud Drive syncing." }
         if n.contains("softwareupdate") || n.contains("mobileasset") { return "macOS downloading an update or assets." }
+        if n.contains("shortcut") || n == "siriactionsd" { return "Shortcuts running an automation in the background. Check Automations in the Shortcuts app." }
+        if n == "linkd" { return "macOS listing app actions for Shortcuts and Siri; it settles down after apps change." }
         if n == "kernel_task" { return "macOS cooling the Mac down by holding the CPU back." }
         if n == "windowserver" { return "Drawing the screen: busy windows, animations and video add up." }
         if n.contains("coreaudiod") { return "Playing sound." }
@@ -528,7 +530,7 @@ enum SystemHelpers {
 
 // MARK: - Panel
 
-private struct AppRow: Identifiable {
+private struct AppRow: Identifiable, Equatable {
     let app: NSRunningApplication
     var memory: UInt64
     var cpu: Double
@@ -549,6 +551,7 @@ struct SaverPanel: View {
     @State private var rows: [AppRow] = []
     @State private var system: [ProcessUse] = []
     @State private var last: Procs.Reading?
+    @State private var busy: Set<pid_t> = []
     @State private var switches: [SystemSwitch: SwitchMode] = [:]
     @State private var busySwitch: SystemSwitch?
     @State private var showAll = false
@@ -594,7 +597,7 @@ struct SaverPanel: View {
             .labelStyle(TightLabel())
         }
         .padding(14)
-        .animation(Motion.layout, value: rows.map(\.id))
+        .animation(Motion.layout, value: sorted.map(\.id))
         .animation(Motion.layout, value: system.map(\.pid))
         .animation(Motion.tick, value: tool.lastFreed?.bytes)
         .animation(Motion.pop, value: tool.state.paused.isEmpty)
@@ -703,13 +706,13 @@ struct SaverPanel: View {
             if let icon = row.app.icon { Image(nsImage: icon).resizable().frame(width: 20, height: 20) }
             VStack(alignment: .leading, spacing: 1) {
                 Text(row.app.localizedName ?? bundle).font(.system(size: 12.5, weight: .medium)).lineLimit(1)
-                if paused || rule != .leave || row.busy {
-                    Text(paused ? "Paused · wakes when you switch to it" : rule != .leave ? rule.label : "Keeping the Mac awake: rules skip it")
+                if let note = note(row, rule: rule, paused: paused) {
+                    Text(note)
                         .font(.system(size: 10.5)).foregroundStyle(paused ? AnyShapeStyle(Color.mint) : AnyShapeStyle(.tertiary)).lineLimit(1)
                 }
             }
             Spacer(minLength: 4)
-            Text(sort == .energy ? String(format: "%.1f W", row.energy) : bytes(row.memory))
+            Text(sort == .energy ? watts(row.energy) : bytes(row.memory))
                 .font(.system(size: 11, weight: .medium, design: .rounded).monospacedDigit())
                 .foregroundStyle(sort != .energy && row.memory > 1_000_000_000 || sort == .energy && row.energy > 2 ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.secondary))
                 .contentTransition(.numericText())
@@ -723,6 +726,27 @@ struct SaverPanel: View {
         .padding(.vertical, 5)
         .background(paused ? AnyShapeStyle(Color.mint.opacity(0.12)) : AnyShapeStyle(.quaternary.opacity(0.3)), in: .rect(cornerRadius: 9, style: .continuous))
         .animation(Motion.tick, value: paused)
+    }
+
+    /// Apps with a Dock icon, plus menu bar apps you installed (not macOS's own helpers) and Nook.
+    static func listed(_ app: NSRunningApplication) -> Bool {
+        switch app.activationPolicy {
+        case .regular: return true
+        case .accessory:
+            guard app.processIdentifier != getpid() else { return true }
+            let path = app.bundleURL?.path ?? "/System"
+            return !path.hasPrefix("/System/") && !path.hasPrefix("/usr/") && !path.hasPrefix("/Library/Apple/")
+        default: return false
+        }
+    }
+
+    private func note(_ row: AppRow, rule: SaverRule, paused: Bool) -> String? {
+        if paused { return "Paused · wakes when you switch to it" }
+        if row.id == getpid() { return "This app" }
+        if rule != .leave { return rule.label }
+        if row.busy { return "Keeping the Mac awake: rules skip it" }
+        if row.app.activationPolicy != .regular { return "Menu bar app" }
+        return nil
     }
 
     private func menu(_ row: AppRow, bundle: String, rule: SaverRule, paused: Bool) -> some View {
@@ -745,6 +769,12 @@ struct SaverPanel: View {
                 Picker("In the background", selection: Binding(get: { rule }, set: { tool.setRule($0, for: bundle) })) {
                     ForEach(SaverRule.allCases.filter { $0 != .unload || web }, id: \.self) { Text($0.label).tag($0) }
                 }
+            } else if row.id == getpid() {
+                Text("This is Nook. Its own use is shown so nothing is hidden.")
+            } else if row.app.activationPolicy != .regular {
+                Button("Quit it") { row.app.terminate() }
+                Divider()
+                Text("Menu bar apps aren't paused: their icon would stop answering.")
             } else {
                 Text("Saver leaves this one alone.")
             }
@@ -785,12 +815,15 @@ struct SaverPanel: View {
     private func sampleLoop() async {
         var tick = 0
         while !Task.isCancelled {
-            let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
+            let apps = NSWorkspace.shared.runningApplications.filter(SaverPanel.listed)
             let pids = Set(apps.map(\.processIdentifier))
-            let readSystem = tick % 2 == 0
-            let (reading, busy, others) = await Task.detached(priority: .utility) {
-                (Procs.read(apps: pids), Procs.busyApps(), readSystem ? ProcessReader.others(skipping: []) : nil)
+            // Every 2 s: each app's own counters (cheap, no new process). Every 4 s: who's keeping the
+            // Mac awake. Every 10 s: macOS's own processes, which needs `ps` (a process launch).
+            let readSystem = tick % 5 == 0, readBusy = tick % 2 == 0
+            let (reading, busyNow, others) = await Task.detached(priority: .utility) {
+                (Procs.read(apps: pids), readBusy ? Procs.busyApps() : nil, readSystem ? ProcessReader.others(skipping: []) : nil)
             }.value
+            if let busyNow { busy = busyNow }
             let seconds = last.map { reading.at.timeIntervalSince($0.at) } ?? 0
             let next = apps.compactMap { app -> AppRow? in
                 let pid = app.processIdentifier
@@ -803,14 +836,18 @@ struct SaverPanel: View {
                 // Processes that aren't any open app's (root's daemons included), busy now.
                 let appPids = pids
                 let sys = others.filter { $0.cpu >= 0.1 && !appPids.contains($0.pid) && !appPids.contains(Procs.responsible($0.pid)) && $0.name != "ps" && $0.pid != getpid() }
-                withAnimation(Motion.layout) { system = Array(sys.sorted { $0.cpu > $1.cpu }.prefix(3)) }
+                system = Array(sys.sorted { $0.cpu > $1.cpu }.prefix(3))
             }
             last = reading
-            withAnimation(Motion.layout) { rows = next }
+            // No animation here: values just change. Rows move (springs) only when the order changes.
+            if next != rows { rows = next }
             tick += 1
             try? await Task.sleep(for: .seconds(2))
         }
     }
+
+    /// CPU energy per second: an idle app draws thousandths of a watt, so those read in mW.
+    private func watts(_ w: Double) -> String { w >= 1 ? String(format: "%.1f W", w) : "\(Int((w * 1000).rounded())) mW" }
 
     private func bytes(_ n: UInt64) -> String { ByteCountFormatter.string(fromByteCount: Int64(n), countStyle: .memory) }
 }
