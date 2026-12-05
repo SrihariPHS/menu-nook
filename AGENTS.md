@@ -70,7 +70,7 @@ swift test                    # NookCore logic: parsing, drag scales, timer math
 scripts/build-app.sh --run    # release build → /Applications/Nook.app, signs, relaunches
 scripts/make-signing-cert.sh  # once per Mac: a fixed signing identity, so macOS keeps Nook's permissions across builds
 scripts/energy-check.sh 30    # CPU, idle wakeups and memory at idle (target: 0 wakeups/s)
-scripts/release.sh 1.2.0 "notes"  # tag, build universal, push the app to the dist branch, publish release notes (apps self-update)
+scripts/release.sh 1.2.0 "notes"  # build universal, push the app to the dist branch, notes to CHANGELOG.md (apps self-update)
 scripts/install.sh            # what friends run (curl … | bash): installs the newest build from the dist branch
 scripts/frame-check.sh        # frame-by-frame: folder, panels, app folders, cards, reader zoom (fails on jumps, clipping, choppiness)
 ```

@@ -1,0 +1,83 @@
+# Changelog
+
+Install or update: `curl -fsSL https://raw.githubusercontent.com/SrihariPHS/menu-nook/main/scripts/install.sh | bash`
+
+## 1.5.3 · 2026-12-05
+
+Install and updates come from a command now, with no app download on the Releases page, so macOS never shows the "may be harmful" warning.
+
+## 1.5.2 · 2026-12-05
+
+Fixes updates failing with "You don't have permission to save the file Nook in the folder d": when Nook runs from a read-only copy (opened from Downloads or a disk image), the update now installs into Applications and restarts from there.
+
+## 1.5.1 · 2026-12-05
+
+Saver lists menu bar apps and Nook, shows energy in mW, and costs far less CPU while open. Clicking the top of the menu bar icon now closes the folder.
+
+## 1.5.0 · 2026-12-05
+
+Stats: CPU, GPU, memory, disk, network, battery, temperatures and Bluetooth in a new opt-in tile, with a menu bar readout. Saver: battery-only rules, runaway-app watch, pause all background apps, Low Power Mode on battery only, energy sorting, daily tally. Both can be turned on in the welcome tour.
+
+## 1.4.7 · 2026-12-05
+
+Moving the pointer away closes the folder again, even with Nook's Settings window open behind your other apps.
+
+## 1.4.6 · 2026-12-05
+
+New Saver tool (off until you turn it on in Settings › Saver): see which apps use the most memory and CPU, pause an app in the background (zero CPU, wakes when you switch to it), unload Safari's heaviest pages to free their memory, quit apps you've left unused, and switch Low Power Mode, Spotlight indexing and Power Nap.
+
+## 1.4.5 · 2026-12-05
+
+New Clipboard tool: everything you copy, searchable, hover to see all of it and which app it came from. Plan: copy a note (right-click or the Copy button). The folder no longer closes when deleting or collapsing makes it shrink under your pointer. Long notes draw faster.
+
+## 1.4.4 · 2026-12-04
+
+Speak's coach now turns your idea into a saying: cleaned, sharpened and lifted to a principle, in two to four quotable lines. The questions step is off by default (Settings › Speak).
+
+## 1.4.3 · 2026-12-04
+
+Speak asks four quick questions, each with sayings to pick from, one at a time. The polished answer builds on the sayings you picked and always backs your point.
+
+## 1.4.2 · 2026-12-04
+
+Speak asks what you meant (with choices) before polishing, and keeps the rewrite close to your own words. Wisdom has 396 classic lines instead of 27, so lines stop repeating.
+
+## 1.4.1 · 2026-12-04
+
+Settings › Advanced: see what Nook uses and switch off anything that can wake it. The menu bar ring no longer redraws for Speak and Wisdom schedules, so idle wakeups are now zero.
+
+## 1.4.0 · 2026-12-04
+
+Plan can sync with Apple Reminders and Calendar (opt-in, in Settings or the tour). Swipe two fingers across the Book tile to switch between up to six books.
+
+## 1.3.3 · 2026-12-04
+
+Clicking Nook's menu bar icon while the folder is open now just closes it.
+
+## 1.3.2 · 2026-12-04
+
+Tucking gathers every menu bar icon behind Nook; tucked apps stay in the Menu Bar folder. App folders close into their tile cleanly.
+
+## 1.3.1 · 2026-12-04
+
+Nook now lives in /Applications and is signed with a fixed identity, so macOS keeps its Accessibility and camera permissions across updates (grant them once more after this one). Open at login follows Nook when it moves.
+
+## 1.3.0 · 2026-12-04
+
+The Mirror grows out of its tile, shows you as a call does (flip it in Settings), and saves photos: a small save button, or drag the photo or the mirror itself anywhere. Dictating no longer hides Nook's menu bar icon while icons are tucked, and opening Nook no longer flashes the tuck divider.
+
+## 1.2.0 · 2026-12-04
+
+Apps and Menu Bar open like iOS folders without the box: the apps spring out of the tile as tiles. Opening a tool's panel never shifts the folder. After an update or restart, Nook reopens where you were, and a half-typed to-do is kept.
+
+## 1.1.2 · 2026-12-04
+
+App folders zoom open out of their tile like iOS, with no shifting. Tucking menu bar icons works on macOS 27: ⌘-drag icons left of the ‹ next to Nook.
+
+## 1.1.1 · 2026-12-04
+
+Apps and Menu Bar open like folders.
+
+## 1.1.0 · 2026-12-04
+
+Apps and menu bar folders, tuck-away menu bar icons, an opt-in camera mirror, swipeable pages, a first-run tour and automatic updates.

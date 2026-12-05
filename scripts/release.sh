@@ -1,22 +1,24 @@
 #!/bin/zsh
 # Publishes a new Nook version: everyone's Nook picks it up within a day (or `nook update`).
 # Usage: scripts/release.sh 1.2.0 ["What changed"]
-# Needs the GitHub CLI (`gh auth login`) and a clean, pushed main branch.
+# Needs a clean, pushed main branch.
 #
-# The app isn't attached to the GitHub release: a zip downloaded in a browser makes macOS warn
-# that Nook may be harmful (it isn't notarized). It goes to the `dist` branch instead, one commit
-# holding only Nook.zip and VERSION, which the install command and the in-app updater fetch.
+# No GitHub releases or tags: each one gets a "Source code (zip)" download, and a zip from a
+# browser only confuses people (an app in one would make macOS warn it may be harmful). The app
+# goes to the `dist` branch, one commit holding only Nook.zip and VERSION, which the install
+# command and the in-app updater fetch. The notes go to CHANGELOG.md.
 set -euo pipefail
 cd "${0:A:h}/.."
 version=${1:?Usage: scripts/release.sh <version> [notes]}
-install='curl -fsSL https://raw.githubusercontent.com/SrihariPHS/menu-nook/main/scripts/install.sh | bash'
-notes="${2:-"Nook $version"}
-
-**Install or update:** paste into Terminal: \`$install\`"
+notes=${2:-"Nook $version"}
 [[ -z $(git status --porcelain) ]] || { echo "Commit your changes first."; exit 1; }
 
 echo $version > VERSION
-git diff --quiet VERSION || git commit -qm "Nook $version" VERSION
+# Newest first, under the changelog's two header lines.
+mkdir -p build
+{ head -3 CHANGELOG.md; print "\n## $version · $(date +%F)\n\n$notes"; tail -n +4 CHANGELOG.md; } > build/changelog
+mv build/changelog CHANGELOG.md
+git commit -qm "Nook $version" VERSION CHANGELOG.md
 scripts/build-app.sh --no-install --universal
 ditto -c -k --keepParent build/Nook.app build/Nook.zip
 # Notarize when signed with a Developer ID and a notary profile was saved once with:
@@ -37,8 +39,5 @@ git -C $dist update-ref -d HEAD 2>/dev/null || true # next commit has no parent
 git -C $dist add Nook.zip VERSION
 git -C $dist -c user.name="$(git config user.name)" -c user.email="$(git config user.email)" commit -q -m "Nook $version"
 git -C $dist push -qf "$(git remote get-url origin)" dist
-
-git tag "v$version"
-git push -q origin main "v$version"
-gh release create "v$version" --title "Nook $version" --notes "$notes"
+git push -q origin main
 echo "Released Nook $version"

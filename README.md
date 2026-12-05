@@ -21,8 +21,8 @@
   `NookCore` module covered by Swift Testing suites.
 - **Built to be driven by scripts and AI agents.** Every action has a CLI command, reads support
   `--json`, and [AGENTS.md](AGENTS.md) explains how to control Nook and add a tool.
-- **A full release pipeline.** A stable self-signed code-signing identity, GitHub releases, a
-  one-line installer and in-app self-updates.
+- **A full release pipeline.** A stable self-signed code-signing identity, a one-line
+  installer, in-app self-updates and a changelog, with no zip to download.
 - **Connected, opt-in.** Two-way sync with Apple Reminders and Calendar through EventKit. It's
   driven only by change notifications, and the merge rules are pure and unit-tested.
 - **On-device AI.** Apple's on-device model coaches spoken answers and picks lines of wisdom.
@@ -86,8 +86,9 @@ curl -fsSL https://raw.githubusercontent.com/SrihariPHS/menu-nook/main/scripts/i
 Nook then keeps itself up to date: it checks GitHub once a day, installs the new version and
 restarts (Settings → General → Updates, or `nook update`).
 
-There's no app to download from the Releases page on purpose: macOS warns that a browser-downloaded
-app "may be harmful" unless it's notarized by Apple, and the command above never triggers that.
+That command is the only way to get Nook: there's nothing to download from GitHub, because macOS
+warns that a browser-downloaded app "may be harmful" unless Apple has notarized it. What changed in
+each version is in [CHANGELOG.md](CHANGELOG.md).
 
 To build it yourself (Xcode 26): `scripts/build-app.sh --run`. To publish a new version for
 everyone: `scripts/release.sh 1.2.0 "What changed"`.
