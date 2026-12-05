@@ -31,8 +31,15 @@ cp Resources/Info.plist $app/Contents/Info.plist
 # Signed as "Nook Developer" when this Mac has that certificate (scripts/make-signing-cert.sh):
 # the same identity every build, so macOS keeps Nook's permissions (Accessibility, camera)
 # across rebuilds and updates. Without it, ad-hoc: macOS sees each build as a new app.
-identity=$(security find-identity -p codesigning 2>/dev/null | awk '/"Nook Developer"/ { print $2; exit }')
-codesign --force --sign "${identity:--}" --timestamp=none $app
+# With an Apple "Developer ID Application" certificate (Apple Developer Program), that wins:
+# hardened runtime and a timestamp, so release.sh can notarize and downloads open without a warning.
+devid=$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/"Developer ID Application:/ { print $2; exit }')
+if [[ -n $devid ]]; then
+  codesign --force --sign "$devid" --options runtime --timestamp --entitlements Resources/Nook.entitlements $app
+else
+  identity=$(security find-identity -p codesigning 2>/dev/null | awk '/"Nook Developer"/ { print $2; exit }')
+  codesign --force --sign "${identity:--}" --timestamp=none $app
+fi
 
 if (( install )); then
   # SIGTERM is handled by the app as a normal quit, so state is saved.

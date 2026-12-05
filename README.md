@@ -86,6 +86,12 @@ curl -fsSL https://raw.githubusercontent.com/SrihariPHS/menu-nook/main/scripts/i
 Nook then keeps itself up to date: it checks GitHub once a day, installs the new version and
 restarts (Settings → General → Updates, or `nook update`).
 
+**Downloaded Nook.zip in a browser instead?** macOS says Nook "may be harmful" or can't be
+opened, because it isn't notarized by Apple (that needs a paid Apple Developer account). The line
+above avoids this. Otherwise: move Nook.app into Applications, open it once, then go to System
+Settings → Privacy & Security, scroll down and click **Open Anyway** next to Nook, then confirm.
+Or, in Terminal: `xattr -dr com.apple.quarantine /Applications/Nook.app`.
+
 To build it yourself (Xcode 26): `scripts/build-app.sh --run`. To publish a new version for
 everyone: `scripts/release.sh 1.2.0 "What changed"`.
 
