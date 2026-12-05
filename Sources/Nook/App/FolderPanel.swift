@@ -102,6 +102,10 @@ final class FolderController {
     private var monitors: [Any] = []
     /// The pointer has been near the folder since it opened, so moving away may close it.
     private var armed = false
+    /// Everywhere the folder has reached since the pointer was last inside it. Away is measured
+    /// from this, so the folder shrinking under the pointer (a note deleted or collapsed) isn't
+    /// mistaken for the pointer moving away.
+    private var reach = NSRect.zero
     private var closeWork: DispatchWorkItem?
     /// The latest intent. The deferred open checks it, so a quick open-close can't reopen.
     private var wantsOpen = false
@@ -231,6 +235,7 @@ final class FolderController {
         let x = center - size.width / 2
         let top = min(anchor.minY, visible.maxY) + 6 // the panel's padding absorbs the gap
         panel.setFrame(NSRect(x: x, y: top - size.height, width: size.width, height: size.height), display: true)
+        reach = reach.isEmpty ? panel.frame : reach.union(panel.frame)
         model.anchorX = size.width > 0 ? (anchor.midX - x) / size.width : 0.5
     }
 
@@ -253,6 +258,7 @@ final class FolderController {
             return used ? nil : e
         }) { monitors.append(m) }
         guard let limit = FolderAway.current(Pref.folderAway).distance else { return }
+        reach = panel?.frame ?? .zero
         // Opened from a shortcut with the pointer elsewhere: wait until it comes near first.
         armed = pointerDistance() <= limit
         if let m = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved, handler: { [weak self] _ in
@@ -261,6 +267,7 @@ final class FolderController {
     }
 
     private func pointerMoved(limit: CGFloat) {
+        if let f = panel?.frame, f.contains(NSEvent.mouseLocation) { reach = f }
         guard pointerDistance() > limit else { return armed = true }
         let typing = (panel?.firstResponder as? NSTextView)?.string.isEmpty == false
         if armed, !typing, !holdOpen, NSEvent.pressedMouseButtons == 0 { close() }
@@ -268,7 +275,8 @@ final class FolderController {
 
     /// How far the pointer is outside the folder (0 inside).
     private func pointerDistance() -> CGFloat {
-        guard let f = panel?.frame else { return 0 }
+        guard let frame = panel?.frame else { return 0 }
+        let f = reach.isEmpty ? frame : reach
         let p = NSEvent.mouseLocation
         return hypot(max(f.minX - p.x, 0, p.x - f.maxX), max(f.minY - p.y, 0, p.y - f.maxY))
     }
@@ -407,6 +415,7 @@ struct FolderView: View {
     // Opt-in tiles: reading these re-draws the folder when one is switched on or off.
     @AppStorage(Pref.mirrorShow) private var mirrorShown = false
     @AppStorage(Pref.menuBarTile) private var menuBarShown = true
+    @AppStorage(Pref.clipboardShow) private var clipboardShown = true
     /// The app folder whose tiles are on screen (kept while they fly back in), and whether it's open.
     @State private var subID: String?
     @State private var subOpen = false
@@ -420,7 +429,7 @@ struct FolderView: View {
 
     /// One page, or (Pages on) your tools first and your apps and menu bar on the next.
     private var pages: [[any NookTool]] {
-        _ = (mirrorShown, menuBarShown)
+        _ = (mirrorShown, menuBarShown, clipboardShown)
         let all = AppModel.shared.folderItems
         guard pagesOn else { return [all] }
         let isApp = { (t: any NookTool) in t is AppTile || t.id == "apps" || t.id == "menubar" }

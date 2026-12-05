@@ -277,6 +277,17 @@ struct PlanRow: View {
         .background(.quaternary.opacity(expanded ? 0.65 : 0.3), in: .rect(cornerRadius: 12, style: .continuous))
         .opacity(item.kind == .todo && item.isDone && !settling && !expanded ? 0.6 : 1)
         .animation(Motion.pop, value: expanded)
+        .contextMenu {
+            Button("Copy") { PlanRow.copy(item) }
+            if !item.body.isEmpty { Button("Copy text only") { PlanRow.copy(item, bodyOnly: true) } }
+        }
+    }
+
+    static func copy(_ item: PlanItem, bodyOnly: Bool = false) {
+        let text = bodyOnly || item.title.isEmpty ? item.body
+            : item.body.isEmpty ? item.title : item.title + "\n\n" + item.body
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
     }
 
     @ViewBuilder private var leading: some View {
@@ -308,7 +319,8 @@ struct PlanRow: View {
                         .contentTransition(.numericText())
                 }
                 if !item.body.isEmpty, !expanded {
-                    Text(item.body.replacingOccurrences(of: "\n", with: " "))
+                    // ponytail: only the first line's worth is laid out; long notes stay cheap to draw.
+                    Text(item.body.prefix(160).replacingOccurrences(of: "\n", with: " "))
                         .lineLimit(1)
                         .foregroundStyle(.tertiary)
                 }
@@ -426,6 +438,7 @@ struct PlanDetail: View {
     @State private var newStep = ""
     @State private var customWhen = ""
     @State private var askingWhen = false
+    @State private var copied = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -576,6 +589,14 @@ struct PlanDetail: View {
                     .buttonStyle(ChipStyle())
                     .help("Open in its own window for longer writing")
             }
+            Button {
+                PlanRow.copy(item)
+                withAnimation(Motion.tick) { copied = true }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { withAnimation(Motion.tick) { copied = false } }
+            } label: { Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc") }
+                .buttonStyle(ChipStyle())
+                .contentTransition(.symbolEffect(.replace))
+                .help("Copy the title and text")
             Spacer()
             Button(role: .destructive) { tool.delete(item.id) } label: {
                 Image(systemName: "trash").foregroundStyle(.secondary)

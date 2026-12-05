@@ -20,6 +20,12 @@ nonisolated enum Pref {
     static let mirrorFlip = "mirror.flip"                     // Bool: flipped like a real mirror
     static let mirrorSaveTo = "mirror.saveTo"                 // MirrorSaveTo: where the save button puts photos
 
+    // Clipboard history
+    static let clipboardShow = "clipboard.show"               // Bool: the tile, and watching for copies
+    static let clipboardWatch = "clipboard.watch"             // ClipboardWatch
+    static let clipboardKeep = "clipboard.keep"               // ClipboardKeep
+    static let clipboardAfter = "clipboard.after"             // ClipboardAfter
+
     // Menu bar apps
     static let menuBarHide = "menubar.hide"                   // Bool: tuck icons behind Nook
     static let menuBarKnown = "menubar.known"                 // [bundle id]: apps seen with a menu bar icon (tucked ones can't be seen)
@@ -130,6 +136,10 @@ nonisolated enum Pref {
             mirrorSize: MirrorSize.medium.rawValue,
             mirrorFlip: false,
             mirrorSaveTo: MirrorSaveTo.pictures.rawValue,
+            clipboardShow: true,
+            clipboardWatch: ClipboardWatch.often.rawValue,
+            clipboardKeep: ClipboardKeep.medium.rawValue,
+            clipboardAfter: ClipboardAfter.close.rawValue,
             menuBarHide: false,
             menuBarTile: true,
             style: AppStyle.glass.rawValue,
