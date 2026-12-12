@@ -15,6 +15,7 @@ final class FloatWeb: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMess
     var onCue: ((String) -> Void)?
     var onError: ((String?) -> Void)?
     private var watching = false
+    private(set) var hasDocument = false
     var onScrollStop: (() -> Void)?
     var onXSignIn: (() -> Void)?
     var onVideoSize: ((CGSize) -> Void)?
@@ -147,20 +148,48 @@ final class FloatWeb: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMess
         view.evaluateJavaScript(source, in: nil, in: .defaultClient) { _ in }
     }
 
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        hasDocument = true
+        onError?(nil)
+    }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if !video { onError?(nil) }
         refreshFilter()
         if watching { watch(true) }
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        if (error as NSError).code != NSURLErrorCancelled { onError?(error.localizedDescription) }
+        let e = error as NSError
+        // A failed app handoff leaves the previous document (and any typed fields) intact.
+        if hasDocument, e.domain == NSURLErrorDomain, e.code == NSURLErrorUnsupportedURL { return }
+        reportFailure(e)
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        if (error as NSError).code != NSURLErrorCancelled { onError?(error.localizedDescription) }
+        reportFailure(error as NSError)
+    }
+
+    private func reportFailure(_ error: NSError) {
+        if error.domain == WKError.errorDomain && error.code == 102 { return } // Frame interrupted by navigation policy
+        guard error.domain == NSURLErrorDomain else { onError?(error.localizedDescription); return }
+        switch error.code {
+        case NSURLErrorCancelled: return
+        case NSURLErrorNotConnectedToInternet, NSURLErrorNetworkConnectionLost:
+            onError?("Check your internet connection and try again.")
+        case NSURLErrorTimedOut:
+            onError?("The site took too long to respond. Try again in a moment.")
+        case NSURLErrorCannotFindHost, NSURLErrorCannotConnectToHost:
+            onError?("Check the web address or try again later.")
+        case NSURLErrorUnsupportedURL, NSURLErrorBadURL:
+            onError?("This link can’t open here. Try a web address instead.")
+        default:
+            onError?(error.localizedDescription)
+        }
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        hasDocument = false
         onError?("The page stopped responding.")
     }
 
@@ -168,11 +197,18 @@ final class FloatWeb: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMess
     // user choose direct sign-in or their normal browser. Leave subframes alone.
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
-        if action.targetFrame?.isMainFrame != false, let target = action.request.url,
-           XSignIn.intercept(target, from: webView.url) {
-            decisionHandler(.cancel)
-            onXSignIn?()
-            return
+        if action.targetFrame?.isMainFrame != false, let target = action.request.url {
+            if XSignIn.intercept(target, from: webView.url) {
+                decisionHandler(.cancel)
+                onXSignIn?()
+                return
+            }
+            // Mobile feeds may try to open their native app during sign-in.
+            // Keep the web flow in place without launching an external handler.
+            if let scheme = target.scheme, !WKWebView.handlesURLScheme(scheme) {
+                decisionHandler(.cancel)
+                return
+            }
         }
         decisionHandler(.allow)
     }

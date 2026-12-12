@@ -237,6 +237,27 @@ Task { @MainActor in
     inspectCorners(pageView, "XHelp")
     page.dismissXHelp()
     check(!page.xHelp && page.state.url == beforeSignIn, "X sign-in help dismisses without navigation")
+    // X can request a native app while a normal, interactive page is already loaded.
+    _ = try? await page.web!.view.evaluateJavaScript("document.querySelector('input').value='draft'; location.href = 'twitter://timeline'")
+    await wait(0.5)
+    let inputRemains = try? await page.web!.view.evaluateJavaScript("!!document.querySelector('input')") as? Bool
+    check(page.failure == nil && page.state.url == beforeSignIn && inputRemains == true, "Unsupported app URL leaves the document usable")
+    let unsupported = URLError(.unsupportedURL)
+    page.web!.webView(page.web!.view, didFailProvisionalNavigation: nil, withError: unsupported)
+    check(page.failure == nil, "Late unsupported URL error preserves the page")
+    page.web!.webView(page.web!.view, didFailProvisionalNavigation: nil, withError: URLError(.notConnectedToInternet))
+    await wait(0.4)
+    let header = pageView.subviews.first { $0 is NSHostingView<FloatBar> }
+    check(page.failure?.contains("internet connection") == true && header?.isHidden == false &&
+          page.web!.view.isHidden, "Real network error keeps the toolbar and covers the page")
+    inspectCorners(pageView, "PageError")
+    page.setWebFailure(nil)
+    let draft = try? await page.web!.view.evaluateJavaScript("document.querySelector('input').value") as? String
+    check(!page.web!.view.isHidden && draft == "draft", "Show page preserves typed text")
+    page.web!.webView(page.web!.view, didFailProvisionalNavigation: nil, withError: URLError(.timedOut))
+    page.web!.view.reload()
+    await eventually { !page.web!.view.isLoading && page.failure == nil }
+    check(page.failure == nil && header?.isHidden == false, "Successful navigation clears the error")
     page.close()
     let first = ClipSession(), second = ClipSession()
     let secret = "AB12CD34EF56AB789012"

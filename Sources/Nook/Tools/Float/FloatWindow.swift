@@ -140,9 +140,7 @@ final class FloatController: NSObject, NSWindowDelegate {
             w.onXSignIn = { [weak self] in self?.showXHelp() }
             w.onScrollStop = { [weak self] in self?.scrollSpeed = 0 }
             w.onError = { [weak self] message in
-                self?.failure = message
-                self?.restack()
-                self?.relayout()
+                self?.setWebFailure(message)
             }
             w.onCue = { [weak self] in self?.receive(cue: $0) }
             w.onVideoSize = { [weak self] in self?.fit(video: $0) }
@@ -173,15 +171,23 @@ final class FloatController: NSObject, NSWindowDelegate {
         relayout()
     }
 
+    func setWebFailure(_ message: String?) {
+        guard failure != message else { return }
+        failure = message
+        restack()
+        relayout()
+    }
+
     /// Video, then Nook's controls, subtitles, and the page toolbar on top.
     private func restack() {
+        content?.isHidden = !isVideo && failure != nil
         chrome?.isHidden = !isVideo && failure == nil
         if let bar {
-            bar.isHidden = isVideo || failure != nil || ghost
+            bar.isHidden = isVideo || ghost
             bar.alphaValue = bar.isHidden ? 0 : 1
         }
         let subsView = subs?.view.superview === container ? subs?.view : nil
-        for v in [chrome as NSView?, subsView, bar as NSView?] { if let v { container.addSubview(v) } }
+        for v in [chrome as NSView?, subsView, bar as NSView?, helpView as NSView?] { if let v { container.addSubview(v) } }
     }
 
     private func tearDownContent() {
@@ -211,7 +217,7 @@ final class FloatController: NSObject, NSWindowDelegate {
     }
 
     private func navigated(_ url: URL?, title: String?) {
-        if let url, url.absoluteString != state.url, !url.absoluteString.hasPrefix("about:") {
+        if let url, url.absoluteString != state.url, ["https", "http", "file"].contains(url.scheme?.lowercased()) {
             if XSignIn.intercept(url, from: self.url) { showXHelp(); return }
             if FeedSite.match(url) != .x || url.path == "/home" { dismissXHelp() }
             state.url = url.absoluteString
@@ -287,7 +293,7 @@ final class FloatController: NSObject, NSWindowDelegate {
 
     func editLink() {
         panel.makeKey()
-        if isVideo || failure != nil {
+        if isVideo {
             address = ""
             linkOpen = true
         } else {
@@ -514,7 +520,7 @@ final class FloatController: NSObject, NSWindowDelegate {
     private func hover(_ inside: Bool) {
         hovering = inside
         if isVideo { return setControls((inside || linkOpen || scrubbing || optionsOpen) && !ghost) }
-        showBar(!ghost && failure == nil)
+        showBar(!ghost)
     }
 
     // MARK: Video controls
@@ -615,7 +621,7 @@ final class FloatController: NSObject, NSWindowDelegate {
     }
 
     private func showBar(_ show: Bool) {
-        guard let bar, !(show && (ghost || failure != nil)) else { return }
+        guard let bar, !(show && ghost) else { return }
         barToken += 1
         let token = barToken
         if show == !bar.isHidden && bar.alphaValue == (show ? 1 : 0) { return }
@@ -690,7 +696,7 @@ final class FloatController: NSObject, NSWindowDelegate {
         let strip = stripHeight
         // The page owns the whole area below its header. Hover must never
         // cover a website's search field or shift the document under the pointer.
-        let header = isVideo || ghost || failure != nil ? 0 : Self.barHeight
+        let header = isVideo || ghost ? 0 : Self.barHeight
         content?.frame = NSRect(x: 0, y: strip, width: b.width, height: max(0, b.height - strip - header))
         bar?.frame = NSRect(x: 0, y: b.height - Self.barHeight, width: b.width, height: Self.barHeight)
         chrome?.frame = content?.frame ?? b

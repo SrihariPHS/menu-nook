@@ -9,6 +9,45 @@ struct VideoChrome: View {
     @FocusState private var editing: Bool
 
     var body: some View {
+        if c.isVideo {
+            player.background(c.failure == nil ? Color.clear : Color(white: 0.08))
+        } else if let message = c.failure {
+            pageError(message)
+        }
+    }
+
+    private func pageError(_ message: String) -> some View {
+        GeometryReader { geo in
+            ScrollView {
+                VStack(spacing: 10) {
+                    if geo.size.height > 190 {
+                        Image(systemName: "globe.badge.chevron.backward")
+                            .font(.system(size: 30)).foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
+                    }
+                    Text("Couldn’t load this page").font(.headline)
+                    Text(message).font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack {
+                        if c.web?.hasDocument == true {
+                            Button("Show page") { c.setWebFailure(nil) }
+                        }
+                        Button("Try again") { c.retry() }.buttonStyle(.borderedProminent)
+                    }
+                    if c.state.site == .x {
+                        Button("Open X in browser") { c.openXBrowser() }.buttonStyle(.link)
+                    }
+                }
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 290).padding(12)
+                .frame(maxWidth: .infinity, minHeight: geo.size.height)
+            }
+        }
+        .background(Color(white: 0.08))
+        .environment(\.colorScheme, .dark)
+    }
+
+    private var player: some View {
         GeometryReader { geo in
             let compact = geo.size.width < 345
             let visible = c.controlsShown || c.linkOpen || c.failure != nil
