@@ -64,6 +64,10 @@ A small folder in your Mac's menu bar. Click it and it opens into tool tiles:
 - **Feeds** opens X, Pinterest or any site in a movable portrait window. Each featured site
   remembers its own frame. Drag the header to move it, click the down arrow to scroll and use
   **…** for speed or phone layout. A click, keystroke or manual scroll takes over.
+  - To sign in inside Nook, choose **Feeds → Sign in** and use the email, username or phone option on X.
+    For Google, choose **Use browser**. Browser sessions stay separate from Nook. The Google popup cannot replace your timeline.
+  - In Settings → Feeds, assign a shortcut to toggle only X. Settings → Shortcuts offers one-click
+    suggestions for Inbox and Float too. A shortcut in use is flagged.
   - Use Settings → Feeds to exclude words, phrases, @accounts or reposts on X. Toggle the
     filter from the page menu. Filtering changes the local display and depends on X’s page layout.
 - **Inbox** reads up to eight recent Apple Mail headers when you choose Check Mail. Select
@@ -121,6 +125,12 @@ each version is in [CHANGELOG.md](CHANGELOG.md).
 
 To build it yourself (Xcode 26): `scripts/build-app.sh --run`. To publish a new version for
 everyone: `scripts/release.sh 1.2.0 "What changed"`.
+
+## Keyboard setup
+
+Settings → General → Quick setup links to Book, Feeds and Shortcuts. In Book, choose a PDF
+and click **Try shortcut** to preview the keyboard animation. The same shortcut opens and
+closes the reader. Nook preserves an existing custom shortcut and respects Reduce Motion.
 
 ## Control it from the terminal
 

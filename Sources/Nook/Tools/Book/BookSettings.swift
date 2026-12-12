@@ -49,14 +49,39 @@ struct BookSettingsPage: View {
     @AppStorage(Pref.bookGhost) private var ghost = true
     @AppStorage(Pref.bookGhostOpacity) private var ghostOpacity = 0.35
     @AppStorage(Pref.bookTimeLeft) private var timeLeft = true
-    @AppStorage(Pref.bookAnimateShortcut) private var animateShortcut = false
+    @AppStorage(Pref.bookAnimateShortcut) private var animateShortcut = true
     @AppStorage(Pref.bookTileTitle) private var tileTitle = true
 
     private var tool: BookTool? { AppModel.shared.tool("book") as? BookTool }
 
     var body: some View {
         Form {
-            if let tool { shelf(tool) }
+            if let tool {
+                Section("Quick read") {
+                    HStack(spacing: 12) {
+                        Image(systemName: tool.readerOpen ? "book.fill" : "book.closed.fill")
+                            .font(.title2).foregroundStyle(.indigo)
+                            .contentTransition(Motion.moves ? .symbolEffect(.replace) : .opacity)
+                            .frame(width: 40, height: 46).background(.indigo.opacity(0.13), in: .rect(cornerRadius: 10))
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(tool.state.current?.title ?? "Choose your first PDF").font(.headline).lineLimit(1)
+                            if let r = tool.state.current {
+                                Text("Page \(r.pageIndex + 1) of \(r.pageCount)").font(.caption).foregroundStyle(.secondary)
+                            } else { Note("Nook remembers your place automatically.") }
+                        }
+                        Spacer(minLength: 4)
+                        if tool.state.current != nil {
+                            Button(tool.readerOpen ? "Close" : "Try shortcut") { tool.toggleFromKeyboard() }
+                                .buttonStyle(.borderedProminent)
+                        }
+                        Button(tool.state.current == nil ? "Choose PDF…" : "Open PDF…") { tool.chooseFile() }
+                    }.animation(Motion.layout, value: tool.readerOpen)
+                    LabeledContent("Open or close Book") { ShortcutRecorder(key: Pref.shortcutBook) }
+                    Toggle("Animate the keyboard shortcut", isOn: $animateShortcut)
+                    Note("Press the same shortcut again to put the book away. Use ⌘L to keep it open while switching apps.")
+                }
+                shelf(tool)
+            }
             Section("Reader") {
                 ChoicePicker("Opens as", key: Pref.bookStyle, ReaderStyle.self)
                 Note(styleNote)
@@ -80,12 +105,6 @@ struct BookSettingsPage: View {
                 Text("When locked open")
             } footer: {
                 Note("Locked (⌘L or the lock button), the book stays up while you click other apps, so you can read and work side by side. Unlocked, clicking anywhere else puts it away.")
-            }
-
-            Section("Shortcut") {
-                LabeledContent("Open or close the book") { ShortcutRecorder(key: Pref.shortcutBook) }
-                Toggle("Animate when opened from the keyboard", isOn: $animateShortcut)
-                Note("Off by default: something you summon many times a day should appear instantly. Clicking the tile, Esc and ⌘W always zoom.")
             }
 
             Section("Library") {

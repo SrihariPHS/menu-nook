@@ -4,6 +4,9 @@ Install or update: `curl -fsSL https://raw.githubusercontent.com/SrihariPHS/menu
 
 ## Unreleased
 
+- Fixed a crash during web window resizing. X recovers saved Google popup pages and offers a direct sign-in route.
+- Added Quick setup, separate X and Inbox shortcuts, shortcut conflict feedback and a Book keyboard animation preview.
+
 - Float opens links, local media and web videos in movable windows. It adds custom playback controls, a compact layout, and adjustable subtitles.
 - Menu Bar adds sections, hover timing and automatic hiding. Awake adds timed sessions, schedules, app rules and battery limits.
 - Float keeps the page header above the website, rounds the player corners and groups speed and captions in one menu. Scrubbing previews a time before seeking.

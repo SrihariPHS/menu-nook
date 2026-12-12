@@ -191,6 +191,8 @@ nonisolated enum Pref {
     // Shortcuts
     static let shortcutSpeak = "shortcut.speak"
     static let shortcutWisdom = "shortcut.wisdom"
+    static let shortcutX = "shortcut.x"
+    static let shortcutInbox = "shortcut.inbox"
     static let shortcutBook = "shortcut.book"
     static let shortcutPlan = "shortcut.plan"
     static let shortcutTimer = "shortcut.timer"
@@ -310,7 +312,7 @@ nonisolated enum Pref {
             bookPageLook: PageLook.original.rawValue,
             bookLayout: PageLayout.continuous.rawValue,
             bookTimeLeft: true,
-            bookAnimateShortcut: false,
+            bookAnimateShortcut: true,
             speakSchedule: true,
             speakEvery: 60,
             speakFrom: 9 * 60,

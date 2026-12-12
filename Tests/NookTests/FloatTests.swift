@@ -122,3 +122,36 @@ struct FloatTests {
     #expect(restored.savedFrames?["x"]?.height == 660)
     #expect(restored.savedFrames?["pinterest"] == nil)
 }
+
+@Test func restoredWindowsAreValidBeforeReachingAppKit() {
+    let screen = CGRect(x: 0, y: 0, width: 1470, height: 923)
+    for invalid in [CGRect(x: 786, y: CGFloat.nan, width: 397, height: CGFloat.nan),
+                    CGRect(x: 0, y: 0, width: 10, height: -20),
+                    CGRect(x: CGFloat.infinity, y: 10, width: 320, height: 400)] {
+        #expect(!FloatLayout.validFrame(invalid))
+        let safe = FloatLayout.restoredFrame(invalid, in: screen)
+        #expect(screen.contains(safe) && safe.width >= 230 && safe.height >= 138)
+    }
+    let portrait = CGRect(x: 787, y: 93, width: 396, height: 700)
+    #expect(FloatLayout.restoredFrame(portrait, in: screen) == portrait)
+}
+
+@Test func recoverOnlyXLoginPopups() {
+    let gsi = "https://accounts.google.com/gsi/select?origin=https%3A%2F%2Fx.com&state=temporary"
+    var w = FloatWindowState(kind: .web, url: gsi, x: 787, y: 93, width: 396, height: 700)
+    let recovered = w.recoverXSignIn()
+    #expect(recovered)
+    #expect(w.site == .x && w.url == XSignIn.login && w.title == "X")
+    #expect(w.x == 787 && w.height == 700)
+    let repeated = w.recoverXSignIn()
+    #expect(!repeated)
+    for link in ["https://accounts.google.com/gsi/select?origin=https://x.com.example.org",
+                 "https://accounts.google.com.example.org/gsi/select?origin=https://x.com",
+                 "https://accounts.google.com/gsi/select?origin=https://pinterest.com",
+                 "https://mail.google.com/mail/u/0", "https://x.com/home"] {
+        #expect(!XSignIn.belongsToX(URL(string: link)!))
+    }
+    let google = URL(string: "https://accounts.google.com/o/oauth2/auth")!
+    #expect(XSignIn.intercept(google, from: URL(string: "https://x.com")))
+    #expect(!XSignIn.intercept(google, from: URL(string: "https://calendar.google.com")))
+}

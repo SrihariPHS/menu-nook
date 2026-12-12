@@ -107,16 +107,16 @@ final class ReaderController: NSObject, NSWindowDelegate {
 
     // MARK: Open and close
 
-    func toggle(from origin: NSRect?, animated: Bool) {
-        isOpen ? close(animated: animated) : open(from: origin, animated: animated)
+    func toggle(from origin: NSRect?, animated: Bool, keyboard: Bool = false) {
+        isOpen ? close(animated: animated, keyboard: keyboard) : open(from: origin, animated: animated, keyboard: keyboard)
     }
 
-    func open(from origin: NSRect?, animated: Bool) {
+    func open(from origin: NSRect?, animated: Bool, keyboard: Bool = false) {
         guard !isOpen, var record = tool.state.current else { return }
         // First read from this folder: let macOS ask on a background thread, then come back.
         if tool.mustWait(for: record.path) {
             return tool.whenReadable(record.path) { [weak self] readable in
-                if readable { self?.open(from: origin, animated: animated) }
+                if readable { self?.open(from: origin, animated: animated, keyboard: keyboard) }
             }
         }
         unloadWork?.cancel()
@@ -150,7 +150,7 @@ final class ReaderController: NSObject, NSWindowDelegate {
             let start = flightRect(origin: origin, target: frame)
             transition = ZoomTransition(content: snapshotLayer(), from: start, to: frame, start: inFlight?.rect, radius: Self.radius,
                                         startOpacity: inFlight?.opacity ?? (style == .drawer ? 1 : (origin == nil ? 0 : 0.5)),
-                                        opening: true, level: .statusBar) { [weak self] in
+                                        opening: true, level: .statusBar, keyboard: keyboard) { [weak self] in
                 guard let self, isOpen else { return }
                 panel.alphaValue = targetAlpha   // instantly, under the card; the card then fades off it
             }
@@ -162,7 +162,7 @@ final class ReaderController: NSObject, NSWindowDelegate {
         }
     }
 
-    func close(animated: Bool) {
+    func close(animated: Bool, keyboard: Bool = false) {
         guard isOpen, let panel else { return }
         capture()
         tool.saveNow()
@@ -189,7 +189,7 @@ final class ReaderController: NSObject, NSWindowDelegate {
             let frame = panel.frame
             let end = flightRect(origin: AppModel.shared.status.buttonRect, target: frame)
             transition = ZoomTransition(content: content, from: end, to: frame, start: inFlight?.rect, radius: Self.radius,
-                                        startOpacity: style == .drawer ? 1 : 0, opening: false, level: .statusBar) {}
+                                        startOpacity: style == .drawer ? 1 : 0, opening: false, level: .statusBar, keyboard: keyboard) {}
             // Hide the reader only once the card has drawn over it, so no frame shows neither.
             ZoomTransition.afterDrawn { [weak self] in if self?.isOpen == false { panel.orderOut(nil) } }
             probeFrames("close", frame: frame)
@@ -582,11 +582,13 @@ final class ReaderController: NSObject, NSWindowDelegate {
     private func flightRect(origin: NSRect?, target: NSRect) -> NSRect {
         switch style {
         case .drawer: return target.offsetBy(dx: target.width + 30, dy: 0)
-        case .quickLook: if let origin { return origin }
+        case .quickLook:
+            if let origin, origin.width > 0, origin.height > 0,
+               NSScreen.screens.contains(where: { $0.frame.intersects(origin) && $0.frame.intersects(target) }) { return origin }
         case .focus: break
         }
         // Not anchored to anything: scale from its own centre, like a modal (Emil).
-        return target.insetBy(dx: target.width * 0.03, dy: target.height * 0.03)
+        return target.insetBy(dx: target.width * 0.055, dy: target.height * 0.055)
     }
 
     private func place(_ panel: NSPanel, _ frame: NSRect) {
@@ -668,7 +670,8 @@ final class ReaderController: NSObject, NSWindowDelegate {
             if pdfView.isFlipped { r.origin.y = size.height - r.maxY }
             let visible = r.intersection(card.bounds)
             guard visible.width > 1, visible.height > 1 else { continue }
-            let thumb = page.thumbnail(of: NSSize(width: r.width * scale, height: r.height * scale), for: pdfView.displayBox)
+            let rasterScale = min(scale, 3072 / max(r.width, r.height))
+            let thumb = page.thumbnail(of: NSSize(width: r.width * rasterScale, height: r.height * rasterScale), for: pdfView.displayBox)
             let l = CALayer()
             l.frame = r
             l.contents = thumb

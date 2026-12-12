@@ -33,10 +33,12 @@ final class FloatTool: NookTool {
 
     func start() {
         state = store.load().value ?? FloatState()
-        for i in state.windows.indices where state.windows[i].kind == .web && state.windows[i].site == nil {
-            let site = URL(string: state.windows[i].url).flatMap(FeedSite.match)
-            state.windows[i].site = site
+        var recovered = Set<UUID>()
+        for i in state.windows.indices where state.windows[i].kind == .web {
+            if state.windows[i].recoverXSignIn() { recovered.insert(state.windows[i].id) }
+            state.windows[i].site = URL(string: state.windows[i].url).flatMap(FeedSite.match)
         }
+        if !recovered.isEmpty { save() }
         if !Pref.bool("float.pinterestAdded") {
             if let pin = FloatBookmark.defaults.first(where: { $0.title == "Pinterest" }),
                !state.bookmarks.contains(where: { $0.url == pin.url }) {
@@ -50,7 +52,10 @@ final class FloatTool: NookTool {
             return save()
         }
         // Hidden windows wait until you show them (no page loads for them now).
-        for w in state.windows where !w.hidden { make(w) }
+        for w in state.windows where !w.hidden {
+            make(w)
+            if recovered.contains(w.id) { controllers[w.id]?.showXHelp() }
+        }
     }
 
     func willTerminate() {
@@ -99,6 +104,27 @@ final class FloatTool: NookTool {
         } else { open(site.home, kind: .web) }
     }
 
+    func toggleX() {
+        AppModel.shared.folder.close()
+        if let visible = state.windows.last(where: { $0.kind == .web && $0.site == .x && !$0.hidden }) {
+            setHidden(visible.id, true)
+        } else {
+            showFeed(.x)
+        }
+    }
+
+    func openXLogin() {
+        AppModel.shared.folder.close()
+        if let saved = state.windows.last(where: { $0.kind == .web && $0.site == .x }) {
+            setHidden(saved.id, false)
+            controllers[saved.id]?.openXLogin()
+            controllers[saved.id]?.bringForward()
+        } else {
+            open(XSignIn.login, kind: .web)
+            if let id = state.windows.last?.id { controllers[id]?.bringForward() }
+        }
+    }
+
     private func make(_ w: FloatWindowState) {
         controllers[w.id] = FloatController(state: w, onChange: { [weak self] in self?.update($0) }, onClose: { [weak self] in self?.removed($0) })
     }
@@ -106,6 +132,12 @@ final class FloatTool: NookTool {
     private func update(_ w: FloatWindowState) {
         guard let i = state.windows.firstIndex(where: { $0.id == w.id }) else { return }
         state.windows[i] = w
+        // Login redirects can carry short-lived parameters. Restore only the public entry point.
+        if w.site == .x, let path = URL(string: w.url)?.path,
+           path.hasPrefix("/i/jf/") || path.hasPrefix("/i/flow/login") || path == "/login" {
+            state.windows[i].url = XSignIn.login
+            state.windows[i].title = "X"
+        }
         if let site = w.site, w.kind == .web {
             state.remember(site, frame: CGRect(x: w.x, y: w.y, width: w.width, height: w.height))
         }
@@ -139,7 +171,7 @@ final class FloatTool: NookTool {
     /// The shortcut: hide every window, or bring them all back.
     func toggleAll() {
         let hide = anyVisible
-        if state.windows.isEmpty, let first = state.bookmarks.first { open(first.url); return }
+        if state.windows.isEmpty { AppModel.shared.folder.open(select: id, focusInput: true); return }
         for w in state.windows { setHidden(w.id, hide) }
     }
 

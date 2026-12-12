@@ -39,6 +39,13 @@ struct FeedPanel: View {
                 shortcut(.pinterest, "Pinterest", "For you", .red)
             }
             HStack {
+                Label("X account", systemImage: "person.crop.circle").font(.callout)
+                Spacer()
+                Button("Sign in") { tool.openXLogin() }.buttonStyle(ChipStyle())
+                Button("Use browser") { NSWorkspace.shared.open(URL(string: FeedSite.x.home)!) }
+                    .buttonStyle(ChipStyle()).help("Use your browser’s existing X or Google session")
+            }
+            HStack {
                 TextField("Paste a site or search the web", text: $entry)
                     .textFieldStyle(.roundedBorder).focused($focused).onSubmit(open)
                 Button("Open", action: open).disabled(entry.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -75,7 +82,7 @@ struct FeedPanel: View {
 
     private func shortcut(_ site: FeedSite, _ title: String, _ subtitle: String, _ color: Color) -> some View {
         let exists = tool.state.windows.contains { $0.site == site && $0.kind == .web }
-        return Button { tool.showFeed(site) } label: {
+        return Button { AppModel.shared.folder.close(); tool.showFeed(site) } label: {
             VStack(alignment: .leading, spacing: 5) {
                 HStack {
                     Text(title).font(.system(size: 16, weight: .bold))
@@ -100,6 +107,15 @@ private struct FeedSettings: View {
             Section {
                 Toggle("Show Feeds in the folder", isOn: $show)
                 Note("X and Pinterest remember their own window sizes and positions. Open either again to bring it forward. Use Float for videos.")
+            }
+            Section("X account") {
+                HStack {
+                    Button("Open X") { (AppModel.shared.tool("float") as? FloatTool)?.showFeed(.x) }
+                    Button("Sign in to X") { (AppModel.shared.tool("float") as? FloatTool)?.openXLogin() }
+                    Link("Use browser", destination: URL(string: FeedSite.x.home)!)
+                }
+                Note("Use your X email, phone or username for a floating timeline. Google sign-in stays in your browser.")
+                LabeledContent("Show or hide X") { ShortcutRecorder(key: Pref.shortcutX) }
             }
             Section("X timeline") {
                 Toggle("Filter X posts", isOn: $filter)
@@ -157,5 +173,44 @@ enum XFilter {
           };
         })()
         """
+    }
+}
+
+struct XLoginCard: View {
+    let c: FloatController
+    @State private var shown = false
+
+    var body: some View {
+        GeometryReader { geo in
+            ScrollView {
+                VStack(spacing: 16) {
+                    Image(systemName: "person.crop.circle.badge.checkmark")
+                        .font(.system(size: 36, weight: .medium))
+                        .symbolRenderingMode(.hierarchical).foregroundStyle(.cyan)
+                        .scaleEffect(shown || !Motion.moves ? 1 : 0.84)
+                    Text("Sign in to X").font(.title2.bold())
+                    Text("For a floating timeline, use your X email, username or phone on the next screen.")
+                        .foregroundStyle(.secondary)
+                    Button { c.openXLogin() } label: {
+                        Label("Continue in Nook", systemImage: "rectangle.portrait")
+                            .frame(maxWidth: .infinity).padding(.vertical, 5)
+                    }.buttonStyle(.borderedProminent).controlSize(.large)
+                    Divider()
+                    Text("Using Google? Sign in through your browser. That session stays in the browser.")
+                        .font(.callout).foregroundStyle(.secondary)
+                    Button { c.openXBrowser() } label: {
+                        Label("Open X in browser", systemImage: "arrow.up.right.square")
+                    }.buttonStyle(.bordered)
+                    Button("Back to page") { c.dismissXHelp() }.buttonStyle(.plain).foregroundStyle(.secondary)
+                }
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 285).padding(18)
+                .frame(maxWidth: .infinity, minHeight: geo.size.height)
+                .opacity(shown ? 1 : 0)
+                .offset(y: shown || !Motion.moves ? 0 : 8)
+            }
+        }
+        .background(Color(white: 0.085)).environment(\.colorScheme, .dark)
+        .onAppear { withAnimation(Motion.pop) { shown = true } }
     }
 }

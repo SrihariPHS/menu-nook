@@ -14,9 +14,9 @@ final class ZoomTransition {
     /// `from` is the small rect, `to` the reader's frame. `start` continues an interrupted flight
     /// from where it was on screen instead of jumping back to an end (Emil: interruptible).
     init(content: CALayer, from: NSRect, to: NSRect, start: NSRect? = nil, radius: CGFloat, startOpacity: Float, opening: Bool,
-         level: NSWindow.Level, onLand: @escaping () -> Void) {
+         level: NSWindow.Level, keyboard: Bool = false, onLand: @escaping () -> Void) {
         self.onLand = onLand
-        let bounds = from.union(to).union(start ?? to)
+        let bounds = from.union(to).union(start ?? to).insetBy(dx: -54, dy: -58)
         window = NSPanel(contentRect: bounds, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         window.level = level
         window.backgroundColor = .clear
@@ -62,11 +62,10 @@ final class ZoomTransition {
         CATransaction.commit()
         window.orderFrontRegardless()
 
-        // Entrances take the bouncy zoom spring; exits are a little quicker with no bounce (Emil).
-        // Not much quicker: at 0.24 s a full-size page leapt 15% of its size each frame, which
-        // read as a low frame rate. At 0.34 s it peaks near 10%, like the opening.
-        let close = 0.34
-        let move = opening ? Motion.caSpring("transform", duration: 0.4, bounce: 0.12)
+        // The shortcut has a quicker handoff, with the same uninterrupted path as the tile.
+        let close = keyboard ? 0.26 : 0.34
+        let enter = keyboard ? 0.31 : 0.4
+        let move = opening ? Motion.caSpring("transform", duration: enter, bounce: keyboard ? 0.08 : 0.12)
                            : Motion.caSpring("transform", duration: close, bounce: 0)
         (move as? CABasicAnimation)?.fromValue = NSValue(caTransform3D: a)
         (move as? CABasicAnimation)?.toValue = NSValue(caTransform3D: b)
@@ -76,13 +75,13 @@ final class ZoomTransition {
         let fade = CAKeyframeAnimation(keyPath: "opacity")
         fade.values = opening ? [startOpacity, 1, 1] : [1, 1, startOpacity]
         fade.keyTimes = opening ? [0, 0.35, 1] : [0, 0.45, 1]
-        fade.duration = opening ? 0.4 : close
+        fade.duration = opening ? enter : close
         fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
         layer.add(fade, forKey: "fade")
 
         // Hand over to the real window when the card has visibly landed, not when the spring's
         // imperceptible tail settles; fading the card off it hides any last pixel of difference.
-        let land = opening ? 0.34 : close - 0.02
+        let land = opening ? enter * 0.85 : close - 0.02
         DispatchQueue.main.asyncAfter(deadline: .now() + land) { [weak self] in self?.land(crossfade: opening) }
     }
 

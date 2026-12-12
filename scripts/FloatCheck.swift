@@ -1,5 +1,6 @@
 // Entry point for scripts/float-check.sh in a temporary copy of the package.
 import AppKit
+import PDFKit
 import AVFoundation
 import SwiftUI
 import NookCore
@@ -212,6 +213,9 @@ Task { @MainActor in
     let page = FloatController(state: .init(kind:.web, url:file.absoluteString), onChange:{_ in}, onClose:{_ in})
     await wait(0.7)
     let pageView = page.panel.contentView!
+    check(page.panel.resizeIncrements == NSSize(width: 1, height: 1), "Page has nonzero system resize increments")
+    page.panel.setFrame(NSRect(x: 786, y: 93, width: 397, height: 700), display: true)
+    check(page.panel.frame.height == 700 && page.panel.frame.minY.isFinite, "Single-point resize keeps finite height")
     for width in [396.0, 252.0, 720.0] {
         page.panel.setContentSize(CGSize(width:width, height:530))
         pageView.layoutSubtreeIfNeeded()
@@ -222,6 +226,17 @@ Task { @MainActor in
         check(bar?.isHidden == false && page.web!.view.frame.maxY == bar?.frame.minY &&
               bar?.frame.maxY == pageView.bounds.maxY, "Page header clears search at \(width)pt")
     }
+    let beforeSignIn = page.state.url
+    _ = try? await page.web!.view.evaluateJavaScript("""
+        location.href = 'https://accounts.google.com/gsi/select?origin=https%3A%2F%2Fx.com'
+        """)
+    await eventually { page.xHelp }
+    check(page.xHelp && page.state.url == beforeSignIn, "X popup leaves the timeline intact")
+    page.panel.setContentSize(CGSize(width: 396, height: 700))
+    await wait(0.45)
+    inspectCorners(pageView, "XHelp")
+    page.dismissXHelp()
+    check(!page.xHelp && page.state.url == beforeSignIn, "X sign-in help dismisses without navigation")
     page.close()
     let first = ClipSession(), second = ClipSession()
     let secret = "AB12CD34EF56AB789012"
@@ -297,6 +312,32 @@ Task { @MainActor in
         check(!viewer.active, "MiniCast disconnect")
     } else { check(false, "MiniCast loopback listener") }
     host.cancel()
+    let bookFile = root.appending(path: "BookDemo.pdf")
+    var paper = CGRect(x: 0, y: 0, width: 400, height: 560)
+    let writer = CGContext(bookFile as CFURL, mediaBox: &paper, nil)!
+    for _ in 0..<2 {
+        writer.beginPDFPage(nil)
+        writer.setFillColor(NSColor.white.cgColor)
+        writer.fill(paper)
+        writer.setFillColor(NSColor.systemIndigo.cgColor)
+        writer.fill(CGRect(x: 36, y: 400, width: 232, height: 56))
+        writer.endPDFPage()
+    }
+    writer.closePDF()
+    let demo = BookTool(store: JSONStore(url: root.appending(path: "demo-book.json")))
+    demo.open(url: bookFile, animated: false)
+    await eventually { demo.reader.isOpen && demo.reader.pdfView.document?.pageCount == 2 }
+    check(demo.reader.isOpen && demo.reader.pdfView.document?.pageCount == 2, "Book loads a temporary PDF")
+    demo.toggleFromKeyboard()
+    await wait(0.12)
+    demo.toggleFromKeyboard()
+    await wait(0.75)
+    let readerWindow = demo.reader.pdfView.window
+    check(demo.reader.isOpen && readerWindow?.isVisible == true && (readerWindow?.alphaValue ?? 0) > 0.9,
+          "Book shortcut reverses an interrupted close")
+    demo.toggleFromKeyboard()
+    await wait(0.65)
+    check(!demo.reader.isOpen && readerWindow?.isVisible == false, "Book shortcut closes cleanly")
     let wisdom = FloatingPanel()
     let card = WisdomCardModel(line: WisdomLine(text: "Happiness is the absence of striving for happiness.", source: "Zhuangzi", origin: .classic))
     card.visible = true
@@ -309,6 +350,12 @@ Task { @MainActor in
     AppModel.shared.folder.open(select: "feeds")
     await wait(0.5)
     let settings = AppModel.shared.settings
+    settings.show("book")
+    await wait(0.35)
+    settings.show("shortcuts")
+    await wait(0.35)
+    settings.show("feeds")
+    await wait(0.35)
     settings.show("timer")
     await eventually { NSApp.isActive && NSApp.keyWindow?.isMainWindow == true }
     check(NSApp.isActive && NSApp.keyWindow?.isMainWindow == true, "Settings is active, key and main")

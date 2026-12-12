@@ -16,6 +16,7 @@ final class FloatWeb: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMess
     var onError: ((String?) -> Void)?
     private var watching = false
     var onScrollStop: (() -> Void)?
+    var onXSignIn: (() -> Void)?
     var onVideoSize: ((CGSize) -> Void)?
     /// Play state, sent only while Nook's controls are showing (`watch(true)`).
     var onState: ((VideoStatus) -> Void)?
@@ -163,10 +164,29 @@ final class FloatWeb: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMess
         onError?("The page stopped responding.")
     }
 
-    /// Links that open a new window open here instead (a floating window has no tabs).
+    // A provider popup can't replace its opener. Keep X loaded and let the
+    // user choose direct sign-in or their normal browser. Leave subframes alone.
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                 decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
+        if action.targetFrame?.isMainFrame != false, let target = action.request.url,
+           XSignIn.intercept(target, from: webView.url) {
+            decisionHandler(.cancel)
+            onXSignIn?()
+            return
+        }
+        decisionHandler(.allow)
+    }
+
+    /// Ordinary links can reuse the current page. Never navigate it to a blank popup.
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction,
                  windowFeatures: WKWindowFeatures) -> WKWebView? {
-        if let url = action.request.url { webView.load(URLRequest(url: url)) }
+        guard let target = action.request.url else { return nil }
+        if XSignIn.intercept(target, from: webView.url) ||
+            (target.scheme == "about" && webView.url.flatMap(FeedSite.match) == .x) {
+            onXSignIn?()
+        } else if target.scheme == "https" || target.scheme == "http" {
+            webView.load(action.request)
+        }
         return nil
     }
 

@@ -26,6 +26,8 @@ final class FloatController: NSObject, NSWindowDelegate {
     /// Nook's video controls are on screen.
     private(set) var controlsShown = false { didSet { if controlsShown != oldValue { relayout(animated: true) } } }
     var failure: String?
+    private(set) var xHelp = false
+    @ObservationIgnored private var helpView: NSHostingView<XLoginCard>?
     /// The small link field on a video (from its menu, or by pasting).
     var linkOpen = false {
         didSet { if linkOpen { setControls(true) } else if controlsShown { scheduleHide() } }
@@ -78,9 +80,16 @@ final class FloatController: NSObject, NSWindowDelegate {
         panel.contentView = container
         panel.onKey = { [weak self] in self?.key($0) ?? false }
         panel.onPaste = { [weak self] in self?.pasted() ?? false }
-        panel.setFrame(NSRect(x: state.x, y: state.y, width: state.width, height: state.height), display: false)
-        if let screen = (panel.screen ?? NSScreen.main)?.visibleFrame {
-            panel.setFrame(FloatURL.fittedFrame(panel.frame, in: screen), display: false)
+        let saved = NSRect(x: state.x, y: state.y, width: state.width, height: state.height)
+        let screen = NSScreen.screens.max { a, b in
+            func overlap(_ screen: NSScreen) -> CGFloat {
+                let r = screen.visibleFrame.intersection(saved)
+                return r.isNull ? 0 : r.width * r.height
+            }
+            return overlap(a) < overlap(b)
+        }
+        if let screen = (screen ?? NSScreen.main)?.visibleFrame {
+            panel.setFrame(FloatLayout.restoredFrame(saved, in: screen), display: false)
             saveFrame()
         }
         applyWindowState()
@@ -97,7 +106,7 @@ final class FloatController: NSObject, NSWindowDelegate {
         prefsWatch = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.prefsChanged() }
         }
-        if !state.hidden { panel.orderFrontRegardless() }
+        if !state.hidden { reveal() }
     }
 
     var isWeb: Bool { web != nil }
@@ -128,6 +137,7 @@ final class FloatController: NSObject, NSWindowDelegate {
             content = p.view
         } else {
             let w = FloatWeb(video: state.kind == .video, mobile: state.mobile, nookSubtitles: source != .site)
+            w.onXSignIn = { [weak self] in self?.showXHelp() }
             w.onScrollStop = { [weak self] in self?.scrollSpeed = 0 }
             w.onError = { [weak self] message in
                 self?.failure = message
@@ -175,6 +185,7 @@ final class FloatController: NSObject, NSWindowDelegate {
     }
 
     private func tearDownContent() {
+        dismissXHelp()
         setControls(false)
         hideControls?.cancel()
         failure = nil
@@ -194,11 +205,15 @@ final class FloatController: NSObject, NSWindowDelegate {
         linkOpen = false
         editing = false
         cue = ""
-        panel.contentAspectRatio = .zero
+        // A zero aspect ratio leaves AppKit's window manager with zero resize
+        // increments. Its drag animation can then calculate a NaN height.
+        panel.contentResizeIncrements = NSSize(width: 1, height: 1)
     }
 
     private func navigated(_ url: URL?, title: String?) {
         if let url, url.absoluteString != state.url, !url.absoluteString.hasPrefix("about:") {
+            if XSignIn.intercept(url, from: self.url) { showXHelp(); return }
+            if FeedSite.match(url) != .x || url.path == "/home" { dismissXHelp() }
             state.url = url.absoluteString
             if !isVideo { state.site = FeedSite.match(url) }
             if !isVideo, FloatURL.youTubeID(url) != nil, Pref.bool("float.autoVideo"), state.site == nil {
@@ -219,6 +234,7 @@ final class FloatController: NSObject, NSWindowDelegate {
     /// Goes to what was typed in the toolbar: a link, a site, or words to search for.
     func go(_ raw: String) {
         guard let u = FloatURL.normalize(raw) else { return }
+        dismissXHelp()
         linkOpen = false
         let kind: FloatKind = u.isFileURL || FloatURL.looksLikeVideo(u) ? .video : .web
         let reusePage = !isVideo && kind == .web && web != nil && failure == nil
@@ -230,6 +246,41 @@ final class FloatController: NSObject, NSWindowDelegate {
         address = state.url
         changed()
         if reusePage { web?.load(u) } else { makeContent() }
+    }
+
+    func showXHelp() {
+        guard !isVideo, !xHelp else { return }
+        if scrollSpeed > 0 { autoScroll(0) }
+        xHelp = true
+        let host = NSHostingView(rootView: XLoginCard(c: self))
+        host.sizingOptions = []
+        host.frame = content?.frame ?? container.bounds
+        helpView = host
+        container.addSubview(host)
+        panel.makeKey()
+        relayout()
+    }
+
+    func dismissXHelp() {
+        helpView?.removeFromSuperview()
+        helpView = nil
+        xHelp = false
+    }
+
+    func openXLogin() {
+        dismissXHelp()
+        if url?.path == "/i/jf/onboarding/web", state.site == .x, failure == nil {
+            panel.makeKey()
+            panel.makeFirstResponder(web?.view)
+        } else {
+            go(XSignIn.login)
+        }
+    }
+
+    func openXBrowser() {
+        guard let home = URL(string: FeedSite.x.home), NSWorkspace.shared.open(home) else { return }
+        dismissXHelp()
+        setHidden(true)
     }
 
     func retry() { makeContent() }
@@ -251,7 +302,6 @@ final class FloatController: NSObject, NSWindowDelegate {
         state.kind = kind
         state.site = kind == .web ? url.flatMap(FeedSite.match) : nil
         changed()
-        panel.contentAspectRatio = .zero
         makeContent()
     }
 
@@ -321,7 +371,26 @@ final class FloatController: NSObject, NSWindowDelegate {
         relayout()
     }
 
+    // Animate the surface only. Live page contents and the system resize
+    // handle stay at their final size throughout the reveal.
+    private func reveal() {
+        panel.orderFrontRegardless()
+        guard let layer = container.layer else { return }
+        if Motion.moves {
+            let lift = Motion.caSpring("transform.scale", duration: 0.26, bounce: 0.08)
+            (lift as? CABasicAnimation)?.fromValue = 0.95
+            (lift as? CABasicAnimation)?.toValue = 1
+            layer.add(lift, forKey: "nookReveal")
+        }
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 0
+        fade.toValue = 1
+        fade.duration = 0.14
+        layer.add(fade, forKey: "nookFade")
+    }
+
     func setHidden(_ hidden: Bool) {
+        let wasHidden = state.hidden
         state.hidden = hidden
         changed()
         if hidden {
@@ -333,7 +402,7 @@ final class FloatController: NSObject, NSWindowDelegate {
             panel.orderOut(nil)
             freeSubs?.orderOut(nil)
         } else {
-            panel.orderFrontRegardless()
+            if wasHidden { reveal() } else { panel.orderFrontRegardless() }
             relayout()
         }
     }
@@ -369,7 +438,11 @@ final class FloatController: NSObject, NSWindowDelegate {
         guard let screen = (panel.screen ?? NSScreen.main)?.visibleFrame else { return }
         let aspect = size.width / size.height
         guard aspect.isFinite, (0.15...8).contains(aspect) else { return }
-        panel.contentAspectRatio = stripHeight > 0 ? .zero : size
+        if stripHeight > 0 {
+            panel.contentResizeIncrements = NSSize(width: 1, height: 1)
+        } else {
+            panel.contentAspectRatio = size
+        }
         var f = FloatURL.fittedFrame(panel.frame, in: screen, aspect: aspect)
         if stripHeight > 0 {
             if f.midY > screen.midY { f.origin.y -= stripHeight }
@@ -425,6 +498,7 @@ final class FloatController: NSObject, NSWindowDelegate {
 
     private func saveFrame() {
         let f = panel.frame
+        guard FloatLayout.validFrame(f) else { return }
         guard f.minX != state.x || f.minY != state.y || f.width != state.width || f.height != state.height else { return }
         state.x = f.minX
         state.y = f.minY
@@ -518,6 +592,7 @@ final class FloatController: NSObject, NSWindowDelegate {
     private func key(_ e: NSEvent) -> Bool {
         if e.modifierFlags.intersection([.command, .control, .option, .shift]) == .command,
            e.charactersIgnoringModifiers?.lowercased() == "l" { editLink(); return true }
+        if e.keyCode == 53 && xHelp { dismissXHelp(); return true }
         guard isVideo, !linkOpen, e.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return false }
         switch (e.keyCode, e.charactersIgnoringModifiers?.lowercased()) {
         case (49, _), (_, "k"): togglePlay()
@@ -619,6 +694,7 @@ final class FloatController: NSObject, NSWindowDelegate {
         content?.frame = NSRect(x: 0, y: strip, width: b.width, height: max(0, b.height - strip - header))
         bar?.frame = NSRect(x: 0, y: b.height - Self.barHeight, width: b.width, height: Self.barHeight)
         chrome?.frame = content?.frame ?? b
+        helpView?.frame = content?.frame ?? b
         guard let host = subs, host.view.superview === container else { return }
         guard drawsSubtitles, !cue.isEmpty else { host.view.frame = .zero; return }
         let fit = host.sizeThatFits(in: CGSize(width: b.width - 24, height: b.height))
@@ -728,10 +804,15 @@ struct FloatBar: View {
     @AppStorage("feeds.filter") private var filter = false
     @FocusState private var focused: Bool
 
+    private var signingIn: Bool {
+        guard c.state.site == .x, let path = c.url?.path else { return false }
+        return path.hasPrefix("/i/jf/") || path.hasPrefix("/i/flow/") || path == "/login"
+    }
+
     var body: some View {
         HStack(spacing: 2) {
             BarButton("xmark", "Close") { c.close() }
-            if !c.editing && c.state.width >= 320 {
+            if !c.editing && !signingIn && c.state.width >= 320 {
                 BarButton("chevron.left", "Back") { c.web?.view.goBack() }.disabled(!c.canGoBack)
                 BarButton("chevron.right", "Forward") { c.web?.view.goForward() }.disabled(!c.canGoForward)
             }
@@ -761,7 +842,7 @@ struct FloatBar: View {
                     HStack(spacing: 3) {
                         HStack(spacing: 4) {
                             Image(systemName: "line.3.horizontal").font(.system(size: 10))
-                            Text(c.displayName)
+                            Text(signingIn ? "X" : c.displayName)
                                 .font(.system(size: 11, weight: .medium))
                                 .lineLimit(1)
                                 .truncationMode(.middle)
@@ -771,14 +852,21 @@ struct FloatBar: View {
                         .contentShape(.rect)
                         .gesture(WindowDragGesture())
                         .help("Drag to move this page")
-                        BarButton("link", "Edit link or search (⌘L)") { c.editLink() }
+                        if !signingIn { BarButton("link", "Edit link or search (⌘L)") { c.editLink() } }
                     }
                     .transition(.opacity)
                 }
             }
             .frame(maxWidth: .infinity)
             .animation(Motion.tick, value: c.editing)
-            if !c.editing {
+            if !c.editing && signingIn {
+                Button(c.xHelp ? "Back to X" : "Sign-in help") {
+                    if c.xHelp { c.dismissXHelp() } else { c.showXHelp() }
+                }
+                    .font(.caption.bold()).buttonStyle(.plain).fixedSize()
+                    .padding(.horizontal, 8).padding(.vertical, 5)
+                    .background(.blue.opacity(0.38), in: .capsule)
+            } else if !c.editing {
                 BarButton(c.scrollSpeed > 0 ? "pause.circle.fill" : "arrow.down.circle",
                           c.scrollSpeed > 0 ? "Pause scrolling" : "Start scrolling · speed in More") {
                     c.autoScroll(c.scrollSpeed > 0 ? 0 : 55)
@@ -788,11 +876,16 @@ struct FloatBar: View {
                 c.setPinned(!c.state.pinned)
             }
             Menu {
-                if c.state.width < 320 {
+                if signingIn { Button("Change link…") { c.dismissXHelp(); c.editLink() } }
+                if c.state.width < 320 || signingIn {
                     Button("Back") { c.web?.view.goBack() }.disabled(!c.canGoBack)
                     Button("Forward") { c.web?.view.goForward() }.disabled(!c.canGoForward)
                 }
                 if c.state.site == .x {
+                    Button("Home timeline") { c.go(FeedSite.x.home) }
+                    Button("Notifications") { c.go("https://x.com/notifications") }
+                    Button("Sign in to X…") { c.showXHelp() }
+                    Divider()
                     Toggle("Filter X Posts", isOn: $filter)
                     Button("Edit Exclusions…") { AppModel.shared.settings.show("feeds") }
                     Divider()
@@ -849,7 +942,7 @@ struct WindowMenuItems: View {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(c.state.url, forType: .string)
         }
-        if let url = c.url, !url.isFileURL {
+        if let url = c.url, ["https", "http"].contains(url.scheme?.lowercased() ?? "") {
             Button("Open in Browser") { NSWorkspace.shared.open(url) }
             Button("Add to Favourites") { (AppModel.shared.tool("float") as? FloatTool)?.addBookmark(title: c.state.title, url: c.state.url) }
         }

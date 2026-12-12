@@ -5,7 +5,7 @@ import Foundation
 public struct FloatState: Codable, Equatable, Sendable {
     public var savedFrames: [String: CGRect]?
     public mutating func remember(_ site: FeedSite, frame: CGRect) {
-        guard frame.width >= 230, frame.height >= 138 else { return }
+        guard FloatLayout.validFrame(frame), frame.width >= 230, frame.height >= 138 else { return }
         if savedFrames == nil { savedFrames = [:] }
         savedFrames?[site.rawValue] = frame
     }
@@ -220,6 +220,19 @@ public enum VideoTime {
 }
 
 public enum FloatLayout {
+    public static func validFrame(_ frame: CGRect) -> Bool {
+        [frame.origin.x, frame.origin.y, frame.maxX, frame.maxY].allSatisfy {
+            $0.isFinite && abs($0) < CGFloat(Int32.max)
+        } && frame.size.width > 0 && frame.size.height > 0
+    }
+
+    public static func restoredFrame(_ saved: CGRect, in screen: CGRect) -> CGRect {
+        var frame = validFrame(saved) ? saved : CGRect(x: screen.maxX - 412, y: screen.maxY - 716, width: 396, height: 700)
+        frame.size.width = max(frame.width, 230)
+        frame.size.height = max(frame.height, 138)
+        return FloatURL.fittedFrame(frame, in: screen)
+    }
+
     public static func radius(width: CGFloat) -> CGFloat { min(32, max(17, width * 0.052)) }
 }
 
@@ -232,5 +245,36 @@ public enum FeedSite: String, Codable, Sendable {
         if matches("x.com") || matches("twitter.com") { return .x }
         if matches("pinterest.com") || matches("pinterest.com.au") { return .pinterest }
         return nil
+    }
+}
+
+/// The Google Identity Services popup needs its opener. It isn't a restorable feed.
+public enum XSignIn {
+    public static let login = "https://x.com/i/flow/login"
+    public static func isProvider(_ url: URL) -> Bool {
+        guard url.scheme == "https", url.host?.lowercased() == "accounts.google.com" else { return false }
+        return ["/gsi/", "/o/oauth2/", "/signin/", "/v3/signin/"].contains { url.path.hasPrefix($0) }
+    }
+
+    public static func belongsToX(_ url: URL) -> Bool {
+        guard isProvider(url), let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else { return false }
+        return items.contains {
+            guard $0.name == "origin", let raw = $0.value, let origin = URL(string: raw) else { return false }
+            return origin.scheme == "https" && FeedSite.match(origin) == .x
+        }
+    }
+
+    public static func intercept(_ target: URL, from source: URL?) -> Bool {
+        belongsToX(target) || (source.flatMap(FeedSite.match) == .x && isProvider(target))
+    }
+}
+
+extension FloatWindowState {
+    @discardableResult public mutating func recoverXSignIn() -> Bool {
+        guard kind == .web, let link = URL(string: url), XSignIn.belongsToX(link) else { return false }
+        site = .x
+        title = "X"
+        url = XSignIn.login
+        return true
     }
 }

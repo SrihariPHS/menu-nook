@@ -170,6 +170,28 @@ struct Note: View {
 
 // MARK: - Pages
 
+private struct SetupRow: View {
+    let icon: String
+    let color: Color
+    let name: String
+    let detail: String
+    let section: String
+    var body: some View {
+        Button { AppModel.shared.settings.show(section) } label: {
+            HStack(spacing: 10) {
+                Image(systemName: icon).foregroundStyle(color)
+                    .frame(width: 32, height: 32).background(color.opacity(0.14), in: .rect(cornerRadius: 9))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(name).fontWeight(.medium)
+                    Text(detail).font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
+            }.contentShape(.rect)
+        }.buttonStyle(PressableStyle(scale: 0.985))
+    }
+}
+
 struct GeneralPage: View {
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var loginError: String?
@@ -189,6 +211,11 @@ struct GeneralPage: View {
                         }
                     }
                 if let loginError { Note(loginError) }
+            }
+            Section("Quick setup") {
+                SetupRow(icon: "book.closed.fill", color: .indigo, name: "Book", detail: "Choose a PDF and try the shortcut", section: "book")
+                SetupRow(icon: "rectangle.portrait.fill", color: .cyan, name: "Feeds", detail: "Sign in to X or tune your timeline", section: "feeds")
+                SetupRow(icon: "keyboard", color: .orange, name: "Shortcuts", detail: "Open your favourite tools from any app", section: "shortcuts")
             }
             UpdatesSection()
             Section("Folder") {
@@ -290,9 +317,11 @@ struct ShortcutsPage: View {
                 LabeledContent("Open the folder") { ShortcutRecorder(key: Pref.shortcutFolder) }
                 LabeledContent("Show or hide menu bar icons") { ShortcutRecorder(key: Pref.shortcutMenuBar) }
                 LabeledContent("Keep the Mac awake, or not") { ShortcutRecorder(key: Pref.shortcutAwake) }
+                LabeledContent("Show or hide X") { ShortcutRecorder(key: Pref.shortcutX) }
+                LabeledContent("Show or hide Inbox") { ShortcutRecorder(key: Pref.shortcutInbox) }
                 LabeledContent("Show or hide floating windows") { ShortcutRecorder(key: Pref.shortcutFloat) }
             } footer: {
-                Note("Uses the macOS hotkey service: works in every app, needs no Accessibility permission and costs no battery.")
+                Note("Choose a suggestion or click Record and press your keys. Include ⌘, ⌥ or ⌃. Esc cancels and Delete clears the shortcut.")
             }
         }
     }

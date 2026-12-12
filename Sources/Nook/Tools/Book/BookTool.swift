@@ -33,7 +33,8 @@ final class BookTool: NookTool {
         return "\(Int((r.progress * 100).rounded()))%"
     }
 
-    @ObservationIgnored private let store = JSONStore<BookState>.appSupport("book")
+    @ObservationIgnored private let store: JSONStore<BookState>
+    init(store: JSONStore<BookState> = .appSupport("book")) { self.store = store }
     @ObservationIgnored private var saveWork: DispatchWorkItem?
     @ObservationIgnored private(set) lazy var reader = ReaderController(tool: self)
     /// Folders Nook has already read from in this run, so macOS has settled whether it may.
@@ -337,6 +338,10 @@ final class BookTool: NookTool {
 
     // MARK: Commands
 
+    func toggleFromKeyboard() {
+        perform(NookCommand(tool: id, action: "toggle", args: ["hotkey"]))
+    }
+
     func perform(_ cmd: NookCommand) {
         // Commands that arrive while a first read waits run afterwards, in order (`add` then `page`).
         if waiting { return held.append(cmd) }
@@ -357,10 +362,10 @@ final class BookTool: NookTool {
 
         switch action {
         case "toggle":
-            // Keyboard-opened UI appears instantly unless the user opts in (Emil: don't animate
-            // things you trigger from the keyboard many times a day).
-            let animated = cmd.args.first != "hotkey" || Pref.bool(Pref.bookAnimateShortcut)
-            if state.current == nil { chooseFile() } else { reader.toggle(from: AppModel.shared.status.buttonRect, animated: animated) }
+            let keyboard = cmd.args.first == "hotkey"
+            let animated = !keyboard || Pref.bool(Pref.bookAnimateShortcut)
+            if state.current == nil { chooseFile() }
+            else { reader.toggle(from: AppModel.shared.status.buttonRect, animated: animated, keyboard: keyboard) }
         case "", "show":
             if !reader.isOpen { reader.open(from: AppModel.shared.status.buttonRect, animated: true) }
         case "close": reader.close(animated: true)
