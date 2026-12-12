@@ -197,6 +197,11 @@ Task { @MainActor in
     _ = try? await feed.view.evaluateJavaScript(XFilter.script(enabled:true, words:"spoiler, @notok", reposts:false))
     let matches = try? await feed.view.evaluateJavaScript("document.querySelectorAll('[data-nook-exclude]').length") as? Int
     check(matches == 1, "Only matching posts are hidden")
+    _ = try? await feed.view.evaluateJavaScript("""
+        document.body.insertAdjacentHTML('beforeend', '<article data-testid="tweet"><div data-testid="User-Name">@notok</div></article><article data-testid="tweet"><div data-testid="User-Name">@notokay</div></article>');
+        """)
+    let updated = try? await feed.view.evaluateJavaScript("document.querySelectorAll('[data-nook-exclude]').length") as? Int
+    check(updated == 2, "New posts are filtered by exact account")
     _ = try? await feed.view.evaluateJavaScript(XFilter.script(enabled:false, words:"", reposts:false))
     let restored = try? await feed.view.evaluateJavaScript("document.querySelectorAll('[data-nook-exclude]').length") as? Int
     check(restored == 0, "Disabling filters restores all posts")
@@ -219,16 +224,27 @@ Task { @MainActor in
     }
     page.close()
     let first = ClipSession(), second = ClipSession()
-    let secret = UUID().uuidString
+    let secret = "AB12CD34EF56AB789012"
+    check(ClipSession.pairingKey("ab12 cd34-ef56 AB78 9012", legacy: false) == secret &&
+          ClipSession.pairingKey("ab12", legacy: false) == nil &&
+          ClipSession.pairingKey("  two Words  ", legacy: true) == "two Words", "ClipSync checks grouped codes and preserves legacy codes")
     let params = ClipSession.parameters(secret, legacy: false)
     params.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
     let listener = try! NWListener(using: params)
-    listener.newConnectionHandler = { conn in
-        DispatchQueue.main.async { first.attach(conn) }
-    }
-    listener.start(queue: .main)
+    first.listen(listener, code: secret)
+    check(first.displayedCode == "AB12 CD34 EF56 AB78 9012", "ClipSync code is easy to transcribe")
     await eventually { (listener.port?.rawValue ?? 0) > 0 }
     if let port = listener.port {
+        let mismatch = NWConnection(host: "127.0.0.1", port: port, using: ClipSession.parameters("AB12CD34EF56AB789013", legacy: false))
+        var paired = false
+        first.onPair = { paired = true }
+        second.onPair = { paired = true }
+        second.attach(mismatch)
+        await eventually { !second.active }
+        check(!paired && !second.active && !first.connected && !second.connected &&
+              second.status.contains("Pairing failed"), "ClipSync rejects incorrect code promptly")
+        await eventually { first.status.contains("Pairing failed") || !first.active }
+        check(first.active && first.hostCode == secret, "Host keeps the code available for retry")
         let client = NWConnection(host:"127.0.0.1", port:port, using:ClipSession.parameters(secret,legacy:false))
         second.attach(client)
         await eventually { first.connected && second.connected }
@@ -237,9 +253,10 @@ Task { @MainActor in
         first.receive = { text, _ in received = text ?? "" }
         second.receive = { _, image in picture = image ?? Data() }
         second.share(text: "Nook local transfer")
-        first.share(png: Data([1, 2, 3]))
-        await eventually { received == "Nook local transfer" && picture == Data([1,2,3]) }
-        check(received == "Nook local transfer" && picture == Data([1,2,3]), "Two-way text and image transport")
+        let sample = try! Data(contentsOf: root.appending(path: "Player.png"))
+        first.share(png: sample)
+        await eventually { received == "Nook local transfer" && picture == sample }
+        check(received == "Nook local transfer" && picture == sample && NSBitmapImageRep(data: picture) != nil, "Two-way text and image transport")
         first.stop()
         await eventually { !second.connected }
         check(!second.connected, "ClipSync disconnect")

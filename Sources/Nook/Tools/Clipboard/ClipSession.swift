@@ -44,31 +44,35 @@ final class ClipSession {
     }
 
     func host() {
-        stop()
         let code = String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(20))
+        do {
+            let service = try NWListener(using: Self.parameters(code, legacy: false))
+            service.service = .init(name: identity.name, type: "_nookclip._tcp")
+            listen(service, code: code)
+        } catch { stop("Couldn’t start the pairing session.") }
+    }
+
+    func listen(_ service: NWListener, code: String) {
+        stop()
         active = true
         hostCode = code
         status = "Waiting for the other Mac"
-        do {
-            let service = try NWListener(using: Self.parameters(code, legacy: false))
-            listener = service
-            service.service = .init(name: identity.name, type: "_nookclip._tcp")
-            service.newConnectionHandler = { [weak self, weak service] link in
+        listener = service
+        service.newConnectionHandler = { [weak self, weak service] link in
+            DispatchQueue.main.async {
+                guard let self, let service, self.listener === service, self.connection == nil else { link.cancel(); return }
+                self.attach(link)
+            }
+        }
+        service.stateUpdateHandler = { [weak self, weak service] state in
+            if case .failed = state {
                 DispatchQueue.main.async {
-                    guard let self, let service, self.listener === service, self.connection == nil else { link.cancel(); return }
-                    self.attach(link)
+                    guard let self, let service, self.listener === service else { return }
+                    self.stop("Couldn’t share. Check Local Network access.")
                 }
             }
-            service.stateUpdateHandler = { [weak self, weak service] state in
-                if case .failed = state {
-                    DispatchQueue.main.async {
-                        guard let self, let service, self.listener === service else { return }
-                        self.stop("Couldn’t share. Check Local Network access.")
-                    }
-                }
-            }
-            service.start(queue: .main)
-        } catch { stop("Couldn’t start the pairing session.") }
+        }
+        service.start(queue: .main)
     }
 
     func browse(legacy: Bool) {
@@ -98,10 +102,25 @@ final class ClipSession {
         b.start(queue: .main)
     }
 
+    // Display Nook codes in groups of four. Original ClipSync codes can contain spaces.
+    static func pairingKey(_ code: String, legacy: Bool) -> String? {
+        if legacy {
+            let value = code.trimmingCharacters(in: .whitespacesAndNewlines)
+            return value.isEmpty ? nil : value
+        }
+        let key = code.filter { !$0.isWhitespace && $0 != "-" }
+        guard key.count == 20, key.allSatisfy({ $0.isASCII && $0.isHexDigit }) else { return nil }
+        return key.uppercased()
+    }
+
+    var displayedCode: String {
+        stride(from: 0, to: hostCode.count, by: 4).map {
+            String(hostCode.dropFirst($0).prefix(4))
+        }.joined(separator: " ")
+    }
+
     func join(_ endpoint: NWEndpoint, code: String) {
-        let value = code.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !value.isEmpty, devices.contains(endpoint) else { return }
-        let key = legacy ? value : value.uppercased()
+        guard let key = Self.pairingKey(code, legacy: legacy), devices.contains(endpoint) else { return }
         hash = legacy ? PairingCode.hash(key) : ""
         browser?.cancel()
         browser = nil
@@ -125,6 +144,18 @@ final class ClipSession {
                 case .ready:
                     self.send(.hello(sender: self.identity, codeHash: self.hash))
                     self.read(link)
+                case .waiting(.tls), .failed(.tls):
+                    // Network.framework can leave an invalid PSK in .waiting for the entire timeout.
+                    // Keep the host available so a typing mistake doesn't invalidate its code.
+                    if !self.connected, self.listener != nil {
+                        self.deadline?.cancel()
+                        self.connection = nil
+                        link.cancel()
+                        self.decoder = FrameDecoder()
+                        self.status = "Pairing failed. Try this code again on the other Mac."
+                    } else {
+                        self.stop(self.connected ? "Encrypted connection lost." : "Pairing failed. Check the code and try again.")
+                    }
                 case .failed, .cancelled: self.stop("Connection ended. Check the code and network.")
                 default: break
                 }
@@ -240,14 +271,18 @@ struct SyncControls: View {
                     Button("Join…") { session.browse(legacy: original) }
                 }.disabled(!history)
             } else if !session.hostCode.isEmpty {
-                Text(session.hostCode).font(.system(.body, design: .monospaced).bold())
+                Text(session.displayedCode).font(.system(.body, design: .monospaced).bold())
+                    .lineLimit(1).minimumScaleFactor(0.78).privacySensitive()
                 Note("Enter this code in Nook on the other Mac. Keep it private.")
             } else if !session.devices.isEmpty {
                 SecureField(session.legacy ? "ClipSync sync code" : "Code from the other Mac", text: $code)
+                if !session.legacy {
+                    Note("Enter all five groups. Spaces and dashes are optional.")
+                }
                 ForEach(session.devices, id: \.self) { endpoint in
                     if case .service(let name, _, _, _) = endpoint {
                         Button("Connect to " + name) { session.join(endpoint, code: code); code = "" }
-                            .disabled(code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            .disabled(ClipSession.pairingKey(code, legacy: session.legacy) == nil)
                     }
                 }
             }
