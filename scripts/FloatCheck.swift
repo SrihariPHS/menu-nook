@@ -1,7 +1,10 @@
 // Entry point for scripts/float-check.sh in a temporary copy of the package.
 import AppKit
+import AVFoundation
+import SwiftUI
 import NookCore
 import WebKit
+import Network
 
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
@@ -10,7 +13,7 @@ let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
 UserDefaults.standard.setVolatileDomain(
     [
         Pref.floatBlockAds: false, Pref.floatSnap: false, Pref.floatSubSource: "nook", Pref.floatSubPlace: "inside",
-        Pref.floatPauseHidden: true,
+        Pref.floatPauseHidden: true, Pref.style: AppStyle.animated.rawValue,
     ], forName: UserDefaults.argumentDomain)
 var issues = 0
 func check(_ value: Bool, _ label: String) {
@@ -26,22 +29,57 @@ func eventually(_ ready: () -> Bool) async {
     }
 }
 
+@MainActor
+func inspectCorners(_ view: NSView, _ name: String) {
+    let w = Int(view.bounds.width), h = Int(view.bounds.height)
+    let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    if view.isFlipped { ctx.translateBy(x: 0, y: CGFloat(h)); ctx.scaleBy(x: 1, y: -1) }
+    view.layer!.render(in: ctx)
+    let bitmap = NSBitmapImageRep(cgImage: ctx.makeImage()!)
+    let clear = [1, w - 2].allSatisfy { x in
+        [1, h - 2].allSatisfy { y in (bitmap.colorAt(x: x, y: y)?.alphaComponent ?? 1) < 0.01 }
+    }
+    check(clear && (bitmap.colorAt(x: w / 2, y: h / 2)?.alphaComponent ?? 0) > 0.9, name + " has transparent corners")
+    try? bitmap.representation(using: .png, properties: [:])?.write(to: root.appending(path: name + ".png"))
+}
+
 Task { @MainActor in
+    let sampleMail = MailReader.script + """
+    \nconst messages = Array.from({length:50}, (_,i) => ({dateReceived:()=>new Date(),
+        sender:()=>'Channel', readStatus:()=>i>0, subject:()=> i === 10 || i === 40 ? 'Creator is live' : 'News',
+        messageId:()=>{if(i===1)throw Error('missing');return 'fixture-'+i;}}));
+    JSON.stringify([JSON.parse(headers(messages,false)),JSON.parse(headers(messages,true))])
+    """
+    let mail = Process(), pipe = Pipe()
+    mail.executableURL = URL(filePath: "/usr/bin/osascript")
+    mail.arguments = ["-l", "JavaScript", "-e", sampleMail]
+    mail.standardOutput = pipe
+    try! mail.run()
+    let results = try! JSONDecoder().decode([[MailHeader]].self, from: pipe.fileHandleForReading.readDataToEndOfFile())
+    check(results[0].count == 8 && results[0][0].unread && results[0][1].messageID == "", "Mail previews tolerate missing IDs")
+    check(results[1].map(\.messageID) == ["fixture-10"], "Stream alerts search only recent subjects")
+    let activity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Exercise the visible player")
     let state = FloatWindowState(
         kind: .video, url: root.appending(path: "clip.mp4").absoluteString, title: "Nook · Playback test", x: 100,
         y: 150, width: 480, height: 270, subtitles: root.appending(path: "clip.srt").path)
     var closed = false
     var c: FloatController? = FloatController(state: state, onChange: { _ in }, onClose: { _ in closed = true })
     weak var weakWindow = c
-    func hover(_ c: FloatController) {
+    @MainActor func hover(_ c: FloatController) {
         (c.panel.contentView as? FloatContainer)?.onHover?(true)
     }
     hover(c!)
+    await eventually { c!.player!.player.currentTime().seconds > 0 && c!.player!.player.rate > 0 }
+    hover(c!)
+    if c!.player!.player.rate == 0 { c!.togglePlay() }
+    c!.seek(to: 1, final: true)
     await eventually { c!.video.time > 0 && c!.cue.contains("First") }
+    hover(c!)
     check(
         c!.video.time > 0 && c!.video.duration != nil && c!.failure == nil, "Native video playing with a duration")
     check(c!.cue.contains("First"), "SRT visible")
-    func hit(_ x: Double, _ y: Double) -> NSView? {
+    @MainActor func hit(_ x: Double, _ y: Double) -> NSView? {
         let view = c!.panel.contentView!
         return view.hitTest(view.convert(NSPoint(x: x, y: y), to: view.superview))
     }
@@ -54,7 +92,10 @@ Task { @MainActor in
         c!.panel.sendEvent(event)
     }
     await wait(0.25)
-    check(c!.video.paused, "Pause")
+    hover(c!)
+    check(c!.video.paused && c!.player!.player.rate == 0, "Pause")
+    hover(c!)
+    inspectCorners(c!.panel.contentView!, "Player")
     c!.seek(to: 7, final: true)
     await eventually { c!.cue.contains("Second") && abs(c!.video.time - 7) < 0.25 }
     check(c!.cue.contains("Second") && abs(c!.video.time - 7) < 0.25, "Scrub and refresh subtitle")
@@ -64,7 +105,7 @@ Task { @MainActor in
     check(c!.panel.level == .floating, "Pin")
     c!.toggleMute()
     c!.setRate(1.5)
-    func key(_ char: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = []) {
+    @MainActor func key(_ char: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = []) {
         c!.panel.sendEvent(
             NSEvent.keyEvent(
                 with: .keyDown, location: .zero, modifierFlags: flags,
@@ -72,13 +113,18 @@ Task { @MainActor in
                 characters: char, charactersIgnoringModifiers: char, isARepeat: false, keyCode: code)!)
     }
     key(" ", 49)
-    await wait(0.35)
+    await eventually { c!.player!.player.currentTime().seconds > 7.1 }
+    hover(c!)
+    await wait(0.15)
     check(c!.video.muted && c!.video.rate == 1.5 && c!.video.time > 7, "Mute, rate and resume")
     c!.panel.setFrame(NSRect(x: 100, y: 150, width: 240, height: 145), display: true)
     hover(c!)
     await wait(0.45)
+    hover(c!)
     let bounds = c!.panel.contentView!.bounds
     check(bounds.width < 345 && c!.controlsShown && !c!.cue.isEmpty, "Compact layout with captions")
+    await wait(0.3)
+    inspectCorners(c!.panel.contentView!, "Compact")
     var pastes = 0
     c!.panel.onPaste = {
         pastes += 1
@@ -129,6 +175,130 @@ Task { @MainActor in
     )
     web.tearDown()
     panel.orderOut(nil)
+    let feed = FloatWeb(video: false, mobile: true, nookSubtitles: false)
+    panel.contentView = feed.view
+    panel.orderFrontRegardless()
+    feed.view.loadHTMLString("""
+        <body style="margin:0;overflow:hidden"><main style="height:100vh;overflow-y:auto">
+        <section style="height:3500px">Nested feed</section></main></body>
+        """, baseURL: nil)
+    await eventually { !feed.view.isLoading }
+    feed.autoScroll(110)
+    await wait(0.8)
+    let position = try? await feed.view.evaluateJavaScript("document.querySelector('main').scrollTop") as? Double
+    check((position ?? 0) > 15, "Nested feed moves")
+    _ = try? await feed.view.evaluateJavaScript("window.dispatchEvent(new WheelEvent('wheel'))")
+    await wait(0.35)
+    let stopped = try? await feed.view.evaluateJavaScript("document.querySelector('main').scrollTop") as? Double
+    check(abs((stopped ?? -100) - (position ?? 0)) < 9, "Manual scrolling takes over")
+    _ = try? await feed.view.evaluateJavaScript("""
+        document.body.innerHTML = '<article data-testid="tweet"><div data-testid="tweetText">SPOILER post</div></article><article data-testid="tweet"><div data-testid="User-Name">@ok</div></article>';
+        """)
+    _ = try? await feed.view.evaluateJavaScript(XFilter.script(enabled:true, words:"spoiler, @notok", reposts:false))
+    let matches = try? await feed.view.evaluateJavaScript("document.querySelectorAll('[data-nook-exclude]').length") as? Int
+    check(matches == 1, "Only matching posts are hidden")
+    _ = try? await feed.view.evaluateJavaScript(XFilter.script(enabled:false, words:"", reposts:false))
+    let restored = try? await feed.view.evaluateJavaScript("document.querySelectorAll('[data-nook-exclude]').length") as? Int
+    check(restored == 0, "Disabling filters restores all posts")
+    feed.tearDown()
+    panel.orderOut(nil)
+    let file = root.appending(path: "test-page.html")
+    try! "<input placeholder='Search'>".write(to: file, atomically: true, encoding: .utf8)
+    let page = FloatController(state: .init(kind:.web, url:file.absoluteString), onChange:{_ in}, onClose:{_ in})
+    await wait(0.7)
+    let pageView = page.panel.contentView!
+    for width in [396.0, 252.0, 720.0] {
+        page.panel.setContentSize(CGSize(width:width, height:530))
+        pageView.layoutSubtreeIfNeeded()
+        (pageView as? FloatContainer)?.onHover?(false)
+        await wait(0.25)
+        if width == 252 { inspectCorners(pageView, "Page") }
+        let bar = pageView.subviews.first { $0 is NSHostingView<FloatBar> }
+        check(bar?.isHidden == false && page.web!.view.frame.maxY == bar?.frame.minY &&
+              bar?.frame.maxY == pageView.bounds.maxY, "Page header clears search at \(width)pt")
+    }
+    page.close()
+    let first = ClipSession(), second = ClipSession()
+    let secret = UUID().uuidString
+    let params = ClipSession.parameters(secret, legacy: false)
+    params.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+    let listener = try! NWListener(using: params)
+    listener.newConnectionHandler = { conn in
+        DispatchQueue.main.async { first.attach(conn) }
+    }
+    listener.start(queue: .main)
+    await eventually { (listener.port?.rawValue ?? 0) > 0 }
+    if let port = listener.port {
+        let client = NWConnection(host:"127.0.0.1", port:port, using:ClipSession.parameters(secret,legacy:false))
+        second.attach(client)
+        await eventually { first.connected && second.connected }
+        check(first.connected && second.connected, "Encrypted ClipSync handshake")
+        var received = "", picture = Data()
+        first.receive = { text, _ in received = text ?? "" }
+        second.receive = { _, image in picture = image ?? Data() }
+        second.share(text: "Nook local transfer")
+        first.share(png: Data([1, 2, 3]))
+        await eventually { received == "Nook local transfer" && picture == Data([1,2,3]) }
+        check(received == "Nook local transfer" && picture == Data([1,2,3]), "Two-way text and image transport")
+        first.stop()
+        await eventually { !second.connected }
+        check(!second.connected, "ClipSync disconnect")
+    } else { check(false,"Loopback listener") }
+    listener.cancel()
+    let frame = try! Data(contentsOf: root.appending(path: "frame.h264"))
+    let screen = CastScreen(frame: NSRect(x: 0, y: 0, width: 320, height: 180))
+    check(!screen.enqueue(frame, key: false), "MiniCast waits for a keyframe")
+    check(screen.enqueue(frame, key: true), "MiniCast accepts H.264")
+    await eventually { screen.display.sampleBufferRenderer.status == .rendering }
+    check(screen.display.sampleBufferRenderer.status == .rendering, "MiniCast renderer starts")
+    let tcp = NWParameters.tcp
+    tcp.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+    let host = try! NWListener(using: tcp)
+    let auth = CastStream.packet(0x10, Data("demo".utf8))
+    host.newConnectionHandler = { link in
+        link.start(queue: .main)
+        link.receive(minimumIncompleteLength: auth.count, maximumLength: 512) { bytes, _, _, _ in
+            let response = bytes == auth
+                ? CastStream.packet(0x11, Data()) + CastStream.packet(1, Data(repeating: 0, count: 8) + frame)
+                : CastStream.packet(0x12, Data())
+            link.send(content: response, completion: .contentProcessed { _ in
+                link.receive(minimumIncompleteLength: 1, maximumLength: 1) { _, _, _, _ in link.cancel() }
+            })
+        }
+    }
+    host.start(queue: .main)
+    await eventually { (host.port?.rawValue ?? 0) > 0 }
+    if let port = host.port {
+        let viewer = MiniCastViewer()
+        viewer.start(NWConnection(host: "127.0.0.1", port: port, using: .tcp), token: "nope")
+        await eventually { !viewer.active }
+        check(viewer.status.contains("Pairing failed"), "MiniCast refuses invalid pairing")
+        viewer.start(NWConnection(host: "127.0.0.1", port: port, using: .tcp), token: "demo")
+        await eventually { viewer.status == "Connected · View only" }
+        check(viewer.status == "Connected · View only", "MiniCast authenticates and displays local video")
+        viewer.disconnect()
+        check(!viewer.active, "MiniCast disconnect")
+    } else { check(false, "MiniCast loopback listener") }
+    host.cancel()
+    let wisdom = FloatingPanel()
+    let card = WisdomCardModel(line: WisdomLine(text: "Happiness is the absence of striving for happiness.", source: "Zhuangzi", origin: .classic))
+    card.visible = true
+    wisdom.setContentSize(NSSize(width: 364, height: 206))
+    wisdom.host(WisdomCardView(model: card, controller: WisdomCardController()))
+    wisdom.orderFrontRegardless()
+    await wait(0.45)
+    inspectCorners(wisdom.contentView!, "Wisdom")
+    wisdom.orderOut(nil)
+    AppModel.shared.folder.open(select: "feeds")
+    await wait(0.5)
+    let settings = AppModel.shared.settings
+    settings.show("timer")
+    await eventually { NSApp.isActive && NSApp.keyWindow?.isMainWindow == true }
+    check(NSApp.isActive && NSApp.keyWindow?.isMainWindow == true, "Settings is active, key and main")
+    check(!AppModel.shared.folder.model.isOpen, "Opening Settings dismisses the menu panel")
+    settings.close()
+    check(NSApp.activationPolicy() == .accessory, "Closing Settings returns to menu bar")
+    ProcessInfo.processInfo.endActivity(activity)
     exit(issues == 0 ? 0 : 1)
 }
 app.run()

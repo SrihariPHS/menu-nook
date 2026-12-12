@@ -3,7 +3,10 @@ import SwiftUI
 /// The three looks (Settings → Appearance). Liquid Glass is the default.
 extension View {
     /// A panel/card surface.
-    func nookSurface(radius: CGFloat = 22) -> some View { modifier(SurfaceModifier(radius: radius, tint: nil, isTile: false)) }
+    func nookSurface(radius: CGFloat = 22) -> some View {
+        modifier(SurfaceModifier(radius: radius, tint: nil, isTile: false))
+            .clipShape(.rect(cornerRadius: radius, style: .continuous))
+    }
 
     /// A tool tile surface. `tint` is the tool's colour for Hybrid and Animated.
     func nookTile(radius: CGFloat, tint: Color, selected: Bool) -> some View {
@@ -40,7 +43,6 @@ private struct SurfaceModifier: ViewModifier {
                 // A solid base under the tonal tint, so tiles read the same on any wallpaper.
                 .background(Color(nsColor: .windowBackgroundColor), in: shape)
                 .overlay { shape.strokeBorder(.primary.opacity(scheme == .dark ? 0.12 : 0.08), lineWidth: 0.5) }
-                .shadow(color: .black.opacity(isTile ? 0 : 0.18), radius: 18, y: 8)
         }
     }
 }

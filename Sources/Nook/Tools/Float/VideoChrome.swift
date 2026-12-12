@@ -29,44 +29,48 @@ struct VideoChrome: View {
                     .padding(.top, 22)
                 }
                 VStack(spacing: 0) {
-                    HStack(spacing: 5) {
-                        BarButton("xmark", "Close") { c.close() }
+                    HStack(spacing: 7) {
+                        playerButton("xmark", "Close", action: c.close)
+                            .background(.black.opacity(0.52), in: .circle)
                         if c.linkOpen {
                             TextField("Paste a link", text: $c.address)
-                                .focused($editing)
-                                .textFieldStyle(.roundedBorder)
+                                .focused($editing).textFieldStyle(.roundedBorder)
                                 .onAppear { editing = true }
                                 .onSubmit { c.go(c.address) }
                                 .onExitCommand { c.linkOpen = false }
                                 .onChange(of: editing) { if !editing { c.linkOpen = false } }
                         } else {
                             Text(c.displayName)
-                                .font(.system(size: 12, weight: .medium))
+                                .font(.system(size: 12, weight: .semibold))
                                 .lineLimit(1).truncationMode(.middle)
+                                .shadow(color: .black.opacity(0.8), radius: 2, y: 1)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .allowsHitTesting(false)
-                            if !compact {
-                                BarButton("link", "Change link (⌘L)") { c.editLink() }
-                                BarButton(c.state.pinned ? "pin.fill" : "pin", c.state.pinned ? "Unpin" : "Keep on top") {
+                            HStack(spacing: 1) {
+                                playerButton(c.state.pinned ? "pin.fill" : "pin", c.state.pinned ? "Unpin" : "Keep on top") {
                                     c.setPinned(!c.state.pinned)
                                 }
+                                playerButton("ellipsis", "Playback, subtitles and window options") { c.optionsOpen.toggle() }
+                                    .popover(isPresented: $c.optionsOpen, arrowEdge: .bottom) { options }
                             }
+                            .background(.black.opacity(0.58), in: .capsule)
                         }
-                        options
                     }
-                    .padding(.horizontal, 9).frame(height: 38)
-                    .background(fade(edge: .top))
+                    .padding(.horizontal, 11).padding(.top, 9)
+                    .background(LinearGradient(colors: [.black.opacity(0.54), .clear], startPoint: .top, endPoint: .bottom)
+                        .allowsHitTesting(false))
+                    .offset(y: Motion.moves && !visible ? -7 : 0)
                     Spacer(minLength: 0)
                     if c.failure == nil {
                         transport(compact: compact)
-                            .padding(.horizontal, 11).padding(.bottom, 5)
-                            .background(fade(edge: .bottom))
+                            .padding(.horizontal, compact ? 8 : 12).padding(.bottom, compact ? 8 : 11)
+                            .offset(y: Motion.moves && !visible ? 9 : 0)
                     }
                 }
                 .opacity(visible ? 1 : 0)
                 .allowsHitTesting(visible)
                 .accessibilityHidden(!visible)
-                .animation(visible ? Motion.tick : Motion.exit, value: visible)
+                .animation(visible ? Motion.pop : Motion.exit, value: visible)
             }
         }
         .foregroundStyle(.white)
@@ -74,31 +78,41 @@ struct VideoChrome: View {
         .environment(\.colorScheme, .dark)
     }
 
-    private func fade(edge: UnitPoint) -> some View {
-        LinearGradient(colors: [.black.opacity(0.82), .black.opacity(0.48), .clear],
-                       startPoint: edge, endPoint: edge == .top ? .bottom : .top)
-            .allowsHitTesting(false)
+    private func playerButton(_ symbol: String, _ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 13, weight: .semibold))
+                .contentTransition(Motion.moves ? .symbolEffect(.replace) : .opacity)
+                .frame(width: 30, height: 30).contentShape(.circle)
+        }
+        .buttonStyle(PressableStyle(scale: 0.90))
+        .help(label).accessibilityLabel(label)
     }
 
     private var options: some View {
-        Menu {
-            Button("Change Link…") { c.editLink() }
-            if c.isWeb { Button("Show Full Page") { c.switchKind(.web) } }
-            Menu("Speed") { speeds }
-            Menu("Subtitles") { captions }
-            Divider()
-            WindowMenuItems(c: c)
-        } label: { Image(systemName: "ellipsis.circle").font(.system(size: 15)) }
-        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-        .accessibilityLabel("More video options")
-    }
-
-    private var speeds: some View {
-        Picker("Playback speed", selection: Binding(get: { c.video.rate }, set: { c.setRate($0) })) {
-            ForEach([0.5, 0.75, 1, 1.25, 1.5, 1.75, 2], id: \.self) { rate in
-                Text(VideoTime.rate(rate)).tag(rate)
+        VStack(alignment: .leading, spacing: 11) {
+            if c.isVideo {
+                Text("Playback speed").font(.headline)
+                Picker("Playback speed", selection: Binding(get: { c.video.rate }, set: { c.setRate($0) })) {
+                    ForEach([0.5, 0.75, 1, 1.25, 1.5, 1.75, 2], id: \.self) { rate in
+                        Text(VideoTime.rate(rate)).tag(rate)
+                    }
+                }.labelsHidden().pickerStyle(.segmented).controlSize(.small)
+                if c.video.duration != nil {
+                    HStack {
+                        Button { c.skip(-10) } label: { Label("Back 10s", systemImage: "gobackward.10") }
+                        Button { c.skip(10) } label: { Label("Forward 10s", systemImage: "goforward.10") }
+                    }
+                }
+                Divider()
+                Menu { captions } label: { Label("Subtitles and position", systemImage: "captions.bubble") }
             }
-        }.pickerStyle(.inline)
+            Button { c.optionsOpen = false; c.editLink() } label: { Label("Change link…", systemImage: "link") }
+            if c.isWeb && c.isVideo {
+                Button { c.optionsOpen = false; c.switchKind(.web) } label: { Label("Show full page", systemImage: "globe") }
+            }
+            Menu { WindowMenuItems(c: c) } label: { Label("Window and sharing", systemImage: "macwindow") }
+        }
+        .padding(15).frame(width: 322).tint(.accentColor)
     }
 
     @ViewBuilder private var captions: some View {
@@ -116,33 +130,24 @@ struct VideoChrome: View {
     }
 
     private func transport(compact: Bool) -> some View {
-        VStack(spacing: 0) {
-            if c.video.duration != nil { VideoTimeline(c: c).frame(height: 19) }
-            HStack(spacing: compact ? 4 : 8) {
-                BarButton(c.video.paused ? "play.fill" : "pause.fill", c.video.paused ? "Play (Space)" : "Pause (Space)") {
-                    c.togglePlay()
-                }
-                if !compact && c.video.duration != nil {
-                    BarButton("gobackward.10", "Back 10 seconds (J)") { c.skip(-10) }
-                    BarButton("goforward.10", "Forward 10 seconds (L)") { c.skip(10) }
-                }
-                Text(timeLabel(compact: compact))
-                    .lineLimit(1).minimumScaleFactor(0.8)
-                    .font(.system(size: 11, weight: .medium, design: .rounded)).monospacedDigit()
-                Spacer(minLength: 1)
-                if !compact {
-                    Menu { speeds } label: { Text(VideoTime.rate(c.video.rate)).font(.caption.bold()) }
-                        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                        .accessibilityLabel("Playback speed")
-                }
-                BarButton(c.video.muted ? "speaker.slash.fill" : "speaker.wave.2.fill", c.video.muted ? "Unmute (M)" : "Mute (M)") {
-                    c.toggleMute()
-                }
-                Menu { captions } label: { Image(systemName: "captions.bubble").font(.system(size: 15)) }
-                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                    .accessibilityLabel("Subtitles")
-            }.frame(height: 26)
+        HStack(spacing: compact ? 5 : 9) {
+            playerButton(c.video.paused ? "play.fill" : "pause.fill", c.video.paused ? "Play (Space)" : "Pause (Space)") {
+                c.togglePlay()
+            }
+            .foregroundStyle(.black).background(.white, in: .circle)
+            if c.video.duration != nil {
+                VideoTimeline(c: c).frame(height: 28)
+            } else { Spacer(minLength: 2) }
+            Text(timeLabel(compact: compact))
+                .font(.system(size: 11, weight: .medium, design: .rounded)).monospacedDigit()
+                .lineLimit(1).fixedSize()
+            playerButton(c.video.muted ? "speaker.slash.fill" : "speaker.wave.2.fill",
+                         c.video.muted ? "Unmute (M)" : "Mute (M)") { c.toggleMute() }
         }
+        .padding(.horizontal, 5).padding(.vertical, 4)
+        .background(Color.black.opacity(0.72), in: .capsule)
+        .overlay(Capsule().strokeBorder(.white.opacity(0.19), lineWidth: 0.75).allowsHitTesting(false))
+        .frame(maxWidth: 560)
     }
 
     private func timeLabel(compact: Bool) -> String {
@@ -172,13 +177,24 @@ private struct VideoTimeline: View {
             .frame(height: expanded ? 5 : 3)
             .frame(maxHeight: .infinity)
             .contentShape(.rect)
+            .overlay(alignment: .leading) {
+                if let preview {
+                    Text(VideoTime.format(preview))
+                        .font(.caption.bold().monospacedDigit())
+                        .frame(width: 68, height: 24)
+                        .background(.black.opacity(0.88), in: .capsule)
+                        .offset(x: max(0, min(width - 68, width * progress - 34)), y: -29)
+                        .allowsHitTesting(false)
+                }
+            }
+            .animation(Motion.tick, value: expanded)
             .onHover { over = $0 }
             .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .local)
                 .onChanged { value in
                     guard let time = c.video.seekTime(fraction: value.location.x / width) else { return }
                     c.scrubbing = true
                     preview = time
-                    c.seek(to: time, final: false)
+                    c.videoPreview(time)
                 }
                 .onEnded { value in
                     if let time = c.video.seekTime(fraction: value.location.x / width) { c.seek(to: time, final: true) }

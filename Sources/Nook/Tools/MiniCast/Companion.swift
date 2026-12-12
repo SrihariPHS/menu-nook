@@ -104,7 +104,7 @@ final class MiniCastTool: NookTool {
     var hasPanel: Bool { true }
     var tint: Color { .indigo }
     func panel() -> AnyView {
-        AnyView(CompanionControls(app: .miniCast).padding(14).frame(width: FolderView.panelWidth))
+        AnyView(MiniCastControls().padding(14).frame(width: FolderView.panelWidth))
     }
     func settings() -> AnyView { AnyView(MiniCastSettings()) }
     func cli(_ cmd: NookCommand) -> CLIResult {
@@ -119,6 +119,7 @@ private struct MiniCastSettings: View {
     var body: some View {
         Form {
             Toggle("Show MiniCast in the folder", isOn: $show)
+            Section("Viewer") { MiniCastControls() }
             Section("Remote access · Beta") { CompanionControls(app: .miniCast) }
         }
     }

@@ -38,6 +38,8 @@ class FloatingPanel: NSPanel {
     func host(_ view: some View) {
         let host = NSHostingView(rootView: view.frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top))
         host.sizingOptions = []
+        host.wantsLayer = true
+        host.layer?.backgroundColor = NSColor.clear.cgColor
         contentView = host
     }
     override func cancelOperation(_ sender: Any?) { onEscape?() }
@@ -172,6 +174,11 @@ final class FolderController {
         }
     }
 
+    func releaseForSettings() {
+        close()
+        panel?.orderOut(nil)
+    }
+
     func close() {
         guard model.mounted else { return }
         wantsOpen = false
@@ -220,9 +227,9 @@ final class FolderController {
             if subfolderOpen { closeSubfolder() } else { close() }
         }
         p.onPaste = { [weak self] in
-            guard self?.model.selected == "float", let link = FloatTool.clipboardLink(),
+            guard ["float", "feeds"].contains(self?.model.selected ?? ""), let link = FloatTool.clipboardLink(),
                   let tool = AppModel.shared.tool("float") as? FloatTool else { return false }
-            return tool.open(link)
+            return tool.open(link, kind: self?.model.selected == "feeds" ? .web : nil)
         }
         let root = FolderView(model: model) { [weak self] size in
             self?.contentSizeChanged(size)
@@ -464,6 +471,8 @@ struct FolderView: View {
     @AppStorage(Pref.statsShow) private var statsShown = false
     @AppStorage(Pref.floatShow) private var floatShown = true
     @AppStorage(Pref.awakeShow) private var awakeShown = true
+    @AppStorage(Pref.feedsShow) private var feedsShown = true
+    @AppStorage(Pref.inboxShow) private var inboxShown = true
     @AppStorage(Pref.miniCastShow) private var miniCastShown = false
     /// The app folder whose tiles are on screen (kept while they fly back in), and whether it's open.
     @State private var subID: String?
@@ -478,7 +487,7 @@ struct FolderView: View {
 
     /// One page, or (Pages on) your tools first and your apps and menu bar on the next.
     private var pages: [[any NookTool]] {
-        _ = (mirrorShown, menuBarShown, clipboardShown, saverShown, statsShown, floatShown, awakeShown, miniCastShown)
+        _ = (mirrorShown, menuBarShown, clipboardShown, saverShown, statsShown, floatShown, awakeShown, feedsShown, inboxShown, miniCastShown)
         let all = AppModel.shared.folderItems
         guard pagesOn else { return [all] }
         let isApp = { (t: any NookTool) in t is AppTile || t.id == "apps" || t.id == "menubar" }

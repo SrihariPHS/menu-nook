@@ -2,18 +2,14 @@ import AppKit
 import NookCore
 import SwiftUI
 
-/// One floating window: a page or a video, its hover toolbar, and its subtitles.
-///
-/// Nothing here runs while you aren't touching it: the toolbar is shown by a tracking area
-/// (enter and exit events only), subtitles arrive as events from the page or the player, and the
-/// only timer is a quarter-second one-shot while the window is being dragged (to snap it to a
-/// corner after you let go).
+/// A floating video with hover controls, or a web page with a dedicated header.
+/// Pointer tracking drives the controls. Hiding them stops playback progress updates.
 @Observable
 final class FloatController: NSObject, NSWindowDelegate {
     private(set) var state: FloatWindowState
     var address = ""
     var cue = "" { didSet { if cue != oldValue { relayout() } } }
-    var editing = false { didSet { if !editing, !hovering { showBar(false) } } }
+    var editing = false
     private(set) var hovering = false
     private(set) var canGoBack = false
     private(set) var canGoForward = false
@@ -23,7 +19,9 @@ final class FloatController: NSObject, NSWindowDelegate {
     var liveLift: Double? { didSet { relayout() } }
     /// What Nook's video controls show (updated only while they're on screen).
     private(set) var video = VideoStatus() {
-        didSet { if video.paused != oldValue.paused { if video.paused { hideControls?.cancel() } else if controlsShown { scheduleHide() } } }
+        didSet {
+            if video.paused != oldValue.paused { scheduleHide() }
+        }
     }
     /// Nook's video controls are on screen.
     private(set) var controlsShown = false { didSet { if controlsShown != oldValue { relayout(animated: true) } } }
@@ -33,6 +31,7 @@ final class FloatController: NSObject, NSWindowDelegate {
         didSet { if linkOpen { setControls(true) } else if controlsShown { scheduleHide() } }
     }
     /// Dragging along the timeline (the controls stay up meanwhile).
+    var optionsOpen = false { didSet { if optionsOpen != oldValue { hover(hovering) } } }
     var scrubbing = false { didSet { if oldValue != scrubbing { hover(hovering) } } }
 
     @ObservationIgnored let panel = FloatingPanel(resizable: true)
@@ -43,6 +42,7 @@ final class FloatController: NSObject, NSWindowDelegate {
     @ObservationIgnored private var bar: NSHostingView<FloatBar>?
     @ObservationIgnored private var chrome: NSHostingView<VideoChrome>?
     @ObservationIgnored private var hideControls: DispatchWorkItem?
+    @ObservationIgnored private var lastMovement: TimeInterval = 0
     @ObservationIgnored private var subs: NSHostingController<SubtitleHost>?
     @ObservationIgnored private var freeSubs: FloatingPanel?
     @ObservationIgnored private var watches: [NSKeyValueObservation] = []
@@ -54,7 +54,7 @@ final class FloatController: NSObject, NSWindowDelegate {
     @ObservationIgnored private let onChange: (FloatWindowState) -> Void
     @ObservationIgnored private let onClose: (UUID) -> Void
 
-    static let barHeight: CGFloat = 34
+    static let barHeight: CGFloat = 40
 
     init(state: FloatWindowState, onChange: @escaping (FloatWindowState) -> Void, onClose: @escaping (UUID) -> Void) {
         self.state = state
@@ -67,7 +67,8 @@ final class FloatController: NSObject, NSWindowDelegate {
         panel.delegate = self
         panel.onClose = { [weak self] in self?.close() }
         container.wantsLayer = true
-        container.layer?.cornerRadius = 12
+        container.clipsToBounds = true
+        container.layer?.cornerRadius = FloatLayout.radius(width: state.width)
         container.layer?.cornerCurve = .continuous
         container.layer?.masksToBounds = true
         container.layer?.backgroundColor = NSColor.black.cgColor
@@ -127,6 +128,7 @@ final class FloatController: NSObject, NSWindowDelegate {
             content = p.view
         } else {
             let w = FloatWeb(video: state.kind == .video, mobile: state.mobile, nookSubtitles: source != .site)
+            w.onScrollStop = { [weak self] in self?.scrollSpeed = 0 }
             w.onError = { [weak self] message in
                 self?.failure = message
                 self?.restack()
@@ -164,7 +166,10 @@ final class FloatController: NSObject, NSWindowDelegate {
     /// Video, then Nook's controls, subtitles, and the page toolbar on top.
     private func restack() {
         chrome?.isHidden = !isVideo && failure == nil
-        if isVideo || failure != nil { bar?.isHidden = true }
+        if let bar {
+            bar.isHidden = isVideo || failure != nil || ghost
+            bar.alphaValue = bar.isHidden ? 0 : 1
+        }
         let subsView = subs?.view.superview === container ? subs?.view : nil
         for v in [chrome as NSView?, subsView, bar as NSView?] { if let v { container.addSubview(v) } }
     }
@@ -195,6 +200,13 @@ final class FloatController: NSObject, NSWindowDelegate {
     private func navigated(_ url: URL?, title: String?) {
         if let url, url.absoluteString != state.url, !url.absoluteString.hasPrefix("about:") {
             state.url = url.absoluteString
+            if !isVideo { state.site = FeedSite.match(url) }
+            if !isVideo, FloatURL.youTubeID(url) != nil, Pref.bool("float.autoVideo"), state.site == nil {
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.url == url, !self.isVideo else { return }
+                    self.switchKind(.video)
+                }
+            }
             if !editing { address = state.url }
             changed()
         }
@@ -214,6 +226,7 @@ final class FloatController: NSObject, NSWindowDelegate {
         state.title = u.isFileURL ? u.lastPathComponent : (u.host ?? "")
         state.subtitles = nil
         state.kind = kind
+        state.site = kind == .web ? FeedSite.match(u) : nil
         address = state.url
         changed()
         if reusePage { web?.load(u) } else { makeContent() }
@@ -236,6 +249,7 @@ final class FloatController: NSObject, NSWindowDelegate {
     func switchKind(_ kind: FloatKind) {
         guard kind != state.kind else { return }
         state.kind = kind
+        state.site = kind == .web ? url.flatMap(FeedSite.match) : nil
         changed()
         panel.contentAspectRatio = .zero
         makeContent()
@@ -302,14 +316,16 @@ final class FloatController: NSObject, NSWindowDelegate {
         if on {
             showBar(false)
             setControls(false)
-        }
+        } else if !isVideo { showBar(true) }
         applyWindowState()
+        relayout()
     }
 
     func setHidden(_ hidden: Bool) {
         state.hidden = hidden
         changed()
         if hidden {
+            optionsOpen = false
             linkOpen = false
             hover(false)
             if Pref.bool(Pref.floatPauseHidden) { web?.pauseMedia(); player?.player.pause() }
@@ -323,9 +339,11 @@ final class FloatController: NSObject, NSWindowDelegate {
     }
 
     func close() {
+        saveFrame()
         if let p = prefsWatch { NotificationCenter.default.removeObserver(p) }
         prefsWatch = nil
         settle?.cancel()
+        optionsOpen = false
         tearDownContent()
         freeSubs?.close()
         freeSubs = nil
@@ -361,6 +379,12 @@ final class FloatController: NSObject, NSWindowDelegate {
         guard !panel.frame.equalTo(f) else { return }
         panel.setFrame(f, display: true)
         saveFrame()
+    }
+
+    func windowDidChangeOcclusionState(_ notification: Notification) {
+        guard notification.object as? NSWindow === panel, !panel.occlusionState.contains(.visible) else { return }
+        if scrollSpeed > 0 { autoScroll(0) }
+        if !optionsOpen && !linkOpen { hover(false) }
     }
 
     func windowDidResize(_ notification: Notification) {
@@ -415,45 +439,52 @@ final class FloatController: NSObject, NSWindowDelegate {
 
     private func hover(_ inside: Bool) {
         hovering = inside
-        if isVideo { return setControls((inside || linkOpen || scrubbing) && !ghost) }
-        if inside { showBar(true) } else if !editing { showBar(false) }
+        if isVideo { return setControls((inside || linkOpen || scrubbing || optionsOpen) && !ghost) }
+        showBar(!ghost && failure == nil)
     }
 
     // MARK: Video controls
 
     private func setControls(_ show: Bool) {
-        hideControls?.cancel()
-        guard show != controlsShown else { if show { scheduleHide() }; return }
+        guard show != controlsShown else { scheduleHide(); return }
         controlsShown = show
         web?.watch(show)
         player?.watch(show)
-        if show { scheduleHide() }
+        scheduleHide()
     }
 
     /// The pointer moved over the video: show the controls, and hide them again after a still moment while it plays.
     private func pokeControls() {
         guard isVideo, hovering, !ghost else { return }
-        setControls(true)
+        lastMovement = ProcessInfo.processInfo.systemUptime
+        if !controlsShown { setControls(true) }
     }
 
+    // Only one pending hide operation, even on a high-frequency pointing device.
     private func scheduleHide() {
         hideControls?.cancel()
-        guard !video.paused, !scrubbing, !linkOpen else { return }
+        hideControls = nil
+        guard controlsShown, !video.paused, !scrubbing, !linkOpen, !optionsOpen else { return }
+        lastMovement = ProcessInfo.processInfo.systemUptime
+        hideAfterIdle(2.5)
+    }
+
+    private func hideAfterIdle(_ delay: TimeInterval) {
         let work = DispatchWorkItem { [weak self] in
-            guard let self, !self.video.paused, !self.scrubbing, !self.linkOpen else { return }
-            self.controlsShown = false
-            self.web?.watch(false)
-            self.player?.watch(false)
+            guard let self, self.controlsShown, !self.video.paused,
+                  !self.scrubbing, !self.linkOpen, !self.optionsOpen else { return }
+            let remaining = 2.5 - (ProcessInfo.processInfo.systemUptime - self.lastMovement)
+            if remaining > 0 { self.hideAfterIdle(remaining) }
+            else { self.setControls(false) }
         }
         hideControls = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
     func togglePlay() {
         web?.playPause()
         player?.playPause()
-        video.paused.toggle() // at once; the page or player confirms
-        scheduleHide()
+        video.paused.toggle() // The page or player confirms the change.
     }
 
     func skip(_ seconds: Double) {
@@ -463,7 +494,9 @@ final class FloatController: NSObject, NSWindowDelegate {
         pokeControls()
     }
 
-    /// Seeks while you drag along the timeline (a page only when you let go: each seek reloads frames).
+    // Preview locally. Decoding each intermediate frame wastes power during a long drag.
+    func videoPreview(_ time: Double) { video.time = time }
+
     func seek(to seconds: Double, final: Bool) {
         video.time = seconds
         if let player { player.seek(to: seconds) } else if final { web?.seek(to: seconds) }
@@ -510,9 +543,10 @@ final class FloatController: NSObject, NSWindowDelegate {
         guard let bar, !(show && (ghost || failure != nil)) else { return }
         barToken += 1
         let token = barToken
+        if show == !bar.isHidden && bar.alphaValue == (show ? 1 : 0) { return }
         if show { bar.isHidden = false }
         NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = show ? 0.15 : 0.2
+            ctx.duration = Motion.moves ? (show ? 0.15 : 0.2) : 0
             bar.animator().alphaValue = show ? 1 : 0
         } completionHandler: { [weak self] in
             MainActor.assumeIsolated { if !show, self?.barToken == token { bar.isHidden = true } }
@@ -577,8 +611,12 @@ final class FloatController: NSObject, NSWindowDelegate {
 
     private func layoutViews() {
         let b = container.bounds
+        container.layer?.cornerRadius = FloatLayout.radius(width: b.width)
         let strip = stripHeight
-        content?.frame = NSRect(x: 0, y: strip, width: b.width, height: b.height - strip)
+        // The page owns the whole area below its header. Hover must never
+        // cover a website's search field or shift the document under the pointer.
+        let header = isVideo || ghost || failure != nil ? 0 : Self.barHeight
+        content?.frame = NSRect(x: 0, y: strip, width: b.width, height: max(0, b.height - strip - header))
         bar?.frame = NSRect(x: 0, y: b.height - Self.barHeight, width: b.width, height: Self.barHeight)
         chrome?.frame = content?.frame ?? b
         guard let host = subs, host.view.superview === container else { return }
@@ -591,7 +629,7 @@ final class FloatController: NSObject, NSWindowDelegate {
             let lift = liveLift ?? Pref.double(Pref.floatSubLift)
             // Out of the way of the controls while they show.
             let clear: CGFloat = controlsShown && liveLift == nil ? 50 : 0
-            let top = controlsShown ? 36.0 : 4.0
+            let top = controlsShown ? 39.0 : 4.0
             let y = max(clear, min(b.height - h - top, strip + 4 + max(clear, CGFloat(lift) * (b.height - strip))))
             host.view.frame = NSRect(x: (b.width - w) / 2, y: y, width: w, height: h)
         }
@@ -628,12 +666,22 @@ final class FloatController: NSObject, NSWindowDelegate {
     var contentHeight: CGFloat { container.bounds.height - stripHeight }
 
     private var prefsKey: String {
-        [Pref.floatSubSource, Pref.floatSubPlace].map(Pref.string).joined(separator: "|")
+        if !isVideo {
+            return [Pref.string("feeds.exclusions"),String(Pref.bool("feeds.filter")),String(Pref.bool("feeds.reposts"))].joined(separator: "|")
+        }
+        return [Pref.floatSubSource, Pref.floatSubPlace, Pref.floatSubSize, Pref.floatSubFont, Pref.floatSubBold,
+         Pref.floatSubLift, Pref.floatSubFree].map { String(describing: UserDefaults.standard.object(forKey: $0) ?? "") }.joined(separator: "|")
     }
 
     private func prefsChanged() {
         let now = prefsKey
-        if now != lastPrefs {
+        guard now != lastPrefs else { return }
+        if !isVideo {
+            lastPrefs = now
+            web?.refreshFilter()
+            return
+        }
+        do {
             let sourceChanged = now.split(separator: "|").first != lastPrefs.split(separator: "|").first
             lastPrefs = now
             if sourceChanged {
@@ -674,17 +722,19 @@ final class FloatContainer: NSView {
 
 // MARK: - Toolbar
 
-/// A page's toolbar, shown while the pointer is over the window. The link stays out of the way:
-/// the page's name, quietly; click it to type a link or search.
+/// A separate, draggable title bar above each web page.
 struct FloatBar: View {
     @Bindable var c: FloatController
+    @AppStorage("feeds.filter") private var filter = false
     @FocusState private var focused: Bool
 
     var body: some View {
         HStack(spacing: 2) {
             BarButton("xmark", "Close") { c.close() }
-            BarButton("chevron.left", "Back") { c.web?.view.goBack() }.disabled(!c.canGoBack)
-            BarButton("chevron.right", "Forward") { c.web?.view.goForward() }.disabled(!c.canGoForward)
+            if !c.editing && c.state.width >= 320 {
+                BarButton("chevron.left", "Back") { c.web?.view.goBack() }.disabled(!c.canGoBack)
+                BarButton("chevron.right", "Forward") { c.web?.view.goForward() }.disabled(!c.canGoForward)
+            }
             Group {
                 if c.editing {
                     TextField("Search or type a link", text: $c.address)
@@ -728,13 +778,28 @@ struct FloatBar: View {
             }
             .frame(maxWidth: .infinity)
             .animation(Motion.tick, value: c.editing)
-            BarButton("arrow.clockwise", "Reload") { c.web?.view.reload() }
+            if !c.editing {
+                BarButton(c.scrollSpeed > 0 ? "pause.circle.fill" : "arrow.down.circle",
+                          c.scrollSpeed > 0 ? "Pause scrolling" : "Start scrolling · speed in More") {
+                    c.autoScroll(c.scrollSpeed > 0 ? 0 : 55)
+                }
+            }
             BarButton(c.state.pinned ? "pin.fill" : "pin", c.state.pinned ? "On top: click to let other windows cover it" : "Keep on top") {
                 c.setPinned(!c.state.pinned)
             }
             Menu {
+                if c.state.width < 320 {
+                    Button("Back") { c.web?.view.goBack() }.disabled(!c.canGoBack)
+                    Button("Forward") { c.web?.view.goForward() }.disabled(!c.canGoForward)
+                }
+                if c.state.site == .x {
+                    Toggle("Filter X Posts", isOn: $filter)
+                    Button("Edit Exclusions…") { AppModel.shared.settings.show("feeds") }
+                    Divider()
+                }
+                Button("Reload") { c.web?.view.reload() }
                 Toggle("Phone Layout", isOn: Binding(get: { c.state.mobile }, set: { c.setMobile($0) }))
-                Picker("Scroll by Itself", selection: Binding(get: { c.scrollSpeed }, set: { c.autoScroll($0) })) {
+                Picker("Auto-scroll speed", selection: Binding(get: { c.scrollSpeed }, set: { c.autoScroll($0) })) {
                     Text("Off").tag(0.0)
                     Text("Slowly").tag(25.0)
                     Text("Steadily").tag(55.0)
@@ -757,12 +822,13 @@ struct FloatBar: View {
             .padding(.horizontal, 4)
             .accessibilityLabel("More")
         }
-        .padding(.horizontal, 6)
+        .padding(.horizontal, 11)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .foregroundStyle(.white)
         .background {
             // Drag the bar's background to move the window.
-            Rectangle().fill(.black.opacity(0.35)).background(.ultraThinMaterial).gesture(WindowDragGesture())
+            Rectangle().fill(Color(white: 0.105)).gesture(WindowDragGesture())
+                .overlay(alignment: .bottom) { Divider().overlay(.white.opacity(0.1)) }
         }
         .environment(\.colorScheme, .dark)
     }

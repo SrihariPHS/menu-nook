@@ -112,7 +112,6 @@ final class WisdomCardController {
 struct WisdomCardView: View {
     let model: WisdomCardModel
     let controller: WisdomCardController
-    @AppStorage(Pref.style) private var style = AppStyle.glass.rawValue
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -150,7 +149,7 @@ struct WisdomCardView: View {
         }
         .padding(18)
         .frame(width: 340, alignment: .leading)
-        .modifier(CardSurface(glass: AppStyle(rawValue: style) == .glass))
+        .nookSurface(radius: 24)
         .scaleEffect(model.visible || !Motion.moves ? 1 : 0.96, anchor: .top)
         .offset(y: model.visible || !Motion.moves ? 0 : -10)
         .opacity(model.visible ? 1 : 0)
@@ -160,12 +159,5 @@ struct WisdomCardView: View {
         .padding(.bottom, 24)
         .fixedSize()
         .onGeometryChange(for: CGSize.self, of: \.size) { controller.resize($0) }
-    }
-}
-
-private struct CardSurface: ViewModifier {
-    let glass: Bool
-    func body(content: Content) -> some View {
-        if glass { content.glassEffect(.regular, in: .rect(cornerRadius: 24)) } else { content.nookSurface(radius: 24) }
     }
 }

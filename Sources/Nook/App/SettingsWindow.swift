@@ -17,10 +17,24 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
     func show(_ section: String? = nil) {
         if let section { model.section = section }
+        AppModel.shared.folder.releaseForSettings()
         let w = window ?? makeWindow()
-        NSApp.setActivationPolicy(.regular)
-        NSApp.activate()
-        w.makeKeyAndOrderFront(nil)
+        if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
+        if w.isMiniaturized { w.deminiaturize(nil) }
+        // The nonactivating menu panel must give up key status before AppKit
+        // promotes this window to a regular app window.
+        DispatchQueue.main.async { [weak self, weak w] in
+            guard let self, let w, self.window === w else { return }
+            NSApp.activate()
+            w.makeKeyAndOrderFront(nil)
+            w.makeMain()
+            if !NSApp.isActive && Bundle.main.bundleURL.pathExtension == "app" {
+                let config = NSWorkspace.OpenConfiguration()
+                config.activates = true
+                config.createsNewApplicationInstance = false
+                NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: config)
+            }
+        }
     }
 
     private func makeWindow() -> NSWindow {
@@ -28,6 +42,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
                          styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                          backing: .buffered, defer: false)
         w.title = "Nook Settings"
+        w.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         w.titlebarAppearsTransparent = true
         w.toolbarStyle = .unified
         w.isReleasedWhenClosed = false
@@ -60,7 +75,10 @@ struct SettingsView: View {
                     Label("Appearance", systemImage: "paintpalette").tag("appearance")
                 }
                 Section("Tools") {
-                    ForEach(tools, id: \.id) { Label($0.name, systemImage: $0.symbol).tag($0.id) }
+                    ForEach(tools, id: \.id) { tool in
+                        Label { Text(tool.name) } icon: { Image(systemName: tool.symbol).foregroundStyle(tool.tint) }
+                            .tag(tool.id)
+                    }
                 }
                 Section {
                     Label("Shortcuts", systemImage: "command").tag("shortcuts")
@@ -69,7 +87,8 @@ struct SettingsView: View {
                     Label("About", systemImage: "info.circle").tag("about")
                 }
             }
-            .navigationSplitViewColumnWidth(min: 170, ideal: 190)
+            .navigationSplitViewColumnWidth(min: 180, ideal: 198)
+            .navigationTitle("Nook Settings")
         } detail: {
             Group {
                 switch model.section {
@@ -83,6 +102,7 @@ struct SettingsView: View {
                     if let tool = tools.first(where: { $0.id == model.section }) { tool.settings() } else { GeneralPage() }
                 }
             }
+            .navigationTitle(tools.first { $0.id == model.section }?.name ?? model.section.capitalized)
             .formStyle(.grouped)
             .transition(.opacity)
             .animation(Motion.exit, value: model.section)

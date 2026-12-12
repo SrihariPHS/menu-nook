@@ -19,7 +19,12 @@ final class FloatTool: NookTool {
     var tint: Color { .indigo }
     var hasPanel: Bool { true }
     var showsTile: Bool { Pref.bool(Pref.floatShow) }
-    var badge: String? { state.windows.isEmpty ? nil : "\(state.windows.count)" }
+    var badge: String? { floatWindows.isEmpty ? nil : String(floatWindows.count) }
+    // Keep every window reachable if Feeds is switched off.
+    var floatWindows: [FloatWindowState] {
+        guard Pref.bool(Pref.feedsShow) else { return state.windows }
+        return state.windows.filter { $0.kind == .video || $0.site == nil }
+    }
 
     private(set) var state = FloatState()
     @ObservationIgnored private var controllers: [UUID: FloatController] = [:]
@@ -28,6 +33,18 @@ final class FloatTool: NookTool {
 
     func start() {
         state = store.load().value ?? FloatState()
+        for i in state.windows.indices where state.windows[i].kind == .web && state.windows[i].site == nil {
+            let site = URL(string: state.windows[i].url).flatMap(FeedSite.match)
+            state.windows[i].site = site
+        }
+        if !Pref.bool("float.pinterestAdded") {
+            if let pin = FloatBookmark.defaults.first(where: { $0.title == "Pinterest" }),
+               !state.bookmarks.contains(where: { $0.url == pin.url }) {
+                state.bookmarks.insert(pin, at: min(1, state.bookmarks.count))
+                save()
+            }
+            UserDefaults.standard.set(true, forKey: "float.pinterestAdded")
+        }
         guard Pref.bool(Pref.floatRestore) else {
             state.windows = []
             return save()
@@ -49,7 +66,8 @@ final class FloatTool: NookTool {
     func open(_ raw: String, kind: FloatKind? = nil) -> Bool {
         guard let url = FloatURL.normalize(raw) else { return false }
         let kind = kind ?? (FloatURL.looksLikeVideo(url) ? .video : .web)
-        let size: (Double, Double) = kind == .video ? (480, 270) : (400, 640)
+        let site = kind == .web ? FeedSite.match(url) : nil
+        let size: (Double, Double) = kind == .video ? (520, 292.5) : (396, 700)
         let screen = (NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main)?.visibleFrame
             ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         var (x, y) = FloatURL.corner(Int(Pref.string(Pref.floatCorner)) ?? 3, size: size,
@@ -58,13 +76,27 @@ final class FloatTool: NookTool {
         let step = Double(state.windows.count % 5) * 28
         x += x > screen.midX ? -step : step
         y += y > screen.midY ? -step : step
-        let w = FloatWindowState(kind: kind, url: url.absoluteString, title: url.isFileURL ? url.lastPathComponent : (url.host ?? ""),
+        var w = FloatWindowState(kind: kind, url: url.absoluteString, title: url.isFileURL ? url.lastPathComponent : (url.host ?? ""),
                                  x: x, y: y, width: size.0, height: size.1, pinned: Pref.bool(Pref.floatPinNew),
                                  mobile: Pref.bool(Pref.floatMobile))
+        w.site = site
+        if let site, let rect = state.savedFrames?[site.rawValue] {
+            w.x = rect.minX
+            w.y = rect.minY
+            w.width = rect.width
+            w.height = rect.height
+        }
         state.windows.append(w)
         save()
         make(w)
         return true
+    }
+
+    func showFeed(_ site: FeedSite) {
+        if let saved = state.windows.last(where: { $0.kind == .web && ($0.site == site || URL(string: $0.url).flatMap(FeedSite.match) == site) }) {
+            setHidden(saved.id, false)
+            controllers[saved.id]?.bringForward()
+        } else { open(site.home, kind: .web) }
     }
 
     private func make(_ w: FloatWindowState) {
@@ -74,6 +106,9 @@ final class FloatTool: NookTool {
     private func update(_ w: FloatWindowState) {
         guard let i = state.windows.firstIndex(where: { $0.id == w.id }) else { return }
         state.windows[i] = w
+        if let site = w.site, w.kind == .web {
+            state.remember(site, frame: CGRect(x: w.x, y: w.y, width: w.width, height: w.height))
+        }
         save()
     }
 
@@ -275,7 +310,7 @@ struct FloatFolderPanel: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
                 Image(systemName: "pip").foregroundStyle(.indigo.gradient)
-                TextField("Paste a link (⌘V) or type a search", text: $text)
+                TextField("Paste a video link (⌘V)", text: $text)
                     .textFieldStyle(.roundedBorder)
                     .focused($focused)
                     .onSubmit(float)
@@ -283,7 +318,7 @@ struct FloatFolderPanel: View {
             }
             ScrollView(.horizontal) {
                 HStack(spacing: 6) {
-                    ForEach(tool.state.bookmarks, id: \.self) { b in
+                    ForEach(tool.state.bookmarks.filter { !Pref.bool(Pref.feedsShow) || URL(string: $0.url).flatMap(FeedSite.match) == nil }, id: \.self) { b in
                         Button(b.title) { tool.open(b.url) }
                             .buttonStyle(ChipStyle())
                             .contextMenu {
@@ -299,8 +334,9 @@ struct FloatFolderPanel: View {
             }
             .scrollIndicators(.hidden)
             .fixedSize(horizontal: false, vertical: true)
-            if tool.state.windows.isEmpty {
-                Note("Drag a video or the top of a page to move it. Click the video to pause, or drag an edge to resize.")
+            if tool.floatWindows.isEmpty {
+                Label("Click to play or pause. Drag to move. Open Feeds for X, Pinterest or a website.", systemImage: "play.rectangle")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             } else {
                 ViewThatFits(in: .vertical) {
                     windowList.fixedSize(horizontal: false, vertical: true)
@@ -316,7 +352,7 @@ struct FloatFolderPanel: View {
 
     private var windowList: some View {
         VStack(spacing: 2) {
-            ForEach(tool.state.windows) { w in WindowRow(tool: tool, w: w) }
+            ForEach(tool.floatWindows) { w in WindowRow(tool: tool, w: w) }
         }
     }
 
@@ -328,11 +364,16 @@ struct FloatFolderPanel: View {
     }
 
     private func float() {
-        if tool.open(text) { text = "" }
+        let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return }
+        var search = URLComponents(string: "https://m.youtube.com/results")!
+        search.queryItems = [URLQueryItem(name: "search_query", value: query)]
+        let link = FloatURL.pastedLink(query)?.absoluteString ?? (query.hasPrefix("/") || query.hasPrefix("~") ? query : search.url!.absoluteString)
+        if tool.open(link) { text = "" }
     }
 }
 
-private struct WindowRow: View {
+struct WindowRow: View {
     let tool: FloatTool
     let w: FloatWindowState
 
@@ -389,6 +430,7 @@ private struct RowButton: View {
 
 struct FloatSettingsPage: View {
     let tool: FloatTool
+    @AppStorage("float.autoVideo") private var autoVideo = true
     @AppStorage(Pref.floatShow) private var show = true
     @AppStorage(Pref.floatCorner) private var corner = "3"
     @AppStorage(Pref.floatPinNew) private var pinNew = true
@@ -427,6 +469,7 @@ struct FloatSettingsPage: View {
                 Toggle("Block ads and trackers", isOn: $blockAds)
                 Toggle("Play sound and video only after a click", isOn: $holdAutoplay)
                 Toggle("Pause videos when a window is hidden", isOn: $pauseHidden)
+                Toggle("Switch to the player when I choose a YouTube video", isOn: $autoVideo)
                 Note("Every window shares one private browser, so you sign in to X once. It is separate from Safari.")
                 Button(cleared ? "Signed Out" : "Sign Out of Everything and Clear Website Data…") {
                     WKWebsiteDataStore.default().removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) {

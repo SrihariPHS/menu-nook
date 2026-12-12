@@ -101,3 +101,24 @@ struct FloatTests {
     #expect(VideoStatus().seekTime(fraction: 0.5) == nil)
     #expect(VideoStatus(duration: .infinity).seekTime(fraction: 0.5) == nil)
 }
+
+@Test func compactVideoLayoutAndShortcuts() {
+    #expect(FloatLayout.radius(width: 480) >= 22)
+    #expect(FloatLayout.radius(width: 240) >= 16)
+    #expect(FloatLayout.radius(width: 2000) <= 36)
+    #expect(FloatBookmark.defaults.contains { $0.title == "Pinterest" })
+    #expect(FloatBookmark.defaults.contains { $0.title == "X" })
+}
+
+@Test func feedProfilesAndRestoration() throws {
+    #expect(FeedSite.match(URL(string:"https://mobile.x.com/home")!) == .x)
+    #expect(FeedSite.match(URL(string:"https://notx.com/")!) == nil)
+    #expect(FeedSite.match(URL(string:"https://au.pinterest.com/")!) == .pinterest)
+    let old = try JSONDecoder().decode(FloatState.self, from: Data(#"{"windows":[],"bookmarks":[]}"#.utf8))
+    #expect(old.savedFrames == nil)
+    var changed = old
+    changed.remember(.x, frame: CGRect(x:100, y:80, width:370, height:660))
+    let restored = try JSONDecoder().decode(FloatState.self, from: JSONEncoder().encode(changed))
+    #expect(restored.savedFrames?["x"]?.height == 660)
+    #expect(restored.savedFrames?["pinterest"] == nil)
+}

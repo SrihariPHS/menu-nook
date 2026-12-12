@@ -6,7 +6,11 @@ Install or update: `curl -fsSL https://raw.githubusercontent.com/SrihariPHS/menu
 
 - Float opens links, local media and web videos in movable windows. It adds custom playback controls, a compact layout, and adjustable subtitles.
 - Menu Bar adds sections, hover timing and automatic hiding. Awake adds timed sessions, schedules, app rules and battery limits.
-- Optional ClipSync and MiniCast Host shortcuts show installation and process status. Both apps retain their own sharing controls.
+- Float keeps the page header above the website, rounds the player corners and groups speed and captions in one menu. Scrubbing previews a time before seeking.
+- Feeds remembers X and Pinterest windows, supports hands-free scrolling and lets you hide words, accounts or reposts on X.
+- Inbox previews Apple Mail headers and stream announcements on request, with shortcuts for Gmail, X, Twitch and YouTube.
+- ClipSync pairs two Nook installations for encrypted text and image transfers. MiniCast adds a view-only player for the original host. Legacy ClipSync and MiniCast require a trusted network.
+- Settings takes focus when opened from the menu bar. Wisdom and other cards clip their backgrounds to their rounded edges.
 - Added an offline playback check and expanded tests for window placement, links, subtitles and schedules.
 
 ## 1.5.3 · 2026-12-05

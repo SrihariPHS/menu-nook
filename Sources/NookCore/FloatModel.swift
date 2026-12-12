@@ -3,6 +3,13 @@ import Foundation
 
 /// Floating windows: a web page (X, say) or a video, kept on top like picture in picture.
 public struct FloatState: Codable, Equatable, Sendable {
+    public var savedFrames: [String: CGRect]?
+    public mutating func remember(_ site: FeedSite, frame: CGRect) {
+        guard frame.width >= 230, frame.height >= 138 else { return }
+        if savedFrames == nil { savedFrames = [:] }
+        savedFrames?[site.rawValue] = frame
+    }
+
     public var windows: [FloatWindowState] = []
     public var bookmarks: [FloatBookmark] = FloatBookmark.defaults
 
@@ -21,6 +28,7 @@ public enum FloatKind: String, Codable, Sendable {
 
 public struct FloatWindowState: Codable, Equatable, Identifiable, Sendable {
     public var id: UUID
+    public var site: FeedSite?
     public var kind: FloatKind
     public var url: String
     public var title: String
@@ -68,6 +76,7 @@ public struct FloatBookmark: Codable, Equatable, Hashable, Sendable {
 
     public static let defaults = [
         FloatBookmark(title: "X", url: "https://x.com/home"),
+        FloatBookmark(title: "Pinterest", url: "https://www.pinterest.com/"),
         FloatBookmark(title: "YouTube", url: "https://m.youtube.com"),
     ]
 }
@@ -207,5 +216,21 @@ public enum VideoTime {
         while s.hasSuffix("0") { s.removeLast() }
         if s.hasSuffix(".") { s.removeLast() }
         return s + "×"
+    }
+}
+
+public enum FloatLayout {
+    public static func radius(width: CGFloat) -> CGFloat { min(32, max(17, width * 0.052)) }
+}
+
+public enum FeedSite: String, Codable, Sendable {
+    case x, pinterest
+    public var home: String { self == .x ? "https://x.com/home" : "https://www.pinterest.com/" }
+    public static func match(_ url: URL) -> FeedSite? {
+        guard let host = url.host?.lowercased() else { return nil }
+        func matches(_ domain: String) -> Bool { host == domain || host.hasSuffix("." + domain) }
+        if matches("x.com") || matches("twitter.com") { return .x }
+        if matches("pinterest.com") || matches("pinterest.com.au") { return .pinterest }
+        return nil
     }
 }

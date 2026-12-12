@@ -22,6 +22,8 @@ nonisolated enum Pref {
 
     // Clipboard history
     static let clipSyncControls = "clipboard.clipSyncControls"
+    static let feedsShow = "feeds.show"
+    static let inboxShow = "inbox.show"
     static let miniCastShow = "miniCastShow"
     static let clipboardShow = "clipboard.show"               // Bool: the tile, and watching for copies
     static let clipboardWatch = "clipboard.watch"             // ClipboardWatch
@@ -214,6 +216,7 @@ nonisolated enum Pref {
             mirrorFlip: false,
             mirrorSaveTo: MirrorSaveTo.pictures.rawValue,
             clipboardShow: true,
+            clipSyncControls: true,
             clipboardWatch: ClipboardWatch.often.rawValue,
             clipboardKeep: ClipboardKeep.medium.rawValue,
             clipboardAfter: ClipboardAfter.close.rawValue,
@@ -252,7 +255,10 @@ nonisolated enum Pref {
             menuBarRehideAfter: 8.0,
             menuBarNew: NewIcons.shown.rawValue,
             menuBarKeep: true,
+            "float.autoVideo": true,
             floatShow: true,
+            inboxShow: true,
+            feedsShow: true,
             floatCorner: "3",
             floatPinNew: true,
             floatMobile: true,

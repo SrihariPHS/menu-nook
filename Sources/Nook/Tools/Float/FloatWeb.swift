@@ -15,6 +15,7 @@ final class FloatWeb: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMess
     var onCue: ((String) -> Void)?
     var onError: ((String?) -> Void)?
     private var watching = false
+    var onScrollStop: (() -> Void)?
     var onVideoSize: ((CGSize) -> Void)?
     /// Play state, sent only while Nook's controls are showing (`watch(true)`).
     var onState: ((VideoStatus) -> Void)?
@@ -87,21 +88,66 @@ final class FloatWeb: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMess
     /// Hides the site's own captions (Nook draws them) or shows them again.
     func hideSiteCaptions(_ hide: Bool) { view.evaluateJavaScript("window.__nookCapHide&&window.__nookCapHide(\(hide))") }
 
-    /// Scrolls the page by itself, `speed` points a second (0 stops). Runs in the page's own
-    /// animation frames, which macOS stops for hidden windows.
+    /// Pick the scrollable ancestor under the middle of the viewport. Many feeds keep
+    /// the document stationary and scroll a nested column instead.
     func autoScroll(_ speed: Double) {
+        guard !video, speed.isFinite else { return }
         view.evaluateJavaScript("""
-        (function(s){window.__nookStop&&window.__nookStop();if(s<=0){return}
-        var last=performance.now(),run=true,carry=0;window.__nookStop=function(){run=false};
-        function step(t){if(!run)return;carry+=(t-last)/1000*s;last=t;var d=Math.floor(carry);if(d>0){carry-=d;window.scrollBy(0,d)}requestAnimationFrame(step)}
-        requestAnimationFrame(step);
-        window.addEventListener('wheel',function(){window.__nookStop()},{once:true,passive:true})})(\(speed))
+        (function(speed) {
+          window.__nookStop?.(false);
+          if (speed <= 0) return;
+          const root = document.scrollingElement || document.documentElement;
+          let node = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+          while (node && node !== root) {
+            if (/auto|scroll|overlay/.test(getComputedStyle(node).overflowY)
+                && node.scrollHeight > node.clientHeight + 2) break;
+            node = node.parentElement;
+          }
+          const target = node || root;
+          let last = performance.now(), carry = 0, timer, stalled = 0;
+          const events = ['wheel','touchstart','pointerdown','keydown','pagehide','visibilitychange'];
+          function stop(notify = true) {
+            clearTimeout(timer);
+            events.forEach(e => window.removeEventListener(e, stop, true));
+            delete window.__nookStop;
+            if (notify) window.webkit.messageHandlers.nook.postMessage({type:'scrollStopped'});
+          }
+          window.__nookStop = stop;
+          events.forEach(e => window.addEventListener(e, stop, {capture:true,passive:true}));
+          function step() {
+            if (document.hidden || !target.isConnected) return stop();
+            const now = performance.now();
+            carry += Math.min(now - last, 120) * speed / 1000;
+            last = now;
+            const before = target.scrollTop, delta = Math.floor(carry);
+            if (delta) {
+              carry -= delta;
+              target.scrollTop = before + delta;
+              stalled = target.scrollTop === before ? stalled + 1 : 0;
+              if (stalled > 12) return stop();
+            }
+            timer = setTimeout(step, stalled ? 180 : Math.max(33, 1000 / speed));
+          }
+          step();
+        })(\(speed))
         """)
+    }
+
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        onScrollStop?()
     }
 
     // MARK: Delegates
 
+    func refreshFilter() {
+        guard !video, let url = view.url, FeedSite.match(url) == .x else { return }
+        let source = XFilter.script(enabled: Pref.bool("feeds.filter"), words: Pref.string("feeds.exclusions"),
+                                    reposts: Pref.bool("feeds.reposts"))
+        view.evaluateJavaScript(source, in: nil, in: .defaultClient) { _ in }
+    }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        refreshFilter()
         if watching { watch(true) }
     }
 
@@ -125,7 +171,11 @@ final class FloatWeb: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMess
     }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard video, message.frameInfo.isMainFrame, let body = message.body as? [String: Any], let type = body["type"] as? String else { return }
+        guard message.frameInfo.isMainFrame, let body = message.body as? [String: Any], let type = body["type"] as? String else { return }
+        if !video {
+            if type == "scrollStopped" { onScrollStop?() }
+            return
+        }
         switch type {
         case "cue": onCue?(String((body["text"] as? String ?? "").prefix(2048)))
         case "missing": onError?("No playable video found. Try the full page.")

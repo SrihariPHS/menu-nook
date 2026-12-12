@@ -185,7 +185,10 @@ final class FloatPlayer {
         let target = max(0, duration.isFinite ? min(seconds, duration) : seconds)
         player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] finished in
             guard finished else { return }
-            DispatchQueue.main.async { self?.post() }
+            DispatchQueue.main.async {
+                if self?.cues.isEmpty == false { self?.showCue() }
+                self?.post()
+            }
         }
     }
 

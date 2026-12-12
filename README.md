@@ -26,7 +26,7 @@
 - **Connected, opt-in.** Two-way sync with Apple Reminders and Calendar through EventKit. It's
   driven only by change notifications, and the merge rules are pure and unit-tested.
 - **On-device AI.** Apple's on-device model coaches spoken answers and picks lines of wisdom.
-  These features run locally. Pages in Float connect to the sites you open.
+  These features run locally. Web windows connect to the sites you open. ClipSync and MiniCast use the network when you start a session.
 
 ## What it is
 
@@ -52,22 +52,40 @@ A small folder in your Mac's menu bar. Click it and it opens into tool tiles:
 - **Menu Bar** groups icons into shown, hidden and always hidden sections. Settings → Menu Bar
   controls whether opening the folder reveals icons, how long to hover and when to hide them
   again. Moving icons and opening another app’s menu require macOS Accessibility access.
-- **Float** keeps a page or a video in a resizable window. Pick Float and paste a link with
-  ⌘V or Control-V. Type search terms and press Return to search. Drag a video or the handle at
-  the top of a page to move it. Use the pin to keep it on top. The link icon or ⌘L edits the link.
-  - Click a video or press Space to play or pause. J and L jump ten seconds, arrow keys jump
-    five seconds, and M toggles mute. Move the pointer over the video to show the timeline.
-  - Use the captions menu for local SRT or VTT files. In Settings → Float, place captions
-    over the video, below it, or in a separate window. Web captions depend on the site.
-    If a site needs sign-in or its own controls, switch to the full page.
-  - Open windows, including URLs, are stored locally. Use Settings → Float to change restoration.
+- **Float** plays YouTube, video links and local media. Paste with ⌘V, choose Open file or
+  pick a video on YouTube. Drag the picture to move it. Click or press Space to play or pause.
+  J and L jump ten seconds, arrow keys jump five seconds and M toggles mute. Drag the timeline
+  to preview a time, then release to seek. Open **…** for speed, captions, window options and
+  the full page. Use ⌘L to change links.
+  - Open an SRT or VTT file for a local video. Settings → Float places captions over the picture,
+    below it or in a separate window. Web captions and playback depend on the site.
+  - Hidden windows pause media by default. URLs and window positions are saved locally. Change
+    restoration in Settings → Float.
+- **Feeds** opens X, Pinterest or any site in a movable portrait window. Each featured site
+  remembers its own frame. Drag the header to move it, click the down arrow to scroll and use
+  **…** for speed or phone layout. A click, keystroke or manual scroll takes over.
+  - Use Settings → Feeds to exclude words, phrases, @accounts or reposts on X. Toggle the
+    filter from the page menu. Filtering changes the local display and depends on X’s page layout.
+- **Inbox** reads up to eight recent Apple Mail headers when you choose Check Mail. Select
+  Stream alerts to look for English live announcements among up to 40 recent subjects instead.
+  This needs Automation permission. No message bodies are requested. Previews clear on close.
+  Gmail accounts configured in Mail work here too. Web shortcuts open Gmail, X notifications,
+  YouTube subscriptions and Twitch live. Sign-in may require your browser.
 - **Awake** keeps the Mac awake for a chosen duration, until a time, or while a rule matches.
   Closed-lid operation is optional. Review the system-wide permission in Settings → Awake before
   setting it up. Regular sessions work without installing the closed-lid helper.
-- **ClipSync and MiniCast Host** are separate Mac apps. Settings → Clipboard and Settings →
-  MiniCast offer optional shortcuts to launch them or open their menus. Their settings control
-  sharing, pairing and permissions. “Running” only describes the app process. Use ClipSync
-  on a trusted network because its transfers are unencrypted.
+- **Clipboard → ClipSync** pairs two Macs. With clipboard history enabled, choose Create code
+  in Nook on one Mac and Join on the other. Nook uses the code to encrypt the connection.
+  While paired, new text and image copies overwrite the other clipboard and can enter its local
+  history. Existing history, files and copies marked as concealed or transient stay out of sync.
+  Disconnect when finished. Sharing stops at screen sleep or quit.
+  - Original ClipSync compatibility mode is unencrypted. Use it only on a trusted private network.
+- **Settings → MiniCast** opens a view-only H.264 stream from a MiniCast Host on another Mac.
+  Enter the host’s private IPv4 address and token. Use a trusted network or an encrypted tunnel.
+  The original protocol sends video and the token in cleartext. Close the viewer to disconnect.
+  Enable Show MiniCast in the folder for a shortcut. The separate host app controls screen sharing.
+  - The standalone app controls remain available in Settings. The CLI status commands below
+    report those companion processes, independently of pairing or viewing inside Nook.
 - **Mirror** (off until you turn it on): a camera preview that grows out of its tile, to check how you
   look. Shows you as others see you on a call (or flipped, in Settings). The small save button keeps a
   photo; drag the photo, or the mirror itself, anywhere to drop one there.
@@ -113,7 +131,9 @@ nook timer 25m tea
 nook book open ~/Books/novel.pdf
 nook plan add call mum tomorrow 4pm
 nook wisdom now
-nook float open x.com
+nook feeds x
+nook feeds pinterest
+nook inbox open
 nook float video ~/Movies/talk.mp4
 nook float subtitles ~/Movies/talk.srt
 nook float list --json
@@ -140,7 +160,7 @@ published version and can replace local work in Applications.
 
 ```bash
 swift test                  # core logic
-scripts/float-check.sh      # native and WebKit playback in a temporary copy, needs ffmpeg and a desktop
+scripts/float-check.sh      # offline windows, media, sample mail and loopback transfers, needs ffmpeg and a desktop
 scripts/frame-check.sh      # frame-by-frame motion check (folder, panels, app folders, cards, reader zoom)
 scripts/energy-check.sh 30  # idle CPU and wakeups
 ```

@@ -23,6 +23,7 @@ rm -rf $app
 mkdir -p $app/Contents/MacOS $app/Contents/Resources
 cp "$bin" $app/Contents/MacOS/Nook
 cp Resources/Info.plist $app/Contents/Info.plist
+cp -R docs/licenses $app/Contents/Resources/Licenses
 # Version from VERSION; build number from the commit count, so every build is distinct.
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $(<VERSION)" $app/Contents/Info.plist
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $(git rev-list --count HEAD 2>/dev/null || echo 1)" $app/Contents/Info.plist
