@@ -1,0 +1,103 @@
+import CoreGraphics
+import Foundation
+import Testing
+@testable import NookCore
+
+struct FloatTests {
+    @Test func srtAndVttParse() {
+        let srt = """
+        1
+        00:00:01,000 --> 00:00:03,500
+        Hello <i>there</i>
+
+        2
+        00:00:03,000 --> 00:00:05,000
+        {\\an8}Second
+        line
+        """
+        let cues = Subtitles.parse(srt)
+        #expect(cues.count == 2)
+        #expect(cues[0] == Cue(start: 1, end: 3.5, text: "Hello there"))
+        #expect(cues[1].text == "Second\nline")
+        #expect(Subtitles.text(at: 0.5, in: cues) == "")
+        #expect(Subtitles.text(at: 2, in: cues) == "Hello there")
+        #expect(Subtitles.text(at: 3.2, in: cues) == "Hello there\nSecond\nline")
+        #expect(Subtitles.text(at: 5, in: cues) == "")
+        #expect(Subtitles.boundaries(cues) == [1, 3, 3.5, 5])
+
+        let vtt = "WEBVTT\n\nintro\n01:02.250 --> 01:04.000 align:start\n<c.yellow>Hi</c> &amp; bye\n\n1:00:00.000 --> 1:00:01.000\nLate"
+        let v = Subtitles.parse(vtt)
+        #expect(v.map(\.start) == [62.25, 3600])
+        #expect(v[0].text == "Hi & bye")
+    }
+
+    @Test func urlsFromWhatYouType() {
+        #expect(FloatURL.normalize("x.com")?.absoluteString == "https://x.com")
+        #expect(FloatURL.normalize("https://youtu.be/abc?t=3")?.host == "youtu.be")
+        #expect(FloatURL.normalize("~/Movies/a.mp4")?.isFileURL == true)
+        #expect(FloatURL.normalize("swift concurrency")?.host == "duckduckgo.com")
+        #expect(FloatURL.normalize("  ") == nil)
+        #expect(FloatURL.youTubeID(URL(string: "https://www.youtube.com/watch?v=dQw4&t=1")!) == "dQw4")
+        #expect(FloatURL.youTubeID(URL(string: "https://youtu.be/xyz")!) == "xyz")
+        #expect(FloatURL.youTubeID(URL(string: "https://m.youtube.com/shorts/s1")!) == "s1")
+        #expect(FloatURL.youTubeID(URL(string: "https://x.com/home")!) == nil)
+        #expect(FloatURL.looksLikeVideo(URL(fileURLWithPath: "/a/b.MOV")))
+        #expect(!FloatURL.looksLikeVideo(URL(string: "https://x.com")!))
+    }
+
+    @Test func cornersAndSnapping() {
+        let screen = (x: 0.0, y: 0.0, w: 1000.0, h: 800.0)
+        #expect(FloatURL.corner(1, size: (200, 100), screen: screen) == (784, 684)) // top right
+        #expect(FloatURL.corner(2, size: (200, 100), screen: screen) == (16, 16))   // bottom left
+        #expect(FloatURL.snap(frame: (x: 790, y: 690, w: 200, h: 100), screen: screen)! == (784, 684))
+        #expect(FloatURL.snap(frame: (x: 400, y: 300, w: 200, h: 100), screen: screen) == nil)
+        #expect(FloatURL.snap(frame: (x: 5, y: 30, w: 200, h: 100), screen: screen)! == (16, 16))
+    }
+
+    @Test func stateRoundTrips() throws {
+        let s = FloatState(windows: [FloatWindowState(kind: .video, url: "https://youtu.be/x", subtitles: "/a.srt")])
+        let back = try JSONDecoder().decode(FloatState.self, from: JSONEncoder().encode(s))
+        #expect(back == s)
+        #expect(back.bookmarks.first?.title == "X")
+    }
+}
+
+@Test func videoTimesReadLikeAPlayer() {
+    #expect(VideoTime.format(5.9) == "0:05")
+    #expect(VideoTime.format(187) == "3:07")
+    #expect(VideoTime.format(3723) == "1:02:03")
+    #expect(VideoTime.format(.nan) == "0:00")
+    #expect(VideoTime.rate(1) == "1×")
+    #expect(VideoTime.rate(1.5) == "1.5×")
+    #expect(VideoTime.rate(0.75) == "0.75×")
+    #expect(VideoStatus(time: 30, duration: 60).progress() == 0.5)
+    #expect(VideoStatus(time: 30, duration: nil).progress() == 0)
+}
+
+@Test func automaticPasteOnlyOpensCompleteWebLinks() {
+    #expect(FloatURL.pastedLink("  HTTPS://example.com/video?a=1&b=2\n")?.host == "example.com")
+    #expect(FloatURL.pastedLink("youtu.be/xyz")?.absoluteString == "https://youtu.be/xyz")
+    for text in ["file:///etc/passwd", "just words", "javascript:alert(1)", "user@example.com", "https://", "https://one.com\nhttps://two.com", "secret.token.value!", "https://user:pass@example.com"] {
+        #expect(FloatURL.pastedLink(text) == nil)
+    }
+    #expect(!FloatURL.looksLikeVideo(URL(string: "https://notyoutube.com/watch?v=xyz")!))
+    #expect(!FloatURL.looksLikeVideo(URL(string: "https://nottwitch.tv/abc")!))
+}
+
+@Test func floatFrameStaysReachableAcrossDisplays() {
+    let screen = CGRect(x: -1280, y: 30, width: 1280, height: 720)
+    let portrait = FloatURL.fittedFrame(CGRect(x: -500, y: 50, width: 480, height: 270), in: screen, aspect: 9.0 / 16)
+    #expect(screen.contains(portrait))
+    #expect(abs(portrait.width / portrait.height - 9.0 / 16) < 0.002)
+    let lost = FloatURL.fittedFrame(CGRect(x: 1200, y: -1300, width: 420, height: 640), in: screen)
+    #expect(screen.contains(lost))
+    #expect(lost.width == 420 && lost.height == 640)
+}
+
+@Test func scrubbingClampsToPlayableRange() {
+    #expect(VideoStatus(duration: 90).seekTime(fraction: -1) == 0)
+    #expect(VideoStatus(duration: 90).seekTime(fraction: 0.25) == 22.5)
+    #expect(VideoStatus(duration: 90).seekTime(fraction: 3) == 90)
+    #expect(VideoStatus().seekTime(fraction: 0.5) == nil)
+    #expect(VideoStatus(duration: .infinity).seekTime(fraction: 0.5) == nil)
+}

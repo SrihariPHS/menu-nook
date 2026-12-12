@@ -16,16 +16,19 @@ final class DragOverlayModel {
     var committed = false
 }
 
-/// One press-and-drag from the timer tile (or pinned icon) to release.
+/// One press-and-pull from a tile (or its pinned icon) to release: Timer picks a length, Awake
+/// how long to stay awake. `measure` turns the distance into a value, `label` shows it, and
+/// `commit` runs on release.
 ///
 /// The overlay window is click-through, covers only the screen you started on, and exists
 /// only for the length of the drag. The pill follows the pointer 1:1 (no animation on
 /// position); only the number and the per-step bump animate.
-final class TimerDragSession: DragHandler {
-    private let tool: TimerTool
+final class PullDragSession: DragHandler {
+    private let measure: (_ dy: Double, _ dx: Double) -> DragValue?
+    private let label: (DragValue) -> String
+    private let commit: (DragValue) -> Void
     private let startPoint: NSPoint
     private let screenFrame: NSRect
-    private var scale: DragScale
     private var value: DragValue?
     private var lastStep: Int?
     private let model = DragOverlayModel()
@@ -33,14 +36,25 @@ final class TimerDragSession: DragHandler {
     private var keyMonitor: Any?
     private var finished = false
 
-    init(tool: TimerTool, origin: NSRect) {
-        self.tool = tool
+    /// The Timer's pull: a timer of the length you let go at.
+    static func timer(_ tool: TimerTool, origin: NSRect) -> PullDragSession {
+        var scale = DragScale(mode: DragScaleMode.current(Pref.timerScale),
+                              pointsPerStep: Pref.double(Pref.timerSensitivity),
+                              linearMax: Pref.double(Pref.timerLinearMax) * 60)
+        return PullDragSession(origin: origin, measure: { scale.value(dy: $0, dx: $1) }, label: { Fmt.short($0.seconds) }) { v in
+            tool.add(seconds: v.seconds)
+            AppModel.shared.folder.open(select: tool.id)
+        }
+    }
+
+    init(origin: NSRect, measure: @escaping (Double, Double) -> DragValue?, label: @escaping (DragValue) -> String,
+         commit: @escaping (DragValue) -> Void) {
+        self.measure = measure
+        self.label = label
+        self.commit = commit
         startPoint = NSPoint(x: origin.midX, y: origin.minY)
         let screen = NSScreen.screens.first { $0.frame.contains(NSPoint(x: origin.midX, y: origin.midY)) } ?? NSScreen.main!
         screenFrame = screen.frame
-        scale = DragScale(mode: DragScaleMode.current(Pref.timerScale),
-                          pointsPerStep: Pref.double(Pref.timerSensitivity),
-                          linearMax: Pref.double(Pref.timerLinearMax) * 60)
 
         window = NSPanel(contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         window.level = .popUpMenu
@@ -73,7 +87,7 @@ final class TimerDragSession: DragHandler {
 
     func update(to p: NSPoint) {
         guard !finished else { return }
-        let new = scale.value(dy: Double(startPoint.y - p.y), dx: Double(p.x - startPoint.x))
+        let new = measure(Double(startPoint.y - p.y), Double(p.x - startPoint.x))
         model.current = local(p) // 1:1, never animated
         if new?.stepIndex != value?.stepIndex || (new == nil) != (value == nil) {
             if let new {
@@ -84,7 +98,7 @@ final class TimerDragSession: DragHandler {
                 haptic(major: false)
             }
             withAnimation(Motion.tick) {
-                model.label = new.map { Fmt.short($0.seconds) } ?? "Cancel"
+                model.label = new.map(label) ?? "Cancel"
                 model.cancelled = new == nil
             }
         }
@@ -93,10 +107,7 @@ final class TimerDragSession: DragHandler {
 
     func end() {
         guard !finished else { return }
-        if let value {
-            tool.add(seconds: value.seconds)
-            AppModel.shared.folder.open(select: tool.id)
-        }
+        if let value { commit(value) }
         dismiss(committed: value != nil)
     }
 

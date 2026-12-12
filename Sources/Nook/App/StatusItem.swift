@@ -24,6 +24,9 @@ final class StatusItemController: NSObject {
             b.action = #selector(mainClicked(_:))
             b.sendAction(on: [.leftMouseDown, .rightMouseDown])
             b.setAccessibilityLabel("Nook")
+            // Hovering shows hidden menu bar icons (Menu Bar settings). A tracking area costs
+            // nothing until the pointer crosses the icon.
+            b.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self, userInfo: nil))
         }
         self.item = item
         refresh()
@@ -39,12 +42,17 @@ final class StatusItemController: NSObject {
 
     @objc private func mainClicked(_ sender: NSStatusBarButton) {
         guard let event = NSApp.currentEvent else { return }
+        let bar = AppModel.shared.tool("menubar") as? MenuBarTool
+        bar?.hoverEnded()
         if event.type == .rightMouseDown || event.modifierFlags.contains(.control) {
             show(menu: mainMenu(), on: item, pressedBy: event)
-        } else {
+        } else if bar?.nookClicked(option: event.modifierFlags.contains(.option)) != true {
             AppModel.shared.folder.toggle()
         }
     }
+
+    @objc func mouseEntered(with event: NSEvent) { (AppModel.shared.tool("menubar") as? MenuBarTool)?.hoverBegan() }
+    @objc func mouseExited(with event: NSEvent) { (AppModel.shared.tool("menubar") as? MenuBarTool)?.hoverEnded() }
 
     private func mainMenu() -> NSMenu {
         let model = AppModel.shared
@@ -114,6 +122,12 @@ final class StatusItemController: NSObject {
             }
             handler?.update(to: p)
         }
+    }
+
+    /// A pinned tool's icon follows its symbol (Awake shows a steaming cup while it's on).
+    func refreshPinned(_ id: String) {
+        guard let b = pinned[id]?.button, let tool = AppModel.shared.tool(id) else { return }
+        b.image = NSImage(systemSymbolName: tool.symbol, accessibilityDescription: tool.name)
     }
 
     private func syncPinned() {

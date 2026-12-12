@@ -183,6 +183,7 @@ final class ClipboardTool: NookTool {
     }
 
     func cli(_ cmd: NookCommand) -> CLIResult {
+        if cmd.action.lowercased() == "sync" { return Companion.clipSync.report(json: cmd.json) }
         let clips = store.load().value?.ordered ?? []
         switch cmd.action.lowercased() {
         case "list":
@@ -200,11 +201,11 @@ final class ClipboardTool: NookTool {
         case "on": return .forward("The Clipboard tile is in the folder and keeping copies.")
         case "off": return .forward("The Clipboard tile is hidden; copies aren't kept.")
         case "clear": return .forward("Cleared (pinned clips stay).")
-        default: return .failure("Usage: nook clipboard [open|list|copy <n>|clear|on|off]")
+        default: return .failure("Usage: nook clipboard [open|list|copy <n>|clear|on|off|sync]")
         }
     }
 
-    var cliUsage: [String] { ["nook clipboard [open|list|copy <n>|clear|on|off]  clipboard history; list --json"] }
+    var cliUsage: [String] { ["nook clipboard [open|list|copy <n>|clear|on|off|sync]  clipboard history, sync reports ClipSync status"] }
 }
 
 nonisolated enum ClipboardWatch: String, Choice {
@@ -224,6 +225,7 @@ nonisolated enum ClipboardAfter: String, Choice {
 }
 
 private struct ClipboardSettingsPage: View {
+    @AppStorage(Pref.clipSyncControls) private var syncControls = false
     @AppStorage(Pref.clipboardShow) private var show = true
 
     var body: some View {
@@ -240,6 +242,10 @@ private struct ClipboardSettingsPage: View {
             } footer: {
                 Note("Every copy: a tiny check once a second (a single number, paused while the screen sleeps). Only when I switch apps: no background work at all, but several copies in one app keep just the last.")
             }
+            Section("Companion app") {
+                Toggle("Show ClipSync controls in Clipboard", isOn: $syncControls)
+                CompanionControls(app: .clipSync)
+            }
             Section {
                 Button("Clear history (keeps pinned)") { (AppModel.shared.tool("clipboard") as? ClipboardTool)?.clear() }
             }
@@ -250,6 +256,8 @@ private struct ClipboardSettingsPage: View {
 // MARK: - Panel
 
 struct ClipboardView: View {
+    @AppStorage(Pref.clipSyncControls) private var syncControls = false
+    @State private var showSync = false
     let tool: ClipboardTool
     let folder: FolderModel
 
@@ -382,6 +390,13 @@ struct ClipboardView: View {
         HStack {
             Text("\(tool.history.clips.count) clips").font(.caption).foregroundStyle(.tertiary)
             Spacer()
+            if syncControls {
+                Button("ClipSync") { showSync.toggle() }
+                    .buttonStyle(ChipStyle())
+                    .popover(isPresented: $showSync) {
+                        CompanionControls(app: .clipSync).padding(14).frame(width: 310)
+                    }
+            }
             if tool.history.clips.contains(where: { !$0.pinned }) {
                 Button("Clear") { tool.clear() }.buttonStyle(ChipStyle())
             }

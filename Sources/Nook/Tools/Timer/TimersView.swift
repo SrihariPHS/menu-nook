@@ -252,12 +252,14 @@ private struct TimerRow: View {
 }
 
 struct ChipStyle: ButtonStyle {
+    var selected = false
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 12, weight: .medium, design: .rounded).monospacedDigit())
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
-            .background(.quaternary.opacity(configuration.isPressed ? 1 : 0.6), in: .capsule)
+            .foregroundStyle(selected ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+            .background(selected ? AnyShapeStyle(Accent.current.gradient) : AnyShapeStyle(.quaternary.opacity(configuration.isPressed ? 1 : 0.6)), in: .capsule)
             .scaleEffect(configuration.isPressed && Motion.moves ? 0.94 : 1)
             .animation(Motion.press, value: configuration.isPressed)
     }

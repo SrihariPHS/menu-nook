@@ -268,6 +268,9 @@ struct ShortcutsPage: View {
                 LabeledContent("Ask me a speaking question") { ShortcutRecorder(key: Pref.shortcutSpeak) }
                 LabeledContent("Show a line of wisdom") { ShortcutRecorder(key: Pref.shortcutWisdom) }
                 LabeledContent("Open the folder") { ShortcutRecorder(key: Pref.shortcutFolder) }
+                LabeledContent("Show or hide menu bar icons") { ShortcutRecorder(key: Pref.shortcutMenuBar) }
+                LabeledContent("Keep the Mac awake, or not") { ShortcutRecorder(key: Pref.shortcutAwake) }
+                LabeledContent("Show or hide floating windows") { ShortcutRecorder(key: Pref.shortcutFloat) }
             } footer: {
                 Note("Uses the macOS hotkey service: works in every app, needs no Accessibility permission and costs no battery.")
             }

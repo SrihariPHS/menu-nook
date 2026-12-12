@@ -21,6 +21,8 @@ nonisolated enum Pref {
     static let mirrorSaveTo = "mirror.saveTo"                 // MirrorSaveTo: where the save button puts photos
 
     // Clipboard history
+    static let clipSyncControls = "clipboard.clipSyncControls"
+    static let miniCastShow = "miniCastShow"
     static let clipboardShow = "clipboard.show"               // Bool: the tile, and watching for copies
     static let clipboardWatch = "clipboard.watch"             // ClipboardWatch
     static let clipboardKeep = "clipboard.keep"               // ClipboardKeep
@@ -55,8 +57,53 @@ nonisolated enum Pref {
 
     // Menu bar apps
     static let menuBarHide = "menubar.hide"                   // Bool: tuck icons behind Nook
-    static let menuBarKnown = "menubar.known"                 // [bundle id]: apps seen with a menu bar icon (tucked ones can't be seen)
+    static let menuBarKnownItems = "menubar.knownItems"       // [key: name]: icons seen on the bar (hidden ones can't be seen)
+    static let menuBarLayout = "menubar.layout"               // [key: BarSection]: where you want each icon
     static let menuBarTile = "menubar.tile"                   // Bool: the Menu Bar tile
+    static let menuBarAlways = "menubar.always"               // Bool: an always-hidden section too
+    static let menuBarClick = "menubar.click"                 // NookClick: what clicking Nook shows
+    static let menuBarHover = "menubar.hover"                 // Bool: hovering over Nook's icon shows hidden icons
+    static let menuBarHoverDelay = "menubar.hoverDelay"       // Double seconds
+    static let menuBarHoverEmpty = "menubar.hoverEmpty"       // Bool: hovering an empty part of the menu bar
+    static let menuBarClickEmpty = "menubar.clickEmpty"       // Bool: clicking an empty part of the menu bar
+    static let menuBarScroll = "menubar.scroll"               // Bool: scrolling in the menu bar
+    static let menuBarRehide = "menubar.rehide"               // RehideMode
+    static let menuBarRehideAfter = "menubar.rehideAfter"     // Double seconds, for RehideMode.timed
+    static let menuBarNew = "menubar.new"                     // NewIcons: where icons Nook hasn't seen go
+    static let menuBarKeep = "menubar.keep"                   // Bool: move icons macOS misplaces back where you put them
+
+    // Float (web pages and videos in their own floating windows)
+    static let floatShow = "float.show"                       // Bool: the tile
+    static let floatCorner = "float.corner"                   // String "0"…"3": where new windows go (TL, TR, BL, BR)
+    static let floatPinNew = "float.pinNew"                   // Bool: new windows stay on top
+    static let floatMobile = "float.mobile"                   // Bool: pages get the phone layout
+    static let floatRestore = "float.restore"                 // Bool: reopen windows at launch
+    static let floatSnap = "float.snap"                       // Bool: snap to screen corners
+    static let floatBlockAds = "float.blockAds"               // Bool: block ad and tracker hosts
+    static let floatHoldAutoplay = "float.holdAutoplay"       // Bool: pages play sound or video only after a click
+    static let floatPauseHidden = "float.pauseHidden"         // Bool: pause media when a window is hidden
+    static let floatSubSource = "float.sub.source"            // FloatSubSource
+    static let floatSubPlace = "float.sub.place"              // FloatSubPlace
+    static let floatSubFont = "float.sub.font"                // FloatSubFont
+    static let floatSubColor = "float.sub.color"              // FloatSubColor
+    static let floatSubSize = "float.sub.size"                // Double points (at a 480 pt wide window)
+    static let floatSubBackground = "float.sub.background"    // Double 0…1: the box behind the words
+    static let floatSubBold = "float.sub.bold"                // Bool
+    static let floatSubLift = "float.sub.lift"                // Double 0…0.85: height above the video's bottom (inside)
+    static let floatSubFree = "float.sub.free"                // String "x,y": the detached subtitle window's place
+
+    // Awake (keep the Mac awake)
+    static let awakeShow = "awake.show"                       // Bool: the tile
+    static let awakeDefault = "awake.default"                 // String minutes a click starts ("0" = until stopped)
+    static let awakeScreen = "awake.screen"                   // Bool: keep the screen on too
+    static let awakeLid = "awake.lid"                         // Bool: also with the lid closed (needs the helper rule)
+    static let awakeLidSet = "awake.lidSet"                   // Bool: Nook turned closed-lid mode on (to undo after a crash)
+    static let awakeLidOnlyCharging = "awake.lidOnlyCharging" // Bool
+    static let awakeLidFloor = "awake.lidFloor"               // String percent: closed-lid mode stops at or under it
+    static let awakeBatteryFloor = "awake.batteryFloor"       // String percent: everything stops at or under it ("0" never)
+    static let awakeWhileCharging = "awake.whileCharging"     // Bool
+    static let awakeWhileDisplay = "awake.whileDisplay"       // Bool: with an external display
+    static let awakeWhileDownloading = "awake.whileDownloading" // Bool: while Downloads has a file arriving
 
     // Appearance
     static let style = "appearance.style"                     // AppStyle
@@ -146,6 +193,9 @@ nonisolated enum Pref {
     static let shortcutPlan = "shortcut.plan"
     static let shortcutTimer = "shortcut.timer"
     static let shortcutFolder = "shortcut.folder"
+    static let shortcutMenuBar = "shortcut.menubar"
+    static let shortcutAwake = "shortcut.awake"
+    static let shortcutFloat = "shortcut.float"
 
     static func register() {
         // "expressive" was renamed "animated".
@@ -191,6 +241,44 @@ nonisolated enum Pref {
             saverRunawayLevel: SaverRunawayLevel.medium.rawValue,
             menuBarHide: false,
             menuBarTile: true,
+            menuBarAlways: false,
+            menuBarClick: NookClick.both.rawValue,
+            menuBarHover: true,
+            menuBarHoverDelay: 0.5,
+            menuBarHoverEmpty: false,
+            menuBarClickEmpty: false,
+            menuBarScroll: false,
+            menuBarRehide: RehideMode.smart.rawValue,
+            menuBarRehideAfter: 8.0,
+            menuBarNew: NewIcons.shown.rawValue,
+            menuBarKeep: true,
+            floatShow: true,
+            floatCorner: "3",
+            floatPinNew: true,
+            floatMobile: true,
+            floatRestore: true,
+            floatSnap: true,
+            floatBlockAds: true,
+            floatHoldAutoplay: true,
+            floatPauseHidden: true,
+            floatSubSource: "nook",
+            floatSubPlace: "inside",
+            floatSubFont: "system",
+            floatSubColor: "white",
+            floatSubSize: 18.0,
+            floatSubBackground: 0.55,
+            floatSubBold: true,
+            floatSubLift: 0.06,
+            awakeShow: true,
+            awakeDefault: "0",
+            awakeScreen: true,
+            awakeLid: false,
+            awakeLidOnlyCharging: false,
+            awakeLidFloor: "25",
+            awakeBatteryFloor: "10",
+            awakeWhileCharging: false,
+            awakeWhileDisplay: false,
+            awakeWhileDownloading: false,
             style: AppStyle.glass.rawValue,
             motion: MotionMode.bouncy.rawValue,
             accent: Accent.blue.rawValue,

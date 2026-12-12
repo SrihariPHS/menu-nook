@@ -5,6 +5,12 @@ import SwiftUI
 /// focus from the app you're working in — the Spotlight trick.
 class FloatingPanel: NSPanel {
     var onEscape: (() -> Void)?
+    /// ⌘W, when it should differ from Esc (floating windows: Esc belongs to the page).
+    var onClose: (() -> Void)?
+    /// Keys before anything else sees them (a floating video's space, arrows, M). True: handled.
+    var onKey: ((NSEvent) -> Bool)?
+    /// ⌘V with no text field focused (Float: a copied link floats at once). True: handled.
+    var onPaste: (() -> Bool)?
 
     init(resizable: Bool = false) {
         var mask: NSWindow.StyleMask = [.borderless, .nonactivatingPanel]
@@ -43,7 +49,7 @@ class FloatingPanel: NSPanel {
 
     /// Nook is never the active app, so AppKit may skip the key-equivalent pass: catch them here too.
     override func sendEvent(_ event: NSEvent) {
-        if event.type == .keyDown, command(event) { return }
+        if event.type == .keyDown, onKey?(event) == true || command(event) { return }
         super.sendEvent(event)
     }
 
@@ -60,6 +66,12 @@ class FloatingPanel: NSPanel {
         case ("z", [.command, .shift]): Selector(("redo:"))
         default: nil
         }
+        if (edit == #selector(NSText.paste(_:)) || (mods == .control && event.keyCode == 9)), let onPaste {
+            // Keep ordinary paste when the person is editing part of a link.
+            let field = firstResponder as? NSTextView
+            if (field == nil || field?.string.isEmpty == true || field?.selectedRange().length == field?.string.utf16.count),
+               onPaste() { return true }
+        }
         if let edit { return NSApp.sendAction(edit, to: nil, from: self) }
         guard mods == .command else { return false }
         switch event.charactersIgnoringModifiers {
@@ -67,8 +79,8 @@ class FloatingPanel: NSPanel {
             AppModel.shared.folder.close()
             AppModel.shared.settings.show()
         case "w":
-            guard let onEscape else { return false }
-            onEscape()
+            guard let close = onClose ?? onEscape else { return false }
+            close()
         default: return false
         }
         return true
@@ -151,7 +163,7 @@ final class FolderController {
         panel.makeKey()
         installMonitors()
         guard !model.isOpen else { return }
-        (AppModel.shared.tool("menubar") as? MenuBarTool)?.hider.folderOpened()
+        (AppModel.shared.tool("menubar") as? MenuBarTool)?.folderOpened()
         probe("folder open")
         // Next runloop turn, so the collapsed state has rendered once and the pop animates.
         DispatchQueue.main.async {
@@ -166,6 +178,7 @@ final class FolderController {
         removeMonitors()
         if model.isOpen { probe("folder close") }
         withAnimation(Motion.exit) { model.isOpen = false }
+        (AppModel.shared.tool("menubar") as? MenuBarTool)?.folderClosed()
         let work = DispatchWorkItem { [weak self] in
             guard let self, !model.isOpen else { return }
             panel?.orderOut(nil)
@@ -205,6 +218,11 @@ final class FolderController {
         p.onEscape = { [weak self] in
             guard let self else { return }
             if subfolderOpen { closeSubfolder() } else { close() }
+        }
+        p.onPaste = { [weak self] in
+            guard self?.model.selected == "float", let link = FloatTool.clipboardLink(),
+                  let tool = AppModel.shared.tool("float") as? FloatTool else { return false }
+            return tool.open(link)
         }
         let root = FolderView(model: model) { [weak self] size in
             self?.contentSizeChanged(size)
@@ -444,6 +462,9 @@ struct FolderView: View {
     @AppStorage(Pref.clipboardShow) private var clipboardShown = true
     @AppStorage(Pref.saverShow) private var saverShown = false
     @AppStorage(Pref.statsShow) private var statsShown = false
+    @AppStorage(Pref.floatShow) private var floatShown = true
+    @AppStorage(Pref.awakeShow) private var awakeShown = true
+    @AppStorage(Pref.miniCastShow) private var miniCastShown = false
     /// The app folder whose tiles are on screen (kept while they fly back in), and whether it's open.
     @State private var subID: String?
     @State private var subOpen = false
@@ -457,7 +478,7 @@ struct FolderView: View {
 
     /// One page, or (Pages on) your tools first and your apps and menu bar on the next.
     private var pages: [[any NookTool]] {
-        _ = (mirrorShown, menuBarShown, clipboardShown, saverShown, statsShown)
+        _ = (mirrorShown, menuBarShown, clipboardShown, saverShown, statsShown, floatShown, awakeShown, miniCastShown)
         let all = AppModel.shared.folderItems
         guard pagesOn else { return [all] }
         let isApp = { (t: any NookTool) in t is AppTile || t.id == "apps" || t.id == "menubar" }

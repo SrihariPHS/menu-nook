@@ -2,6 +2,13 @@
 
 Install or update: `curl -fsSL https://raw.githubusercontent.com/SrihariPHS/menu-nook/main/scripts/install.sh | bash`
 
+## Unreleased
+
+- Float opens links, local media and web videos in movable windows. It adds custom playback controls, a compact layout, and adjustable subtitles.
+- Menu Bar adds sections, hover timing and automatic hiding. Awake adds timed sessions, schedules, app rules and battery limits.
+- Optional ClipSync and MiniCast Host shortcuts show installation and process status. Both apps retain their own sharing controls.
+- Added an offline playback check and expanded tests for window placement, links, subtitles and schedules.
+
 ## 1.5.3 · 2026-12-05
 
 Install and updates come from a command now, with no app download on the Releases page, so macOS never shows the "may be harmful" warning.

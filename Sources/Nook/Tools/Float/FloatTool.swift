@@ -1,0 +1,494 @@
+import AppKit
+import NookCore
+import SwiftUI
+import WebKit
+import UniformTypeIdentifiers
+
+/// Floating windows, like picture in picture: a page (X, say) you scroll while you work, or just
+/// a video (YouTube, a file) with subtitles you place and style. Resize, move, keep on top or
+/// not; they stay when the folder closes and come back after a restart.
+///
+/// Battery: a hidden window pauses its media; WebKit throttles pages you can't see; ads and
+/// trackers are blocked; video files play through AVPlayer on the media engine. With no windows,
+/// Float costs nothing: no web process exists until you open one.
+@Observable
+final class FloatTool: NookTool {
+    let id = "float"
+    let name = "Float"
+    var symbol: String { "pip" }
+    var tint: Color { .indigo }
+    var hasPanel: Bool { true }
+    var showsTile: Bool { Pref.bool(Pref.floatShow) }
+    var badge: String? { state.windows.isEmpty ? nil : "\(state.windows.count)" }
+
+    private(set) var state = FloatState()
+    @ObservationIgnored private var controllers: [UUID: FloatController] = [:]
+    @ObservationIgnored private let store = JSONStore<FloatState>.appSupport("float")
+    @ObservationIgnored private var saveWork: DispatchWorkItem?
+
+    func start() {
+        state = store.load().value ?? FloatState()
+        guard Pref.bool(Pref.floatRestore) else {
+            state.windows = []
+            return save()
+        }
+        // Hidden windows wait until you show them (no page loads for them now).
+        for w in state.windows where !w.hidden { make(w) }
+    }
+
+    func willTerminate() {
+        saveWork?.cancel()
+        try? store.save(state)
+    }
+
+    // MARK: Windows
+
+    /// Opens a link, a site, words to search for, or a file. `kind` nil: a video link floats as
+    /// just the video, anything else as a page.
+    @discardableResult
+    func open(_ raw: String, kind: FloatKind? = nil) -> Bool {
+        guard let url = FloatURL.normalize(raw) else { return false }
+        let kind = kind ?? (FloatURL.looksLikeVideo(url) ? .video : .web)
+        let size: (Double, Double) = kind == .video ? (480, 270) : (400, 640)
+        let screen = (NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main)?.visibleFrame
+            ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        var (x, y) = FloatURL.corner(Int(Pref.string(Pref.floatCorner)) ?? 3, size: size,
+                                     screen: (screen.minX, screen.minY, screen.width, screen.height))
+        // Don't stack exactly on top of another window.
+        let step = Double(state.windows.count % 5) * 28
+        x += x > screen.midX ? -step : step
+        y += y > screen.midY ? -step : step
+        let w = FloatWindowState(kind: kind, url: url.absoluteString, title: url.isFileURL ? url.lastPathComponent : (url.host ?? ""),
+                                 x: x, y: y, width: size.0, height: size.1, pinned: Pref.bool(Pref.floatPinNew),
+                                 mobile: Pref.bool(Pref.floatMobile))
+        state.windows.append(w)
+        save()
+        make(w)
+        return true
+    }
+
+    private func make(_ w: FloatWindowState) {
+        controllers[w.id] = FloatController(state: w, onChange: { [weak self] in self?.update($0) }, onClose: { [weak self] in self?.removed($0) })
+    }
+
+    private func update(_ w: FloatWindowState) {
+        guard let i = state.windows.firstIndex(where: { $0.id == w.id }) else { return }
+        state.windows[i] = w
+        save()
+    }
+
+    private func removed(_ id: UUID) {
+        controllers[id] = nil
+        state.windows.removeAll { $0.id == id }
+        save()
+    }
+
+    func controller(_ id: UUID) -> FloatController? { controllers[id] }
+
+    func setHidden(_ id: UUID, _ hidden: Bool) {
+        if let c = controllers[id] { return c.setHidden(hidden) }
+        guard !hidden, var w = state.windows.first(where: { $0.id == id }) else { return }
+        w.hidden = false
+        update(w)
+        make(w)
+    }
+
+    func close(_ id: UUID) {
+        if let c = controllers[id] { c.close() } else { removed(id) }
+    }
+
+    func closeAll() { state.windows.map(\.id).forEach(close) }
+
+    var anyVisible: Bool { state.windows.contains { !$0.hidden } }
+
+    /// The shortcut: hide every window, or bring them all back.
+    func toggleAll() {
+        let hide = anyVisible
+        if state.windows.isEmpty, let first = state.bookmarks.first { open(first.url); return }
+        for w in state.windows { setHidden(w.id, hide) }
+    }
+
+    func addBookmark(title: String, url: String) {
+        guard !state.bookmarks.contains(where: { $0.url == url }) else { return }
+        let name = title.isEmpty ? (URL(string: url)?.host ?? url) : String(title.prefix(24))
+        state.bookmarks.append(FloatBookmark(title: name, url: url))
+        save()
+    }
+
+    func removeBookmark(_ b: FloatBookmark) {
+        state.bookmarks.removeAll { $0 == b }
+        save()
+    }
+
+    private func save() {
+        saveWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            try? self.store.save(self.state)
+        }
+        saveWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: work)
+    }
+
+    /// Windows by number (1 is the first opened), title or link words, or "all".
+    private func find(_ query: String) -> [FloatWindowState] {
+        let q = query.lowercased()
+        if q.isEmpty || q == "all" { return state.windows }
+        if let n = Int(q), n >= 1, n <= state.windows.count { return [state.windows[n - 1]] }
+        return state.windows.filter { $0.title.lowercased().contains(q) || $0.url.lowercased().contains(q) }
+    }
+
+    // MARK: Tile
+
+    func acceptsDrop(_ urls: [URL]) -> Bool { !urls.isEmpty }
+
+    func drop(_ urls: [URL]) {
+        for u in urls {
+            if ["srt", "vtt"].contains(u.pathExtension.lowercased()) {
+                // Subtitles for the newest video file window.
+                if let w = state.windows.last(where: { $0.kind == .video && URL(string: $0.url)?.isFileURL == true }) {
+                    if let c = controllers[w.id] { c.attachSubtitles(u); continue }
+                    var s = w
+                    s.subtitles = u.path
+                    update(s)
+                }
+            } else {
+                open(u.absoluteString, kind: u.isFileURL ? .video : nil)
+            }
+        }
+    }
+
+    func menu() -> NSMenu? {
+        var items: [NSMenuItem] = state.bookmarks.map { b in ClosureMenuItem("Float \(b.title)", symbol: "pip.enter") { self.open(b.url) } }
+        if let link = Self.clipboardLink() {
+            items.append(ClosureMenuItem("Float Link from Clipboard", symbol: "doc.on.clipboard") { self.open(link) })
+        }
+        if !state.windows.isEmpty {
+            items += [
+                .separator(),
+                ClosureMenuItem(anyVisible ? "Hide All" : "Show All", symbol: anyVisible ? "eye.slash" : "eye") { self.toggleAll() },
+                ClosureMenuItem("Close All", symbol: "xmark") { self.closeAll() },
+            ]
+        }
+        return NSMenu(items: items)
+    }
+
+    func panel() -> AnyView { AnyView(FloatFolderPanel(tool: self)) }
+    func settings() -> AnyView { AnyView(FloatSettingsPage(tool: self)) }
+
+    /// A link on the clipboard, if there is one (read only when asked).
+    static func clipboardLink() -> String? {
+        let board = NSPasteboard.general
+        guard !(board.types ?? []).contains(where: { $0.rawValue == "org.nspasteboard.ConcealedType" }),
+              let value = board.string(forType: .URL) ?? board.string(forType: .string) else { return nil }
+        return FloatURL.pastedLink(value)?.absoluteString
+    }
+
+    // MARK: Commands
+
+    func perform(_ cmd: NookCommand) {
+        let rest = cmd.args.filter { !$0.hasPrefix("--") }.joined(separator: " ")
+        let kind: FloatKind? = cmd.args.contains("--video") ? .video : cmd.args.contains("--page") ? .web : nil
+        switch cmd.action.lowercased() {
+        case "open": open(rest, kind: kind)
+        case "video": open(rest, kind: .video)
+        case "close": find(rest).forEach { close($0.id) }
+        case "hide": find(rest).forEach { setHidden($0.id, true) }
+        case "show": find(rest).forEach { setHidden($0.id, false); controllers[$0.id]?.bringForward() }
+        case "toggle": toggleAll()
+        case "subtitles": if let f = cmd.args.first { drop([URL(fileURLWithPath: f)]) }
+        case "pin", "unpin":
+            find(cmd.args.dropFirst().joined(separator: " ")).forEach { w in
+                controllers[w.id]?.setPinned(cmd.action == "pin" ? cmd.args.first != "off" : false)
+            }
+        case "ghost":
+            let on = cmd.args.first != "off"
+            find(cmd.args.dropFirst().joined(separator: " ")).forEach { controllers[$0.id]?.setGhost(on) }
+        case "", "folder": AppModel.shared.folder.open(select: id)
+        default: break
+        }
+    }
+
+    func cli(_ cmd: NookCommand) -> CLIResult {
+        let usage = "Usage: nook float open <link> [--video|--page] | video <link|file> | subtitles <file> | list [--json] | hide|show|close [n|all] | toggle | pin on|off [n] | ghost on|off [n]"
+        let rest = cmd.args.filter { !$0.hasPrefix("--") }.joined(separator: " ")
+        switch cmd.action.lowercased() {
+        case "list", "status":
+            let s = store.load().value ?? FloatState()
+            if cmd.json {
+                let rows = s.windows.enumerated().map { i, w in
+                    ["n": "\(i + 1)", "kind": w.kind.rawValue, "title": w.title, "url": w.url, "hidden": "\(w.hidden)", "pinned": "\(w.pinned)"]
+                }
+                let data = (try? JSONSerialization.data(withJSONObject: rows, options: [.prettyPrinted, .sortedKeys])) ?? Data("[]".utf8)
+                return .output(String(decoding: data, as: UTF8.self))
+            }
+            if s.windows.isEmpty { return .output("No floating windows.") }
+            return .output(s.windows.enumerated().map { i, w in
+                "\(i + 1). \(w.kind == .video ? "▶︎" : "◻︎") \(w.title.isEmpty ? w.url : w.title)\(w.hidden ? " (hidden)" : "")\(w.pinned ? " (on top)" : "")"
+            }.joined(separator: "\n"))
+        case "open", "video":
+            guard !rest.isEmpty, var url = FloatURL.normalize(rest) else { return .failure(usage) }
+            if url.isFileURL {
+                guard FileManager.default.fileExists(atPath: url.path) else { return .failure("No such file: \(url.path)") }
+                url = url.standardizedFileURL
+                var args = [url.path]
+                if cmd.action == "open", cmd.args.contains("--page") { args.append("--page") }
+                return .forward("Floating \(url.lastPathComponent).", NookCommand(tool: id, action: "video", args: args))
+            }
+            return .forward("Floating \(url.host ?? url.absoluteString).")
+        case "close", "hide", "show", "toggle", "": return .forward("Done.")
+        case "subtitles":
+            let path = (rest as NSString).expandingTildeInPath
+            guard ["srt", "vtt"].contains((path as NSString).pathExtension.lowercased()), FileManager.default.fileExists(atPath: path) else {
+                return .failure("Usage: nook float subtitles <file.srt|file.vtt> (for the newest video file window)")
+            }
+            return .forward("Subtitles loaded.", NookCommand(tool: id, action: "subtitles", args: [URL(fileURLWithPath: path).standardizedFileURL.path]))
+        case "pin", "ghost":
+            guard ["on", "off"].contains(cmd.args.first ?? "") else { return .failure(usage) }
+            return .forward("Done.")
+        default: return .failure(usage)
+        }
+    }
+
+    var cliUsage: [String] {
+        [
+            "nook float open x.com [--video|--page]   float a page (a video link floats as just the video)",
+            "nook float video ~/Movies/talk.mp4       float a video file or stream (subtitles: drop a .srt on the tile)",
+            "nook float subtitles ~/talk.srt          subtitles (.srt or .vtt) for the newest video file window",
+            "nook float list [--json]                 floating windows, numbered",
+            "nook float hide|show|close [n|all]       by number, title or link words",
+            "nook float toggle                        hide them all, or bring them back",
+            "nook float pin on|off [n]                keep on top, or let other windows cover it",
+            "nook float ghost on|off [n]              click through a window (it stays visible)",
+        ]
+    }
+}
+
+// MARK: - Folder panel
+
+struct FloatFolderPanel: View {
+    let tool: FloatTool
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                Image(systemName: "pip").foregroundStyle(.indigo.gradient)
+                TextField("Paste a link (⌘V) or type a search", text: $text)
+                    .textFieldStyle(.roundedBorder)
+                    .focused($focused)
+                    .onSubmit(float)
+                Button("Float", action: float).disabled(text.isEmpty)
+            }
+            ScrollView(.horizontal) {
+                HStack(spacing: 6) {
+                    ForEach(tool.state.bookmarks, id: \.self) { b in
+                        Button(b.title) { tool.open(b.url) }
+                            .buttonStyle(ChipStyle())
+                            .contextMenu {
+                                Button("Float as Page") { tool.open(b.url, kind: .web) }
+                                Button("Float as Video") { tool.open(b.url, kind: .video) }
+                                Button("Remove", role: .destructive) { tool.removeBookmark(b) }
+                            }
+                    }
+                    Button { chooseFile() } label: { Label("Open file", systemImage: "folder") }
+                        .buttonStyle(ChipStyle())
+                        .help("Choose a video or audio file")
+                }
+            }
+            .scrollIndicators(.hidden)
+            .fixedSize(horizontal: false, vertical: true)
+            if tool.state.windows.isEmpty {
+                Note("Drag a video or the top of a page to move it. Click the video to pause, or drag an edge to resize.")
+            } else {
+                ViewThatFits(in: .vertical) {
+                    windowList.fixedSize(horizontal: false, vertical: true)
+                    ScrollView { windowList }
+                }.frame(maxHeight: 212)
+            }
+        }
+        .padding(14)
+        .frame(width: 372)
+        .onAppear { focused = true }
+        .animation(Motion.layout, value: tool.state.windows.map(\.id))
+    }
+
+    private var windowList: some View {
+        VStack(spacing: 2) {
+            ForEach(tool.state.windows) { w in WindowRow(tool: tool, w: w) }
+        }
+    }
+
+    private func chooseFile() {
+        let picker = NSOpenPanel()
+        picker.allowedContentTypes = [.movie, .audio]
+        NSApp.activate()
+        if picker.runModal() == .OK, let file = picker.url { tool.open(file.absoluteString, kind: .video) }
+    }
+
+    private func float() {
+        if tool.open(text) { text = "" }
+    }
+}
+
+private struct WindowRow: View {
+    let tool: FloatTool
+    let w: FloatWindowState
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: w.kind == .video ? "play.rectangle.fill" : "globe")
+                .foregroundStyle(.secondary)
+                .frame(width: 18)
+            Text(w.title.isEmpty ? w.url : w.title)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .foregroundStyle(w.hidden ? .secondary : .primary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(.rect)
+                .onTapGesture {
+                    tool.setHidden(w.id, false)
+                    tool.controller(w.id)?.bringForward()
+                }
+            if tool.controller(w.id)?.ghost == true {
+                RowButton("cursorarrow.click.badge.clock", "Clicks go through it: click to stop") { tool.controller(w.id)?.setGhost(false) }
+            }
+            RowButton(w.pinned ? "pin.fill" : "pin", w.pinned ? "On top" : "Keep on top") { tool.controller(w.id)?.setPinned(!w.pinned) }
+                .disabled(tool.controller(w.id) == nil)
+            RowButton(w.hidden ? "eye.slash" : "eye", w.hidden ? "Show" : "Hide") { tool.setHidden(w.id, !w.hidden) }
+            RowButton("xmark", "Close") { tool.close(w.id) }
+        }
+        .font(.callout)
+        .padding(.vertical, 4)
+        .padding(.horizontal, 6)
+        .background(.quaternary.opacity(0.35), in: .rect(cornerRadius: 8, style: .continuous))
+    }
+}
+
+private struct RowButton: View {
+    let symbol: String
+    let help: String
+    let action: () -> Void
+    init(_ symbol: String, _ help: String, action: @escaping () -> Void) {
+        self.symbol = symbol
+        self.help = help
+        self.action = action
+    }
+
+    var body: some View {
+        Button(action: action) { Image(systemName: symbol).frame(width: 20, height: 20).contentShape(.rect) }
+            .buttonStyle(PressableStyle(scale: 0.88))
+            .foregroundStyle(.secondary)
+            .help(help)
+            .accessibilityLabel(help)
+    }
+}
+
+// MARK: - Settings
+
+struct FloatSettingsPage: View {
+    let tool: FloatTool
+    @AppStorage(Pref.floatShow) private var show = true
+    @AppStorage(Pref.floatCorner) private var corner = "3"
+    @AppStorage(Pref.floatPinNew) private var pinNew = true
+    @AppStorage(Pref.floatMobile) private var mobile = true
+    @AppStorage(Pref.floatRestore) private var restore = true
+    @AppStorage(Pref.floatSnap) private var snap = true
+    @AppStorage(Pref.floatBlockAds) private var blockAds = true
+    @AppStorage(Pref.floatHoldAutoplay) private var holdAutoplay = true
+    @AppStorage(Pref.floatPauseHidden) private var pauseHidden = true
+    @AppStorage(Pref.floatSubSize) private var size = 18.0
+    @AppStorage(Pref.floatSubBackground) private var background = 0.55
+    @AppStorage(Pref.floatSubBold) private var bold = true
+    @AppStorage(Pref.floatSubColor) private var color = "white"
+    @State private var newTitle = ""
+    @State private var newURL = ""
+    @State private var cleared = false
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Show the Float tile in the folder", isOn: $show)
+                LabeledContent("Shortcut (hide or show all)") { ShortcutRecorder(key: Pref.shortcutFloat) }
+                Picker("New windows open", selection: $corner) {
+                    Text("Top left").tag("0")
+                    Text("Top right").tag("1")
+                    Text("Bottom left").tag("2")
+                    Text("Bottom right").tag("3")
+                }
+                Toggle("New windows stay on top of other windows", isOn: $pinNew)
+                Toggle("Snap to the screen's corners", isOn: $snap)
+                Toggle("Reopen windows when Nook starts", isOn: $restore)
+            }
+
+            Section("Pages") {
+                Toggle("Phone layout (narrow windows read better)", isOn: $mobile)
+                Toggle("Block ads and trackers", isOn: $blockAds)
+                Toggle("Play sound and video only after a click", isOn: $holdAutoplay)
+                Toggle("Pause videos when a window is hidden", isOn: $pauseHidden)
+                Note("Every window shares one private browser, so you sign in to X once. It is separate from Safari.")
+                Button(cleared ? "Signed Out" : "Sign Out of Everything and Clear Website Data…") {
+                    WKWebsiteDataStore.default().removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) {
+                        cleared = true
+                    }
+                }
+                .disabled(cleared)
+            }
+
+            Section("Subtitles") {
+                ChoicePicker("Subtitles", key: Pref.floatSubSource, FloatSubSource.self, segmented: false)
+                ChoicePicker("Show them", key: Pref.floatSubPlace, FloatSubPlace.self, segmented: false)
+                ChoicePicker("Font", key: Pref.floatSubFont, FloatSubFont.self)
+                LabeledContent("Colour") {
+                    HStack(spacing: 8) {
+                        ForEach(FloatSubColor.allCases) { c in
+                            Button { color = c.rawValue } label: {
+                                Circle().fill(c.color).frame(width: 18, height: 18)
+                                    .overlay { Circle().strokeBorder(.primary.opacity(color == c.rawValue ? 0.9 : 0.15), lineWidth: 2).padding(-3) }
+                            }
+                            .buttonStyle(PressableStyle(scale: 0.88))
+                            .help(c.label)
+                            .accessibilityLabel(c.label)
+                        }
+                    }
+                }
+                LabeledContent("Size") { Slider(value: $size, in: 11...36, step: 1).frame(width: 200) }
+                LabeledContent("Box behind the words") { Slider(value: $background, in: 0...1).frame(width: 200) }
+                Toggle("Bold", isOn: $bold)
+                HStack {
+                    Spacer()
+                    SubtitleText(text: "Subtitles look like this.\nA second line, too.")
+                    Spacer()
+                }
+                .padding(.vertical, 14)
+                .background(LinearGradient(colors: [.indigo, .teal, .orange], startPoint: .topLeading, endPoint: .bottomTrailing), in: .rect(cornerRadius: 8))
+                Note("Nook's subtitles come from the video (YouTube's captions, a video's own tracks, or a .srt or .vtt file you drop on the Float tile). On the video, drag them up or down; set to Anywhere, drag them where you like on screen.")
+            }
+
+            Section("Favourites") {
+                ForEach(tool.state.bookmarks, id: \.self) { b in
+                    LabeledContent(b.title) {
+                        HStack {
+                            Text(b.url).foregroundStyle(.secondary).lineLimit(1)
+                            Button { tool.removeBookmark(b) } label: { Image(systemName: "minus.circle") }
+                                .buttonStyle(.borderless)
+                                .accessibilityLabel("Remove \(b.title)")
+                        }
+                    }
+                }
+                HStack {
+                    TextField("Name", text: $newTitle).frame(width: 110)
+                    TextField("Link", text: $newURL)
+                    Button("Add") {
+                        guard let u = FloatURL.normalize(newURL) else { return }
+                        tool.addBookmark(title: newTitle, url: u.absoluteString)
+                        newTitle = ""
+                        newURL = ""
+                    }
+                    .disabled(newURL.isEmpty)
+                }
+            }
+        }
+    }
+}

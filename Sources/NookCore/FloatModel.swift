@@ -1,0 +1,211 @@
+import CoreGraphics
+import Foundation
+
+/// Floating windows: a web page (X, say) or a video, kept on top like picture in picture.
+public struct FloatState: Codable, Equatable, Sendable {
+    public var windows: [FloatWindowState] = []
+    public var bookmarks: [FloatBookmark] = FloatBookmark.defaults
+
+    public init(windows: [FloatWindowState] = [], bookmarks: [FloatBookmark] = FloatBookmark.defaults) {
+        self.windows = windows
+        self.bookmarks = bookmarks
+    }
+}
+
+public enum FloatKind: String, Codable, Sendable {
+    /// A whole page you can scroll and click (X, a dashboard).
+    case web
+    /// Only the video on a page (YouTube), or a video file, with Nook's own subtitles.
+    case video
+}
+
+public struct FloatWindowState: Codable, Equatable, Identifiable, Sendable {
+    public var id: UUID
+    public var kind: FloatKind
+    public var url: String
+    public var title: String
+    /// Screen frame (bottom-left origin, like AppKit).
+    public var x: Double, y: Double, width: Double, height: Double
+    /// Stays above other windows, on every Space and over full-screen apps.
+    public var pinned: Bool
+    public var opacity: Double
+    /// Phone layout (narrow windows read better).
+    public var mobile: Bool
+    public var zoom: Double
+    /// Hidden for now (the hotkey, or the folder's eye button); the page stays as it was.
+    public var hidden: Bool
+    /// Subtitle file for a video file.
+    public var subtitles: String?
+
+    public init(id: UUID = UUID(), kind: FloatKind, url: String, title: String = "", x: Double = 0, y: Double = 0,
+                width: Double = 400, height: Double = 640, pinned: Bool = true, opacity: Double = 1, mobile: Bool = true,
+                zoom: Double = 1, hidden: Bool = false, subtitles: String? = nil) {
+        self.id = id
+        self.kind = kind
+        self.url = url
+        self.title = title
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+        self.pinned = pinned
+        self.opacity = opacity
+        self.mobile = mobile
+        self.zoom = zoom
+        self.hidden = hidden
+        self.subtitles = subtitles
+    }
+}
+
+public struct FloatBookmark: Codable, Equatable, Hashable, Sendable {
+    public var title: String
+    public var url: String
+
+    public init(title: String, url: String) {
+        self.title = title
+        self.url = url
+    }
+
+    public static let defaults = [
+        FloatBookmark(title: "X", url: "https://x.com/home"),
+        FloatBookmark(title: "YouTube", url: "https://m.youtube.com"),
+    ]
+}
+
+public enum FloatURL {
+    /// What someone typed: a full URL, `x.com`, a file path, or words to search for.
+    public static func normalize(_ raw: String) -> URL? {
+        let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !s.isEmpty else { return nil }
+        if s.hasPrefix("/") || s.hasPrefix("~") { return URL(fileURLWithPath: (s as NSString).expandingTildeInPath) }
+        if let u = URL(string: s), let scheme = u.scheme?.lowercased(), ["http", "https", "file"].contains(scheme) { return u }
+        if !s.contains(" "), s.contains("."), let u = URL(string: "https://" + s), u.host != nil { return u }
+        var q = URLComponents(string: "https://duckduckgo.com/")!
+        q.queryItems = [URLQueryItem(name: "q", value: s)]
+        return q.url
+    }
+
+    /// Only launch an unambiguous web link on paste. Never send arbitrary clipboard text to search.
+    public static func pastedLink(_ raw: String) -> URL? {
+        let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !s.isEmpty, s.count <= 8192, !s.contains(where: { $0.isWhitespace }),
+              !s.contains("\\") else { return nil }
+        let explicit = s.lowercased().hasPrefix("https://") || s.lowercased().hasPrefix("http://")
+        guard explicit || (!s.contains("://") && !s.hasPrefix("/")) else { return nil }
+        guard let url = URL(string: explicit ? s : "https://" + s),
+              let host = url.host, !host.isEmpty, url.user == nil, url.password == nil else { return nil }
+        if !explicit {
+            let labels = host.split(separator: ".", omittingEmptySubsequences: false)
+            guard labels.count > 1, let suffix = labels.last, suffix.count >= 2, suffix.allSatisfy({ $0.isLetter }),
+                  labels.allSatisfy({ !$0.isEmpty && $0.first != "-" && $0.last != "-" &&
+                      $0.allSatisfy { $0.isLetter || $0.isNumber || $0 == "-" } }) else { return nil }
+        }
+        return url
+    }
+
+    private static func matches(_ host: String, _ domain: String) -> Bool {
+        host == domain || host.hasSuffix("." + domain)
+    }
+
+    /// The video id in a YouTube link (`watch?v=`, `youtu.be/`, `shorts/`, `embed/`, `live/`).
+    public static func youTubeID(_ url: URL) -> String? {
+        guard let host = url.host?.lowercased() else { return nil }
+        if matches(host, "youtu.be") { return url.pathComponents.dropFirst().first }
+        guard matches(host, "youtube.com") || matches(host, "youtube-nocookie.com") else { return nil }
+        if let v = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "v" })?.value { return v }
+        let parts = url.pathComponents
+        if let i = parts.firstIndex(where: { ["shorts", "embed", "live", "v"].contains($0) }), i + 1 < parts.count { return parts[i + 1] }
+        return nil
+    }
+
+    /// A file or stream AVPlayer plays directly (no web page needed).
+    public static func isDirectMedia(_ url: URL) -> Bool {
+        ["mp4", "m4v", "mov", "m3u8", "mp3", "m4a", "aac", "wav", "webm"].contains(url.pathExtension.lowercased())
+    }
+
+    /// Whether a link is better floated as a video than a page.
+    public static func looksLikeVideo(_ url: URL) -> Bool {
+        isDirectMedia(url) || youTubeID(url) != nil
+            || ["vimeo.com", "twitch.tv", "dailymotion.com"].contains { matches(url.host?.lowercased() ?? "", $0) }
+    }
+
+    /// Keep the nearest vertical edge anchored when switching between landscape and portrait.
+    public static func fittedFrame(_ frame: CGRect, in screen: CGRect, aspect: Double? = nil) -> CGRect {
+        var width = min(frame.width, screen.width), height = min(frame.height, screen.height)
+        if let aspect, aspect.isFinite, aspect > 0 {
+            width = min(width, screen.height * aspect)
+            height = width / aspect
+        }
+        let x = frame.midX > screen.midX ? frame.maxX - width : frame.minX
+        let y = frame.midY > screen.midY ? frame.maxY - height : frame.minY
+        return CGRect(x: max(screen.minX, min(screen.maxX - width, x)),
+                      y: max(screen.minY, min(screen.maxY - height, y)), width: width, height: height)
+    }
+
+    /// Where a new window goes: a corner of `screen` (bottom-left origin), `margin` in from its edges.
+    public static func corner(_ corner: Int, size: (Double, Double), screen: (x: Double, y: Double, w: Double, h: Double), margin: Double = 16) -> (Double, Double) {
+        let right = corner == 1 || corner == 3, top = corner < 2
+        return (right ? screen.x + screen.w - size.0 - margin : screen.x + margin,
+                top ? screen.y + screen.h - size.1 - margin : screen.y + margin)
+    }
+
+    /// The nearest screen corner if a window ended up within `reach` of it, else nil.
+    public static func snap(frame: (x: Double, y: Double, w: Double, h: Double), screen: (x: Double, y: Double, w: Double, h: Double),
+                            reach: Double = 48, margin: Double = 16) -> (Double, Double)? {
+        let left = frame.x - screen.x, right = screen.x + screen.w - (frame.x + frame.w)
+        let bottom = frame.y - screen.y, top = screen.y + screen.h - (frame.y + frame.h)
+        guard min(left, right) < reach, min(top, bottom) < reach else { return nil }
+        let corner = (top < bottom ? 0 : 2) + (right < left ? 1 : 0)
+        return self.corner(corner, size: (frame.w, frame.h), screen: screen, margin: margin)
+    }
+}
+
+/// Where a floating video is, as Nook's own controls show it.
+public struct VideoStatus: Equatable, Sendable {
+    public var time: Double = 0
+    /// Nil: a live stream (no end).
+    public var duration: Double? = nil
+    public var paused = true
+    public var rate = 1.0
+    public var muted = false
+    /// An ad is playing (YouTube).
+    public var ad = false
+
+    public init(time: Double = 0, duration: Double? = nil, paused: Bool = true, rate: Double = 1, muted: Bool = false, ad: Bool = false) {
+        self.time = time
+        self.duration = duration
+        self.paused = paused
+        self.rate = rate
+        self.muted = muted
+        self.ad = ad
+    }
+
+    public func seekTime(fraction: Double) -> Double? {
+        guard fraction.isFinite, let duration, duration.isFinite, duration > 0 else { return nil }
+        return min(1, max(0, fraction)) * duration
+    }
+
+    /// 0…1 along the video.
+    public func progress(at t: Double? = nil) -> Double {
+        guard let duration, duration > 0 else { return 0 }
+        return min(1, max(0, (t ?? time) / duration))
+    }
+}
+
+public enum VideoTime {
+    /// 0:05, 3:07, 1:02:03.
+    public static func format(_ seconds: Double) -> String {
+        guard seconds.isFinite, seconds < Double(Int.max) else { return "0:00" }
+        let s = Int(max(0, seconds).rounded(.down))
+        let h = s / 3600, m = s / 60 % 60, r = s % 60
+        return h > 0 ? String(format: "%d:%02d:%02d", h, m, r) : String(format: "%d:%02d", m, r)
+    }
+
+    /// "1×", "1.5×", "0.75×".
+    public static func rate(_ r: Double) -> String {
+        var s = String(format: "%.2f", r)
+        while s.hasSuffix("0") { s.removeLast() }
+        if s.hasSuffix(".") { s.removeLast() }
+        return s + "×"
+    }
+}

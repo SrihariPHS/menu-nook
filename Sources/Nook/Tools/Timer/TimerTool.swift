@@ -220,7 +220,7 @@ final class TimerTool: NookTool {
         if folder.isOpen { folder.toggleSelection(id) } else { folder.open(select: id) }
     }
 
-    func makeDrag(from origin: NSRect) -> (any DragHandler)? { TimerDragSession(tool: self, origin: origin) }
+    func makeDrag(from origin: NSRect) -> (any DragHandler)? { PullDragSession.timer(self, origin: origin) }
 
     func menu() -> NSMenu? {
         let folder = AppModel.shared.folder

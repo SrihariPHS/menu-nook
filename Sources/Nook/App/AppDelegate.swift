@@ -104,10 +104,10 @@ final class AppModel {
         case "quit": NSApp.terminate(nil)
         case "update": Task { await updater.check(userAsked: true) }
         case "tour": tour.start()
-        case "debug" where cmd.action == "status":
+        case "debug" where cmd.action == "status" && UserDefaults.standard.bool(forKey: "debugFrames"):
             let w = status.buttonWindow
             let lines = ["nook frame=\(w?.frame ?? .zero) onscreen=\(w?.occlusionState.contains(.visible) ?? false)"]
-                + ((tool("menubar") as? MenuBarTool).map { $0.hider.debugLines + $0.debugLines } ?? [])
+                + ((tool("menubar") as? MenuBarTool).map { $0.sections.debugLines + $0.debugLines } ?? [])
                 + ((tool("plan") as? PlanTool)?.links.debugLines ?? [])
             try? lines.joined(separator: "\n").write(toFile: cmd.args.first ?? "/tmp/nook-status.txt", atomically: true, encoding: .utf8)
         case "debug" where cmd.action == "shot": FrameProbe.shoot(to: URL(fileURLWithPath: cmd.args.first ?? NSTemporaryDirectory()))

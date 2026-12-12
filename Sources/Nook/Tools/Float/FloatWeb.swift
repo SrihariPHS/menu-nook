@@ -1,0 +1,302 @@
+import AppKit
+import NookCore
+import WebKit
+
+/// The web side of a floating window: one WKWebView, Nook's scripts, and what they report.
+///
+/// Every window shares the default website data store, so you sign in to X once. Battery: ads and
+/// trackers are blocked by a compiled content rule list (fewer requests, less script), autoplay
+/// can be held until you click (Settings), media pauses while a window is hidden, and WebKit
+/// throttles pages you can't see. A closed window's view is torn down at once.
+final class FloatWeb: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
+    let view: WKWebView
+    private let video: Bool
+    /// Subtitle text from the page (YouTube's captions or a <video>'s text tracks).
+    var onCue: ((String) -> Void)?
+    var onError: ((String?) -> Void)?
+    private var watching = false
+    var onVideoSize: ((CGSize) -> Void)?
+    /// Play state, sent only while Nook's controls are showing (`watch(true)`).
+    var onState: ((VideoStatus) -> Void)?
+
+    static let iPhoneAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.0 Mobile/15E148 Safari/604.1"
+
+    init(video: Bool, mobile: Bool, nookSubtitles: Bool) {
+        self.video = video
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .default()
+        config.allowsAirPlayForMediaPlayback = true
+        config.mediaTypesRequiringUserActionForPlayback = video || !Pref.bool(Pref.floatHoldAutoplay) ? [] : .all
+        config.preferences.isElementFullscreenEnabled = true
+        let content = WKUserContentController()
+        config.userContentController = content
+        view = WKWebView(frame: .zero, configuration: config)
+        super.init()
+        view.navigationDelegate = self
+        view.uiDelegate = self
+        view.allowsBackForwardNavigationGestures = true
+        view.allowsMagnification = true
+        view.customUserAgent = mobile && !video ? Self.iPhoneAgent : nil
+        view.underPageBackgroundColor = .black
+        // Weak: the controller would otherwise keep this object (and its view) alive forever.
+        content.add(WeakHandler(self), name: "nook")
+        if video {
+            content.addUserScript(WKUserScript(source: Self.isolateScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+            content.addUserScript(WKUserScript(source: Self.captionScript(hideSite: nookSubtitles), injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        }
+        if Pref.bool(Pref.floatBlockAds) { Self.withRules { content.add($0) } }
+    }
+
+    func load(_ url: URL) {
+        if url.isFileURL { view.loadFileURL(url, allowingReadAccessTo: url) } else { view.load(URLRequest(url: url)) }
+    }
+
+    func tearDown() {
+        view.navigationDelegate = nil
+        view.uiDelegate = nil
+        view.configuration.userContentController.removeScriptMessageHandler(forName: "nook")
+        view.stopLoading()
+        view.pauseAllMediaPlayback()
+    }
+
+    func setMobile(_ on: Bool) {
+        view.customUserAgent = on && !video ? Self.iPhoneAgent : nil
+        view.reload()
+    }
+
+    /// Pauses every video and sound on the page (the window is being hidden).
+    func pauseMedia() {
+        view.evaluateJavaScript("document.querySelectorAll('video,audio').forEach(function(m){try{m.pause()}catch(e){}})")
+    }
+
+    /// Runs `body` with `v` as the floating video (if the page has one yet).
+    private func video(_ body: String) {
+        view.evaluateJavaScript("(function(){var v=window.__nookVid?window.__nookVid():document.querySelector('video');if(!v)return;\(body)})()")
+    }
+
+    func playPause() { video("if(v.paused){var p=v.play();p&&p.catch&&p.catch(function(){})}else{v.pause()}") }
+    func skip(_ seconds: Double) { video("v.currentTime=Math.max(0,v.currentTime+(\(seconds)))") }
+    func seek(to seconds: Double) { video("v.currentTime=\(seconds)") }
+    func setRate(_ rate: Double) { video("v.playbackRate=\(rate)") }
+    func toggleMute() { video("v.muted=!v.muted") }
+    /// Nook's controls are showing: send the play state as it changes (and stop when they hide).
+    func watch(_ on: Bool) {
+        watching = on
+        if video { view.evaluateJavaScript("window.__nookWatch&&window.__nookWatch(\(on))") }
+    }
+    /// Hides the site's own captions (Nook draws them) or shows them again.
+    func hideSiteCaptions(_ hide: Bool) { view.evaluateJavaScript("window.__nookCapHide&&window.__nookCapHide(\(hide))") }
+
+    /// Scrolls the page by itself, `speed` points a second (0 stops). Runs in the page's own
+    /// animation frames, which macOS stops for hidden windows.
+    func autoScroll(_ speed: Double) {
+        view.evaluateJavaScript("""
+        (function(s){window.__nookStop&&window.__nookStop();if(s<=0){return}
+        var last=performance.now(),run=true,carry=0;window.__nookStop=function(){run=false};
+        function step(t){if(!run)return;carry+=(t-last)/1000*s;last=t;var d=Math.floor(carry);if(d>0){carry-=d;window.scrollBy(0,d)}requestAnimationFrame(step)}
+        requestAnimationFrame(step);
+        window.addEventListener('wheel',function(){window.__nookStop()},{once:true,passive:true})})(\(speed))
+        """)
+    }
+
+    // MARK: Delegates
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if watching { watch(true) }
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        if (error as NSError).code != NSURLErrorCancelled { onError?(error.localizedDescription) }
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        if (error as NSError).code != NSURLErrorCancelled { onError?(error.localizedDescription) }
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        onError?("The page stopped responding.")
+    }
+
+    /// Links that open a new window open here instead (a floating window has no tabs).
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction,
+                 windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if let url = action.request.url { webView.load(URLRequest(url: url)) }
+        return nil
+    }
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard video, message.frameInfo.isMainFrame, let body = message.body as? [String: Any], let type = body["type"] as? String else { return }
+        switch type {
+        case "cue": onCue?(String((body["text"] as? String ?? "").prefix(2048)))
+        case "missing": onError?("No playable video found. Try the full page.")
+        case "mediaError": onError?("This video could not play here.")
+        case "ready": onError?(nil)
+        case "state":
+            guard watching else { return }
+            let n = { (k: String) -> Double in
+                guard let value = body[k] as? Double, value.isFinite else { return 0 }
+                return value
+            }
+            onState?(VideoStatus(time: n("t"), duration: n("d") > 0 ? n("d") : nil, paused: body["paused"] as? Bool ?? true,
+                                 rate: n("rate") > 0 ? n("rate") : 1, muted: body["muted"] as? Bool ?? false, ad: body["ad"] as? Bool ?? false))
+        case "size":
+            if let w = body["w"] as? Double, let h = body["h"] as? Double, w > 0, h > 0, w <= 32768, h <= 32768 { onVideoSize?(CGSize(width: w, height: h)) }
+        default: break
+        }
+    }
+
+    // MARK: Scripts
+
+    /// Shows only the video: the page's player (YouTube's, with its controls) or its largest
+    /// <video>, filling the window; everything else is hidden. Re-applied when a single-page site
+    /// (YouTube) moves to another video.
+    static let isolateScript = """
+    (function(){
+      if (window.__nookIso) return; window.__nookIso = true;
+      var css = document.createElement('style');
+      css.textContent = 'html.nook-video,html.nook-video body{overflow:hidden!important;background:#000!important}'
+        + 'html.nook-video *{visibility:hidden!important}'
+        + 'html.nook-video .nook-target,html.nook-video .nook-target *{visibility:visible!important}'
+        + 'html.nook-video .nook-target{position:fixed!important;left:0!important;top:0!important;width:100vw!important;height:100vh!important;max-width:none!important;max-height:none!important;margin:0!important;z-index:2147483647!important;background:#000!important;transform:none!important}'
+        + 'html.nook-video .nook-target video{position:fixed!important;width:100vw!important;height:100vh!important;left:0!important;top:0!important;object-fit:contain!important}'
+        + 'html.nook-video .nook-target .html5-video-container{width:100%!important;height:100%!important}'
+        + 'html.nook-video .nook-up{transform:none!important;filter:none!important;contain:none!important;will-change:auto!important;perspective:none!important}'
+        // The site's own controls and overlays: Nook draws its own.
+        + 'html.nook-video .nook-target :is(.ytp-chrome-top,.ytp-chrome-bottom,.ytp-gradient-top,.ytp-gradient-bottom,.ytp-large-play-button,.ytp-pause-overlay,.ytp-watermark,.ytp-ce-element,.ytp-cards-teaser,.ytp-cards-button,.ytp-paid-content-overlay,.branding-img-container,.ytp-suggested-action,.ytp-autonav-endscreen-countdown-overlay,.html5-endscreen,.ytp-show-cards-title,.ytp-overflow-button,.ytp-tooltip,.ytp-bezel,.ytp-bezel-text-wrapper,.ytp-doubletap-ui-legacy,.ytp-contextmenu){display:none!important}'
+        + 'html.nook-video video::-webkit-media-controls{display:none!important}';
+      document.documentElement.appendChild(css);
+      function vid(){ var t=document.querySelector('.nook-target'); if(!t) return document.querySelector('video'); return t.tagName==='VIDEO'?t:t.querySelector('video') }
+      window.__nookVid = vid;
+      var evs=['timeupdate','play','pause','ratechange','volumechange','durationchange','seeked','loadedmetadata'], watched=null, wantsState=false;
+      function post(){ var v=vid(); if(!v) return; var p=document.querySelector('.html5-video-player');
+        window.webkit.messageHandlers.nook.postMessage({type:'state',t:v.currentTime||0,d:isFinite(v.duration)?v.duration:-1,paused:v.paused,rate:v.playbackRate,muted:v.muted,ad:!!(p&&p.classList.contains('ad-showing'))}) }
+      window.__nookWatch=function(on){
+        wantsState=on;
+        if(watched){ evs.forEach(function(e){watched.removeEventListener(e,post)}); watched=null }
+        if(on){ var v=vid(); if(v){ watched=v; evs.forEach(function(e){v.addEventListener(e,post)}); post() } }
+      };
+      // YouTube ads: press Skip as soon as it appears (a one-second check runs only during an ad).
+      var adTimer=null;
+      function watchAds(){ var p=document.querySelector('.html5-video-player'); if(!p||p.__nookAds) return; p.__nookAds=true;
+        new MutationObserver(function(){ var ad=p.classList.contains('ad-showing');
+          if(ad&&!adTimer){ adTimer=setInterval(function(){ var b=p.querySelector('.ytp-skip-ad-button,.ytp-ad-skip-button,.ytp-ad-skip-button-modern'); if(b) b.click() },1000) }
+          if(!ad&&adTimer){ clearInterval(adTimer); adTimer=null }
+          if(watched) post() }).observe(p,{attributes:true,attributeFilter:['class']}) }
+      function pick(){
+        var p = document.querySelector('.html5-video-player');
+        if (p && p.querySelector('video')) return p;
+        var best=null, area=0;
+        document.querySelectorAll('video').forEach(function(v){var r=v.getBoundingClientRect();var a=r.width*r.height;if(a>area){area=a;best=v}});
+        return best;
+      }
+      function apply(){
+        var t = pick(); if (!t) return false;
+        document.querySelectorAll('.nook-target').forEach(function(e){if(e!==t)e.classList.remove('nook-target')});
+        t.classList.add('nook-target');
+        for (var a=t.parentElement; a; a=a.parentElement) a.classList.add('nook-up');
+        document.documentElement.classList.add('nook-video');
+        window.dispatchEvent(new Event('resize'));
+        var v = t.tagName==='VIDEO' ? t : t.querySelector('video');
+        watchAds();
+        if (v) {
+          v.controls = false;
+          if(wantsState) window.__nookWatch(true);
+          if(!v.__nookEvents){
+            v.__nookEvents=true;
+            v.addEventListener('error',function(){ window.webkit.messageHandlers.nook.postMessage({type:'mediaError'}) });
+            v.addEventListener('playing',function(){ window.webkit.messageHandlers.nook.postMessage({type:'ready'}) });
+          }
+          var report=function(){ if(v.videoWidth) window.webkit.messageHandlers.nook.postMessage({type:'size',w:v.videoWidth,h:v.videoHeight}) };
+          v.addEventListener('loadedmetadata', report); report();
+          if (v.paused) { var p=v.play(); if (p&&p.catch) p.catch(function(){}) }
+        }
+        return true;
+      }
+      var tries=0;
+      (function wait(){ if (apply()) return;
+        if (++tries > 40) { window.webkit.messageHandlers.nook.postMessage({type:'missing'}); return }
+        setTimeout(wait, 250) })();
+      window.addEventListener('yt-navigate-finish', function(){ setTimeout(apply, 300) });
+    })();
+    """
+
+    /// Sends the captions showing on the page to Nook, so it can draw them where you like.
+    /// YouTube: watches only its caption box (not the whole page). Other sites: a <video>'s text
+    /// tracks, set to "hidden" so they fire events without being drawn.
+    static func captionScript(hideSite: Bool) -> String {
+        """
+        (function(){
+          if (window.__nookCap) return; window.__nookCap = true;
+          var hide = \(hideSite ? "true" : "false");
+          var last = null;
+          function send(t){ t = (t||'').trim(); if (t===last) return; last=t; window.webkit.messageHandlers.nook.postMessage({type:'cue',text:t}) }
+          var s=document.createElement('style'); s.textContent='.ytp-caption-window-container,.caption-window,video::cue{opacity:0!important}'; document.documentElement.appendChild(s); s.disabled=!hide;
+          var hooked=[];
+          window.__nookCapHide=function(h){ hide=h; s.disabled=!h; hooked.forEach(function(tr){ if(tr.mode!=='disabled') tr.mode=h?'hidden':'showing' }) };
+          function ytText(box){
+            var lines = box.querySelectorAll('.caption-visual-line');
+            if (lines.length) return Array.prototype.map.call(lines,function(l){return l.textContent}).join('\\n');
+            return Array.prototype.map.call(box.querySelectorAll('.ytp-caption-segment'),function(s){return s.textContent}).join(' ');
+          }
+          function watchYT(){
+            var player = document.querySelector('.html5-video-player'); if (!player) return false;
+            try { if (player.isSubtitlesOn && !player.isSubtitlesOn() && player.toggleSubtitlesOn) player.toggleSubtitlesOn() } catch(e) {}
+            var box = player.querySelector('.ytp-caption-window-container');
+            if (!box) { new MutationObserver(function(m,o){ var b=player.querySelector('.ytp-caption-window-container'); if(b){o.disconnect(); observe(b)} }).observe(player,{childList:true}); return true }
+            observe(box); return true;
+          }
+          function observe(box){ send(ytText(box)); new MutationObserver(function(){ send(ytText(box)) }).observe(box,{childList:true,subtree:true,characterData:true}) }
+          function watchTracks(){
+            var v = document.querySelector('video'); if (!v) return false;
+            // One track: the one showing, else the first subtitles or captions track.
+            function ok(tr){ return tr.kind==='subtitles'||tr.kind==='captions' }
+            function hook(tr){ if (hooked.length||!ok(tr)) return; hooked.push(tr); tr.mode = hide ? 'hidden' : 'showing';
+              tr.addEventListener('cuechange',function(){ var c=tr.activeCues||[]; send(Array.prototype.map.call(c,function(x){return x.text}).join('\\n').replace(/<[^>]+>/g,'')) }) }
+            var all = Array.prototype.filter.call(v.textTracks, ok);
+            var pick = all.filter(function(t){return t.mode==='showing'})[0] || all[0];
+            if (pick) hook(pick);
+            v.textTracks.addEventListener && v.textTracks.addEventListener('addtrack', function(e){ hook(e.track) });
+            return true;
+          }
+          var tries=0;
+          (function wait(){ if (watchYT() || watchTracks() || ++tries > 40) return; setTimeout(wait, 300) })();
+        })();
+        """
+    }
+
+    // MARK: Content blocking
+
+    private static var rules: WKContentRuleList?
+    private static var waiting: [(WKContentRuleList) -> Void] = []
+
+    /// A short list of the ad and tracker hosts most pages load; compiled once per launch.
+    private static func withRules(_ use: @escaping (WKContentRuleList) -> Void) {
+        if let rules { return use(rules) }
+        waiting.append(use)
+        guard waiting.count == 1 else { return }
+        let hosts = ["doubleclick.net", "googlesyndication.com", "googleadservices.com", "google-analytics.com", "googletagmanager.com",
+                     "adservice.google.com", "amazon-adsystem.com", "adnxs.com", "criteo.com", "taboola.com", "outbrain.com",
+                     "scorecardresearch.com", "quantserve.com", "facebook.net", "ads-twitter.com", "analytics.twitter.com",
+                     "static.ads-twitter.com", "hotjar.com", "moatads.com", "rubiconproject.com", "pubmatic.com", "openx.net",
+                     "casalemedia.com", "adsrvr.org", "bing.com/bat", "chartbeat.com", "mixpanel.com", "segment.io", "branch.io"]
+        let json = "[" + hosts.map { h in
+            let pattern = "^https?://([^/]+\\\\.)?" + NSRegularExpression.escapedPattern(for: h).replacingOccurrences(of: "\\", with: "\\\\")
+            return #"{"trigger":{"url-filter":"\#(pattern)","load-type":["third-party"]},"action":{"type":"block"}}"#
+        }.joined(separator: ",") + "]"
+        WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "nook-float-v1", encodedContentRuleList: json) { list, _ in
+            MainActor.assumeIsolated {
+                guard let list else { waiting = []; return }
+                rules = list
+                waiting.forEach { $0(list) }
+                waiting = []
+            }
+        }
+    }
+}
+
+/// Breaks the retain cycle WKUserContentController makes with its message handlers.
+private final class WeakHandler: NSObject, WKScriptMessageHandler {
+    weak var target: (any WKScriptMessageHandler)?
+    init(_ target: any WKScriptMessageHandler) { self.target = target }
+    func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) { target?.userContentController(c, didReceive: m) }
+}
