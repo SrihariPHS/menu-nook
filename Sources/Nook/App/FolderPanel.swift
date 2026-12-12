@@ -947,7 +947,12 @@ struct TileCatcher: NSViewRepresentable {
     var drop: ([URL]) -> Void
 
     func makeNSView(context: Context) -> CatcherView { CatcherView() }
-    func updateNSView(_ view: CatcherView, context: Context) { view.handlers = self }
+    func updateNSView(_ view: CatcherView, context: Context) {
+        if view.handlers?.id != id {
+            view.registerForDraggedTypes(id == "float" ? FloatDrop.types : [.fileURL])
+        }
+        view.handlers = self
+    }
 
     final class CatcherView: NSView {
         var handlers: TileCatcher?
@@ -1015,7 +1020,8 @@ struct TileCatcher: NSViewRepresentable {
         }
 
         private func urls(_ info: NSDraggingInfo) -> [URL] {
-            info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+            if handlers?.id == "float" { return FloatDrop.links(info.draggingPasteboard) }
+            return info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
         }
 
         override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {

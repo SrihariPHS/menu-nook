@@ -46,6 +46,21 @@ func inspectCorners(_ view: NSView, _ name: String) {
 }
 
 Task { @MainActor in
+    check(FeedsTool().name == "X", "X is the default tile")
+    check(Shortcut(stored: Pref.string(Pref.shortcutX))?.label == "⌥↑", "X shortcut defaults to Option-Up")
+    let dropTool = FloatTool()
+    check(!dropTool.acceptsDrop([root.appending(path: "notes.pdf")]), "Float rejects unrelated drops")
+    check(dropTool.acceptsDrop([root.appending(path: "clip.mp4")]), "Float accepts movie drops")
+    let board = NSPasteboard.withUniqueName()
+    board.setString("https://youtu.be/dQw4w9WgXcQ", forType: .string)
+    check(FloatDrop.links(board).first.map(FloatURL.looksLikeVideo) == true, "Dragged YouTube text becomes video")
+    board.clearContents()
+    board.setString("private text", forType: .string)
+    check(FloatDrop.links(board).isEmpty, "Unrelated drag text stays local")
+    board.clearContents()
+    board.writeObjects([root.appending(path: "clip.mp4") as NSURL])
+    check(FloatDrop.links(board).first?.isFileURL == true, "Finder movie drops reach Float")
+    board.releaseGlobally()
     let sampleMail = MailReader.script + """
     \nconst messages = Array.from({length:50}, (_,i) => ({dateReceived:()=>new Date(),
         sender:()=>'Channel', readStatus:()=>i>0, subject:()=> i === 10 || i === 40 ? 'Creator is live' : 'News',
@@ -141,6 +156,14 @@ Task { @MainActor in
     await wait(0.2)
     check(c!.player?.player.rate == 0 && !c!.panel.isVisible, "Hide pauses player")
     c!.setHidden(false)
+    check(!Motion.moves || c!.panel.alphaValue == 0, "Window resumes through Book flight")
+    await wait(0.55)
+    check(c!.panel.isVisible && c!.panel.alphaValue == 1, "Window lands at full opacity")
+    c!.setHidden(true)
+    await wait(0.08)
+    c!.setHidden(false)
+    await wait(0.55)
+    check(c!.panel.isVisible && c!.panel.alphaValue == 1 && !c!.state.hidden, "Reversing a flight keeps the window visible")
     c!.close()
     c = nil
     await wait(0.5)

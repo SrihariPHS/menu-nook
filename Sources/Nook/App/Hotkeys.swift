@@ -66,8 +66,8 @@ final class Hotkeys {
         (6, Pref.shortcutWisdom, { AppModel.shared.tool("wisdom")?.perform(NookCommand(tool: "wisdom", action: "now")) }),
         (7, Pref.shortcutMenuBar, { AppModel.shared.tool("menubar")?.perform(NookCommand(tool: "menubar", action: "toggle")) }),
         (8, Pref.shortcutAwake, { AppModel.shared.tool("awake")?.perform(NookCommand(tool: "awake", action: "toggle")) }),
-        (9, Pref.shortcutFloat, { AppModel.shared.tool("float")?.perform(NookCommand(tool: "float", action: "toggle")) }),
-        (10, Pref.shortcutX, { (AppModel.shared.tool("float") as? FloatTool)?.toggleX() }),
+        (9, Pref.shortcutFloat, { (AppModel.shared.tool("float") as? FloatTool)?.toggleFloat() }),
+        (10, Pref.shortcutX, { (AppModel.shared.tool("float") as? FloatTool)?.toggleFeed(FeedsTool.primary) }),
         (11, Pref.shortcutInbox, {
             let folder = AppModel.shared.folder
             if folder.isOpen && folder.model.selected == "inbox" { folder.close() }
@@ -146,7 +146,7 @@ struct ShortcutRecorder: View {
     private var suggested: Shortcut? {
         let combo: (UInt32, String)
         switch key {
-        case Pref.shortcutX: combo = (7, "X")
+        case Pref.shortcutX: return Shortcut(keyCode: 126, modifiers: [.option], display: "↑")
         case Pref.shortcutInbox: combo = (34, "I")
         case Pref.shortcutBook: combo = (11, "B")
         case Pref.shortcutFloat: combo = (3, "F")

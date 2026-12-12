@@ -214,7 +214,7 @@ struct GeneralPage: View {
             }
             Section("Quick setup") {
                 SetupRow(icon: "book.closed.fill", color: .indigo, name: "Book", detail: "Choose a PDF and try the shortcut", section: "book")
-                SetupRow(icon: "rectangle.portrait.fill", color: .cyan, name: "Feeds", detail: "Sign in to X or tune your timeline", section: "feeds")
+                SetupRow(icon: "rectangle.portrait.fill", color: .cyan, name: "X & Pinterest", detail: "Choose your feed and keyboard shortcut", section: "feeds")
                 SetupRow(icon: "keyboard", color: .orange, name: "Shortcuts", detail: "Open your favourite tools from any app", section: "shortcuts")
             }
             UpdatesSection()
@@ -317,9 +317,9 @@ struct ShortcutsPage: View {
                 LabeledContent("Open the folder") { ShortcutRecorder(key: Pref.shortcutFolder) }
                 LabeledContent("Show or hide menu bar icons") { ShortcutRecorder(key: Pref.shortcutMenuBar) }
                 LabeledContent("Keep the Mac awake, or not") { ShortcutRecorder(key: Pref.shortcutAwake) }
-                LabeledContent("Show or hide X") { ShortcutRecorder(key: Pref.shortcutX) }
+                LabeledContent("Show or hide your chosen feed") { ShortcutRecorder(key: Pref.shortcutX) }
                 LabeledContent("Show or hide Inbox") { ShortcutRecorder(key: Pref.shortcutInbox) }
-                LabeledContent("Show or hide floating windows") { ShortcutRecorder(key: Pref.shortcutFloat) }
+                LabeledContent("Show or hide Float") { ShortcutRecorder(key: Pref.shortcutFloat) }
             } footer: {
                 Note("Choose a suggestion or click Record and press your keys. Include ⌘, ⌥ or ⌃. Esc cancels and Delete clears the shortcut.")
             }

@@ -4,8 +4,25 @@ import SwiftUI
 
 final class FeedsTool: NookTool {
     let id = "feeds"
-    let name = "Feeds"
-    let symbol = "rectangle.portrait.on.rectangle.portrait"
+    static var primary: FeedSite { FeedSite(rawValue: Pref.string("feeds.primary")) ?? .x }
+    var name: String { Self.primary == .x ? "X" : "Pinterest" }
+    func click(from origin: NSRect?) {
+        AppModel.shared.folder.close()
+        (AppModel.shared.tool("float") as? FloatTool)?.showFeed(Self.primary, from: origin)
+    }
+    func menu() -> NSMenu? {
+        NSMenu(items: [
+            ClosureMenuItem("Open X", symbol: "rectangle.portrait") { (AppModel.shared.tool("float") as? FloatTool)?.showFeed(.x) },
+            ClosureMenuItem("Open Pinterest", symbol: "pin") { (AppModel.shared.tool("float") as? FloatTool)?.showFeed(.pinterest) },
+            .separator(),
+            ClosureMenuItem("Manage windows…", symbol: "square.stack") { AppModel.shared.folder.open(select: self.id) },
+            ClosureMenuItem("Feed settings…", symbol: "gearshape") { AppModel.shared.settings.show(self.id) }
+        ])
+    }
+    var symbol: String { Self.primary == .x ? "rectangle.portrait.on.rectangle.portrait" : "pin.fill" }
+    var tileIcon: AnyView? {
+        AnyView(FeedIcon())
+    }
     var tint: Color { .cyan }
     var showsTile: Bool { Pref.bool(Pref.feedsShow) }
     var hasPanel: Bool { true }
@@ -16,7 +33,7 @@ final class FeedsTool: NookTool {
     func settings() -> AnyView { AnyView(FeedSettings()) }
     func perform(_ cmd: NookCommand) {
         guard let site = FeedSite(rawValue: cmd.action.lowercased()) else {
-            AppModel.shared.folder.open(select: id)
+            click(from: nil)
             return
         }
         (AppModel.shared.tool("float") as? FloatTool)?.showFeed(site)
@@ -25,6 +42,23 @@ final class FeedsTool: NookTool {
         ["", "open", "x", "pinterest"].contains(cmd.action.lowercased()) ? .forward("Opened Feeds.") : .failure("Usage: nook feeds [x|pinterest]")
     }
     var cliUsage: [String] { ["nook feeds [x|pinterest]                 open a saved portrait feed"] }
+}
+
+private struct FeedIcon: View {
+    @AppStorage("feeds.primary") private var primary = "x"
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(primary == "x" ? Color.black : Color.red)
+                .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(.white.opacity(0.18)))
+            if primary == "x" {
+                Text("𝕏").font(.system(size: 22, weight: .medium)).foregroundStyle(.white)
+            } else {
+                Image(systemName: "pin.fill").font(.system(size: 17)).foregroundStyle(.white)
+            }
+        }
+        .animation(Motion.pop, value: primary)
+    }
 }
 
 struct FeedPanel: View {
@@ -98,6 +132,7 @@ struct FeedPanel: View {
 }
 
 private struct FeedSettings: View {
+    @AppStorage("feeds.primary") private var primary = "x"
     @AppStorage(Pref.feedsShow) private var show = true
     @AppStorage("feeds.filter") private var filter = false
     @AppStorage("feeds.exclusions") private var words = ""
@@ -105,8 +140,13 @@ private struct FeedSettings: View {
     var body: some View {
         Form {
             Section {
-                Toggle("Show Feeds in the folder", isOn: $show)
-                Note("X and Pinterest remember their own window sizes and positions. Open either again to bring it forward. Use Float for videos.")
+                Picker("Open directly", selection: $primary) {
+                    Text("X").tag("x")
+                    Text("Pinterest").tag("pinterest")
+                }.pickerStyle(.segmented)
+                Toggle("Show in the folder", isOn: $show)
+                LabeledContent("Show or hide " + (primary == "x" ? "X" : "Pinterest")) { ShortcutRecorder(key: Pref.shortcutX) }
+                Note("Click the tile to resume. Right-click for both feeds and saved windows. Each feed remembers its size and position.")
             }
             Section("X account") {
                 HStack {
@@ -115,7 +155,7 @@ private struct FeedSettings: View {
                     Link("Use browser", destination: URL(string: FeedSite.x.home)!)
                 }
                 Note("Use your X email, phone or username for a floating timeline. Google sign-in stays in your browser.")
-                LabeledContent("Show or hide X") { ShortcutRecorder(key: Pref.shortcutX) }
+
             }
             Section("X timeline") {
                 Toggle("Filter X posts", isOn: $filter)

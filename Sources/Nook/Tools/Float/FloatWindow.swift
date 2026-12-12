@@ -58,7 +58,8 @@ final class FloatController: NSObject, NSWindowDelegate {
 
     static let barHeight: CGFloat = 40
 
-    init(state: FloatWindowState, onChange: @escaping (FloatWindowState) -> Void, onClose: @escaping (UUID) -> Void) {
+    @ObservationIgnored private var flight: ZoomTransition?
+    init(state: FloatWindowState, origin: NSRect? = nil, onChange: @escaping (FloatWindowState) -> Void, onClose: @escaping (UUID) -> Void) {
         self.state = state
         self.onChange = onChange
         self.onClose = onClose
@@ -106,7 +107,7 @@ final class FloatController: NSObject, NSWindowDelegate {
         prefsWatch = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.prefsChanged() }
         }
-        if !state.hidden { reveal() }
+        if !state.hidden { fly(opening: true, from: origin) }
     }
 
     var isWeb: Bool { web != nil }
@@ -377,26 +378,69 @@ final class FloatController: NSObject, NSWindowDelegate {
         relayout()
     }
 
-    // Animate the surface only. Live page contents and the system resize
-    // handle stay at their final size throughout the reveal.
-    private func reveal() {
-        panel.orderFrontRegardless()
-        guard let layer = container.layer else { return }
-        if Motion.moves {
-            let lift = Motion.caSpring("transform.scale", duration: 0.26, bounce: 0.08)
-            (lift as? CABasicAnimation)?.fromValue = 0.95
-            (lift as? CABasicAnimation)?.toValue = 1
-            layer.add(lift, forKey: "nookReveal")
+    // Use Book’s window-to-window transition. Only the temporary card moves,
+    // so the page never reflows, loses its scroll position or reloads during a flight.
+    private func fly(opening: Bool, from origin: NSRect? = nil) {
+        let previous = flight?.current
+        flight?.finish()
+        flight = nil
+        let frame = panel.frame
+        if opening {
+            panel.alphaValue = 0
+            panel.orderFrontRegardless()
+            container.layoutSubtreeIfNeeded()
         }
-        let fade = CABasicAnimation(keyPath: "opacity")
-        fade.fromValue = 0
-        fade.toValue = 1
-        fade.duration = 0.14
-        layer.add(fade, forKey: "nookFade")
+        let alpha = ghost ? min(state.opacity, 0.5) : state.opacity
+        guard Motion.moves, let layer = container.layer else {
+            if opening {
+                NSAnimationContext.runAnimationGroup { ctx in
+                    ctx.duration = 0.14
+                    panel.animator().alphaValue = alpha
+                }
+            } else { panel.orderOut(nil) }
+            return
+        }
+        let fallback = NSRect(x: frame.midX - 24, y: frame.maxY - 24, width: 48, height: 24)
+        let anchor = origin ?? AppModel.shared.status.buttonRect ?? fallback
+        let start = panel.screen?.frame.intersects(anchor) == true ? anchor : fallback
+        let card = CALayer()
+        card.backgroundColor = NSColor(white: 0.09, alpha: 1).cgColor
+        let size = container.bounds.size
+        if let ctx = CGContext(data: nil, width: Int(size.width), height: Int(size.height),
+                               bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                               bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
+            layer.render(in: ctx)
+            card.contents = ctx.makeImage()
+            if opening && (web?.hasDocument == false || (player != nil && videoSize == nil)) {
+                let glyph = CATextLayer()
+                glyph.string = state.site == .x ? "𝕏" : (isVideo ? "▶" : displayName)
+                glyph.fontSize = state.site == nil && !isVideo ? 17 : 32
+                glyph.foregroundColor = NSColor.white.cgColor
+                glyph.alignmentMode = .center
+                glyph.truncationMode = .end
+                glyph.contentsScale = panel.backingScaleFactor
+                glyph.frame = CGRect(x: 16, y: size.height / 2 - 22, width: size.width - 32, height: 44)
+                card.addSublayer(glyph)
+            }
+        }
+        if !opening { panel.orderOut(nil) }
+        flight = ZoomTransition(content: card, from: start, to: frame, start: previous?.rect,
+                                radius: layer.cornerRadius, startOpacity: previous?.opacity ?? 0,
+                                opening: opening, level: .statusBar, keyboard: origin == nil) { [weak self] in
+            guard let self, opening, !state.hidden else { return }
+            applyWindowState()
+        }
+        // Release the snapshot once the crossfade has completed.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) { [weak self, weak active = flight] in
+            if let self, self.flight === active, active?.isDone == true { self.flight = nil }
+        }
     }
 
-    func setHidden(_ hidden: Bool) {
-        let wasHidden = state.hidden
+    func setHidden(_ hidden: Bool, from origin: NSRect? = nil) {
+        if hidden == state.hidden {
+            if !hidden { panel.orderFrontRegardless() }
+            return
+        }
         state.hidden = hidden
         changed()
         if hidden {
@@ -405,15 +449,17 @@ final class FloatController: NSObject, NSWindowDelegate {
             hover(false)
             if Pref.bool(Pref.floatPauseHidden) { web?.pauseMedia(); player?.player.pause() }
             autoScroll(0)
-            panel.orderOut(nil)
+            fly(opening: false)
             freeSubs?.orderOut(nil)
         } else {
-            if wasHidden { reveal() } else { panel.orderFrontRegardless() }
+            fly(opening: true, from: origin)
             relayout()
         }
     }
 
     func close() {
+        flight?.finish()
+        flight = nil
         saveFrame()
         if let p = prefsWatch { NotificationCenter.default.removeObserver(p) }
         prefsWatch = nil
@@ -817,7 +863,11 @@ struct FloatBar: View {
 
     var body: some View {
         HStack(spacing: 2) {
-            BarButton("xmark", "Close") { c.close() }
+            if c.state.site != nil {
+                BarButton("chevron.up", "Hide and keep your place") { c.setHidden(true) }
+            } else {
+                BarButton("xmark", "Close") { c.close() }
+            }
             if !c.editing && !signingIn && c.state.width >= 320 {
                 BarButton("chevron.left", "Back") { c.web?.view.goBack() }.disabled(!c.canGoBack)
                 BarButton("chevron.right", "Forward") { c.web?.view.goForward() }.disabled(!c.canGoForward)
