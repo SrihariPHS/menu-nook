@@ -5,9 +5,7 @@ public enum NotchLayout {
     public static let islandSize = CGSize(width: 126, height: 32)
 
     public static let width: CGFloat = 500
-    public static let height: CGFloat = 286
     public static let compactWidth: CGFloat = 408
-    public static let compactHeight: CGFloat = 128
     public static let activityHeight: CGFloat = 28
 
     /// The pointer can stop at maxY, outside CGRect's half-open interval.
@@ -17,13 +15,13 @@ public enum NotchLayout {
     }
 
     public static func homeHeight(compact: Bool, active: Bool) -> CGFloat {
-        active ? (compact ? 178 : 192) : (compact ? 98 : 116)
+        preferredHeight(section: "Home", compact: compact)
     }
 
     /// Only the visible capsule receives clicks. Its top edge stays fixed as the panel expands.
     public static func island(in visible: CGRect) -> CGRect? {
         let size = islandSize
-        guard visible.width >= size.width, visible.height >= compactHeight + 6 else { return nil }
+        guard visible.width >= size.width, visible.height >= preferredHeight(section: "Home", compact: true) + 6 else { return nil }
         return CGRect(x: visible.midX - size.width / 2,
                       y: visible.maxY - size.height - 6, width: size.width, height: size.height)
     }
@@ -41,6 +39,22 @@ public enum NotchLayout {
         return camera
     }
 
+    // Keep the camera and navigation fixed while each section sizes to its controls.
+    private static func bands(_ section: String, compact: Bool) -> (header: CGFloat, timeline: CGFloat, body: CGFloat) {
+        switch section {
+        case "Home": (0, 0, compact ? 108 : 124)
+        case "Entry": (0, 0, 68)
+        case "Today", "Tray": (48, 8, 64)
+        case "Media": (52, 20, 54)
+        default: (36, 6, compact ? 130 : 148)
+        }
+    }
+
+    public static func preferredHeight(section: String, compact: Bool) -> CGFloat {
+        let parts = bands(section, compact: compact)
+        return (compact ? 54 : 60) + parts.header + parts.timeline + parts.body
+    }
+
     public struct Content {
         public let inset: CGFloat
         public let top: CGFloat
@@ -51,15 +65,17 @@ public enum NotchLayout {
         public let body: CGFloat
         public let columns: Int
 
-        public init(size: CGSize, compact: Bool, attached: Bool, home: Bool = false) {
+        public init(size: CGSize, compact: Bool, attached: Bool, home: Bool = false, section: String? = nil) {
             inset = min(28, max(0, size.width - 180) / 3)
-            let showHeader = home ? size.height >= 170 : !compact && size.height >= 190
-            top = min(size.height * 0.18, showHeader ? (attached ? 24 : 18) : (attached ? 18 : 14))
-            bottom = min(24, size.height * 0.125)
-            header = showHeader ? 52 : 0
-            timeline = showHeader ? 20 : 0
-            tabs = home ? 0 : min(showHeader ? 40 : 36, max(0, size.height - top - bottom - header - timeline - 35))
-            body = max(0, size.height - top - bottom - header - timeline - tabs)
+            let parts = NotchLayout.bands(section ?? (home ? "Home" : "All Tools"), compact: compact)
+            top = min(size.height * 0.12, attached ? 12 : 10)
+            bottom = min(size.height * 0.14, (compact ? 24 : 30) - top)
+            tabs = min(30, max(0, size.height - top - bottom))
+            let remaining = max(0, size.height - top - bottom - tabs)
+            let fits = remaining >= parts.header + parts.timeline + 44
+            header = fits ? parts.header : 0
+            timeline = fits ? parts.timeline : 0
+            body = remaining - header - timeline
             let available = max(0, size.width - 2 * inset)
             columns = max(1, min(3, Int(available / 134)))
         }
@@ -89,9 +105,9 @@ public enum NotchLayout {
         }
     }
 
-    public static func frame(visible: CGRect, cutout: CGRect?, compact: Bool, button: CGRect? = nil, homeActivity: Bool? = nil) -> CGRect {
+    public static func frame(visible: CGRect, cutout: CGRect?, compact: Bool, button: CGRect? = nil, homeActivity: Bool? = nil, section: String? = nil) -> CGRect {
         let width = min(compact ? compactWidth : Self.width, visible.width)
-        let preferred = homeActivity.map { homeHeight(compact: compact, active: $0) } ?? (compact ? compactHeight : Self.height)
+        let preferred = preferredHeight(section: section ?? (homeActivity == nil ? "All Tools" : "Home"), compact: compact)
         let gap = cutout == nil ? min(6, visible.height) : 0
         let height = max(0, min(preferred, (cutout?.minY ?? visible.maxY - gap) - visible.minY))
         let buttonX = button.flatMap { r in

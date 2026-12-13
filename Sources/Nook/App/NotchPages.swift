@@ -1,47 +1,105 @@
 import NookCore
 import SwiftUI
 
-/// The five destinations share one baseline and a selection indicator.
+/// The same controls stay above the content on every page, including while editing.
 struct NotchTabs: View {
     let state: NotchController.Presentation
-    let hasFiles: Bool
-    @State private var hover: NotchController.Page?
+    let fileCount: Int
+    @State private var hovered: String?
+    private var model: AppModel { .shared }
+
+    private static let sectionWidth: CGFloat = 40
+    private static let sectionSpacing: CGFloat = 3
+    private static let utilityWidth: CGFloat = 28
+    private static let utilitySpacing: CGFloat = 2
+    private static let separate: CGFloat = 8
+
+    static func anchor(for page: NotchController.Page, width: CGFloat) -> UnitPoint {
+        guard width > 0, let index = NotchController.Page.allCases.firstIndex(of: page) else { return .top }
+        let count = CGFloat(NotchController.Page.allCases.count)
+        let available = width - 2 * utilityWidth - utilitySpacing - separate - (count - 1) * sectionSpacing
+        let slot = min(sectionWidth, max(0, available / count))
+        let center = CGFloat(index) * (slot + sectionSpacing) + slot / 2
+        return UnitPoint(x: min(1, center / width), y: 0)
+    }
 
     var body: some View {
         HStack(spacing: 0) {
-            ForEach(NotchController.Page.allCases) { page in
-                let active = page == state.page
-                let tint = page.tint.mix(with: .white, by: 0.2)
-                Button { AppModel.shared.notch.select(page) } label: {
-                    Text(page.rawValue)
-                        .font(.system(size: 12, weight: active ? .semibold : .medium))
-                        .lineLimit(1).minimumScaleFactor(0.72)
-                        .foregroundStyle(active ? tint : .white.opacity(page == hover ? 1 : 0.65))
-                        .overlay(alignment: .topTrailing) {
-                            if hasFiles && page == .tray && !active {
-                                Circle().fill(.cyan).frame(width: 4, height: 4).offset(x: 6, y: 2)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .overlay(alignment: .bottom) {
-                            if active {
-                                Capsule().fill(tint).frame(width: 16, height: 2)
-                                    .shadow(color: tint.opacity(0.55), radius: 4)
-                                    .padding(.bottom, 1)
-                                    .transition(.opacity)
-                            }
-                        }
-                        .contentShape(.rect)
+            HStack(spacing: Self.sectionSpacing) {
+                ForEach(Array(NotchController.Page.allCases.enumerated()), id: \.element) { index, page in
+                    let selected = page == state.page
+                    let name = page == .more ? "Tools" : page.rawValue
+                    let count = page == .tray ? fileCount : 0
+                    Button {
+                        model.notch.select(page, keyboard: NSApp.currentEvent?.type == .keyDown)
+                    } label: {
+                        control(name, icon: icon(for: page), width: Self.sectionWidth, selected: selected, count: count)
+                    }
+                    .accessibilityLabel(name)
+                    .accessibilityValue(page == .tray ? (count == 1 ? "1 file" : "\(count) files") : "")
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    .help("\(name)  ⌘\(index + 1)")
                 }
-                .buttonStyle(PressableStyle(scale: 0.94))
-                .accessibilityAddTraits(active ? .isSelected : [])
-                .help(page.rawValue + "  ⌘" + String((NotchController.Page.allCases.firstIndex(of: page) ?? 0) + 1))
-                .onHover { hover = $0 ? page : (hover == page ? nil : hover) }
+            }
+            Spacer(minLength: Self.separate)
+            HStack(spacing: Self.utilitySpacing) {
+                utility("Notch & Island settings", icon: "gearshape", help: "Notch & Island settings  ⌘,") {
+                    model.notch.hide()
+                    model.settings.show("notch")
+                }
+                utility("Close Quick Actions", icon: "xmark", help: "Close Quick Actions  Esc") {
+                    model.notch.hide()
+                }
+            }
+            .fixedSize(horizontal: true, vertical: false)
+        }
+        .buttonStyle(PressableStyle())
+    }
+
+    private func icon(for page: NotchController.Page) -> String {
+        switch page {
+        case .home: "house"
+        case .today: "calendar"
+        case .media: "play.circle"
+        case .tray: "tray"
+        case .more: "square.grid.2x2"
+        }
+    }
+
+    private func control(_ name: String, icon: String, width: CGFloat, selected: Bool = false, count: Int = 0) -> some View {
+        let over = hovered == name
+        return HStack(spacing: 3) {
+            Image(systemName: icon).font(.system(size: 12, weight: selected ? .semibold : .medium))
+            if count > 0 {
+                Text(count > 99 ? "99+" : "\(count)")
+                    .font(.system(size: 9, weight: .semibold).monospacedDigit())
+                    .lineLimit(1)
             }
         }
-        .overlay(alignment: .top) {
-            Rectangle().fill(.white.opacity(0.11)).frame(height: 1).allowsHitTesting(false)
+        .foregroundStyle(.white.opacity(selected || over ? 1 : 0.64))
+        .accessibilityHidden(true)
+        .frame(maxWidth: width, maxHeight: .infinity)
+        .background {
+            if selected || over {
+                RoundedRectangle(cornerRadius: 7)
+                    .fill(.white.opacity(selected ? 0.14 : 0.08))
+                    .padding(.horizontal, 2)
+                    .padding(.vertical, 3)
+            }
         }
+        .contentShape(.rect)
+        .onHover { inside in
+            if inside { hovered = name } else if hovered == name { hovered = nil }
+        }
+    }
+
+    private func utility(_ name: String, icon: String, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            control(name, icon: icon, width: Self.utilityWidth)
+                .frame(width: Self.utilityWidth)
+        }
+        .accessibilityLabel(name)
+        .help(help)
     }
 }
 

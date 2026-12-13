@@ -21,6 +21,8 @@ final class IslandShelf: NSObject {
 
     private static let itemWidth: CGFloat = 108
     private static let transportWidth: CGFloat = 24
+    fileprivate static let pillTransportWidth: CGFloat = 32
+    fileprivate static let pillTransportInset: CGFloat = 3
 
     var activityButton: NSStatusBarButton? { activityItem?.button }
 
@@ -89,6 +91,14 @@ final class IslandShelf: NSObject {
 
     func frame(on screen: NSScreen) -> NSRect? {
         panels.first(where: { $0.screen == screen })?.frame
+    }
+
+    func launcherFrame(on screen: NSScreen) -> NSRect? {
+        guard var frame = frame(on: screen) else { return nil }
+        if status.timer != nil || status.video != nil {
+            frame.size.width -= Self.pillTransportWidth + Self.pillTransportInset
+        }
+        return frame
     }
 
     /// The expanding surface replaces its source capsule on that display only.
@@ -310,7 +320,10 @@ final class IslandShelf: NSObject {
                 let host = IslandHost(rootView: IslandPill(status: status, screen: screen))
                 host.sizingOptions = []
                 host.frame = NSRect(origin: .zero, size: window.frame.size)
+                host.addTrackingArea(NSTrackingArea(rect: .zero,
+                    options: [.mouseEnteredAndExited, .mouseMoved, .inVisibleRect, .activeAlways], owner: host, userInfo: nil))
                 if Pref.bool("float.edgeDrop") { host.registerForDraggedTypes(FloatDrop.types) }
+                window.acceptsMouseMovedEvents = true
                 window.contentView = host
                 window.orderFrontRegardless()
             }
@@ -330,7 +343,47 @@ final class IslandShelf: NSObject {
     }
 
     private final class IslandHost: NSHostingView<IslandPill> {
+        private var notch: NotchController { AppModel.shared.notch }
         private var drop: FloatDrop? { (AppModel.shared.tool("float") as? FloatTool)?.edge }
+        private var overLauncher = false
+        private var swipe = NotchGesture()
+
+        private var launcher: NSRect? { notch.islands?.launcherFrame(on: rootView.screen) }
+        private func updateHover(motion: NSEvent? = nil) {
+            let inside = NotchLayout.hoverHit(NSEvent.mouseLocation, in: launcher)
+            if overLauncher && !inside { notch.left(rootView.screen, fromIsland: true) }
+            overLauncher = inside
+            if inside && drop?.hasActiveDrop != true {
+                notch.entered(rootView.screen, fromIsland: true, motion: motion)
+            }
+        }
+        override func mouseEntered(with event: NSEvent) {
+            super.mouseEntered(with: event)
+            updateHover()
+        }
+        override func mouseMoved(with event: NSEvent) {
+            super.mouseMoved(with: event)
+            updateHover(motion: event)
+        }
+        override func mouseExited(with event: NSEvent) {
+            super.mouseExited(with: event)
+            swipe = NotchGesture()
+            overLauncher = false
+            notch.left(rootView.screen, fromIsland: true)
+        }
+        override func scrollWheel(with event: NSEvent) {
+            let eligible = notch.canSwipeOpen &&
+                NotchLayout.hoverHit(window?.convertPoint(toScreen: event.locationInWindow) ?? NSEvent.mouseLocation,
+                                     in: launcher)
+            if eligible, event.phase == .began, event.hasPreciseScrollingDeltas, event.momentumPhase.isEmpty {
+                notch.cancelHover()
+            }
+            if swipe.update(with: event, eligible: eligible, toward: .down) {
+                notch.openBySwipe(on: rootView.screen)
+            } else {
+                super.scrollWheel(with: event)
+            }
+        }
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
         override func wantsPeriodicDraggingUpdates() -> Bool { false }
         override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
@@ -396,8 +449,6 @@ struct IslandPill: View {
             .onHover { inside in
                 guard !preview else { return }
                 over = inside
-                if inside { notch.entered(screen, fromIsland: true) }
-                else if !notch.isOpen { notch.cancelHover() }
             }
             if acceptsDrop == nil, status.timer != nil || status.video != nil {
                 let paused = status.timer.map { $0.state == .paused } ?? status.video?.video.paused ?? false
@@ -409,10 +460,10 @@ struct IslandPill: View {
                     Image(systemName: paused ? "play.fill" : "pause.fill")
                         .font(.system(size: 11, weight: .bold))
                         .contentTransition(Motion.moves ? .symbolEffect(.replace) : .opacity)
-                        .frame(width: 32, height: height)
+                        .frame(width: IslandShelf.pillTransportWidth, height: height)
                         .contentShape(.rect)
                 }
-                .padding(.trailing, 3)
+                .padding(.trailing, IslandShelf.pillTransportInset)
                 .accessibilityLabel((paused ? "Resume " : "Pause ") + (status.timer == nil ? "video" : "timer"))
             }
         }

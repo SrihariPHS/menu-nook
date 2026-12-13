@@ -23,6 +23,7 @@ nonisolated enum Pref {
     static let notchActivity = "notch.activity"
     static let quickTools = "notch.tools"
     static let notchTitles = "notch.titles"
+    static let notchTaskTitle = "notch.taskTitle"
     static let shortcutNotch = "shortcut.notch"
 
     // Mirror (camera), off until you turn it on
@@ -272,7 +273,7 @@ nonisolated enum Pref {
             floatShow: true,
             inboxShow: true,
             notchOpen: "hover", island: "always", preferIsland: false, notchActivity: true,
-            notchHoverDelay: 0.11, hideNookIcon: false, notchCompact: false, notchTitles: false, shortcutNotch: "", quickTools: QuickLayout.defaults,
+            notchHoverDelay: 0.11, hideNookIcon: false, notchCompact: false, notchTitles: false, notchTaskTitle: false, shortcutNotch: "", quickTools: QuickLayout.defaults,
             feedsShow: true, "feeds.primary": "x", "float.edgeDrop": true,
             floatCorner: "3",
             floatPinNew: true,

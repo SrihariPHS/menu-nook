@@ -3,6 +3,19 @@ import NookCore
 import SwiftUI
 import UniformTypeIdentifiers
 
+extension NotchGesture {
+    mutating func update(with event: NSEvent, eligible: Bool, toward direction: Direction) -> Bool {
+        let phase: Phase = switch event.phase {
+        case .began: .began
+        case .changed: .changed
+        default: .other
+        }
+        return update(phase: phase, precise: event.hasPreciseScrollingDeltas, momentum: !event.momentumPhase.isEmpty,
+                      eligible: eligible, deltaX: event.scrollingDeltaX, deltaY: event.scrollingDeltaY,
+                      inverted: event.isDirectionInvertedFromDevice, toward: direction)
+    }
+}
+
 /// A nonactivating drop card, shared by the menu bar and the top edge of the screen.
 final class FloatDrop: NSView {
     static let types: [NSPasteboard.PasteboardType] = [.fileURL, .URL, .string]
@@ -44,6 +57,7 @@ final class FloatDrop: NSView {
     private var sequence: Int?
     private weak var destination: NSWindow?
     private(set) var parking = false
+    var hasActiveDrop: Bool { sequence != nil || shelf != nil }
     private var prefsObserver: NSObjectProtocol?
     private var mode = ""
     private var compact = false
@@ -168,15 +182,33 @@ final class FloatDrop: NSView {
         }
         required init?(coder: NSCoder) { nil }
 
-        private var trackingHover = false
+        private var swipe = NotchGesture()
+
         override func mouseEntered(with event: NSEvent) {
-            guard owner?.shelf == nil, let screen = window?.screen else { return }
-            trackingHover = true
-            AppModel.shared.notch.entered(screen)
+            updateHover()
         }
         override func mouseMoved(with event: NSEvent) {
-            guard !trackingHover, !(superview is NSStatusBarButton), NSEvent.pressedMouseButtons == 0 else { return }
-            mouseEntered(with: event)
+            updateHover(motion: event)
+        }
+        private func updateHover(motion: NSEvent? = nil) {
+            guard !(superview is NSStatusBarButton), owner?.hasActiveDrop == false,
+                  let screen = window?.screen else { return }
+            AppModel.shared.notch.entered(screen, motion: motion)
+        }
+        override func scrollWheel(with event: NSEvent) {
+            let notch = AppModel.shared.notch
+            let screen = window?.screen
+            let eligible = !(superview is NSStatusBarButton) && notch.canSwipeOpen &&
+                NotchLayout.hoverHit(window?.convertPoint(toScreen: event.locationInWindow) ?? NSEvent.mouseLocation,
+                                     in: screen?.nookCutout)
+            if eligible, event.phase == .began, event.hasPreciseScrollingDeltas, event.momentumPhase.isEmpty {
+                notch.cancelHover()
+            }
+            if swipe.update(with: event, eligible: eligible, toward: .down), let screen {
+                notch.openBySwipe(on: screen)
+            } else {
+                super.scrollWheel(with: event)
+            }
         }
         override func rightMouseDown(with event: NSEvent) {
             guard !(superview is NSStatusBarButton), owner?.mode != "off" else { return }
@@ -184,8 +216,8 @@ final class FloatDrop: NSView {
             AppModel.shared.settings.show("notch")
         }
         override func mouseExited(with event: NSEvent) {
-            trackingHover = false
-            AppModel.shared.notch.left()
+            swipe = NotchGesture()
+            AppModel.shared.notch.left(window?.screen)
         }
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
         override func mouseDown(with event: NSEvent) {

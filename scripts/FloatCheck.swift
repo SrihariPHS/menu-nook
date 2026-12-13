@@ -212,7 +212,7 @@ func checkNotchPages(_ model: AppModel, _ screen: NSScreen) async {
           let host = sheet.contentView else { return check(false, "Notch is visible for navigation") }
     let original = sheet.frame
     func anchored() -> Bool { sheet.frame.maxY == original.maxY && sheet.frame.midX == original.midX }
-    check(original.height <= 116, "Idle Home opens as a single row")
+    check(original.height == NotchLayout.homeHeight(compact: false, active: false), "Idle Home fits the glance and shortcuts")
     for target in NotchController.destinations {
         let row = QuickLayout.replacing(QuickLayout.defaults, available: NotchController.shortcutIDs, at: 1, with: target.id)
         check(NotchController.homeTools(row)[1] == target.id &&
@@ -398,7 +398,12 @@ func checkQuickActions(_ model: AppModel, _ screen: NSScreen) async {
     await wait(0.52)
     guard let w = NSApp.windows.first(where: { $0.title == "Nook Notch" && $0.isVisible }),
           let host = w.contentView else { return check(false, "Keyboard opens Quick Actions") }
-    check(w.isKeyWindow && notch.state.highlighted == "folder", "Shortcut opens with keyboard focus on Tools")
+    check(w.isKeyWindow && notch.state.highlighted == "folder", "Shortcut opens with keyboard focus on Search")
+    keyPress(w, 36, "\r")
+    await wait(0.34)
+    check(notch.state.search == "" && w.firstResponder is NSTextView, "Search shortcut focuses the field in one step")
+    notch.select(.home, keyboard: true)
+    await wait(0.22)
     keyPress(w, 123, "\u{F702}")
     check(notch.state.highlighted == "timer", "Left wraps to Timer")
     keyPress(w, 36, "\r")
@@ -420,7 +425,7 @@ func checkQuickActions(_ model: AppModel, _ screen: NSScreen) async {
     await wait(0.25)
     let grid = NotchLayout.Content(size: host.bounds.size, compact: false, attached: screen.nookConnection != nil, home: true)
     func inRow(_ x: CGFloat) -> NSPoint {
-        host.convert(NSPoint(x: x, y: grid.top + grid.header + grid.timeline + grid.body / 2), to: nil)
+        host.convert(NSPoint(x: x, y: grid.top + grid.tabs + 76 + (grid.body - 76) / 2), to: nil)
     }
     let step = (host.bounds.width - 2 * grid.inset + 4) / 5
     let last = host.bounds.width - grid.inset - (step - 4) / 2
@@ -437,7 +442,7 @@ func checkQuickActions(_ model: AppModel, _ screen: NSScreen) async {
     await wait(0.38)
     check(notch.state.entry == .timer, "A short press opens timer presets")
     // Third preset is on the second line, after the back-button inset and two 36pt chips.
-    let preset = NSPoint(x: grid.inset + 31 + 2 * (36 + 6) + 18, y: grid.top + grid.body / 2 + 16)
+    let preset = NSPoint(x: grid.inset + 31 + 2 * (36 + 6) + 18, y: grid.top + grid.tabs + 34 + 16)
     click(w, host.convert(preset, to: nil))
     await wait(0.4)
     check(timers.soonest?.duration == 1500 && notch.state.entry == nil, "The 25 minute preset starts one timer")
@@ -652,30 +657,37 @@ func checkNotchAndDrops() async {
     let layout = NotchLayout.Content(size: host.bounds.size, compact: false, attached: screen.nookConnection != nil, home: true)
     func tap(_ indexFromRight: Int) {
         let x = host.bounds.width - layout.inset - 17 - CGFloat(indexFromRight) * 44
-        click(sheet, host.convert(NSPoint(x: x, y: layout.top + layout.header / 2), to: nil))
+        click(sheet, host.convert(NSPoint(x: x, y: layout.top + layout.tabs + 24), to: nil))
     }
-    tap(3)
+    tap(1)
     await eventually { video.player?.player.rate == 0 }
     check(video.player?.player.rate == 0 && video.video.paused, "Notch pauses a real video")
     let before = video.video.time
-    tap(2)
+    tap(0)
     await wait(0.32)
     check(video.video.time >= before + 9, "Notch skips forward on a paused video")
-    tap(4)
+    tap(2)
     await wait(0.32)
     check(abs(video.video.time - before) < 1, "Notch skips backward")
-    click(sheet, host.convert(NSPoint(x: host.bounds.midX, y: layout.top + layout.header + layout.timeline / 2), to: nil))
+    click(sheet, host.convert(NSPoint(x: host.bounds.midX, y: layout.top + layout.tabs + 59), to: nil))
     await eventually { abs(video.video.time - 15) < 0.4 && video.video.paused }
     check(abs(video.video.time - 15) < 0.4 && video.video.paused, "Quick Actions seeks to the midpoint without resuming")
     let testTimer = timers.add(seconds: 1500, name: "Test timer")
     await wait(0.45)
-    tap(2)
+    tap(1)
     await wait(0.25)
     check(timers.soonest?.state == .paused, "Notch pauses the first timer")
-    tap(2)
+    tap(1)
     await wait(0.25)
     check(timers.soonest?.state == .running, "Notch resumes the timer")
-    timers.stop(testTimer.id)
+    let duration = timers.soonest?.duration
+    tap(3)
+    await wait(0.23)
+    check(timers.soonest?.duration == (duration ?? 0) + 300, "Add five minutes directly in the notch")
+    tap(2)
+    await wait(0.23)
+    check(timers.soonest == nil && notch.isOpen, "End a one-off timer without closing Home")
+    if timers.soonest != nil { timers.stop(testTimer.id) }
     notch.hide()
     await wait(0.05)
     notch.show(on: screen)

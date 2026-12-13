@@ -16,18 +16,32 @@ struct NotchTests {
         #expect(!NotchLayout.hoverHit(.zero, in: nil))
     }
 
-    @Test func homeGrowsOnlyForActivityAndKeepsTheCameraJoin() {
+    @Test func homeKeepsTheCameraAndControlsStillWhenActivityChanges() {
         for compact in [true, false] {
             for camera in [nil, NotchLayout.cutout(screen: display, left: left, right: right, top: 32)] {
                 let idle = NotchLayout.frame(visible: display, cutout: camera, compact: compact, homeActivity: false)
                 let active = NotchLayout.frame(visible: display, cutout: camera, compact: compact, homeActivity: true)
                 #expect(idle.maxY == active.maxY && idle.midX == active.midX)
-                #expect(idle.height <= 116 && idle.height < active.height)
+                #expect(idle.height <= 184 && idle == active)
                 for frame in [idle, active] {
                     let layout = NotchLayout.Content(size: frame.size, compact: compact, attached: camera != nil, home: true)
-                    #expect(layout.tabs == 0 && layout.body >= 56)
-                    #expect((layout.header > 0) == (frame == active))
+                    #expect(layout.tabs == 30 && layout.body == (compact ? 108 : 124))
+                    #expect(layout.header == 0)
                 }
+            }
+        }
+    }
+
+    @Test func expandingSectionsKeepTheTopStripFixedAndFitTheirContent() {
+        let camera = NotchLayout.cutout(screen: display, left: left, right: right, top: 32)
+        for compact in [false, true] {
+            for (section, minimum) in [("Entry", 68), ("Today", 64), ("Tray", 64), ("Media", 54), ("All Tools", 130)] {
+                let frame = NotchLayout.frame(visible: display, cutout: camera, compact: compact, section: section)
+                let content = NotchLayout.Content(size: frame.size, compact: compact, attached: true, section: section)
+                #expect(frame.maxY == camera?.minY && frame.midX == display.midX)
+                #expect(content.top == 12 && content.tabs == 30)
+                #expect(content.body >= CGFloat(minimum))
+                #expect(content.header + content.timeline + content.body + content.tabs + content.top + content.bottom == frame.height)
             }
         }
     }
@@ -60,8 +74,8 @@ struct NotchTests {
     @Test func regularAndCompactUseDistinctSizes() {
         let normal = NotchLayout.frame(visible: display, cutout: nil, compact: false)
         let compact = NotchLayout.frame(visible: display, cutout: nil, compact: true)
-        #expect(normal.size == CGSize(width: 500, height: 286))
-        #expect(compact.size == CGSize(width: 408, height: 128))
+        #expect(normal.size == CGSize(width: 500, height: 250))
+        #expect(compact.size == CGSize(width: 408, height: 226))
         #expect(normal.maxY == compact.maxY)
     }
 
@@ -73,7 +87,7 @@ struct NotchTests {
         #expect(frame.maxY == camera.minY)
         let layout = NotchLayout.Content(size: frame.size, compact: false, attached: true)
         #expect(layout.header == 0)
-        #expect(layout.tabs == 36)
+        #expect(layout.tabs == 30)
         #expect(layout.body >= 44)
         #expect(layout.columns == 1)
         #expect(NotchLayout.join(visible: visible, camera: camera, floating: true) == nil)

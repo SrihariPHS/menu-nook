@@ -53,13 +53,16 @@ A small folder in your Mac's menu bar. Click it and it opens into tool tiles:
 - **Menu Bar** groups icons into shown, hidden and always hidden sections. Settings → Menu Bar
   controls whether opening the folder reveals icons, how long to hover and when to hide them
   again. Moving icons and opening another app’s menu require macOS Accessibility access.
-- **Notch & Island** opens a single row of shortcuts when you hover over the camera
+- **Notch & Island** opens a live view when you hover over the camera
   or island. Move away to dismiss it. Click the camera or island for keyboard control.
-  - **Tools** expands the row into the directory, with Today, Media and Tray along
-    the bottom. Right-click a tool there to add it to Home or move it to another slot.
+  - Home shows the date, task progress and your focus timer preset. Click the date to
+    open Today, or start a focus session directly. During playback or a timer, the
+    controls replace the summary and your shortcuts stay in place.
+  - The top strip takes you directly to Home, Today, Media, Tray and All Tools.
+    Right-click a tool in All Tools to add it to Home or move it to another slot.
   - Right-click the camera area to open **Settings → Notch & Island**. Choose Instant,
     Quick or Deliberate hover, switch to click only, or hide Nook’s menu bar icon.
-    Right-click **Tools** or the island for Settings, the full folder and Quit.
+    Right-click **Search** or the island for Settings, the full folder and Quit.
     With Quick Actions focused, **⌘,** opens Notch & Island settings.
     If you use the Menu Bar organizer, Option-click the camera or island to reveal
     all icons. Option-click again to tuck them away.
@@ -79,7 +82,10 @@ A small folder in your Mac's menu bar. Click it and it opens into tool tiles:
     In **Today**, click **Start** to time the next task or the circle to mark it done.
   - Use **⌘1–5** to switch between Home, Today, Media, Tray and All Tools. Use the
     arrow keys and Return to choose a tool, and Escape to go back from its detail panel.
-  - Start typing on Home or All Tools, or use **⌘F**, to find a tool. Try “phone”,
+  - In Hover mode a deliberate upward approach opens sooner than a sideways pass.
+    Swipe down with two fingers over the camera or island to open. Swipe up over the
+    top controls to dismiss. Editing and search keep their normal gestures.
+  - Click **Search**, start typing on Home or All Tools, or use **⌘F**, to find a tool. Try “phone”,
     “mail” or “YouTube”. Use ↑ and ↓ to choose a result, Return to open it and Esc to
     clear the search. Search stays on this Mac.
   - Click **Timer** for 5, 15 and 25 minute presets, type a duration such as `3m` or an
@@ -88,8 +94,8 @@ A small folder in your Mac's menu bar. Click it and it opens into tool tiles:
   - When using a shortcut, move between tools with ← and → and press Return to open.
     Escape goes back or closes the panel. Hover leaves typing focus in the current app.
   - If both a timer and video are active, switch between them using the player or timer
-    symbol. Skip 10 seconds or drag the playback timeline to seek. Home shrinks back
-    to one row when there’s no active timer or video.
+    symbol. Skip 10 seconds or drag the playback timeline to seek. Home returns to
+    the day summary when the last activity ends.
 - **Float** plays YouTube, video links and local media. Paste with ⌘V, choose Open file or
   pick a video on YouTube. Drag the picture to move it. Click or press Space to play or pause.
   J and L jump ten seconds, arrow keys jump five seconds and M toggles mute. Drag the timeline
