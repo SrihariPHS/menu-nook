@@ -17,6 +17,10 @@ struct NotchWorkspace: View {
     private let trayTint = NotchController.Page.tray.tint
     private var isPrivate: Bool { redaction.contains(.privacy) }
     private var titlesVisible: Bool { showsTaskTitles && !isPrivate }
+    private var isCurrent: Bool {
+        !preview && state.open && state.expanded && state.page == .home &&
+            state.entry == nil && state.acceptsDrop == nil
+    }
 
     var body: some View {
         let model = preview ? nil : AppModel.shared
@@ -28,7 +32,7 @@ struct NotchWorkspace: View {
                 if let item = pendingTask(in: plan) {
                     taskRow(item)
                 } else {
-                    newTaskRow
+                    noteRow
                 }
             }
             well {
@@ -43,13 +47,12 @@ struct NotchWorkspace: View {
         .padding(.vertical, 3)
         .foregroundStyle(.white)
         .buttonStyle(WorkspaceButtonStyle())
-        .allowsHitTesting(!preview)
-        .accessibilityHidden(preview)
+        .allowsHitTesting(isCurrent)
+        .accessibilityHidden(!isCurrent)
     }
 
     private var currentNotch: NotchController? {
-        guard !preview, state.open, state.page == .home, state.entry == nil,
-              state.acceptsDrop == nil else { return nil }
+        guard isCurrent else { return nil }
         let controller = AppModel.shared.notch
         return state === controller.state ? controller : nil
     }
@@ -61,8 +64,6 @@ struct NotchWorkspace: View {
     private func well<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: 16)
         return content()
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .background {
                 shape.fill(.linearGradient(colors: [Color(white: 0.105), Color(white: 0.068)],
@@ -74,114 +75,123 @@ struct NotchWorkspace: View {
             }
     }
 
+    @ViewBuilder
     private func taskRow(_ item: PlanItem) -> some View {
-        let title = titlesVisible ? item.title : "Open Today to review"
-        return HStack(spacing: 7) {
-            if titlesVisible {
+        if titlesVisible {
+            HStack(spacing: 0) {
                 Button {
                     complete(item.id)
                 } label: {
                     glyph("circle", tint: taskTint)
+                        .padding(.leading, 10)
+                        .padding(.trailing, 7)
+                        .frame(maxHeight: .infinity)
                 }
-                .accessibilityLabel("Mark \(title) done")
+                .accessibilityLabel("Mark \(item.title) done")
                 .help("Mark task done")
                 .privacySensitive()
-            } else {
-                glyph("checklist", tint: taskTint)
-            }
+                .id(item.id)
 
+                Button {
+                    currentNotch?.select(.today)
+                } label: {
+                    HStack(spacing: 11) {
+                        rowText(item.title, detail: "Next task", privateTitle: true)
+                        arrow
+                    }
+                    .padding(.leading, 4)
+                    .padding(.trailing, 18)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                .accessibilityLabel("Open Today, next task \(item.title)")
+                .help("Open Today")
+                .privacySensitive()
+            }
+        } else {
             Button {
                 currentNotch?.select(.today)
             } label: {
-                HStack(spacing: 7) {
-                    rowText(title, detail: "Next task", privateTitle: titlesVisible)
-                    arrow
+                rowLabel("Open Today to review", detail: "Next task") {
+                    glyph("checklist", tint: taskTint)
                 }
-                .padding(.horizontal, 4)
-                .padding(.trailing, 4)
-                .frame(minHeight: 44)
             }
-            .accessibilityLabel(titlesVisible ? "Open Today, next task \(title)" : "Open Today to review tasks")
+            .accessibilityLabel("Open Today to review tasks")
             .help("Open Today")
-            .privacySensitive(titlesVisible)
         }
     }
 
-    private var newTaskRow: some View {
-        Button {
+    private var noteRow: some View {
+        let hasDraft = !state.draftNote.isEmpty
+        let action = hasDraft ? "Resume note draft" : "New note"
+        return Button {
             guard let notch = currentNotch,
                   let plan = AppModel.shared.tool("plan") as? PlanTool,
                   pendingTask(in: plan) == nil else { return }
-            notch.activate("task")
+            notch.activate("note")
         } label: {
-            HStack(spacing: 11) {
-                glyph("plus", tint: taskTint)
-                rowText("New task", detail: "No open tasks")
-                arrow
+            rowLabel(hasDraft ? "Note draft" : "New note", detail: "No open tasks") {
+                glyph("square.and.pencil", tint: taskTint)
             }
-            .padding(.trailing, 8)
-            .frame(minHeight: 44)
         }
-        .accessibilityLabel("New task")
-        .accessibilityHint("Opens the task composer")
-        .help("New task  ⌘T")
+        .accessibilityLabel(action)
+        .help(action)
     }
 
     private func fileRow(_ file: URL, count: Int) -> some View {
         let countText = count == 1 ? "1 parked file" : "\(count.formatted()) parked files"
-        return HStack(spacing: 7) {
+        return Button {
+            currentNotch?.select(.tray)
+        } label: {
             if isPrivate {
-                HStack(spacing: 11) {
+                rowLabel("File tray", detail: countText) {
                     glyph("doc", tint: trayTint)
-                    rowText("File tray", detail: countText)
                 }
             } else {
-                HStack(spacing: 11) {
+                rowLabel(file.lastPathComponent, detail: countText, privateTitle: true) {
                     Image(nsImage: NSWorkspace.shared.icon(for: UTType(filenameExtension: file.pathExtension) ?? .data))
                         .resizable().scaledToFit()
                         .frame(width: 27, height: 29)
                         .frame(width: 38, height: 38)
-                    rowText(file.lastPathComponent, detail: countText, privateTitle: true)
+                        .accessibilityHidden(true)
                 }
-                .frame(minHeight: 44)
                 .contentShape(.rect)
-                .onTapGesture { currentNotch?.select(.tray) }
-                .accessibilityAction { currentNotch?.select(.tray) }
                 .onDrag {
-                    guard let notch = currentNotch, notch.tray.items.selected == file else { return NSItemProvider() }
+                    guard !isPrivate, let notch = currentNotch,
+                          notch.tray.items.selected == file else { return NSItemProvider() }
                     return NSItemProvider(object: file as NSURL)
                 }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(countText), selected file \(file.lastPathComponent)")
-                .help("Open Tray or drag this file into another app")
-                .privacySensitive()
+                .id(file)
             }
-
-            Button {
-                currentNotch?.select(.tray)
-            } label: {
-                arrow.frame(width: 33, height: 44)
-            }
-            .accessibilityLabel("Open Tray")
-            .help("Open Tray")
         }
+        .accessibilityLabel(isPrivate ? "Open Tray, \(countText)" :
+            "Open Tray, \(countText), selected file \(file.lastPathComponent)")
+        .help(isPrivate ? "Open Tray" : "Open Tray or drag this file into another app")
+        .privacySensitive(!isPrivate)
     }
 
     private var emptyTrayRow: some View {
         Button {
             currentNotch?.select(.tray)
         } label: {
-            HStack(spacing: 11) {
+            rowLabel(dropEnabled ? "Drop files here" : "Open Tray", detail: "File tray") {
                 glyph(dropEnabled ? "tray.and.arrow.down" : "tray", tint: trayTint)
-                rowText(dropEnabled ? "Drop files here" : "Open Tray", detail: "File tray")
-                arrow
             }
-            .padding(.trailing, 8)
-            .frame(minHeight: 44)
         }
         .accessibilityLabel("Open Tray")
         .accessibilityHint(dropEnabled ? "Drop files to park them in Tray" : "Shows parked files")
         .help(dropEnabled ? "Drop files here or open Tray" : "Open Tray")
+    }
+
+    private func rowLabel<Icon: View>(_ title: String, detail: String, privateTitle: Bool = false,
+                                      @ViewBuilder icon: () -> Icon) -> some View {
+        HStack(spacing: 11) {
+            icon()
+            rowText(title, detail: detail, privateTitle: privateTitle)
+            arrow
+        }
+        .padding(.leading, 10)
+        .padding(.trailing, 18)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func rowText(_ title: String, detail: String, privateTitle: Bool = false) -> some View {
@@ -227,18 +237,17 @@ struct NotchWorkspace: View {
 }
 
 private struct WorkspaceButtonStyle: ButtonStyle {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovered = false
 
     func makeBody(configuration: Configuration) -> some View {
         let pressed = configuration.isPressed
-        let keyboard = NSApp.currentEvent?.type == .keyDown
-        let moves = !reduceMotion && Motion.moves && !keyboard
         return configuration.label
-            .background(.white.opacity(pressed ? 0.12 : hovered ? 0.065 : 0), in: .rect(cornerRadius: 10))
+            .background {
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(.white.opacity(pressed ? 0.12 : hovered ? 0.065 : 0))
+                    .padding(2)
+            }
             .contentShape(.rect)
-            .scaleEffect(pressed && moves ? 0.97 : 1)
-            .animation(moves ? Motion.press : nil, value: pressed)
             .onHover { hovered = $0 }
     }
 }

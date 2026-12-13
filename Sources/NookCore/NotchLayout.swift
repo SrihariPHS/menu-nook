@@ -39,6 +39,9 @@ public enum NotchLayout {
         return camera
     }
 
+    public static let mediaWithPicker = "Media with video picker"
+    public static func pickerHeight(compact: Bool) -> CGFloat { compact ? 44 : 50 }
+
     // Keep the camera and navigation fixed while each section sizes to its controls.
     private static func bands(_ section: String, compact: Bool) -> (header: CGFloat, timeline: CGFloat, body: CGFloat) {
         switch section {
@@ -46,7 +49,8 @@ public enum NotchLayout {
         case "Entry": (0, 0, 88)
         case "Today": compact ? (52, 14, 80) : (58, 14, 174)
         case "Tray": compact ? (52, 14, 80) : (58, 14, 154)
-        case "Media": (56, 24, 68)
+        case "Media", mediaWithPicker:
+            (56, 24, (compact ? 68 : 112) + (section == mediaWithPicker ? pickerHeight(compact: compact) : 0))
         default: (44, 12, compact ? 144 : 216)
         }
     }

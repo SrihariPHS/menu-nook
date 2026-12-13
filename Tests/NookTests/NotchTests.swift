@@ -47,6 +47,21 @@ struct NotchTests {
         }
     }
 
+    @Test func videoPickerAddsOnlyItsRowAndKeepsPlaybackControlsStill() {
+        for compact in [false, true] {
+            func layout(_ section: String) -> NotchLayout.Content {
+                let frame = NotchLayout.frame(visible: display, cutout: nil, compact: compact, section: section)
+                return NotchLayout.Content(size: frame.size, compact: compact, attached: false, section: section)
+            }
+            let single = layout("Media")
+            let many = layout(NotchLayout.mediaWithPicker)
+            #expect(single.body == (compact ? 68 : 112))
+            #expect(many.body == single.body + (compact ? 44 : 50))
+            #expect(many.top == single.top && many.tabs == single.tabs)
+            #expect(many.header == single.header && many.timeline == single.timeline)
+        }
+    }
+
     @Test func expandingSectionsKeepTheTopStripFixedAndFitTheirContent() {
         let camera = NotchLayout.cutout(screen: display, left: left, right: right, top: 32)
         for compact in [false, true] {

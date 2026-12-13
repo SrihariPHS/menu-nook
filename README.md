@@ -59,7 +59,8 @@ A small folder in your Mac's menu bar. Click it and it opens into tool tiles:
     open Today, or start a focus session directly. During playback or a timer, the
     controls replace the summary and your shortcuts stay in place.
   - Standard Home also shows your next task and parked files. Turn on **Show the next
-    task’s title on Home** to see and complete that task directly. Today shows three
+    task’s title on Home** to see and complete that task directly. With no open tasks,
+    that space starts a note or resumes your draft. Today shows three
     tasks at a time. Scroll for more, or start a timer on any open task.
   - The top strip takes you directly to Home, Today, Media, Tray and All Tools.
     Right-click a tool in All Tools to add it to Home or move it to another slot.
@@ -96,6 +97,10 @@ A small folder in your Mac's menu bar. Click it and it opens into tool tiles:
     enter a link or a YouTube search. Drop a link or movie to open it directly.
   - When using a shortcut, move between tools with ← and → and press Return to open.
     Escape goes back or closes the panel. Hover leaves typing focus in the current app.
+  - **Media** switches between Float videos, Music and Spotify when installed. With
+    several visible videos, select one to seek, mute or change speed. Hidden titles
+    use numbered labels. Closing the notch resets the selection to the latest video.
+    Standard mode also has **Open Link** and **Open File…**.
   - If both a timer and video are active, switch between them using the player or timer
     symbol. Skip 10 seconds or drag the playback timeline to seek. Home returns to
     the day summary when the last activity ends.

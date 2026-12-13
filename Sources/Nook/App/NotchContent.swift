@@ -264,6 +264,8 @@ struct NotchContent: View {
     @State private var preferPlayer = false
     @State private var pullingTimer = false
     @State private var source: MusicApp?
+    @State private var chosenVideo: UUID?
+    @Environment(\.redactionReasons) private var redaction
     private var home: [String] { NotchController.homeTools(arrangement) }
     private var tray: NotchController.Tray { model.notch.tray }
     private var page: NotchController.Page { state.page }
@@ -274,7 +276,7 @@ struct NotchContent: View {
         GeometryReader { proxy in
             let size = CGSize(width: proxy.size.width, height: state.contentHeight ?? proxy.size.height)
             let layout = NotchLayout.Content(size: size, compact: compact, attached: neck > 0,
-                                             home: page == .home, section: state.entry == nil ? page.rawValue : "Entry")
+                                             home: page == .home, section: state.entry == nil ? sectionName : "Entry")
             let side = min(12, layout.inset / 2, max(0, (size.width - neck) / 2 - abs(neckOffset)))
             let lowerEdge = min(12, layout.bottom / 2)
             let workspaceDrag = layout.homeTray != nil && state.entry == nil && state.acceptsDrop == true
@@ -327,16 +329,18 @@ struct NotchContent: View {
         }
         .environment(\.colorScheme, .dark)
         .animation(Motion.press, value: state.acceptsDrop)
-        .background {
-            if let player = visiblePlayback, expanded {
-                Color.clear
-                    .id(ObjectIdentifier(player))
-                    .onAppear { player.watchFromNotch(true) }
-                    .onDisappear { player.watchFromNotch(false) }
-            }
+        // Transfer observation explicitly. A reused SwiftUI background can keep the
+        // previous player's lifecycle callbacks when only its identity changes.
+        .onChange(of: expanded ? visiblePlayback : nil, initial: true) { previous, current in
+            if previous !== current { previous?.watchFromNotch(false) }
+            current?.watchFromNotch(true)
         }
-        .onChange(of: page) {
-            if page == .media { source = floatVideo == nil ? MusicApp.preferred : nil }
+        .onDisappear { visiblePlayback?.watchFromNotch(false) }
+        .onChange(of: visibleVideos.map(\.state.id)) { before, after in
+            if let chosenVideo, !after.contains(chosenVideo) { self.chosenVideo = nil }
+            if !preview, (before.count > 1) != (after.count > 1) {
+                model.notch.resizeMediaIfNeeded()
+            }
         }
     }
 
@@ -348,7 +352,7 @@ struct NotchContent: View {
     private var activityLine: some View {
         Group {
             if let player = visiblePlayback, player.video.duration != nil, !player.video.ad {
-                VideoTimeline(c: player, compact: true)
+                VideoTimeline(c: player, compact: true).id(player.state.id)
             } else {
                 Rectangle().fill(.white.opacity(0.115)).frame(height: 1)
             }
@@ -447,7 +451,22 @@ struct NotchContent: View {
         switch page {
         case .today: NotchToday()
         case .tray: NotchTray(tray: tray, dropEnabled: edgeDrop)
-        case .media: NotchSources(source: $source, video: floatVideo, showFloat: showFloat)
+        case .media:
+            let videos = visibleVideos
+            VStack(spacing: 0) {
+                if videos.count > 1 {
+                    NotchVideoPicker(videos: videos, selected: source == nil ? floatVideo?.state.id : nil,
+                                     titles: showMediaTitles) { id in
+                        guard state.open, page == .media, state.entry == nil,
+                              visibleVideos.contains(where: { $0.state.id == id }) else { return }
+                        chosenVideo = id
+                        source = nil
+                    }
+                    .frame(height: NotchLayout.pickerHeight(compact: compact))
+                }
+                NotchSources(source: $source, video: floatVideo, showFloat: showFloat)
+                    .frame(maxHeight: .infinity)
+            }
         default: EmptyView()
         }
     }
@@ -551,10 +570,22 @@ struct NotchContent: View {
         .accessibilityHidden(true)
     }
 
-    private var floatVideo: FloatController? {
-        guard !preview, showFloat else { return nil }
-        return (model.tool("float") as? FloatTool)?.activeVideo
+    private var sectionName: String {
+        page == .media && visibleVideos.count > 1 ? NotchLayout.mediaWithPicker : page.rawValue
     }
+
+    private var visibleVideos: [FloatController] {
+        guard !preview, showFloat else { return [] }
+        return (model.tool("float") as? FloatTool)?.visibleVideos ?? []
+    }
+
+    private var floatVideo: FloatController? {
+        let videos = visibleVideos
+        if let chosenVideo, let selected = videos.first(where: { $0.state.id == chosenVideo }) { return selected }
+        return videos.last
+    }
+
+    private var showMediaTitles: Bool { titles && !redaction.contains(.privacy) }
 
     private var activeVideo: FloatController? {
         guard state.entry == nil, page == .home || (page == .media && source == nil) else { return nil }
@@ -590,7 +621,7 @@ struct NotchContent: View {
                     smallButton("magnifyingglass", "Find a tool  ⌘F") { model.notch.findTools() }
                 }
             } else if page == .media && video == nil {
-                MusicControls(app: source ?? MusicApp.preferred, titles: titles)
+                MusicControls(app: source ?? MusicApp.preferred, titles: showMediaTitles)
                     .id(source ?? MusicApp.preferred)
             } else if let timer, let timerTool, visiblePlayback == nil {
                 timerStatus(timer, tool: timerTool)
@@ -668,7 +699,7 @@ struct NotchContent: View {
 
     private func videoStatus(_ controller: FloatController) -> some View {
         let video = controller.video
-        let title = titles ? controller.displayName : (video.paused ? "Video paused" : "Now playing")
+        let title = showMediaTitles ? controller.displayName : (video.paused ? "Video paused" : "Now playing")
         let time = VideoTime.format(video.time) + (video.duration.map { "  /  " + VideoTime.format($0) } ?? "")
         return Group {
             Button { model.notch.hide(); controller.bringForward() } label: {

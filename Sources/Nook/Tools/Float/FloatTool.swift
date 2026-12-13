@@ -37,6 +37,13 @@ final class FloatTool: NookTool {
         return controllers[w.id]
     }
 
+    var visibleVideos: [FloatController] {
+        state.windows.compactMap { window in
+            guard window.kind == .video, !window.hidden else { return nil }
+            return controllers[window.id]
+        }
+    }
+
     private(set) var state = FloatState()
     @ObservationIgnored private var controllers: [UUID: FloatController] = [:]
     @ObservationIgnored private let store = JSONStore<FloatState>.appSupport("float")

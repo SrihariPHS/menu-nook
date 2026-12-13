@@ -213,6 +213,8 @@ func checkNotchPages(_ model: AppModel, _ screen: NSScreen) async {
     let original = sheet.frame
     func anchored() -> Bool { sheet.frame.maxY == original.maxY && sheet.frame.midX == original.midX }
     check(original.height == NotchLayout.homeHeight(compact: false, active: false), "Idle Home fits the glance and shortcuts")
+    keyPress(sheet, 48, "\t")
+    check(notch.state.hovered == nil && notch.state.highlighted == nil, "Tab yields shortcut selection to native controls")
     // Interrupt an in-flight shrink before AppKit trims its temporary window.
     notch.select(.more)
     await wait(0.36)
@@ -622,6 +624,86 @@ func checkCameraHover(_ model: AppModel, _ screen: NSScreen) async {
 }
 
 @MainActor
+func checkMediaSelection(_ model: AppModel, _ screen: NSScreen) async {
+    guard let tool = model.tool("float") as? FloatTool else { return check(false, "Float is available") }
+    let notch = model.notch
+    let prefs = UserDefaults.standard
+    let original = prefs.volatileDomain(forName: UserDefaults.argumentDomain)
+    defer {
+        notch.hide(animated: false)
+        tool.closeAll()
+        prefs.setVolatileDomain(original, forName: UserDefaults.argumentDomain)
+    }
+    let url = root.appending(path: "clip.mp4").absoluteString
+    for compact in [false, true] {
+        let prefix = compact ? "Compact" : "Standard"
+        var config = original
+        config[Pref.notchCompact] = compact
+        config[Pref.notchTitles] = false
+        prefs.setVolatileDomain(config, forName: UserDefaults.argumentDomain)
+        notch.show(on: screen, keyboard: true)
+        notch.select(.media, keyboard: true)
+        await wait(0.38)
+        guard let sheet = NSApp.windows.first(where: { notch.owns($0) && $0.isVisible }),
+              let host = sheet.contentView else { return check(false, "Media opens") }
+        let originalFrame = sheet.frame
+        if !compact {
+            click(sheet, host.convert(NSPoint(x: 87, y: 222), to: nil))
+            await wait(0.42)
+            check(notch.state.entry == .float && sheet.firstResponder is NSTextView, "Open Link goes directly to the media editor")
+            keyPress(sheet, 53, "\u{1B}")
+            await wait(0.45)
+            check(notch.state.entry == nil && notch.state.page == .media && sheet.frame == originalFrame,
+                  "Escape returns from link entry to Media")
+        }
+        for _ in 0..<2 { tool.open(url, kind: .video) }
+        await eventually { tool.visibleVideos.count == 2 && tool.visibleVideos.allSatisfy { $0.player?.player.currentItem?.status == .readyToPlay } }
+        guard tool.visibleVideos.count == 2, let first = tool.visibleVideos.first, let second = tool.visibleVideos.last,
+              let a = first.player, let b = second.player else { return check(false, "Both local players loaded") }
+        for player in [first, second] { (player.panel.contentView as? FloatContainer)?.onHover?(false) }
+        await wait(0.56)
+        let layout = NotchLayout.Content(size: sheet.frame.size, compact: compact, attached: true, section: NotchLayout.mediaWithPicker)
+        let pickerY = layout.top + layout.tabs + layout.header + layout.timeline
+        func hit(_ x: CGFloat, _ y: CGFloat) {
+            click(sheet, host.convert(NSPoint(x: layout.inset + x, y: y), to: nil))
+        }
+        check(sheet.frame.maxY == originalFrame.maxY && sheet.frame.height == originalFrame.height + (compact ? 44 : 50),
+              prefix + " Media grows by one row for two videos")
+        check(!a.watchingTime && b.watchingTime, prefix + " Media initially observes the latest video only")
+        hit(90, pickerY + 24)
+        await wait(0.32)
+        check(a.watchingTime && !b.watchingTime, prefix + " Selecting Video 1 hands off timeline observation")
+        if !compact {
+            let muted = a.player.isMuted
+            let otherMuted = b.player.isMuted
+            hit(355, pickerY + 136)
+            await wait(0.2)
+            check(a.player.isMuted != muted && b.player.isMuted == otherMuted, "Mute targets the chosen Float window")
+        }
+        let before = a.player.rate
+        hit(sheet.frame.width - 2 * layout.inset - 61, layout.top + layout.tabs + 28)
+        await wait(0.35)
+        check((before == 0) != (a.player.rate == 0) && b.player.rate != 0, prefix + " Transport controls only the selected video")
+        if !compact {
+            hit(MusicApp.spotify.url == nil ? 444 : 296, pickerY + 82)
+            await wait(0.36)
+            check(!a.watchingTime && !b.watchingTime, "Music releases both Float timelines")
+            hit(90, pickerY + 24)
+            await wait(0.32)
+            check(a.watchingTime && !b.watchingTime, "Video selection switches back from Music")
+        }
+        first.setHidden(true)
+        await wait(0.6)
+        check(!a.watchingTime && b.watchingTime && sheet.frame == originalFrame, prefix + " Hiding selection falls back and removes the row")
+        notch.hide(animated: false)
+        await wait(0.25)
+        check(!a.watchingTime && !b.watchingTime, prefix + " Closing Media releases timeline observation")
+        tool.closeAll()
+        await wait(0.35)
+    }
+}
+
+@MainActor
 func checkNotchAndDrops() async {
     let model = AppModel.shared
     let tool = model.tool("float") as! FloatTool
@@ -733,6 +815,7 @@ func checkNotchAndDrops() async {
     await wait(0.36)
     check(!sheet.isVisible && sheet.contentView == nil && !notch.isOpen, "Dismissal unmounts live notch content")
     tool.close(id)
+    await checkMediaSelection(model, screen)
     await checkQuickActions(model, screen)
     await checkNotchPages(model, screen)
     await checkAttached(model, screen)

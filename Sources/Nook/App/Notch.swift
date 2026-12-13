@@ -308,7 +308,7 @@ final class NotchController {
         noticeWork?.cancel()
         panel?.makeKey()
         panel?.makeFirstResponder(nil)
-        updateSection(page.rawValue, keyboard: keyboard) {
+        updateSection(section(for: page), keyboard: keyboard) {
             state.notice = nil
             state.highlighted = keyboard ? (page == .more ? Self.directory.first :
                 page == .home ? Self.homeTools(Pref.string(Pref.quickTools)).first : nil) : nil
@@ -390,11 +390,16 @@ final class NotchController {
         let keyboard = keyboard || NSApp.currentEvent?.type == .keyDown
         cancelHover()
         panel?.makeFirstResponder(nil)
-        updateSection(state.page.rawValue, keyboard: keyboard) {
+        updateSection(section(for: state.page), keyboard: keyboard) {
             state.highlighted = nil
             state.hovered = nil
             state.entry = nil
         }
+    }
+
+    func enterFloatLink() {
+        guard state.open, state.page == .media, state.entry == nil, Pref.bool(Pref.floatShow) else { return }
+        edit(.float, keyboard: NSApp.currentEvent?.type == .keyDown)
     }
 
     private func edit(_ entry: Entry, page: Page? = nil, keyboard: Bool) {
@@ -474,6 +479,12 @@ final class NotchController {
             }
         }
         guard state.entry == nil, state.page == .home || state.page == .more else { return false }
+        if event.keyCode == 48, flags.isSubset(of: [.shift]), state.search == nil {
+            // Tab hands focus to native controls. Space should press the focused button.
+            state.hovered = nil
+            state.highlighted = nil
+            return false
+        }
         if state.search == nil, flags.isSubset(of: [.shift]), let key = event.characters,
            !key.isEmpty, key.allSatisfy({ $0.isLetter || $0.isNumber }) {
             findTools(key, keyboard: true)
@@ -520,7 +531,20 @@ final class NotchController {
         return state.highlighted != nil
     }
 
-    private var currentSection: String { state.entry == nil ? state.page.rawValue : "Entry" }
+    private func section(for page: Page) -> String {
+        if page == .media, Pref.bool(Pref.floatShow),
+           let tool = AppModel.shared.tool("float") as? FloatTool, tool.visibleVideos.count > 1 {
+            return NotchLayout.mediaWithPicker
+        }
+        return page.rawValue
+    }
+
+    private var currentSection: String { state.entry == nil ? section(for: state.page) : "Entry" }
+
+    func resizeMediaIfNeeded() {
+        guard isOpen, state.page == .media, state.entry == nil else { return }
+        updateSection(currentSection, keyboard: false) {}
+    }
 
     private func updateSection(_ section: String, keyboard: Bool, opening: Bool = false, _ update: () -> Void) {
         let animation = keyboard ? nil : opening ? Motion.notchOpen : Motion.notchSection

@@ -60,31 +60,45 @@ struct MusicControls: View {
     @State private var running = false
 
     var body: some View {
-        HStack(spacing: 7) {
-            Button(action: open) {
-                NotchHeading(icon: app.symbol, tint: app.tint, title: (titles ? track : nil) ?? app.rawValue,
-                             detail: error ?? (running ? (titles ? artist : nil) ?? "Playback controls" : "Open " + app.rawValue + "  ›"))
-            }
-            .help("Open " + app.rawValue)
+        HStack(spacing: 6) {
             if running {
+                Button(action: open) { heading }
+                    .accessibilityHint("Opens " + app.rawValue)
+                    .help("Open " + app.rawValue)
                 transport(.previous, "backward.fill", "Previous track")
-                transport(.play, playing.map { $0 ? "pause.fill" : "play.fill" } ?? "playpause.fill", "Play or pause")
+                transport(.play, playing.map { $0 ? "pause.fill" : "play.fill" } ?? "playpause.fill",
+                          playing.map { $0 ? "Pause" : "Play" } ?? "Play or pause")
                 transport(.next, "forward.fill", "Next track")
             } else {
-                Button("Open", action: open)
-                    .font(.system(size: 12, weight: .semibold))
-                    .frame(width: 55, height: 30).background(app.tint.opacity(0.2), in: .capsule)
+                heading
+                Button(action: open) {
+                    Label("Open", systemImage: "arrow.up.right")
+                        .font(.system(size: 12, weight: .semibold))
+                        .padding(.horizontal, 10)
+                        .frame(height: 34)
+                        .background(.white.opacity(0.1), in: .capsule)
+                        .frame(minHeight: 44)
+                }
+                .accessibilityLabel("Open " + app.rawValue)
             }
         }
         .foregroundStyle(.white)
         .buttonStyle(PressableStyle())
         .onAppear { running = app.process != nil }
+        .onChange(of: titles) {
+            track = nil
+            artist = nil
+        }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didLaunchApplicationNotification)) { _ in
             running = app.process != nil
         }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didTerminateApplicationNotification)) { _ in
             running = app.process != nil
-            if !running { track = nil; artist = nil; playing = nil }
+            if !running {
+                track = nil
+                artist = nil
+                playing = nil
+            }
         }
         .onReceive(DistributedNotificationCenter.default().publisher(for: app.notification)) { note in
             guard running, let info = note.userInfo, let state = info["Player State"] as? String else { return }
@@ -94,6 +108,12 @@ struct MusicControls: View {
                 artist = state == "Stopped" ? nil : info["Artist"] as? String
             }
         }
+    }
+
+    private var heading: some View {
+        NotchHeading(icon: app.symbol, tint: app.tint, title: (titles ? track : nil) ?? app.rawValue,
+                     detail: error ?? (titles ? artist : nil) ?? (running ? "Playback controls" : "App is closed"))
+            .frame(minHeight: 44)
     }
 
     private func open() {
@@ -121,9 +141,9 @@ struct MusicControls: View {
             Image(systemName: icon)
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(action == .play ? .black : .white)
-                .frame(width: 30, height: 30)
+                .frame(width: 34, height: 34)
                 .background(action == .play ? .white : .clear, in: .circle)
-                .contentShape(.circle)
+                .frame(width: 44, height: 44)
         }
         .disabled(busy)
         .help(label + " in " + app.rawValue).accessibilityLabel(label)
@@ -135,41 +155,205 @@ struct NotchSources: View {
     let video: FloatController?
     let showFloat: Bool
     @State private var spotify = false
+
     var body: some View {
-        HStack(spacing: 3) {
-            if showFloat {
-                NotchAction(label: video == nil ? "Float" : "Video", icon: "pip", tint: .indigo) {
-                    if video == nil { AppModel.shared.notch.activate("float") }
-                    else { withAnimation(Motion.layout) { source = nil } }
-                }
-                .accessibilityAddTraits(video != nil && source == nil ? .isSelected : [])
-            }
-            ForEach(MusicApp.allCases) { app in
-                if app == .music || spotify {
-                    NotchAction(label: app.rawValue, icon: app.symbol, tint: app.tint) {
-                        withAnimation(Motion.layout) { source = app }
+        GeometryReader { proxy in
+            let expanded = proxy.size.width >= 480 && proxy.size.height >= 100
+            Group {
+                if expanded {
+                    VStack(spacing: 8) {
+                        sourceStrip(compact: false)
+                        HStack(spacing: 6) {
+                            if showFloat {
+                                action("Open Link", icon: "link", compact: false) {
+                                    AppModel.shared.notch.enterFloatLink()
+                                }
+                                action("Open File…", icon: "folder", compact: false) {
+                                    guard let tool = AppModel.shared.tool("float") as? FloatTool else { return }
+                                    AppModel.shared.notch.hide()
+                                    tool.chooseFile()
+                                }
+                            }
+                            Spacer(minLength: 0)
+                            secondaryActions(compact: false)
+                        }
                     }
-                    .accessibilityAddTraits((source ?? (video == nil ? MusicApp.preferred : nil)) == app ? .isSelected : [])
-                }
-            }
-            if let video, source == nil {
-                NotchAction(label: video.video.muted ? "Unmute" : "Mute",
-                            icon: video.video.muted ? "speaker.slash" : "speaker.wave.2", tint: .cyan) {
-                    video.toggleMute()
-                }
-                NotchAction(label: "Options", icon: "slider.horizontal.3", tint: .orange) {
-                    AppModel.shared.notch.hide()
-                    video.bringForward()
-                    video.optionsOpen = true
-                }
-            } else if showFloat {
-                NotchAction(label: "YouTube", icon: "play.rectangle.fill", tint: .red) {
-                    guard let tool = AppModel.shared.tool("float") as? FloatTool else { return }
-                    let origin = AppModel.shared.notch.anchor
-                    if tool.open("https://www.youtube.com/", from: origin) { AppModel.shared.notch.hide() }
+                    .padding(.top, 8)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                } else {
+                    HStack(spacing: 8) {
+                        sourceStrip(compact: true)
+                        HStack(spacing: 2) { secondaryActions(compact: true) }
+                    }
+                    .frame(maxHeight: .infinity)
                 }
             }
         }
         .onAppear { spotify = MusicApp.spotify.url != nil }
+    }
+
+    private func sourceStrip(compact: Bool) -> some View {
+        let selectedMusic = source ?? (video == nil ? MusicApp.preferred : nil)
+        return HStack(spacing: 2) {
+            if showFloat {
+                MediaSourceButton(title: video == nil ? "Float" : "Video", icon: "pip", tint: .indigo,
+                                  selected: video != nil && source == nil, compact: compact) {
+                    if video == nil { AppModel.shared.notch.activate("float") }
+                    else { source = nil }
+                }
+            }
+            ForEach(MusicApp.allCases) { app in
+                if app == .music || spotify {
+                    MediaSourceButton(title: app.rawValue, icon: app.symbol, tint: app.tint,
+                                      selected: selectedMusic == app, compact: compact) { source = app }
+                }
+            }
+        }
+        .padding(2)
+        .background(.white.opacity(0.055), in: .rect(cornerRadius: 14))
+        .overlay {
+            RoundedRectangle(cornerRadius: 14)
+                .strokeBorder(.white.opacity(0.085))
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Playback source")
+    }
+
+    @ViewBuilder private func secondaryActions(compact: Bool) -> some View {
+        if let video, source == nil {
+            let muteLabel = video.video.muted ? "Unmute" : "Mute"
+            action(muteLabel, icon: video.video.muted ? "speaker.slash.fill" : "speaker.wave.2.fill",
+                   compact: compact) { video.toggleMute() }
+            speedMenu(video, compact: compact)
+            action("Video Options", icon: "slider.horizontal.3", compact: compact) {
+                AppModel.shared.notch.hide()
+                video.bringForward()
+                video.optionsOpen = true
+            }
+        } else if showFloat {
+            action("YouTube", icon: "play.rectangle.fill", compact: compact, showsCompactTitle: true) {
+                guard let tool = AppModel.shared.tool("float") as? FloatTool else { return }
+                let origin = AppModel.shared.notch.anchor
+                if tool.open("https://www.youtube.com/", from: origin) { AppModel.shared.notch.hide() }
+            }
+        }
+    }
+
+    private func action(_ title: String, icon: String, compact: Bool, showsCompactTitle: Bool = false,
+                        perform: @escaping () -> Void) -> some View {
+        Button(action: perform) {
+            MediaActionLabel(title: title, icon: icon, compact: compact, showsCompactTitle: showsCompactTitle)
+        }
+        .buttonStyle(PressableStyle(scale: 0.95))
+        .accessibilityLabel(title)
+        .help(title)
+    }
+
+    private func speedMenu(_ video: FloatController, compact: Bool) -> some View {
+        let rate = VideoTime.rate(video.video.rate)
+        return Menu {
+            ForEach([0.5, 0.75, 1, 1.25, 1.5, 1.75, 2], id: \.self) { rate in
+                let title = rate == 1 ? "1× (Normal)" : VideoTime.rate(rate)
+                let selected = video.video.rate == rate
+                Button {
+                    video.setRate(rate)
+                } label: {
+                    if selected { Label(title, systemImage: "checkmark") }
+                    else { Text(title) }
+                }
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        } label: {
+            MediaActionLabel(title: rate, icon: "speedometer", compact: compact, showsCompactTitle: true)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .menuOrder(.fixed)
+        .fixedSize()
+        .disabled(!video.canChangeSpeed)
+        .opacity(video.canChangeSpeed ? 1 : 0.5)
+        .accessibilityLabel("Playback speed")
+        .accessibilityValue(rate)
+        .help("Playback speed")
+    }
+}
+
+private struct MediaSourceButton: View {
+    let title: String
+    let icon: String
+    let tint: Color
+    let selected: Bool
+    let compact: Bool
+    let action: () -> Void
+    @Environment(\.colorSchemeContrast) private var contrast
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: action) {
+            let layout = compact ? AnyLayout(VStackLayout(spacing: 3)) : AnyLayout(HStackLayout(spacing: 8))
+            let accent = tint.mix(with: .white, by: 0.32)
+            layout {
+                Image(systemName: icon)
+                    .font(.system(size: compact ? 13 : 15, weight: .semibold))
+                    .foregroundStyle(selected ? accent : .white.opacity(0.65))
+                    .accessibilityHidden(true)
+                Text(title)
+                    .font(.system(size: compact ? 10.5 : 13, weight: .semibold))
+                    .lineLimit(1)
+                    .foregroundStyle(.white.opacity(selected ? 1 : 0.74))
+            }
+            .frame(minWidth: 44, maxWidth: .infinity)
+            .frame(height: 44)
+            .background {
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(.white.opacity(selected ? 0.15 : (hovered ? 0.065 : 0)))
+                    .overlay {
+                        if selected {
+                            RoundedRectangle(cornerRadius: 12)
+                                .strokeBorder(.white.opacity(contrast == .increased ? 0.5 : 0.20))
+                        }
+                    }
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(PressableStyle(scale: 0.97))
+        .onHover { hovered = $0 }
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .help(title)
+    }
+}
+
+private struct MediaActionLabel: View {
+    let title: String
+    let icon: String
+    let compact: Bool
+    let showsCompactTitle: Bool
+    @State private var hovered = false
+
+    var body: some View {
+        let layout = compact ? AnyLayout(VStackLayout(spacing: 2)) : AnyLayout(HStackLayout(spacing: 6))
+        layout {
+            Image(systemName: icon)
+                .font(.system(size: 13, weight: .semibold))
+                .accessibilityHidden(true)
+            if !compact || showsCompactTitle {
+                Text(title)
+                    .font(.system(size: compact ? 10 : 12, weight: .medium))
+                    .monospacedDigit()
+                    .lineLimit(1)
+            }
+        }
+        .foregroundStyle(.white.opacity(0.85))
+        .padding(.horizontal, compact ? 5 : 11)
+        .frame(minWidth: 44)
+        .frame(height: 36)
+        .background(.white.opacity(hovered ? 0.14 : 0.075), in: .rect(cornerRadius: 10))
+        .frame(minHeight: 44)
+        .contentShape(.rect)
+        .onHover { hovered = $0 }
     }
 }
