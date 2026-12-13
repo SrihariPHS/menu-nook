@@ -9,6 +9,17 @@ trap 'rm -rf "$work"' EXIT
 cp -R Package.swift Sources Tests "$work/"
 cp scripts/FloatCheck.swift "$work/Sources/Nook/main.swift"
 cd "$work"
+# Real drags and timers schedule writes. Confine the disposable build to its own
+# directory, WebKit session and pasteboard, even if a test starts a whole tool.
+sed -i '' 's|let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).*|let base = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)|' Sources/NookCore/Support.swift
+sed -i '' 's/config.websiteDataStore = .default()/config.websiteDataStore = .nonPersistent()/' Sources/Nook/Tools/Float/FloatWeb.swift
+# Unrelated clicks in other apps must not dismiss the isolated test windows.
+sed -i '' 's/if outside == nil {/if false, outside == nil {/' Sources/Nook/App/Notch.swift
+sed -i '' 's/if let m = NSEvent.addGlobalMonitorForEvents(matching: clicks/if false, let m = NSEvent.addGlobalMonitorForEvents(matching: clicks/' Sources/Nook/App/FolderPanel.swift
+sed -i '' 's/let board = NSPasteboard.general/let board = qaPasteboard/' Sources/Nook/Tools/Float/FloatTool.swift
+grep -q 'let base = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)' Sources/NookCore/Support.swift
+grep -q 'config.websiteDataStore = .nonPersistent()' Sources/Nook/Tools/Float/FloatWeb.swift
+grep -q 'let board = qaPasteboard' Sources/Nook/Tools/Float/FloatTool.swift
 ffmpeg -nostdin -loglevel error -f lavfi -i color=c=navy:s=640x360:r=15 -t 30 -an -c:v libx264 -pix_fmt yuv420p -movflags +faststart clip.mp4
 ffmpeg -nostdin -loglevel error -i clip.mp4 -frames:v 1 -c:v copy -bsf:v h264_mp4toannexb -f h264 frame.h264
 cat > clip.srt <<'SRT'

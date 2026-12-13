@@ -26,9 +26,9 @@ public struct JSONStore<Value: Codable>: Sendable {
     public func load() -> LoadResult<Value> {
         guard let data = try? Data(contentsOf: url) else { return .missing }
         let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .custom { d in
+        decoder.dateDecodingStrategy = .custom { [style = Self.dateStyle] d in
             let text = try d.singleValueContainer().decode(String.self)
-            if let date = try? Self.dateStyle.parse(text) { return date }
+            if let date = try? style.parse(text) { return date }
             return try Date.ISO8601FormatStyle().parse(text) // tolerate hand-written dates without fractions
         }
         if let value = try? decoder.decode(Value.self, from: data) { return .loaded(value) }
@@ -45,9 +45,9 @@ public struct JSONStore<Value: Codable>: Sendable {
     public func save(_ value: Value) throws {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .custom { date, e in
+        encoder.dateEncodingStrategy = .custom { [style = Self.dateStyle] date, e in
             var c = e.singleValueContainer()
-            try c.encode(date.formatted(Self.dateStyle))
+            try c.encode(date.formatted(style))
         }
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try encoder.encode(value).write(to: url, options: .atomic)

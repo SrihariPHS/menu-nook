@@ -345,8 +345,8 @@ struct WisdomQuote: View {
                 .font(.system(size: size, weight: .semibold, design: .serif))
                 .fixedSize(horizontal: false, vertical: true)
             Text("— \(line.attribution)")
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(.primary.opacity(0.79))
                 .lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

@@ -19,69 +19,24 @@ struct MenuBarSettingsPage: View {
 
     var body: some View {
         Form {
-            Section {
-                Toggle("Hide menu bar icons behind Nook", isOn: $hiding)
-                Note("Like Ice: icons you choose sit behind a small divider (‹) left of Nook's icon and come back when you ask. macOS's own « for icons that don't fit stays as it is. Needs Accessibility (below) to move icons for you: Nook ⌘-drags each one, so the pointer jumps for a moment.")
+            Section("Pin to the menu bar") {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 2), spacing: 8) {
+                    ForEach(["feeds", "float", "book", "timer"], id: \.self) { id in
+                        if let tool = AppModel.shared.tool(id) { MenuBarPin(tool: tool) }
+                    }
+                }
+                .padding(.vertical, 5)
+                Note("Pin a tool to open it in one click. Right-click a pinned icon for actions or to unpin it.")
             }
 
-            if hiding {
-                Section("Your icons") {
-                    if !trusted {
-                        Note("Allow Accessibility below to see and arrange your icons.")
-                    } else if tool.items.isEmpty {
-                        Note("No icons found yet.")
-                    }
-                    ForEach(tool.items.filter(\.movable)) { item in
-                        ItemRow(tool: tool, item: item, always: always)
-                    }
-                    HStack {
-                        Button("Put Icons in Place") { tool.arrange() }
-                        Button("Refresh") { tool.refresh() }
-                        Spacer()
-                        Button("Show All Now") { tool.show(all: true, reason: .click) }
-                    }
-                    Toggle("Keep icons where I put them", isOn: $keep)
-                    Note("When an app starts and macOS puts its icon somewhere else (it often lands with the hidden ones), Nook moves it back. You can also ⌘-drag icons across the divider yourself; Nook learns where you put them.")
-                    ChoicePicker("New icons", key: Pref.menuBarNew, NewIcons.self)
-                    Toggle("Always-hidden section", isOn: $always)
-                    Note("A second divider (‖) for icons you rarely need. They show only when you ⌥-click Nook or the divider, or choose Show Every Icon.")
-                }
-
-                Section("Show hidden icons") {
-                    ChoicePicker("Clicking Nook shows", key: Pref.menuBarClick, NookClick.self, segmented: false)
-                    Toggle("When I hover over Nook's icon", isOn: $hover)
-                    if hover || hoverEmpty {
-                        LabeledContent("Hover for") {
-                            HStack {
-                                Slider(value: $hoverDelay, in: 0.1...2, step: 0.1).frame(width: 160)
-                                Text(String(format: "%.1f s", hoverDelay)).monospacedDigit().frame(width: 44, alignment: .trailing)
-                            }
-                        }
-                    }
-                    Toggle("When I hover over an empty part of the menu bar", isOn: $hoverEmpty)
-                    Toggle("When I click an empty part of the menu bar", isOn: $clickEmpty)
-                    Toggle("When I scroll up in the menu bar (down hides)", isOn: $scroll)
-                    LabeledContent("Shortcut") { ShortcutRecorder(key: Pref.shortcutMenuBar) }
-                    Note("Hovering over Nook's icon costs nothing. The empty-area and scroll options watch the pointer or scrolling everywhere (they act only in the menu bar), which costs a little battery.")
-                }
-
-                Section("Hide them again") {
-                    Picker("Hide again", selection: $rehide) {
-                        ForEach(RehideMode.allCases) { Text($0.label).tag($0.rawValue) }
-                    }
-                    if rehide == RehideMode.timed.rawValue {
-                        Stepper("After \(Int(rehideAfter)) seconds", value: $rehideAfter, in: 2...60, step: 1)
-                    }
-                    Note("“When I'm done”: when the folder closes, or once the pointer leaves the menu bar. Never while one of their menus is open.")
-                }
-            }
-
-            Section {
+            Section("Menu bar icons") {
+                ChoicePicker("Clicking Nook shows", key: Pref.menuBarClick, NookClick.self, segmented: false)
                 Toggle("Show the Menu Bar tile in the folder", isOn: $tile)
-                Note("A folder inside the folder: every menu bar icon, hidden ones too, one click from Nook. Right-click one to choose its section.")
-            }
-
-            Section("Permission") {
+                Toggle("Hide icons behind Nook", isOn: $hiding)
+                if hiding {
+                    Note("Command-drag icons to the left of the divider to hide them. Option-click Nook to reveal every icon temporarily.")
+                    Button("Restore All Icons") { tool.setHiding(false) }
+                }
                 LabeledContent("Accessibility") {
                     if trusted {
                         Label("Allowed", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
@@ -91,13 +46,112 @@ struct MenuBarSettingsPage: View {
                         }
                     }
                 }
-                Note("Lets Nook read the menu bar, open an icon's real menu and move icons. Without it, hiding still works, but you place icons yourself (⌘-drag them left of the divider).")
+                if !trusted {
+                    Note("Allow Nook to list other apps’ icons, open their menus and arrange them. You can still pin Nook tools and move icons by hand.")
+                }
+            }
+            if hiding {
+                Section("Your icons") {
+                    if trusted {
+                        let movable = tool.items.filter(\.movable)
+                        if movable.isEmpty { Note("No movable icons found. Try refreshing after opening an app.") }
+                        ForEach(movable) { item in
+                            ItemRow(tool: tool, item: item, always: always)
+                        }
+                        HStack {
+                            Button("Refresh") { tool.refreshList() }
+                            Button("Arrange") { tool.arrange() }.disabled(movable.isEmpty)
+                            Button("Undo Last Move") { tool.undoPlacement() }.disabled(!tool.canUndoPlacement)
+                            Spacer()
+                            Button("Show all") { tool.show(all: true, reason: .click) }
+                        }
+                        Toggle("Keep icons in place when apps open", isOn: $keep)
+                        if keep { ChoicePicker("New icons", key: Pref.menuBarNew, NewIcons.self) }
+                        Note("Nook moves icons by dragging them. The pointer may move briefly.")
+                    }
+                    Toggle("Add an always-hidden section", isOn: $always)
+                    if always { Note("Place rarely used icons left of the double chevron. Option-click Nook to see them.") }
+                }
+
+                Section("Show hidden icons") {
+                    Toggle("When I hover over Nook’s icon", isOn: $hover)
+                    if hover || hoverEmpty {
+                        LabeledContent("Hover for") {
+                            HStack {
+                                Slider(value: $hoverDelay, in: 0.1...2, step: 0.1).frame(maxWidth: 160)
+                                    .accessibilityLabel("Hover delay")
+                                Text(String(format: "%.1f s", hoverDelay)).monospacedDigit().frame(width: 44, alignment: .trailing)
+                            }
+                        }
+                    }
+                    Toggle("Hover over an empty area", isOn: $hoverEmpty)
+                    Toggle("Click an empty area", isOn: $clickEmpty)
+                    Toggle("Scroll over an empty area to show or hide icons", isOn: $scroll)
+                    LabeledContent("Shortcut") { ShortcutRecorder(key: Pref.shortcutMenuBar) }
+                    if hoverEmpty || clickEmpty || scroll {
+                        Note("These extra gestures monitor pointer events across apps. For lower power use, hover over Nook’s icon instead.")
+                    }
+                }
+
+                Section("Hide them again") {
+                    Picker("Hide again", selection: $rehide) {
+                        ForEach(RehideMode.allCases) { Text($0.label).tag($0.rawValue) }
+                    }
+                    if rehide == RehideMode.timed.rawValue {
+                        Stepper("After \(Int(rehideAfter)) seconds", value: $rehideAfter, in: 2...60, step: 1)
+                    }
+                    if rehide != RehideMode.manual.rawValue {
+                        Note("Icons stay visible while you use the menu bar or have a menu open.")
+                    }
+                }
             }
         }
+        .animation(Motion.layout, value: hiding)
+        .animation(Motion.layout, value: always)
         .onAppear {
             trusted = AXIsProcessTrusted()
-            tool.refresh()
+            tool.refreshList()
         }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            let allowed = AXIsProcessTrusted()
+            guard trusted != allowed else { return }
+            trusted = allowed
+            tool.refreshList()
+        }
+    }
+}
+
+private struct MenuBarPin: View {
+    let tool: any NookTool
+    @AppStorage private var pinned: Bool
+
+    init(tool: any NookTool) {
+        self.tool = tool
+        _pinned = AppStorage(wrappedValue: false, Pref.pinned(tool.id))
+    }
+
+    var body: some View {
+        Button {
+            withAnimation(Motion.pop) { pinned.toggle() }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: tool.symbol).foregroundStyle(tool.tint)
+                Text(tool.name).font(.callout.weight(.medium)).lineLimit(1)
+                Spacer(minLength: 0)
+                Image(systemName: pinned ? "pin.fill" : "plus")
+                    .font(.caption.bold())
+                    .foregroundStyle(pinned ? Color.primary : Color.secondary)
+                    .contentTransition(Motion.moves ? .symbolEffect(.replace) : .opacity)
+            }
+            .padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 34)
+            .contentShape(.capsule)
+            .glassEffect(.regular.tint(pinned ? tool.tint.opacity(0.28) : .clear).interactive(), in: .capsule)
+        }
+        .buttonStyle(PressableStyle(scale: 0.96))
+        .accessibilityLabel(tool.name)
+        .accessibilityValue(pinned ? "Pinned" : "Not pinned")
+        .accessibilityHint(pinned ? "Remove from the menu bar" : "Pin to the menu bar")
+        .help((pinned ? "Unpin " : "Pin ") + tool.name)
     }
 }
 
@@ -107,13 +161,15 @@ private struct ItemRow: View {
     let always: Bool
 
     var body: some View {
-        let current = tool.section(of: item)
+        let placed = tool.wanted[item.key] ?? tool.section(of: item)
+        let current: BarSection = placed == .alwaysHidden && !always ? .hidden : placed
         LabeledContent {
             Picker("", selection: Binding(get: { current }, set: { tool.place(item.key, in: $0) })) {
                 ForEach(BarSection.allCases.filter { $0 != .alwaysHidden || always }, id: \.self) { Text($0.label).tag($0) }
             }
             .pickerStyle(.segmented)
             .labelsHidden()
+            .accessibilityLabel(item.name + " position")
             .frame(width: always ? 260 : 170)
         } label: {
             HStack(spacing: 8) {

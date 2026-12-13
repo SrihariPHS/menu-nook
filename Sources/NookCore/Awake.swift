@@ -57,12 +57,25 @@ public struct AwakeSchedule: Codable, Equatable, Sendable {
         return minute < to && days.contains(yesterday)
     }
 
-    /// The next moment `isActive` may change: the next `from` or `to` boundary, within a week.
+    /// The next scheduled boundary or daylight-saving change that can affect the active window.
     public func nextChange(after now: Date, calendar: Calendar = .current) -> Date? {
-        guard on, from != to else { return nil }
-        return [from, to].compactMap { m in
-            calendar.nextDate(after: now, matching: DateComponents(hour: m / 60, minute: m % 60, second: 0), matchingPolicy: .nextTime)
+        guard on, from != to, (0..<1440).contains(from), (0..<1440).contains(to) else { return nil }
+        let overnight = to < from
+        let boundary = days.filter { (1...7).contains($0) }.flatMap { day in
+            let endDay = overnight ? day % 7 + 1 : day
+            return [(day, from), (endDay, to)].compactMap { weekday, minute in
+                calendar.nextDate(after: now,
+                                  matching: DateComponents(hour: minute / 60, minute: minute % 60, second: 0, weekday: weekday),
+                                  matchingPolicy: .nextTime)
+            }
         }.min()
+        // The clock can enter or leave the active interval without crossing its displayed start or end.
+        if let boundary, let transition = calendar.timeZone.nextDaylightSavingTimeTransition(after: now),
+           transition < boundary,
+           isActive(at: transition.addingTimeInterval(-1), calendar: calendar) != isActive(at: transition, calendar: calendar) {
+            return transition
+        }
+        return boundary
     }
 }
 

@@ -26,7 +26,7 @@ nonisolated enum Sys {
         var size = 0
         guard sysctlbyname(name, nil, &size, nil, 0) == 0, size > 0 else { return nil }
         var buf = [CChar](repeating: 0, count: size)
-        return sysctlbyname(name, &buf, &size, nil, 0) == 0 ? String(cString: buf) : nil
+        return sysctlbyname(name, &buf, &size, nil, 0) == 0 ? Procs.decoded(buf) : nil
     }
 
     /// Properties of every IOKit service of a class.
@@ -268,7 +268,7 @@ nonisolated enum NetworkReader {
                     let h2 = raw.load(fromByteOffset: off, as: if_msghdr2.self)
                     var name = [CChar](repeating: 0, count: Int(IFNAMSIZ))
                     if_indextoname(UInt32(h2.ifm_index), &name)
-                    let n = String(cString: name)
+                    let n = Procs.decoded(name)
                     // Real links only: Wi-Fi/Ethernet (en*), not loopback, tunnels or bridges.
                     if n.hasPrefix("en") {
                         down += h2.ifm_data.ifi_ibytes
@@ -298,7 +298,7 @@ nonisolated enum NetworkReader {
                 if sa.pointee.sa_family == UInt8(AF_INET) {
                     var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
                     getnameinfo(sa, socklen_t(sa.pointee.sa_len), &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST)
-                    r.localIP = String(cString: host)
+                    r.localIP = Procs.decoded(host)
                 } else if sa.pointee.sa_family == UInt8(AF_LINK) {
                     sa.withMemoryRebound(to: sockaddr_dl.self, capacity: 1) { dl in
                         let d = dl.pointee
@@ -621,7 +621,7 @@ nonisolated final class PowerReader: @unchecked Sendable {
             defer { IOObjectRelease(s); s = IOIteratorNext(iter) }
             var name = [CChar](repeating: 0, count: 128)
             IORegistryEntryGetName(s, &name)
-            guard String(cString: name) == "pmgr",
+            guard Procs.decoded(name) == "pmgr",
                   let data = IORegistryEntryCreateCFProperty(s, key as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? Data else { continue }
             var out: [Double] = []
             data.withUnsafeBytes { raw in
@@ -673,7 +673,7 @@ nonisolated enum ProcessReader {
         if let app = NSRunningApplicationName.name(pid) { return app }
         var buf = [CChar](repeating: 0, count: 256)
         proc_name(pid, &buf, UInt32(buf.count))
-        let n = String(cString: buf)
+        let n = Procs.decoded(buf)
         return n.isEmpty ? (Procs.path(pid) as NSString).lastPathComponent : n
     }
 

@@ -3,6 +3,10 @@ import NookCore
 import SwiftUI
 import UniformTypeIdentifiers
 
+extension Pref {
+    static let appsShow = "apps.show"
+}
+
 /// Any app (or file, or folder) you add: opened from the folder instead of ⌘-Space. Each one
 /// lives in the Apps tile's own little folder, or gets a tile of its own. Icons: the app's own,
 /// a translucent version, a symbol from the library, or your own SVG or PNG.
@@ -13,6 +17,8 @@ final class AppsTool: NookTool {
     let symbol = "square.grid.2x2"
     var tint: Color { .indigo }
     var isFolder: Bool { true }
+    // Existing launch lists keep their folder unless the user explicitly hides it.
+    var showsTile: Bool { folderPreference ?? !state.items.isEmpty }
     var tileIcon: AnyView? {
         let items = state.items.filter { !$0.tile }
         return items.isEmpty ? nil : AnyView(FolderPreview(count: items.count) { LaunchIconView(item: items[$0]) })
@@ -28,10 +34,32 @@ final class AppsTool: NookTool {
     var contents: [any NookTool] { allTiles.filter { !$0.item.tile } + [addTile] }
     var folderAccessory: AnyView? { AnyView(EditAppsButton()) }
     @ObservationIgnored private let store = JSONStore<LauncherState>.appSupport("apps")
+    private var folderPreference = UserDefaults.standard.object(forKey: Pref.appsShow) as? Bool
+    @ObservationIgnored private var preferenceObserver: NSObjectProtocol?
 
     func start() {
         state = store.load().value ?? LauncherState()
         syncTiles()
+        refreshFolderPreference()
+        preferenceObserver = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshFolderPreference() }
+        }
+    }
+
+    func willTerminate() {
+        if let preferenceObserver { NotificationCenter.default.removeObserver(preferenceObserver) }
+    }
+
+    private func refreshFolderPreference() {
+        let value = UserDefaults.standard.object(forKey: Pref.appsShow) as? Bool
+        if folderPreference != value { folderPreference = value }
+    }
+
+    func showFolder(_ show: Bool) {
+        UserDefaults.standard.set(show, forKey: Pref.appsShow)
+        refreshFolderPreference()
     }
 
     private func save() {
@@ -137,10 +165,18 @@ final class AppsTool: NookTool {
     func drop(_ urls: [URL]) { add(urls) }
 
     func menu() -> NSMenu? {
-        NSMenu(items: [
+        var items: [NSMenuItem] = [
             ClosureMenuItem("Add an App…", symbol: "plus") { self.chooseApps() },
             ClosureMenuItem("Edit Apps…", symbol: "slider.horizontal.3") { AppModel.shared.settings.show(self.id) },
-        ])
+        ]
+        if !showsTile {
+            let hidden = state.items.filter { !$0.tile }
+            if !hidden.isEmpty {
+                items.append(.separator())
+                items += hidden.map { item in ClosureMenuItem(item.name, symbol: "arrow.up.forward.app") { self.open(item) } }
+            }
+        }
+        return NSMenu(items: items)
     }
 
     /// Right-click menu for one app, in the folder or on its own tile.
@@ -177,6 +213,9 @@ final class AppsTool: NookTool {
             return
         }
         if action == "choose" { return chooseApps() }
+        if action == "show", let value = cmd.args.first, ["on", "off"].contains(value) {
+            return showFolder(value == "on")
+        }
         guard let query = cmd.args.first, let item = state.find(query) else { return }
         switch action {
         case "open": open(item)
@@ -192,7 +231,7 @@ final class AppsTool: NookTool {
 
     func cli(_ cmd: NookCommand) -> CLIResult {
         let state = store.load().value ?? LauncherState()
-        let usage = "Usage: nook apps [list|add <app or path> [tile]|open|remove|tile <name> on|off|rename <name> <new>|icon <name> app|translucent|symbol <sf name>|file <path>]"
+        let usage = "Usage: nook apps [list|show on|off|add <app or path> [tile]|open|remove|tile <name> on|off|rename <name> <new>|icon <name> app|translucent|symbol <sf name>|file <path>]"
         switch cmd.action.lowercased() {
         case "", "list":
             if cmd.json {
@@ -211,6 +250,11 @@ final class AppsTool: NookTool {
             var fixed = cmd
             fixed.args = [path] + (tile ? ["tile"] : [])
             return .forward("Added \(LaunchItem.name(for: path)).", fixed)
+        case "show":
+            guard cmd.args.count == 1, let value = cmd.args.first, ["on", "off"].contains(value) else {
+                return .failure("Usage: nook apps show on|off")
+            }
+            return .forward(value == "on" ? "Showing the Apps folder." : "Hiding the Apps folder.")
         case "choose": return .forward("Choose apps to add.")
         case "open", "remove", "tile", "rename", "icon":
             guard let query = cmd.args.first, let item = state.find(query) else { return .failure("No app matches. \(usage)") }
@@ -251,6 +295,7 @@ final class AppsTool: NookTool {
     var cliUsage: [String] {
         [
             "nook apps [list]                          apps you've added (--json)",
+            "nook apps show on|off                     show or hide the Apps folder",
             "nook apps add Safari [tile]               add an app (name or path); tile = its own tile",
             "nook apps open|remove <name>",
             "nook apps tile <name> on|off              its own tile, or inside the Apps folder",
@@ -417,9 +462,13 @@ private struct AppsSettingsPage: View {
 
     var body: some View {
         Form {
+            Toggle("Show the Apps folder", isOn: Binding(
+                get: { tool.showsTile },
+                set: { tool.showFolder($0) }
+            ))
             Section {
                 if tool.state.items.isEmpty {
-                    Note("Nothing added yet. Apps you add open from the folder, so you don't need ⌘-Space.")
+                    Note("Add apps, files or folders you want to open from Nook.")
                 }
                 List {
                     ForEach(tool.state.items) { item in AppRow(item: item, tool: tool) }
@@ -433,7 +482,7 @@ private struct AppsSettingsPage: View {
             } header: {
                 Text("Apps")
             } footer: {
-                Note("Each app opens from the Apps tile's folder, or from a tile of its own. Drag to reorder. Drop files on an app's tile to open them in it. Right-click any app for more.")
+                Note("Apps with their own tile stay visible if you hide the Apps folder. You can open saved apps from Nook’s menu. Drag to reorder.")
             }
         }
     }

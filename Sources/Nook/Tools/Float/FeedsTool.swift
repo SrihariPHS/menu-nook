@@ -5,14 +5,19 @@ import SwiftUI
 final class FeedsTool: NookTool {
     let id = "feeds"
     static var primary: FeedSite { FeedSite(rawValue: Pref.string("feeds.primary")) ?? .x }
+    static var clickedSite: FeedSite {
+        NSEvent.modifierFlags.contains(.option) ? (primary == .x ? .pinterest : .x) : primary
+    }
     var name: String { Self.primary == .x ? "X" : "Pinterest" }
     func click(from origin: NSRect?) {
         AppModel.shared.folder.close()
-        (AppModel.shared.tool("float") as? FloatTool)?.showFeed(Self.primary, from: origin)
+        (AppModel.shared.tool("float") as? FloatTool)?.showFeed(origin == nil ? Self.primary : Self.clickedSite, from: origin)
     }
     func menu() -> NSMenu? {
-        NSMenu(items: [
-            ClosureMenuItem("Open X", symbol: "rectangle.portrait") { (AppModel.shared.tool("float") as? FloatTool)?.showFeed(.x) },
+        let x = ClosureMenuItem("Open X") { (AppModel.shared.tool("float") as? FloatTool)?.showFeed(.x) }
+        x.image = FeedMark.x
+        return NSMenu(items: [
+            x,
             ClosureMenuItem("Open Pinterest", symbol: "pin") { (AppModel.shared.tool("float") as? FloatTool)?.showFeed(.pinterest) },
             .separator(),
             ClosureMenuItem("Manage windows…", symbol: "square.stack") { AppModel.shared.folder.open(select: self.id) },
@@ -20,10 +25,7 @@ final class FeedsTool: NookTool {
         ])
     }
     var symbol: String { Self.primary == .x ? "rectangle.portrait.on.rectangle.portrait" : "pin.fill" }
-    var tileIcon: AnyView? {
-        AnyView(FeedIcon())
-    }
-    var tint: Color { .cyan }
+    var tint: Color { Self.primary == .x ? .cyan : .red }
     var showsTile: Bool { Pref.bool(Pref.feedsShow) }
     var hasPanel: Bool { true }
     func panel() -> AnyView {
@@ -44,21 +46,55 @@ final class FeedsTool: NookTool {
     var cliUsage: [String] { ["nook feeds [x|pinterest]                 open a saved portrait feed"] }
 }
 
-private struct FeedIcon: View {
-    @AppStorage("feeds.primary") private var primary = "x"
-    var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(primary == "x" ? Color.black : Color.red)
-                .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(.white.opacity(0.18)))
-            if primary == "x" {
-                Text("𝕏").font(.system(size: 22, weight: .medium)).foregroundStyle(.white)
-            } else {
-                Image(systemName: "pin.fill").font(.system(size: 17)).foregroundStyle(.white)
-            }
+/// A template, like the other menu bar symbols. Its open strokes take the surrounding
+/// glass tint, and the system can invert it on either menu bar appearance.
+enum FeedMark {
+    nonisolated private static func path(in rect: NSRect) -> NSBezierPath {
+        func point(_ x: CGFloat, _ y: CGFloat) -> NSPoint {
+            .init(x: rect.minX + x * rect.width / 24, y: rect.minY + y * rect.height / 24)
         }
-        .animation(Motion.pop, value: primary)
+        let p = NSBezierPath()
+        p.move(to: point(2.2, 2.4))
+        p.line(to: point(8.2, 2.4))
+        p.line(to: point(21.8, 21.6))
+        p.line(to: point(15.8, 21.6))
+        p.close()
+        p.move(to: point(2.4, 21.6))
+        p.line(to: point(10.05, 13.5))
+        p.move(to: point(13.95, 10.5))
+        p.line(to: point(21.6, 2.4))
+        p.lineJoinStyle = .round
+        p.lineCapStyle = .round
+        p.lineWidth = rect.width * 0.095
+        return p
     }
+
+    static func openingSymbol(center: CGPoint) -> CALayer {
+        let shape = CAShapeLayer()
+        shape.bounds = CGRect(x: 0, y: 0, width: 36, height: 36)
+        shape.position = center
+        let p = path(in: shape.bounds)
+        shape.path = p.cgPath
+        shape.setAffineTransform(.init(scaleX: 1, y: -1))
+        shape.strokeColor = NSColor.systemCyan.blended(withFraction: 0.26, of: .white)?.cgColor
+        shape.fillColor = nil
+        shape.lineCap = .round
+        shape.lineJoin = .round
+        shape.lineWidth = p.lineWidth
+        return shape
+    }
+
+    static let x: NSImage = {
+        let mark = NSImage(size: .init(width: 16, height: 16), flipped: true) { rect in
+            let p = path(in: rect)
+            NSColor.black.setStroke()
+            p.stroke()
+            return true
+        }
+        mark.isTemplate = true
+        mark.accessibilityDescription = "X"
+        return mark
+    }()
 }
 
 struct FeedPanel: View {
@@ -119,7 +155,9 @@ struct FeedPanel: View {
         return Button { AppModel.shared.folder.close(); tool.showFeed(site) } label: {
             VStack(alignment: .leading, spacing: 5) {
                 HStack {
-                    Text(title).font(.system(size: 16, weight: .bold))
+                    if site == .x {
+                        Image(nsImage: FeedMark.x).accessibilityLabel("X")
+                    } else { Text(title).font(.system(size: 16, weight: .bold)) }
                     Spacer()
                     Image(systemName: exists ? "arrow.up.forward.square" : "rectangle.portrait")
                 }
@@ -146,7 +184,7 @@ private struct FeedSettings: View {
                 }.pickerStyle(.segmented)
                 Toggle("Show in the folder", isOn: $show)
                 LabeledContent("Show or hide " + (primary == "x" ? "X" : "Pinterest")) { ShortcutRecorder(key: Pref.shortcutX) }
-                Note("Click the tile to resume. Right-click for both feeds and saved windows. Each feed remembers its size and position.")
+                Note("Click to open your feed. Option-click for the other feed. Right-click to manage both. Each remembers its size and position.")
             }
             Section("X account") {
                 HStack {
@@ -224,15 +262,15 @@ struct XLoginCard: View {
         GeometryReader { geo in
             ScrollView {
                 VStack(spacing: 16) {
-                    Image(systemName: "person.crop.circle.badge.checkmark")
-                        .font(.system(size: 36, weight: .medium))
-                        .symbolRenderingMode(.hierarchical).foregroundStyle(.cyan)
+                    Image(nsImage: FeedMark.x).resizable().frame(width: 36, height: 36)
+                        .foregroundStyle(Color.cyan.mix(with: .white, by: 0.26).gradient)
+                        .accessibilityHidden(true)
                         .scaleEffect(shown || !Motion.moves ? 1 : 0.84)
                     Text("Sign in to X").font(.title2.bold())
                     Text("For a floating timeline, use your X email, username or phone on the next screen.")
                         .foregroundStyle(.secondary)
                     Button { c.openXLogin() } label: {
-                        Label("Continue in Nook", systemImage: "rectangle.portrait")
+                        Label("Continue in Nook", systemImage: "arrow.right")
                             .frame(maxWidth: .infinity).padding(.vertical, 5)
                     }.buttonStyle(.borderedProminent).controlSize(.large)
                     Divider()

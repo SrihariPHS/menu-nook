@@ -94,6 +94,20 @@ public enum FloatURL {
         return q.url
     }
 
+    /// Explicit submission from either Float field. Never turn a rejected URL into a search.
+    public static func entry(_ raw: String) -> URL? {
+        let query = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return nil }
+        if query.hasPrefix("/") || query.hasPrefix("~/") { return normalize(query) }
+        if let web = pastedLink(query) { return web }
+        guard !query.contains("://"), !query.hasPrefix("~"),
+              query.contains(where: \.isWhitespace) || (URL(string: query)?.scheme == nil && !query.contains("@")) else { return nil }
+        var search = URLComponents(string: "https://m.youtube.com/results")!
+        search.queryItems = [URLQueryItem(name: "search_query", value: query)]
+        search.percentEncodedQuery = search.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        return search.url
+    }
+
     /// Only launch an unambiguous web link on paste. Never send arbitrary clipboard text to search.
     public static func pastedLink(_ raw: String) -> URL? {
         let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -104,6 +118,13 @@ public enum FloatURL {
         guard let url = URL(string: explicit ? s : "https://" + s),
               let host = url.host, !host.isEmpty, url.user == nil, url.password == nil else { return nil }
         if !explicit {
+            // A selected filename is also syntactically a bare hostname. Never auto-open it.
+            // Explicit http(s) URLs, including domains ending in .zip or .mov, remain valid.
+            let fileSuffixes: Set<String> = ["txt", "pdf", "png", "jpeg", "jpg", "gif", "heic", "svg", "webp",
+                "doc", "docx", "xls", "xlsx", "csv", "ppt", "pptx", "pages", "key", "numbers", "zip", "dmg",
+                "mp4", "mov", "webm", "mp3", "wav", "srt", "vtt", "swift", "json", "html", "log"]
+            if !s.contains("/"), let suffix = host.split(separator: ".").last,
+               fileSuffixes.contains(suffix.lowercased()) { return nil }
             let labels = host.split(separator: ".", omittingEmptySubsequences: false)
             guard labels.count > 1, let suffix = labels.last, suffix.count >= 2, suffix.allSatisfy({ $0.isLetter }),
                   labels.allSatisfy({ !$0.isEmpty && $0.first != "-" && $0.last != "-" &&
@@ -224,6 +245,35 @@ public enum FloatLayout {
         [frame.origin.x, frame.origin.y, frame.maxX, frame.maxY].allSatisfy {
             $0.isFinite && abs($0) < CGFloat(Int32.max)
         } && frame.size.width > 0 && frame.size.height > 0
+    }
+
+    /// Option always wins, including when both modifiers are down.
+    public static func snapTarget(_ frame: CGRect, in screen: CGRect, enabled: Bool,
+                                  option: Bool, command: Bool) -> CGRect? {
+        guard !option, enabled || command, validFrame(frame), validFrame(screen),
+              let (x, y) = FloatURL.snap(frame: (frame.minX, frame.minY, frame.width, frame.height),
+                                         screen: (screen.minX, screen.minY, screen.width, screen.height),
+                                         reach: command ? .infinity : 48) else { return nil }
+        return FloatURL.fittedFrame(CGRect(origin: CGPoint(x: x, y: y), size: frame.size), in: screen)
+    }
+
+    /// Leave the title grip on screen even after a free drag. A grip spanning a display
+    /// seam is fine, so check both ends before choosing the smallest correction.
+    public static func reachable(_ frame: CGRect, screens: [CGRect]) -> CGRect {
+        guard validFrame(frame) else { return frame }
+        let screens = screens.filter(validFrame)
+        let half = min(frame.width / 2, 34), height = min(frame.height, 38)
+        let grip = CGRect(x: frame.midX - half, y: frame.maxY - height, width: 2 * half, height: height)
+        if [grip.minX, grip.maxX].allSatisfy({ x in
+            screens.contains { x >= $0.minX && x <= $0.maxX && grip.minY >= $0.minY && grip.maxY <= $0.maxY }
+        }) { return frame }
+        let options = screens.map { screen in
+            let x = min(max(grip.minX, screen.minX), screen.maxX - grip.width)
+            let y = min(max(grip.minY, screen.minY), screen.maxY - grip.height)
+            return frame.offsetBy(dx: x - grip.minX, dy: y - grip.minY)
+        }
+        func distance(_ rect: CGRect) -> CGFloat { hypot(rect.minX - frame.minX, rect.minY - frame.minY) }
+        return options.min { distance($0) < distance($1) } ?? frame
     }
 
     public static func restoredFrame(_ saved: CGRect, in screen: CGRect) -> CGRect {

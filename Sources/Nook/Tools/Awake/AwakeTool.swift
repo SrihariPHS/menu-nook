@@ -32,8 +32,10 @@ final class AwakeTool: NookTool {
     /// Why the Mac is kept awake right now (nil: it isn't).
     private(set) var reason: AwakeReason?
     private(set) var lidHelperInstalled = LidHelper.installed
-    /// The last time the battery stopped a session, for the panel.
-    private(set) var stoppedForBattery = false
+    /// The current battery level when the configured floor blocks new and automatic sessions.
+    private(set) var blockedBatteryPercent: Int?
+    private(set) var manualStoppedForBattery = false
+    private(set) var assertionFailed = false
     @ObservationIgnored private let store = JSONStore<AwakeState>.appSupport("awake")
     @ObservationIgnored private var assertion: IOPMAssertionID = 0
     @ObservationIgnored private var assertionKind: String?
@@ -55,6 +57,14 @@ final class AwakeTool: NookTool {
                 MainActor.assumeIsolated { if self?.state.apps.isEmpty == false { self?.evaluate() } }
             })
         }
+        observers.append(ws.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.evaluate() }
+        })
+        for name in [NSNotification.Name.NSSystemClockDidChange, .NSSystemTimeZoneDidChange] {
+            observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.evaluate() }
+            })
+        }
         observers.append(NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { if Pref.bool(Pref.awakeWhileDisplay) { self?.evaluate() } }
         })
@@ -65,7 +75,7 @@ final class AwakeTool: NookTool {
         let source = IOPSNotificationCreateRunLoopSource({ _ in
             DispatchQueue.main.async { (AppModel.shared.tool("awake") as? AwakeTool)?.evaluate() }
         }, nil)?.takeRetainedValue()
-        if let source { CFRunLoopAddSource(CFRunLoopGetMain(), source, .defaultMode) }
+        if let source { CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes) }
         powerSource = source
         prefsChanged()
     }
@@ -93,7 +103,7 @@ final class AwakeTool: NookTool {
     func begin(for seconds: TimeInterval? = nil, until date: Date? = nil) {
         let now = Date()
         state.manual = AwakeSession(started: now, until: date ?? seconds.map { now.addingTimeInterval($0) })
-        stoppedForBattery = false
+        manualStoppedForBattery = false
         save()
         evaluate()
     }
@@ -135,28 +145,38 @@ final class AwakeTool: NookTool {
         let now = Date()
         if let m = state.manual, !m.isActive(at: now) { state.manual = nil; save() }
         let power = Power.read()
-        if AwakeRules.batteryTooLow(percent: power.percent, onBattery: power.onBattery, floor: Int(Pref.string(Pref.awakeBatteryFloor)) ?? 0) {
+        let floor = Int(Pref.string(Pref.awakeBatteryFloor)) ?? 0
+        let batteryTooLow = AwakeRules.batteryTooLow(percent: power.percent, onBattery: power.onBattery, floor: floor)
+        let blockedPercent = batteryTooLow ? power.percent : nil
+        if blockedBatteryPercent != blockedPercent { blockedBatteryPercent = blockedPercent }
+        if batteryTooLow {
             if state.manual != nil {
-                stoppedForBattery = true
+                manualStoppedForBattery = true
                 state.manual = nil
                 save()
             }
             release()
             setLid(false)
             reason = nil
+            assertionFailed = false
             AppModel.shared.status.refreshPinned(id)
             return scheduleNext(now)
         }
-        let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
-        let names = Dictionary(NSWorkspace.shared.runningApplications.compactMap { a in a.bundleIdentifier.map { ($0, a.localizedName ?? $0) } }, uniquingKeysWith: { a, _ in a })
-        let new = AwakeRules.reason(state: state, now: now, runningApps: running, appNames: names,
+        let apps = state.apps.isEmpty ? [] : NSWorkspace.shared.runningApplications
+        let names = Dictionary(apps.compactMap { app in
+            app.bundleIdentifier.map { ($0, app.localizedName ?? $0) }
+        }, uniquingKeysWith: { first, _ in first })
+        let new = AwakeRules.reason(state: state, now: now, runningApps: Set(names.keys), appNames: names,
                                     charging: !power.onBattery, whileCharging: Pref.bool(Pref.awakeWhileCharging),
                                     externalDisplay: Self.externalDisplay, whileDisplay: Pref.bool(Pref.awakeWhileDisplay),
                                     downloading: downloading, whileDownloading: Pref.bool(Pref.awakeWhileDownloading))
-        if new != reason { reason = new }
         if new != nil { hold() } else { release() }
+        let activeReason = assertionKind == nil ? nil : new
+        if activeReason != reason { reason = activeReason }
+        let failed = new != nil && activeReason == nil
+        if failed != assertionFailed { assertionFailed = failed }
         let lidFloor = Int(Pref.string(Pref.awakeLidFloor)) ?? 0
-        let lidOK = new != nil && Pref.bool(Pref.awakeLid) && lidHelperInstalled
+        let lidOK = activeReason != nil && Pref.bool(Pref.awakeLid) && lidHelperInstalled
             && !(Pref.bool(Pref.awakeLidOnlyCharging) && power.onBattery)
             && !AwakeRules.batteryTooLow(percent: power.percent, onBattery: power.onBattery, floor: lidFloor)
         setLid(lidOK)
@@ -282,7 +302,7 @@ final class AwakeTool: NookTool {
 
     func menu() -> NSMenu? {
         var items: [NSMenuItem] = [
-            ClosureMenuItem(state.manual == nil ? "Stay Awake" : "Let It Sleep", symbol: state.manual == nil ? "cup.and.heat.waves" : "moon.zzz") { self.toggle() },
+            ClosureMenuItem(state.manual == nil ? "Stay Awake" : "End Manual Session", symbol: state.manual == nil ? "cup.and.heat.waves" : "moon.zzz") { self.toggle() },
             .separator(),
         ]
         for (label, minutes) in Self.lengths {
@@ -336,7 +356,7 @@ final class AwakeTool: NookTool {
             guard let t = TimeInput.parse(text) else { return .failure(usage) }
             return .forward("Keeping the Mac awake until \(t.endDate(after: Date()).formatted(date: .omitted, time: .shortened)).",
                             NookCommand(tool: id, action: "on", args: [text]))
-        case "off", "stop": return .forward("The Mac can sleep again.")
+        case "off", "stop": return .forward("Ending the manual Awake session.")
         case "toggle": return .forward("Toggled.")
         case "screen", "lid":
             guard ["on", "off"].contains(cmd.args.first ?? "") else { return .failure(usage) }

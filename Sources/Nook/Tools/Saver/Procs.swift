@@ -6,6 +6,12 @@ import IOKit.pwr_mgt
 /// CPU they use, and freezing or ending them. Grouped by app the way Activity Monitor does: an
 /// app's helpers (Safari's web pages, Chrome's renderers) count as the app's.
 nonisolated enum Procs {
+    /// Native APIs fill fixed-length buffers. Ignore trailing bytes, even when no NUL was written.
+    static func decoded(_ buffer: [CChar]) -> String {
+        let bytes = buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }
+        return String(decoding: bytes, as: UTF8.self)
+    }
+
     /// The app a helper works for (Safari for its web page processes). A private libSystem call
     /// Activity Monitor relies on; without it, helpers fall back to their parent process.
     private static let responsibleFn: (@convention(c) (pid_t) -> pid_t)? = {
@@ -55,7 +61,7 @@ nonisolated enum Procs {
 
     static func path(_ pid: pid_t) -> String {
         var buf = [CChar](repeating: 0, count: 4096)
-        return proc_pidpath(pid, &buf, UInt32(buf.count)) > 0 ? String(cString: buf) : ""
+        return proc_pidpath(pid, &buf, UInt32(buf.count)) > 0 ? decoded(buf) : ""
     }
 
     /// The app and every helper working for it.

@@ -14,6 +14,15 @@ nonisolated enum Pref {
     static let loginItem = "general.loginItem"                // Bool: you want Nook at login (macOS's own entry can go stale)
     static let installedAt = "general.installedAt"            // path Nook last ran from (moved: re-point the login item)
 
+    static let notchOpen = "notch.open"                     // hover, click or off
+    static let notchCompact = "notch.compact"
+    static let island = "notch.island"                        // activity, always or never
+    static let preferIsland = "notch.preferIsland"
+    static let notchActivity = "notch.activity"
+    static let quickTools = "notch.tools"
+    static let notchTitles = "notch.titles"
+    static let shortcutNotch = "shortcut.notch"
+
     // Mirror (camera), off until you turn it on
     static let mirrorShow = "mirror.show"                     // Bool
     static let mirrorSize = "mirror.size"                     // MirrorSize
@@ -247,7 +256,7 @@ nonisolated enum Pref {
             menuBarHide: false,
             menuBarTile: true,
             menuBarAlways: false,
-            menuBarClick: NookClick.both.rawValue,
+            menuBarClick: NookClick.quick.rawValue,
             menuBarHover: true,
             menuBarHoverDelay: 0.5,
             menuBarHoverEmpty: false,
@@ -260,6 +269,8 @@ nonisolated enum Pref {
             "float.autoVideo": true,
             floatShow: true,
             inboxShow: true,
+            notchOpen: "hover", island: "always", preferIsland: false, notchActivity: true,
+            notchCompact: false, notchTitles: false, shortcutNotch: "", quickTools: QuickLayout.defaults,
             feedsShow: true, "feeds.primary": "x", "float.edgeDrop": true,
             floatCorner: "3",
             floatPinNew: true,

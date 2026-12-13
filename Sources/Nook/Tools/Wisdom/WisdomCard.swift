@@ -122,15 +122,17 @@ struct WisdomCardView: View {
                 Spacer()
                 Button { controller.notForMe() } label: {
                     Image(systemName: "hand.thumbsdown").font(.system(size: 11, weight: .semibold))
+                        .frame(width: 24, height: 24).contentShape(.circle)
                 }
                 .buttonStyle(PressableStyle(scale: 0.9))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.primary.opacity(0.8))
                 .help("Not for me: never show this one again")
                 Button { controller.dismiss() } label: {
                     Image(systemName: "xmark").font(.system(size: 11, weight: .bold))
+                        .frame(width: 24, height: 24).contentShape(.circle)
                 }
                 .buttonStyle(PressableStyle(scale: 0.9))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.primary.opacity(0.8))
                 .help("Close (Esc)")
             }
 

@@ -10,6 +10,7 @@ final class MiniCastViewer: NSObject, NSWindowDelegate {
     static let shared = MiniCastViewer()
     private(set) var status = "Ready to connect"
     private(set) var active = false
+    private(set) var canShowViewer = false
     @ObservationIgnored private var connection: NWConnection?
     @ObservationIgnored private var window: NSPanel?
     @ObservationIgnored private var screen: CastScreen?
@@ -18,8 +19,9 @@ final class MiniCastViewer: NSObject, NSWindowDelegate {
     @ObservationIgnored private var deadline: Task<Void, Never>?
 
     func connect(address: String, token: String) {
-        guard CastStream.isPrivateHost(address), !token.isEmpty, token.utf8.count <= 512 else { return }
-        start(NWConnection(host: NWEndpoint.Host(address), port: 47475, using: .tcp), token: token)
+        let host = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard CastStream.isPrivateHost(host), !token.isEmpty, token.utf8.count <= 512 else { return }
+        start(NWConnection(host: NWEndpoint.Host(host), port: 47475, using: .tcp), token: token)
     }
 
     func start(_ link: NWConnection, token: String) {
@@ -34,6 +36,7 @@ final class MiniCastViewer: NSObject, NSWindowDelegate {
                 switch state {
                 case .ready:
                     link.stateUpdateHandler = nil
+                    self.status = "Checking pairing token…"
                     link.send(content: CastStream.packet(0x10, Data(token.utf8)), completion: .contentProcessed { [weak self, weak link] error in
                         if error != nil {
                             DispatchQueue.main.async {
@@ -47,12 +50,17 @@ final class MiniCastViewer: NSObject, NSWindowDelegate {
                 }
             }
         }
-        deadline = Task { [weak self, weak link] in
-            try? await Task.sleep(for: .seconds(12))
-            guard !Task.isCancelled, let self, let link, self.connection === link, !self.authenticated else { return }
-            self.disconnect("Connection timed out. Check the host and private network.")
-        }
+        setDeadline(for: link, seconds: 12, message: "Connection timed out. Check the host IP, network and pairing token.")
         link.start(queue: .main)
+    }
+
+    private func setDeadline(for link: NWConnection, seconds: Int, message: String) {
+        deadline?.cancel()
+        deadline = Task { [weak self, weak link] in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard !Task.isCancelled, let self, let link, self.connection === link else { return }
+            self.disconnect(message)
+        }
     }
 
     private func read(_ link: NWConnection) {
@@ -63,7 +71,7 @@ final class MiniCastViewer: NSObject, NSWindowDelegate {
                     if let bytes {
                         for packet in try self.parser.push(bytes) {
                             guard self.connection === link else { return }
-                            self.handle(packet.kind, packet.payload)
+                            self.handle(packet.kind, packet.payload, on: link)
                         }
                     }
                 } catch { self.disconnect("Invalid stream."); return }
@@ -74,11 +82,11 @@ final class MiniCastViewer: NSObject, NSWindowDelegate {
         }
     }
 
-    private func handle(_ kind: UInt8, _ payload: Data) {
+    private func handle(_ kind: UInt8, _ payload: Data, on link: NWConnection) {
         if kind == 0x12 { return disconnect("Pairing failed. Check the token.") }
         if kind == 0x11, !authenticated {
             authenticated = true
-            deadline?.cancel()
+            setDeadline(for: link, seconds: 20, message: "No video received. Check screen sharing on the host, then reconnect.")
             status = "Waiting for the first frame…"
             showScreen()
             return
@@ -95,6 +103,8 @@ final class MiniCastViewer: NSObject, NSWindowDelegate {
             return
         }
         if screen.enqueue(Data(payload.dropFirst(8)), key: kind == 1), status != "Connected · View only" {
+            deadline?.cancel()
+            deadline = nil
             status = "Connected · View only"
             window?.title = "MiniCast · View only"
         }
@@ -116,12 +126,14 @@ final class MiniCastViewer: NSObject, NSWindowDelegate {
         window = p
         p.delegate = self
         p.orderFrontRegardless()
+        canShowViewer = true
     }
 
     func show() { window?.orderFrontRegardless() }
     func windowWillClose(_ notification: Notification) { disconnect() }
     func disconnect(_ reason: String = "Disconnected") {
         deadline?.cancel()
+        deadline = nil
         connection?.stateUpdateHandler = nil
         connection?.cancel()
         connection = nil
@@ -133,6 +145,7 @@ final class MiniCastViewer: NSObject, NSWindowDelegate {
         screen?.display.sampleBufferRenderer.flush()
         screen = nil
         active = false
+        canShowViewer = false
         authenticated = false
         status = reason
     }
@@ -216,26 +229,46 @@ struct MiniCastControls: View {
     @State private var viewer = MiniCastViewer.shared
     @State private var address = ""
     @State private var token = ""
+
+    private var canConnect: Bool {
+        CastStream.isPrivateHost(address.trimmingCharacters(in: .whitespacesAndNewlines))
+            && !token.isEmpty && token.utf8.count <= 512
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label("View another Mac", systemImage: "display.2").font(.headline)
+            Label("View a MiniCast Host", systemImage: "display.2").font(.headline)
             Text(viewer.status).font(.callout).foregroundStyle(.secondary)
             if viewer.active {
                 HStack {
-                    Button("Show viewer") { viewer.show() }
-                    Button("Disconnect") { viewer.disconnect() }
+                    if viewer.canShowViewer {
+                        Button("Show Viewer") { viewer.show() }
+                    }
+                    Button(viewer.canShowViewer ? "Disconnect" : "Cancel") { viewer.disconnect() }
                 }
             } else {
                 TextField("Host IP on your LAN or Tailscale", text: $address)
+                    .accessibilityLabel("Host IP address")
                 SecureField("MiniCast pairing token", text: $token)
-                Button("Connect · View only") {
-                    viewer.connect(address: address, token: token)
-                    token = ""
-                }.disabled(!CastStream.isPrivateHost(address) || token.isEmpty || token.utf8.count > 512)
+                    .onSubmit { connect() }
+                if !address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                   !CastStream.isPrivateHost(address.trimmingCharacters(in: .whitespacesAndNewlines)) {
+                    Note("Enter the host’s private IPv4 address.")
+                }
+                if token.utf8.count > 512 {
+                    Note("The token must be at most 512 bytes.")
+                }
+                Button("Connect (View Only)", action: connect).disabled(!canConnect)
             }
             Note("Use a trusted private network. MiniCast sends video and its token without encryption. Closing the viewer disconnects. Nook never sends input or files.")
         }
         .textFieldStyle(.roundedBorder)
         .onDisappear { token = "" }
+    }
+
+    private func connect() {
+        guard canConnect else { return }
+        viewer.connect(address: address, token: token)
+        token = ""
     }
 }

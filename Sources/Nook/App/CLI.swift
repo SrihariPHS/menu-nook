@@ -15,6 +15,11 @@ enum CLI {
         case "folder":
             let done = ["": "Opened the Nook folder.", "close": "Closed the Nook folder."][cmd.action] ?? "Clicked the \(cmd.action) tile."
             return forward(cmd, done)
+        case "notch":
+            guard ["", "show", "toggle", "close"].contains(cmd.action), cmd.args.isEmpty else {
+                return fail("Usage: nook notch [show|toggle|close]")
+            }
+            return forward(cmd, "Updated Quick Actions.")
         case "settings": return forward(cmd, "Opened Nook settings.")
         case "quit": return forward(cmd, "Quit Nook.")
         case "tour": return forward(cmd, "Starting the tour.")
@@ -70,7 +75,8 @@ enum CLI {
         Usage:
         \(tools)
           nook folder [close|<tool>]                open or close the folder, or click a tile
-          nook settings [general|appearance|<tool>|shortcuts|agents|advanced]
+          nook notch [show|toggle|close]             open Quick Actions at the top of the display
+          nook settings [general|appearance|notch|<tool>|shortcuts|agents|advanced]
           nook tour                                 show the welcome tour again
           nook update                               install the newest release from GitHub
           nook version

@@ -13,17 +13,28 @@ import UniformTypeIdentifiers
 /// Float costs nothing: no web process exists until you open one.
 @Observable
 final class FloatTool: NookTool {
+    static let cornerKeys = ["top-left", "top-right", "bottom-left", "bottom-right"]
+    static let cornerNames = ["Top left", "Top right", "Bottom left", "Bottom right"]
     let id = "float"
     let name = "Float"
     var symbol: String { "pip" }
     var tint: Color { .indigo }
     var hasPanel: Bool { true }
     var showsTile: Bool { Pref.bool(Pref.floatShow) }
-    var badge: String? { floatWindows.isEmpty ? nil : String(floatWindows.count) }
+    let previews = FloatPreviews()
+    var badge: String? {
+        let count = floatWindows.count + previews.windows.count
+        return count > 0 ? String(count) : nil
+    }
     // Keep every window reachable if Feeds is switched off.
     var floatWindows: [FloatWindowState] {
         guard Pref.bool(Pref.feedsShow) else { return state.windows }
         return state.windows.filter { $0.kind == .video || $0.site == nil }
+    }
+
+    var activeVideo: FloatController? {
+        guard let w = state.windows.last(where: { $0.kind == .video && !$0.hidden }) else { return nil }
+        return controllers[w.id]
     }
 
     private(set) var state = FloatState()
@@ -31,7 +42,7 @@ final class FloatTool: NookTool {
     @ObservationIgnored private let store = JSONStore<FloatState>.appSupport("float")
     @ObservationIgnored private var saveWork: DispatchWorkItem?
 
-    @ObservationIgnored private var edge: FloatDrop?
+    @ObservationIgnored private(set) var edge: FloatDrop?
 
     func start() {
         edge = FloatDrop(tool: self)
@@ -63,6 +74,7 @@ final class FloatTool: NookTool {
 
     func willTerminate() {
         edge?.stop()
+        previews.closeAll()
         saveWork?.cancel()
         try? store.save(state)
     }
@@ -107,12 +119,12 @@ final class FloatTool: NookTool {
         } else { open(site.home, kind: .web, from: origin) }
     }
 
-    func toggleFeed(_ site: FeedSite) {
+    func toggleFeed(_ site: FeedSite, from origin: NSRect? = nil) {
         AppModel.shared.folder.close()
         if let visible = state.windows.last(where: { $0.kind == .web && $0.site == site && !$0.hidden }) {
             setHidden(visible.id, true)
         } else {
-            showFeed(site)
+            showFeed(site, from: origin)
         }
     }
 
@@ -167,24 +179,29 @@ final class FloatTool: NookTool {
         if let c = controllers[id] { c.close() } else { removed(id) }
     }
 
-    func closeAll() { state.windows.map(\.id).forEach(close) }
+    func closeAll() {
+        previews.closeAll()
+        state.windows.map(\.id).forEach(close)
+    }
 
-    var anyVisible: Bool { state.windows.contains { !$0.hidden } }
+    var anyVisible: Bool { previews.visible || state.windows.contains { !$0.hidden } }
 
     /// The shortcut: hide every window, or bring them all back.
     func toggleFloat() {
         let windows = floatWindows
-        guard !windows.isEmpty else {
+        guard !windows.isEmpty || !previews.windows.isEmpty else {
             AppModel.shared.folder.open(select: id, focusInput: true)
             return
         }
-        let hide = windows.contains { !$0.hidden }
+        let hide = previews.visible || windows.contains { !$0.hidden }
+        previews.setHidden(hide)
         for w in windows { setHidden(w.id, hide) }
     }
 
     func toggleAll() {
         let hide = anyVisible
-        if state.windows.isEmpty { AppModel.shared.folder.open(select: id, focusInput: true); return }
+        if state.windows.isEmpty && previews.windows.isEmpty { AppModel.shared.folder.open(select: id, focusInput: true); return }
+        previews.setHidden(hide)
         for w in state.windows { setHidden(w.id, hide) }
     }
 
@@ -221,12 +238,26 @@ final class FloatTool: NookTool {
     // MARK: Tile
 
     func click(from origin: NSRect?) {
+        if origin != nil, NSEvent.modifierFlags.contains(.option), let link = Self.clipboardLink(), open(link, from: origin) {
+            AppModel.shared.folder.close()
+            return
+        }
         if let w = floatWindows.last(where: { $0.hidden }) {
             AppModel.shared.folder.close()
             setHidden(w.id, false, from: origin)
         } else {
             AppModel.shared.folder.open(select: id, focusInput: true)
         }
+    }
+
+    func submit(_ text: String, from origin: NSRect? = nil) -> Bool {
+        guard let url = FloatURL.entry(text) else { return false }
+        if url.isFileURL {
+            guard Self.supports(url), FileManager.default.isReadableFile(atPath: url.path),
+                  !["srt", "vtt"].contains(url.pathExtension.lowercased()) else { return false }
+            return open(url.absoluteString, kind: .video, from: origin)
+        }
+        return open(url.absoluteString, from: origin)
     }
 
     static func supports(_ url: URL) -> Bool {
@@ -256,12 +287,37 @@ final class FloatTool: NookTool {
         }
     }
 
+    /// Only explicit intent (picker or Tray) previews a non-media file.
+    func floatFile(_ url: URL) {
+        guard url.isFileURL else { return }
+        AppModel.shared.notch.hide()
+        AppModel.shared.folder.close()
+        if Self.supports(url) && !["srt", "vtt"].contains(url.pathExtension.lowercased()) {
+            open(url.absoluteString, kind: .video)
+        } else {
+            previews.open(url)
+        }
+    }
+
+    func chooseFile() {
+        let picker = NSOpenPanel()
+        picker.prompt = "Float"
+        picker.message = "Play a video or audio file, or preview a document with Quick Look."
+        picker.canChooseDirectories = false
+        picker.allowsMultipleSelection = false
+        NSApp.activate()
+        picker.begin { [weak self] result in
+            if result == .OK, let file = picker.url { self?.floatFile(file) }
+        }
+    }
+
     func menu() -> NSMenu? {
         var items: [NSMenuItem] = [ClosureMenuItem("New Float…", symbol: "plus") { AppModel.shared.folder.open(select: self.id, focusInput: true) }] + state.bookmarks.map { b in ClosureMenuItem("Float \(b.title)", symbol: "pip.enter") { self.open(b.url) } }
         if let link = Self.clipboardLink() {
             items.append(ClosureMenuItem("Float Link from Clipboard", symbol: "doc.on.clipboard") { self.open(link) })
         }
-        if !state.windows.isEmpty {
+        items.insert(ClosureMenuItem("Float File…", symbol: "doc.viewfinder") { self.chooseFile() }, at: 1)
+        if !state.windows.isEmpty || !previews.windows.isEmpty {
             items += [
                 .separator(),
                 ClosureMenuItem(anyVisible ? "Hide All" : "Show All", symbol: anyVisible ? "eye.slash" : "eye") { self.toggleAll() },
@@ -295,6 +351,11 @@ final class FloatTool: NookTool {
         case "show": find(rest).forEach { setHidden($0.id, false); controllers[$0.id]?.bringForward() }
         case "toggle": toggleAll()
         case "subtitles": if let f = cmd.args.first { drop([URL(fileURLWithPath: f)]) }
+        case "corner":
+            guard let name = cmd.args.first, let index = Self.cornerKeys.firstIndex(of: name) else { return }
+            let query = cmd.args.dropFirst().joined(separator: " ")
+            let windows = find(query).filter { !$0.hidden }
+            (query.isEmpty ? Array(windows.suffix(1)) : windows).forEach { controllers[$0.id]?.moveToCorner(index) }
         case "pin", "unpin":
             find(cmd.args.dropFirst().joined(separator: " ")).forEach { w in
                 controllers[w.id]?.setPinned(cmd.action == "pin" ? cmd.args.first != "off" : false)
@@ -308,7 +369,7 @@ final class FloatTool: NookTool {
     }
 
     func cli(_ cmd: NookCommand) -> CLIResult {
-        let usage = "Usage: nook float open <link> [--video|--page] | video <link|file> | subtitles <file> | list [--json] | hide|show|close [n|all] | toggle | pin on|off [n] | ghost on|off [n]"
+        let usage = "Usage: nook float open <link> [--video|--page] | video <link|file> | subtitles <file> | list [--json] | hide|show|close [n|all] | toggle | corner top-left|top-right|bottom-left|bottom-right [n] | pin on|off [n] | ghost on|off [n]"
         let rest = cmd.args.filter { !$0.hasPrefix("--") }.joined(separator: " ")
         switch cmd.action.lowercased() {
         case "list", "status":
@@ -341,6 +402,10 @@ final class FloatTool: NookTool {
                 return .failure("Usage: nook float subtitles <file.srt|file.vtt> (for the newest video file window)")
             }
             return .forward("Subtitles loaded.", NookCommand(tool: id, action: "subtitles", args: [URL(fileURLWithPath: path).standardizedFileURL.path]))
+        case "corner":
+            guard let name = cmd.args.first, Self.cornerKeys.contains(name),
+                  cmd.args.count == 1 || (cmd.args.count == 2 && (Int(cmd.args[1]) ?? 0) > 0) else { return .failure(usage) }
+            return .forward("Requested " + name + " placement.")
         case "pin", "ghost":
             guard ["on", "off"].contains(cmd.args.first ?? "") else { return .failure(usage) }
             return .forward("Done.")
@@ -356,6 +421,7 @@ final class FloatTool: NookTool {
             "nook float list [--json]                 floating windows, numbered",
             "nook float hide|show|close [n|all]       by number, title or link words",
             "nook float toggle                        hide them all, or bring them back",
+            "nook float corner top-right [n]          move a visible window to one of the four corners",
             "nook float pin on|off [n]                keep on top, or let other windows cover it",
             "nook float ghost on|off [n]              click through a window (it stays visible)",
         ]
@@ -368,17 +434,35 @@ struct FloatFolderPanel: View {
     let tool: FloatTool
     @State private var text = ""
     @State private var copied: String?
+    @State private var invalid = false
     @FocusState private var focused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 6) {
-                Image(systemName: "pip").foregroundStyle(.indigo.gradient)
-                TextField("Paste a link or search YouTube", text: $text)
-                    .textFieldStyle(.roundedBorder)
-                    .focused($focused)
-                    .onSubmit(float)
-                Button("Float", action: float).disabled(text.isEmpty)
+            HStack(spacing: 8) {
+                HStack(spacing: 6) {
+                    Image(systemName: "link").font(.callout.weight(.semibold)).foregroundStyle(.secondary)
+                    TextField("Paste a link or search YouTube", text: $text)
+                        .textFieldStyle(.plain)
+                        .focused($focused)
+                        .onSubmit(float)
+                    if !text.isEmpty {
+                        Button { text = ""; focused = true } label: {
+                            Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(PressableStyle()).accessibilityLabel("Clear link")
+                    }
+                }
+                .padding(.horizontal, 10).frame(height: 32)
+                .background(.primary.opacity(0.07), in: .capsule)
+                .overlay { Capsule().strokeBorder(.primary.opacity(focused ? 0.45 : 0.1)).allowsHitTesting(false) }
+                Button("Float", action: float)
+                    .buttonStyle(.glassProminent)
+                    .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            if invalid {
+                Text("Use a web link, a playable file or a YouTube search.")
+                    .font(.caption).foregroundStyle(.orange)
             }
             if let copied, let host = URL(string: copied)?.host, text.isEmpty {
                 Button {
@@ -405,15 +489,15 @@ struct FloatFolderPanel: View {
                                 Button("Remove", role: .destructive) { tool.removeBookmark(b) }
                             }
                     }
-                    Button { chooseFile() } label: { Label("Open file", systemImage: "folder") }
+                    Button { tool.chooseFile() } label: { Label("Float File…", systemImage: "folder") }
                         .buttonStyle(ChipStyle())
-                        .help("Choose a video or audio file")
+                        .help("Play media or preview a local file with Quick Look")
                 }
             }
             .scrollIndicators(.hidden)
             .fixedSize(horizontal: false, vertical: true)
-            if tool.floatWindows.isEmpty {
-                Label("Drop a video or link on Float, or drag it to the top centre of your screen.", systemImage: "play.rectangle")
+            if tool.floatWindows.isEmpty && tool.previews.windows.isEmpty {
+                Label("Drop a video or link on Float, the notch, the island or Nook’s menu bar icon.", systemImage: "play.rectangle")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             } else {
                 ViewThatFits(in: .vertical) {
@@ -425,29 +509,32 @@ struct FloatFolderPanel: View {
         .padding(14)
         .frame(width: 372)
         .onAppear { focused = true; copied = FloatTool.clipboardLink() }
+        .onChange(of: text) { invalid = false }
         .animation(Motion.layout, value: tool.state.windows.map(\.id))
     }
 
     private var windowList: some View {
         VStack(spacing: 2) {
             ForEach(tool.floatWindows) { w in WindowRow(tool: tool, w: w) }
+            ForEach(tool.previews.files, id: \.self) { file in
+                HStack {
+                    Button { tool.previews.open(file); AppModel.shared.folder.close() } label: {
+                        Label(file.lastPathComponent, systemImage: "doc.viewfinder")
+                            .lineLimit(1).truncationMode(.middle)
+                    }
+                    Spacer()
+                    Button { tool.previews.windows[file]?.close() } label: { Image(systemName: "xmark") }
+                        .accessibilityLabel("Close preview of " + file.lastPathComponent)
+                }.buttonStyle(PressableStyle()).padding(.vertical, 5)
+            }
         }
     }
 
-    private func chooseFile() {
-        let picker = NSOpenPanel()
-        picker.allowedContentTypes = [.movie, .audio]
-        NSApp.activate()
-        if picker.runModal() == .OK, let file = picker.url { tool.drop([file]) }
-    }
-
     private func float() {
-        let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return }
-        var search = URLComponents(string: "https://m.youtube.com/results")!
-        search.queryItems = [URLQueryItem(name: "search_query", value: query)]
-        let link = FloatURL.pastedLink(query)?.absoluteString ?? (query.hasPrefix("/") || query.hasPrefix("~") ? query : search.url!.absoluteString)
-        if tool.open(link) { text = ""; AppModel.shared.folder.close() }
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard tool.submit(text) else { invalid = true; return }
+        text = ""
+        AppModel.shared.folder.close()
     }
 }
 
@@ -526,21 +613,22 @@ struct FloatSettingsPage: View {
     @State private var newTitle = ""
     @State private var newURL = ""
     @State private var cleared = false
+    @State private var confirmSignOut = false
 
     var body: some View {
         Form {
             Section {
                 Toggle("Show the Float tile in the folder", isOn: $show)
-                Toggle("Drop links and videos at the top centre of the screen", isOn: $edgeDrop)
+                Toggle("Accept links and videos on the notch, island and Nook icon", isOn: $edgeDrop)
                 LabeledContent("Show or hide Float") { ShortcutRecorder(key: Pref.shortcutFloat) }
                 Picker("New windows open", selection: $corner) {
-                    Text("Top left").tag("0")
-                    Text("Top right").tag("1")
-                    Text("Bottom left").tag("2")
-                    Text("Bottom right").tag("3")
+                    ForEach(Array(FloatTool.cornerNames.enumerated()), id: \.offset) { index, name in
+                        Text(name).tag(String(index))
+                    }
                 }
                 Toggle("New windows stay on top of other windows", isOn: $pinNew)
-                Toggle("Snap to the screen's corners", isOn: $snap)
+                Toggle("Snap near corners", isOn: $snap)
+                Note("While dragging a video or page, hold ⌥ to move freely or ⌘ to snap to the nearest corner. Press Esc to undo a drag.")
                 Toggle("Reopen windows when Nook starts", isOn: $restore)
             }
 
@@ -551,12 +639,17 @@ struct FloatSettingsPage: View {
                 Toggle("Pause videos when a window is hidden", isOn: $pauseHidden)
                 Toggle("Switch to the player when I choose a YouTube video", isOn: $autoVideo)
                 Note("Every window shares one private browser, so you sign in to X once. It is separate from Safari.")
-                Button(cleared ? "Signed Out" : "Sign Out of Everything and Clear Website Data…") {
-                    WKWebsiteDataStore.default().removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) {
-                        cleared = true
+                Button(cleared ? "Website Data Cleared" : "Clear Nook Website Data…") { confirmSignOut = true }
+                    .disabled(cleared)
+                    .confirmationDialog("Sign out of every website in Nook?", isPresented: $confirmSignOut) {
+                        Button("Sign Out and Clear Data", role: .destructive) {
+                            WKWebsiteDataStore.default().removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) {
+                                cleared = true
+                            }
+                        }
+                    } message: {
+                        Text("This removes cookies and website storage for all of Nook’s pages, including X and Pinterest. Safari stays signed in.")
                     }
-                }
-                .disabled(cleared)
             }
 
             Section("Subtitles") {

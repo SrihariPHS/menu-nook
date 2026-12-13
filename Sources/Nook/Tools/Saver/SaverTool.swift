@@ -74,7 +74,7 @@ final class SaverTool: NookTool {
             let ws = NSWorkspace.shared.notificationCenter
             let on = { [weak self] (name: Notification.Name, act: @escaping @MainActor (SaverTool, NSRunningApplication) -> Void) in
                 ws.addObserver(forName: name, object: nil, queue: .main) { n in
-                    nonisolated(unsafe) let app = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+                    let app = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
                     MainActor.assumeIsolated { if let self, let app { act(self, app) } }
                 }
             }

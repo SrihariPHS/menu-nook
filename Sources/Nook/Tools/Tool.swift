@@ -68,7 +68,42 @@ protocol NookTool: AnyObject {
     func willTerminate()
 }
 
+struct ToolGlyph: View {
+    let tool: any NookTool
+    let size: CGFloat
+
+    var body: some View {
+        if tool.id == "feeds", FeedsTool.primary == .x {
+            Image(nsImage: FeedMark.x).resizable().frame(width: size, height: size)
+        } else {
+            Image(systemName: tool.symbol).font(.system(size: size, weight: .medium))
+        }
+    }
+}
+
 extension NookTool {
+    var shortcutKey: String { id == "feeds" ? Pref.shortcutX : "shortcut." + id }
+
+    var menuImage: NSImage? {
+        if id == "feeds", FeedsTool.primary == .x { return FeedMark.x }
+        return NSImage(systemSymbolName: symbol, accessibilityDescription: name)
+    }
+
+    func glyph(size: CGFloat) -> ToolGlyph {
+        ToolGlyph(tool: self, size: size)
+    }
+
+    var tileHint: String {
+        let shortcut = Shortcut(stored: Pref.string(shortcutKey)).map { "  " + $0.label } ?? ""
+        let detail = switch id {
+        case "feeds": "Option-click for " + (FeedsTool.primary == .x ? "Pinterest" : "X")
+        case "timer": "Drag down to set a timer"
+        case "float": "Drop a link or video here. Option-click to float a copied link."
+        default: ""
+        }
+        return name + shortcut + (detail.isEmpty ? "" : "\n" + detail)
+    }
+
     var tint: Color { Accent.current }
     var badge: String? { nil }
     var tileIcon: AnyView? { nil }

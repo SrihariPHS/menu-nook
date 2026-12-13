@@ -15,6 +15,8 @@ final class FloatWeb: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMess
     var onCue: ((String) -> Void)?
     var onError: ((String?) -> Void)?
     private var watching = false
+    private var changesOnly = false
+    private var mediaSuspended = false
     private(set) var hasDocument = false
     var onScrollStop: (() -> Void)?
     var onXSignIn: (() -> Void)?
@@ -67,9 +69,14 @@ final class FloatWeb: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMess
         view.reload()
     }
 
-    /// Pauses every video and sound on the page (the window is being hidden).
-    func pauseMedia() {
-        view.evaluateJavaScript("document.querySelectorAll('video,audio').forEach(function(m){try{m.pause()}catch(e){}})")
+    func pauseMedia() { view.pauseAllMediaPlayback() }
+
+    /// Block late loads and playback in child frames while the page is put away.
+    func suspendMedia(_ suspend: Bool) {
+        guard suspend != mediaSuspended else { return }
+        mediaSuspended = suspend
+        if suspend { pauseMedia() }
+        view.setAllMediaPlaybackSuspended(suspend)
     }
 
     /// Runs `body` with `v` as the floating video (if the page has one yet).
@@ -83,9 +90,10 @@ final class FloatWeb: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMess
     func setRate(_ rate: Double) { video("v.playbackRate=\(rate)") }
     func toggleMute() { video("v.muted=!v.muted") }
     /// Nook's controls are showing: send the play state as it changes (and stop when they hide).
-    func watch(_ on: Bool) {
+    func watch(_ on: Bool, changesOnly: Bool = false) {
         watching = on
-        if video { view.evaluateJavaScript("window.__nookWatch&&window.__nookWatch(\(on))") }
+        self.changesOnly = changesOnly
+        if video { view.evaluateJavaScript("window.__nookWatch&&window.__nookWatch(\(on),\(changesOnly))") }
     }
     /// Hides the site's own captions (Nook draws them) or shows them again.
     func hideSiteCaptions(_ hide: Bool) { view.evaluateJavaScript("window.__nookCapHide&&window.__nookCapHide(\(hide))") }
@@ -156,7 +164,7 @@ final class FloatWeb: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMess
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         if !video { onError?(nil) }
         refreshFilter()
-        if watching { watch(true) }
+        if watching { watch(true, changesOnly: changesOnly) }
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
@@ -276,10 +284,11 @@ final class FloatWeb: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMess
       var evs=['timeupdate','play','pause','ratechange','volumechange','durationchange','seeked','loadedmetadata'], watched=null, wantsState=false;
       function post(){ var v=vid(); if(!v) return; var p=document.querySelector('.html5-video-player');
         window.webkit.messageHandlers.nook.postMessage({type:'state',t:v.currentTime||0,d:isFinite(v.duration)?v.duration:-1,paused:v.paused,rate:v.playbackRate,muted:v.muted,ad:!!(p&&p.classList.contains('ad-showing'))}) }
-      window.__nookWatch=function(on){
-        wantsState=on;
+      var changesOnly=false;
+      window.__nookWatch=function(on,compact){
+        wantsState=on; changesOnly=!!compact;
         if(watched){ evs.forEach(function(e){watched.removeEventListener(e,post)}); watched=null }
-        if(on){ var v=vid(); if(v){ watched=v; evs.forEach(function(e){v.addEventListener(e,post)}); post() } }
+        if(on){ var v=vid(); if(v){ watched=v; (changesOnly?['play','pause']:evs).forEach(function(e){v.addEventListener(e,post)}); post() } }
       };
       // YouTube ads: press Skip as soon as it appears (a one-second check runs only during an ad).
       var adTimer=null;
@@ -306,15 +315,15 @@ final class FloatWeb: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMess
         watchAds();
         if (v) {
           v.controls = false;
-          if(wantsState) window.__nookWatch(true);
+          if(wantsState) window.__nookWatch(true,changesOnly);
           if(!v.__nookEvents){
             v.__nookEvents=true;
+            var report=function(){ if(v.videoWidth) window.webkit.messageHandlers.nook.postMessage({type:'size',w:v.videoWidth,h:v.videoHeight}) };
+            v.addEventListener('loadedmetadata', report); report();
             v.addEventListener('error',function(){ window.webkit.messageHandlers.nook.postMessage({type:'mediaError'}) });
             v.addEventListener('playing',function(){ window.webkit.messageHandlers.nook.postMessage({type:'ready'}) });
+            if (v.paused) { var p=v.play(); if (p&&p.catch) p.catch(function(){}) }
           }
-          var report=function(){ if(v.videoWidth) window.webkit.messageHandlers.nook.postMessage({type:'size',w:v.videoWidth,h:v.videoHeight}) };
-          v.addEventListener('loadedmetadata', report); report();
-          if (v.paused) { var p=v.play(); if (p&&p.catch) p.catch(function(){}) }
         }
         return true;
       }

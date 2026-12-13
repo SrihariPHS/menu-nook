@@ -1,0 +1,465 @@
+import AppKit
+import NookCore
+import SwiftUI
+
+/// Floating activity uses a compact window. On a notched Mac, macOS lays out the
+/// integrated activity with the other status items in the menu bar.
+final class IslandShelf: NSObject {
+    private let screens: [NSScreen]
+    private let always: Bool
+    private let integrateCamera: Bool
+    private var covered: NSScreen?
+    private var panels: [NSPanel] = []
+    private let status = Status()
+    private weak var watching: FloatController?
+    private var stopped = false
+    private var activityItem: NSStatusItem?
+    private var redraw: DispatchSourceTimer?
+    private var activityOcclusion: NSObjectProtocol?
+    private var integratedTimerWasVisible = false
+    private var videoPaused: Bool?
+
+    private static let itemWidth: CGFloat = 108
+    private static let transportWidth: CGFloat = 24
+
+    var activityButton: NSStatusBarButton? { activityItem?.button }
+
+    var activityButtonRect: NSRect? {
+        guard let button = activityButton, let window = button.window else { return nil }
+        let rect = window.convertToScreen(button.convert(button.bounds, to: nil))
+        return rect.isEmpty ? nil : rect
+    }
+
+    var showsIntegratedTimer: Bool { status.timer != nil && activityVisible }
+    private var activityVisible: Bool { activityButton?.window?.occlusionState.contains(.visible) == true }
+
+    @Observable final class Status {
+        var timer: NookTimer?
+        var video: FloatController?
+    }
+
+    init(screens: [NSScreen], always: Bool, integrateCamera: Bool) {
+        self.screens = screens
+        self.always = always
+        self.integrateCamera = integrateCamera
+        super.init()
+        observe(initial: true)
+    }
+
+    func stop() {
+        stopped = true
+        watching?.watchFromIsland(false)
+        watching = nil
+        removeActivity()
+        syncMainTimer()
+        panels.forEach { $0.orderOut(nil); $0.contentView = nil }
+        panels.removeAll()
+    }
+
+    private func observe(initial: Bool = false) {
+        guard !stopped else { return }
+        let model = AppModel.shared
+        let (timer, video, paused) = withObservationTracking {
+            let timer = (model.tool("timer") as? TimerTool)?.soonest
+            let video = Pref.bool(Pref.floatShow) ? (model.tool("float") as? FloatTool)?.activeVideo : nil
+            return (timer, video, timer == nil && hasCameraActivity ? video?.video.paused : nil)
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.observe() }
+        }
+        let sourceChanged = timer != status.timer || status.video !== video
+        if sourceChanged || initial {
+            status.timer = timer
+            status.video = video
+            updateActivity()
+            updatePanels()
+        } else if paused != videoPaused {
+            renderActivity()
+        }
+    }
+
+    func connection(on screen: NSScreen) -> NSRect? { integrateCamera ? screen.nookCutout : nil }
+
+    func frame(on screen: NSScreen) -> NSRect? {
+        panels.first(where: { $0.screen == screen })?.frame
+    }
+
+    /// The expanding surface replaces its source capsule on that display only.
+    func cover(on screen: NSScreen?) {
+        guard covered != screen else { return }
+        covered = screen
+        updatePanels()
+    }
+
+    private var hasCameraActivity: Bool {
+        screens.contains { connection(on: $0) != nil }
+    }
+
+    func refreshActivity() {
+        guard !stopped else { return }
+        updateActivity()
+        updatePlaybackWatch()
+    }
+
+    private func updateActivity() {
+        let enabled = status.timer == nil || MenuBarCountdown.current(Pref.timerMenuBar) != .off
+        guard hasCameraActivity, enabled, status.timer != nil || status.video != nil else {
+            removeActivity()
+            syncMainTimer()
+            return
+        }
+        if activityItem == nil {
+            let item = NSStatusBar.system.statusItem(withLength: Self.itemWidth)
+            activityItem = item
+            if let button = item.button {
+                button.target = self
+                button.action = #selector(activityClicked(_:))
+                button.sendAction(on: [.leftMouseUp])
+                button.imagePosition = .imageOnly
+                button.setAccessibilityHelp("Open Quick Actions. Option-click to pause or resume.")
+                if let window = button.window {
+                    activityOcclusion = NotificationCenter.default.addObserver(
+                        forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main
+                    ) { [weak self] _ in
+                        MainActor.assumeIsolated { self?.activityVisibilityChanged() }
+                    }
+                }
+            }
+        }
+        renderActivity()
+        syncMainTimer()
+    }
+
+    private func removeActivity() {
+        redraw?.cancel()
+        redraw = nil
+        if let activityOcclusion { NotificationCenter.default.removeObserver(activityOcclusion) }
+        activityOcclusion = nil
+        if let activityItem { NSStatusBar.system.removeStatusItem(activityItem) }
+        activityItem = nil
+        videoPaused = nil
+    }
+
+    private func syncMainTimer() {
+        let visible = showsIntegratedTimer
+        guard integratedTimerWasVisible != visible else { return }
+        integratedTimerWasVisible = visible
+        // The owner assigns a newly created shelf after its initializer returns.
+        DispatchQueue.main.async { AppModel.shared.status.refresh() }
+    }
+
+    private func activityVisibilityChanged() {
+        renderActivity()
+        syncMainTimer()
+        updatePlaybackWatch()
+    }
+
+    @objc private func activityClicked(_ sender: NSStatusBarButton) {
+        let event = NSApp.currentEvent
+        let click = event?.type == .leftMouseUp && event?.window === sender.window
+        if click, let event {
+            guard !event.modifierFlags.contains(.command) else { return }
+            let point = sender.convert(event.locationInWindow, from: nil)
+            if event.modifierFlags.contains(.option) || point.x >= sender.bounds.maxX - Self.transportWidth {
+                _ = toggleActivityPlayback()
+                return
+            }
+        }
+        AppModel.shared.notch.clickLauncher(on: sender.window?.screen)
+    }
+
+    private func toggleActivityPlayback() -> Bool {
+        if let displayed = status.timer {
+            guard let timers = AppModel.shared.tool("timer") as? TimerTool,
+                  let timer = timers.soonest, timer.id == displayed.id else { return false }
+            if timer.state == .paused { timers.resume(timer.id) } else { timers.pause(timer.id) }
+        } else if let video = status.video {
+            video.togglePlay()
+        } else {
+            return false
+        }
+        return true
+    }
+
+    private func renderActivity() {
+        redraw?.cancel()
+        redraw = nil
+        guard let button = activityButton else { return }
+        let timer = status.timer
+        let date = Date.now
+        let left = timer?.remaining(at: date) ?? 0
+        let mode = MenuBarCountdown.current(Pref.timerMenuBar)
+        let ringOnly = timer != nil && mode == .ring
+        let useMinutes = mode == .minutes || (left > 60 && ProcessInfo.processInfo.isLowPowerModeEnabled)
+        let title = timer == nil ? "Float" : ringOnly ? "" : useMinutes ? Fmt.minutes(left) : Fmt.clock(left)
+        let width: CGFloat = ringOnly ? 56 : Self.itemWidth
+        if activityItem?.length != width { activityItem?.length = width }
+        let subject = timer == nil ? "Float video" : "Timer"
+        videoPaused = timer == nil ? status.video?.video.paused : nil
+        let paused = timer.map { $0.state == .paused } ?? videoPaused ?? false
+        let action = (paused ? "Resume " : "Pause ") + subject.lowercased()
+        let summary = timer == nil ? (paused ? "Paused" : "Playing") : (paused ? "Paused, " : "") + Fmt.clock(left) + " left"
+
+        let steps = RingSteps.current(Pref.ringSteps).count
+        button.image = Self.activityImage(title: title, width: width, progress: timer.map { steps > 0 ? $0.progress(at: date) : 0 }, paused: paused)
+        button.setAccessibilityValue(summary)
+        if button.accessibilityCustomActions()?.first?.name != action {
+            button.setAccessibilityLabel(subject)
+            button.setAccessibilityCustomActions([NSAccessibilityCustomAction(name: action) { [weak self] in
+                self?.toggleActivityPlayback() ?? false
+            }])
+            button.toolTip = "Open Quick Actions · " + action
+        }
+
+        guard let timer, timer.state == .running, left > 0, activityVisible else { return }
+        let interval: TimeInterval = useMinutes ? 60 : 1
+        let textDelay = left - (ceil(left / interval) - 1) * interval
+        let ringDelay = steps > 0 ? max(1, timer.duration / steps) : left
+        let delay = ringOnly ? ringDelay : min(textDelay, ringDelay)
+        let tick = DispatchSource.makeTimerSource(queue: .main)
+        tick.schedule(wallDeadline: .now() + max(0.025, delay), leeway: .milliseconds(50))
+        tick.setEventHandler { [weak self] in MainActor.assumeIsolated { self?.renderActivity() } }
+        tick.resume()
+        redraw = tick
+    }
+
+    private static func activityImage(title: String, width: CGFloat, progress: Double?, paused: Bool) -> NSImage {
+        let leading = progress.map { StatusItemController.ring(progress: $0, paused: false) }
+            ?? NSImage(systemSymbolName: "pip", accessibilityDescription: nil)
+        let control = NSImage(systemSymbolName: paused ? "play.fill" : "pause.fill", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 11, weight: .semibold))
+        let label = NSAttributedString(string: title, attributes: [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold),
+            .foregroundColor: NSColor.black
+        ])
+        let size = NSSize(width: width - 8, height: 22)
+        let dividerX = size.width - transportWidth + 4
+        let image = NSImage(size: size, flipped: false) { rect in
+            leading?.draw(in: NSRect(x: 0, y: 2, width: 18, height: 18))
+            if !title.isEmpty {
+                let labelHeight = ceil(label.size().height)
+                label.draw(with: NSRect(x: 24, y: floor((rect.height - labelHeight) / 2),
+                                        width: dividerX - 28, height: labelHeight),
+                           options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+            }
+            NSColor.black.withAlphaComponent(0.32).setFill()
+            NSBezierPath(rect: NSRect(x: dividerX, y: 5, width: 1, height: 12)).fill()
+            if let control {
+                let x = dividerX + (rect.width - dividerX - control.size.width) / 2 + 1
+                control.draw(at: NSPoint(x: x, y: (rect.height - control.size.height) / 2),
+                             from: .zero, operation: .sourceOver, fraction: 1)
+            }
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }
+
+    private func updatePanels() {
+        let active = status.timer != nil || status.video != nil
+        panels.removeAll { window in
+            if window.screen != nil, active || always { return false }
+            window.orderOut(nil)
+            window.contentView = nil
+            return true
+        }
+        for screen in screens where connection(on: screen) == nil && frame(on: screen) == nil {
+            guard active || always, let bounds = NotchLayout.island(in: screen.visibleFrame) else { continue }
+            let window = NSPanel(contentRect: bounds, styleMask: [.borderless, .nonactivatingPanel],
+                                 backing: .buffered, defer: false)
+            window.title = "Nook Island"
+            window.level = .nookShelf
+            window.isOpaque = false
+            window.backgroundColor = .clear
+            window.hasShadow = true
+            window.hidesOnDeactivate = false
+            window.animationBehavior = .none
+            window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+            panels.append(window)
+        }
+        for window in panels {
+            if window.screen == covered {
+                if window.isVisible {
+                    window.orderOut(nil)
+                    window.contentView = nil
+                }
+            } else if !window.isVisible, let screen = window.screen {
+                let host = IslandHost(rootView: IslandPill(status: status, screen: screen))
+                host.sizingOptions = []
+                host.frame = NSRect(origin: .zero, size: window.frame.size)
+                if Pref.bool("float.edgeDrop") { host.registerForDraggedTypes(FloatDrop.types) }
+                window.contentView = host
+                window.orderFrontRegardless()
+            }
+        }
+        (AppModel.shared.tool("float") as? FloatTool)?.edge?.paintConnections()
+        updatePlaybackWatch()
+    }
+
+    private func updatePlaybackWatch() {
+        let visible = activityVisible || panels.contains(where: \.isVisible)
+        let player = status.timer == nil && visible ? status.video : nil
+        guard watching !== player else { return }
+        watching?.watchFromIsland(false)
+        watching = player
+        watching?.watchFromIsland(true)
+    }
+
+    private final class IslandHost: NSHostingView<IslandPill> {
+        private var drop: FloatDrop? { (AppModel.shared.tool("float") as? FloatTool)?.edge }
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override func wantsPeriodicDraggingUpdates() -> Bool { false }
+        override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+            let operation = drop?.draggingEntered(sender) ?? []
+            rootView.acceptsDrop = operation.isEmpty ? nil : true
+            return operation
+        }
+        override func draggingExited(_ sender: NSDraggingInfo?) {
+            rootView.acceptsDrop = nil
+            drop?.draggingExited(sender)
+        }
+        override func draggingEnded(_ sender: NSDraggingInfo) {
+            rootView.acceptsDrop = nil
+            drop?.draggingEnded(sender)
+        }
+        override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+            rootView.acceptsDrop = nil
+            return drop?.performDragOperation(sender) == true
+        }
+    }
+}
+
+struct IslandPill: View {
+    let status: IslandShelf.Status
+    let screen: NSScreen
+    var acceptsDrop: Bool?
+    var preview = false
+    @State private var over = false
+    @Environment(\.colorSchemeContrast) private var contrast
+    private var notch: NotchController { AppModel.shared.notch }
+    private var tint: Color {
+        if let acceptsDrop { return acceptsDrop ? .mint : .orange }
+        return status.timer == nil ? .init(red: 0.58, green: 0.69, blue: 1) : .orange
+    }
+
+    var body: some View {
+        let cap = NotchSilhouette(neck: 0, progress: 0, fromIsland: true)
+        let height = NotchLayout.islandSize.height
+        HStack(spacing: 0) {
+            Button { notch.clickLauncher(on: screen) } label: {
+                HStack(spacing: 8) {
+                    if let acceptsDrop {
+                        Image(systemName: acceptsDrop ? (notch.state.trayDrop ? "tray.and.arrow.down" : "pip.enter") : "exclamationmark.circle").foregroundStyle(tint)
+                        Text(acceptsDrop ? (notch.state.trayDrop ? "Tray" : "Float") : "Check link")
+                    } else if let timer = status.timer {
+                        timerLine(timer)
+                    } else {
+                        Image(systemName: status.video == nil ? "square.grid.2x2.fill" : "pip")
+                            .foregroundStyle(tint.gradient)
+                            .shadow(color: tint.opacity(0.38), radius: 5)
+                        Text(status.video == nil ? "Nook" : "Float")
+                        if status.video == nil {
+                            Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .padding(.leading, status.timer == nil && status.video == nil || acceptsDrop != nil ? 0 : 8)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(.capsule)
+            }
+            .accessibilityHint("Show Quick Actions")
+            .onHover { inside in
+                guard !preview else { return }
+                over = inside
+                if inside { notch.entered(screen, fromIsland: true) }
+                else if !notch.isOpen { notch.cancelHover() }
+            }
+            if acceptsDrop == nil, status.timer != nil || status.video != nil {
+                let paused = status.timer.map { $0.state == .paused } ?? status.video?.video.paused ?? false
+                Button {
+                    if let t = status.timer, let timers = AppModel.shared.tool("timer") as? TimerTool {
+                        if paused { timers.resume(t.id) } else { timers.pause(t.id) }
+                    } else { status.video?.togglePlay() }
+                } label: {
+                    Image(systemName: paused ? "play.fill" : "pause.fill")
+                        .font(.system(size: 11, weight: .bold))
+                        .contentTransition(Motion.moves ? .symbolEffect(.replace) : .opacity)
+                        .frame(width: 32, height: height)
+                        .contentShape(.rect)
+                }
+                .padding(.trailing, 3)
+                .accessibilityLabel((paused ? "Resume " : "Pause ") + (status.timer == nil ? "video" : "timer"))
+            }
+        }
+        .font(.system(size: 13, weight: .semibold, design: .rounded))
+        .foregroundStyle(.white)
+        .buttonStyle(PressableStyle(scale: 0.92))
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
+        .frame(width: NotchLayout.islandSize.width, height: height)
+        .background {
+            ZStack {
+                LinearGradient(colors: [.black, Color(white: 0.07)], startPoint: .top, endPoint: .bottom)
+                RadialGradient(colors: [tint.opacity(over ? 0.32 : 0.18), .clear],
+                               center: UnitPoint(x: 0.14, y: 1), startRadius: 1, endRadius: 52)
+            }.clipShape(cap)
+        }
+        .overlay {
+            cap.stroke(LinearGradient(stops: [.init(color: .white.opacity(0.24), location: 0),
+                                              .init(color: .white.opacity(0.14), location: 0.17),
+                                              .init(color: tint.opacity(0.26), location: 1)],
+                                      startPoint: .top, endPoint: .bottom),
+                       lineWidth: contrast == .increased ? 1.65 : 0.8)
+                .allowsHitTesting(false)
+        }
+        .animation(Motion.press, value: over)
+        .animation(Motion.layout, value: status.timer?.id)
+        .animation(Motion.layout, value: status.video?.state.id)
+        .environment(\.colorScheme, .dark)
+    }
+
+    private func timerLine(_ timer: NookTimer) -> some View {
+        CountdownLabel(timer: timer, compact: true, preview: preview) { date, label in
+            HStack(spacing: 8) {
+                ZStack {
+                    Circle().stroke(tint.opacity(0.3), lineWidth: 2)
+                    Circle().trim(from: 0, to: max(0, 1 - timer.progress(at: date)))
+                        .stroke(tint, style: .init(lineWidth: 2, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                }
+                .frame(width: 13, height: 13)
+                Text(label).monospacedDigit()
+            }
+        }
+    }
+}
+
+/// Redraw on the next visible digit change, without an animation display link. A stopped
+/// timer or settings preview doesn't schedule any work. Sleep uses wall time so waking
+/// from sleep re-evaluates the timer from its absolute deadline.
+struct CountdownLabel<Content: View>: View {
+    let timer: NookTimer
+    let compact: Bool
+    let preview: Bool
+    @ViewBuilder var content: (Date, String) -> Content
+    @State private var now = Date.now
+
+    var body: some View {
+        let left = timer.remaining(at: now)
+        let minutes = compact && left > 60 && ProcessInfo.processInfo.isLowPowerModeEnabled
+        content(now, minutes ? Fmt.minutes(left) : Fmt.clock(left))
+            .task(id: timer) {
+                now = .now
+                guard !preview, timer.state == .running else { return }
+                while !Task.isCancelled {
+                    let left = timer.remaining(at: now)
+                    guard left > 0 else { break }
+                    let interval = compact && left > 60 && ProcessInfo.processInfo.isLowPowerModeEnabled ? 60.0 : 1.0
+                    let delay = left - (ceil(left / interval) - 1) * interval
+                    do {
+                        try await Task.sleep(for: .seconds(max(0.025, delay)), tolerance: .milliseconds(50))
+                    } catch { break }
+                    now = .now
+                }
+            }
+    }
+}

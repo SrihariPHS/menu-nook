@@ -26,7 +26,7 @@ enum Motion {
     static var pop: Animation { spring(0.34, bounce: 0.2) }
     /// Tool tiles splitting out of the folder, staggered.
     static var tile: Animation { spring(0.3, bounce: 0.22) }
-    static var stagger: Double { moves ? 0.025 : 0 }
+    static var stagger: Double { moves ? 0.012 : 0 }
     /// Any close or dismiss.
     static var exit: Animation { moves ? .spring(duration: 0.2, bounce: 0) : .easeOut(duration: 0.12) }
     /// Press feedback.
@@ -37,6 +37,8 @@ enum Motion {
     static var tick: Animation { spring(0.12, bounce: 0.3) }
     /// Panel content resizing (timer list growing).
     static var layout: Animation { spring(0.3, bounce: 0.1) }
+
+    static var snapDuration: Double { moves ? 0.22 : 0 }
 
     /// Core Animation spring matching `spring(duration:bounce:)`, for AppKit layers.
     static func caSpring(_ keyPath: String, duration: Double, bounce: Double) -> CAAnimation {

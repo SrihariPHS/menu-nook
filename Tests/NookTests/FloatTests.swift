@@ -4,6 +4,20 @@ import Testing
 @testable import NookCore
 
 struct FloatTests {
+    @Test func floatEntrySeparatesLinksFilesAndSearches() {
+        #expect(FloatURL.entry("  youtu.be/abc ")?.absoluteString == "https://youtu.be/abc")
+        #expect(FloatURL.entry("/tmp/My movie.mp4")?.path == "/tmp/My movie.mp4")
+        #expect(FloatURL.entry("~/Movies/a.mov")?.isFileURL == true)
+        let query = FloatURL.entry("C++ & Swift")
+        #expect(query?.host == "m.youtube.com")
+        #expect(query?.query?.contains("C%2B%2B") == true)
+        #expect(URLComponents(url: query!, resolvingAgainstBaseURL: false)?.queryItems?.first?.value == "C++ & Swift")
+        #expect(FloatURL.entry(" ") == nil)
+        #expect(FloatURL.entry("twitter://timeline") == nil)
+        #expect(FloatURL.entry("https://private:example@localhost/") == nil)
+        #expect(FloatURL.entry("mailto:example@example.com") == nil)
+    }
+
     @Test func srtAndVttParse() {
         let srt = """
         1
@@ -76,6 +90,9 @@ struct FloatTests {
 
 @Test func automaticPasteOnlyOpensCompleteWebLinks() {
     #expect(FloatURL.pastedLink("  HTTPS://example.com/video?a=1&b=2\n")?.host == "example.com")
+    #expect(FloatURL.pastedLink("https://archive.zip")?.host == "archive.zip")
+    #expect(FloatURL.pastedLink("holiday.mov") == nil)
+    #expect(FloatURL.pastedLink("readme.pdf") == nil)
     #expect(FloatURL.pastedLink("youtu.be/xyz")?.absoluteString == "https://youtu.be/xyz")
     for text in ["file:///etc/passwd", "just words", "javascript:alert(1)", "user@example.com", "https://", "https://one.com\nhttps://two.com", "secret.token.value!", "https://user:pass@example.com"] {
         #expect(FloatURL.pastedLink(text) == nil)
@@ -154,4 +171,41 @@ struct FloatTests {
     let google = URL(string: "https://accounts.google.com/o/oauth2/auth")!
     #expect(XSignIn.intercept(google, from: URL(string: "https://x.com")))
     #expect(!XSignIn.intercept(google, from: URL(string: "https://calendar.google.com")))
+}
+
+@Test func cornerOverridesRespectBothKeysAndTheScreenOrigin() {
+    let screen = CGRect(x: -1440, y: 72, width: 1440, height: 900)
+    var f = CGRect(x: -1060, y: 350, width: 400, height: 280)
+    func target(_ enabled: Bool, _ option: Bool, _ command: Bool) -> CGRect? {
+        FloatLayout.snapTarget(f, in: screen, enabled: enabled, option: option, command: command)
+    }
+    #expect(target(true, false, false) == nil)
+    #expect(target(false, false, true)?.origin == CGPoint(x: -1424, y: 88))
+    #expect(target(true, true, true) == nil)
+    f.origin = CGPoint(x: -402, y: 691)
+    #expect(target(true, false, false)?.origin == CGPoint(x: -416, y: 676))
+    #expect(target(false, false, false) == nil)
+    #expect(target(true, true, false) == nil)
+    #expect(target(false, false, true) == target(true, false, false))
+    f = screen
+    #expect(target(true, false, true) == screen)
+    f.origin.x = .nan
+    #expect(target(true, false, true) == nil)
+}
+
+@Test func freePlacementLeavesTheDragHandleReachable() {
+    let left = CGRect(x: -1200, y: 0, width: 1200, height: 800)
+    let right = CGRect(x: 0, y: 0, width: 1400, height: 920)
+    let across = CGRect(x: -181, y: 540, width: 360, height: 200)
+    #expect(FloatLayout.reachable(across, screens: [left, right]) == across)
+    let partial = CGRect(x: -1240, y: -42, width: 360, height: 200)
+    #expect(FloatLayout.reachable(partial, screens: [left, right]) == partial)
+    let lost = CGRect(x: -1610, y: 700, width: 360, height: 200)
+    let rescued = FloatLayout.reachable(lost, screens: [left, right])
+    #expect(rescued.size == lost.size)
+    #expect(rescued.maxY <= left.maxY)
+    #expect(rescued.midX >= left.minX + 32)
+    let below = CGRect(x: 390, y: -350, width: 360, height: 200)
+    #expect(FloatLayout.reachable(below, screens: [left, right]).maxY >= right.minY + 36)
+    #expect(FloatLayout.reachable(across, screens: []) == across)
 }

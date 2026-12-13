@@ -17,6 +17,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
     func show(_ section: String? = nil) {
         if let section { model.section = section }
+        AppModel.shared.notch.hide(animated: false)
         AppModel.shared.folder.releaseForSettings()
         let w = window ?? makeWindow()
         if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
@@ -66,6 +67,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 struct SettingsView: View {
     @Bindable var model: SettingsModel
     private let tools = AppModel.shared.tools
+    @AppStorage("feeds.primary") private var primaryFeed = "x"
 
     var body: some View {
         NavigationSplitView {
@@ -73,10 +75,12 @@ struct SettingsView: View {
                 Section {
                     Label("General", systemImage: "gearshape").tag("general")
                     Label("Appearance", systemImage: "paintpalette").tag("appearance")
+                    Label("Notch & Island", systemImage: "macbook").tag("notch")
                 }
                 Section("Tools") {
                     ForEach(tools, id: \.id) { tool in
-                        Label { Text(tool.name) } icon: { Image(systemName: tool.symbol).foregroundStyle(tool.tint) }
+                        Label { Text(tool.name) } icon: { tool.glyph(size: 14).foregroundStyle(tool.tint) }
+                            .id(tool.id == "feeds" ? primaryFeed : tool.id)
                             .tag(tool.id)
                     }
                 }
@@ -94,6 +98,7 @@ struct SettingsView: View {
                 switch model.section {
                 case "general": GeneralPage()
                 case "appearance": AppearancePage()
+                case "notch": NotchSettings()
                 case "shortcuts": ShortcutsPage()
                 case "agents": AgentsPage()
                 case "advanced": AdvancedPage()
@@ -102,7 +107,8 @@ struct SettingsView: View {
                     if let tool = tools.first(where: { $0.id == model.section }) { tool.settings() } else { GeneralPage() }
                 }
             }
-            .navigationTitle(tools.first { $0.id == model.section }?.name ?? model.section.capitalized)
+            .navigationTitle(model.section == "notch" ? "Notch & Island" :
+                             tools.first { $0.id == model.section }?.name ?? model.section.capitalized)
             .formStyle(.grouped)
             .transition(.opacity)
             .animation(Motion.exit, value: model.section)
@@ -195,6 +201,7 @@ private struct SetupRow: View {
 struct GeneralPage: View {
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var loginError: String?
+    @State private var confirmReset = false
 
     var body: some View {
         Form {
@@ -214,6 +221,7 @@ struct GeneralPage: View {
             }
             Section("Quick setup") {
                 SetupRow(icon: "book.closed.fill", color: .indigo, name: "Book", detail: "Choose a PDF and try the shortcut", section: "book")
+                SetupRow(icon: "pip", color: .indigo, name: "Float", detail: "Try a video, set a shortcut and choose a corner", section: "float")
                 SetupRow(icon: "rectangle.portrait.fill", color: .cyan, name: "X & Pinterest", detail: "Choose your feed and keyboard shortcut", section: "feeds")
                 SetupRow(icon: "keyboard", color: .orange, name: "Shortcuts", detail: "Open your favourite tools from any app", section: "shortcuts")
             }
@@ -238,9 +246,14 @@ struct GeneralPage: View {
                 Note("A pinned tool gets its own menu bar icon. A pinned timer can be dragged straight from the menu bar.")
             }
             Section {
-                Button("Restore default settings", role: .destructive) {
-                    UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier ?? "app.nook.Nook")
-                }
+                Button("Restore default settings…", role: .destructive) { confirmReset = true }
+                    .confirmationDialog("Reset Nook’s settings and shortcuts?", isPresented: $confirmReset) {
+                        Button("Restore Defaults", role: .destructive) {
+                            UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier ?? "app.nook.Nook")
+                        }
+                    } message: {
+                        Text("Your timers, books and saved notes will stay on this Mac.")
+                    }
             } footer: {
                 Note("Resets every setting and shortcut. Timers and books are kept.")
             }
@@ -279,7 +292,54 @@ private struct PinToggle: View {
     }
 
     var body: some View {
-        Toggle(isOn: $pinned) { Label(tool.name, systemImage: tool.symbol) }
+        Toggle(isOn: $pinned) { Label { Text(tool.name) } icon: { tool.glyph(size: 14) } }
+    }
+}
+
+private struct AppearancePreview: View {
+    @AppStorage(Pref.tileSize) private var size = TileSize.medium.rawValue
+    @AppStorage(Pref.motion) private var motion = MotionMode.bouncy.rawValue
+    @AppStorage(Pref.accent) private var accent = Accent.blue.rawValue
+    @State private var selected = 1
+    private let tiles: [(String, String, Color)] = [
+        ("Timer", "timer", .orange), ("Book", "book.closed", .mint), ("Plan", "checklist", .green)
+    ]
+
+    var body: some View {
+        let side = (TileSize(rawValue: size) ?? .medium).side
+        let moves = motion != MotionMode.reduced.rawValue && Motion.moves
+        Group {
+            HStack(spacing: 10) {
+                ForEach(tiles.indices, id: \.self) { i in
+                    let (name, icon, tint) = tiles[i]
+                    Button { withAnimation(Motion.pop) { selected = selected == i ? -1 : i } } label: {
+                        VStack(spacing: 5) {
+                            Image(systemName: icon).font(.system(size: side * 0.32, weight: .medium))
+                                .symbolRenderingMode(.hierarchical)
+                                .frame(height: side * 0.4)
+                            Text(name).font(.system(size: side < 70 ? 10 : 11.5, weight: .semibold, design: .rounded))
+                                .foregroundStyle(Color.primary)
+                        }
+                        .frame(width: side, height: side)
+                        .nookTile(tint: tint, selected: selected == i)
+                    }
+                    .accessibilityLabel("Preview " + name)
+                    .accessibilityAddTraits(selected == i ? .isSelected : [])
+                    .buttonStyle(PressableStyle())
+                    .scaleEffect(moves && selected == i ? 1.05 : 1)
+                    .offset(y: moves && selected == i ? -4 : 0)
+                }
+            }
+        }
+        .nookTray(side: side)
+        .frame(maxWidth: .infinity, minHeight: 122)
+        .background {
+            RadialGradient(colors: [(Accent(rawValue: accent) ?? .blue).color.opacity(0.34), .clear],
+                           center: .center, startRadius: 0, endRadius: 155)
+                .clipShape(.rect(cornerRadius: 16))
+        }
+        .animation(moves ? Motion.layout : nil, value: size)
+        .animation(moves ? Motion.tile : nil, value: moves)
     }
 }
 
@@ -287,8 +347,11 @@ struct AppearancePage: View {
     var body: some View {
         Form {
             Section {
+                AppearancePreview().listRowInsets(EdgeInsets())
+            } header: { Text("Click a tile to try the motion") }
+            Section {
                 ChoicePicker("Style", key: Pref.style, AppStyle.self)
-                Note("Liquid Glass is native macOS. Hybrid adds tinted Material-style tiles. Animated uses solid colour and bouncier motion.")
+                Note("Liquid Glass picks up your desktop. Hybrid deepens the glass. Animated adds coloured light and a livelier spring.")
                 AccentPicker("Accent", key: Pref.accent)
                 ChoicePicker("Tile size", key: Pref.tileSize, TileSize.self)
             }
@@ -297,7 +360,7 @@ struct AppearancePage: View {
                 if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
                     Note("Reduce Motion is on in System Settings, so Nook uses gentle fades.")
                 } else {
-                    Note("Bouncy: damped springs with a little overshoot. Calm: almost no overshoot. Reduced: fades only.")
+                    Note("Bouncy gives tiles a spring. Calm settles gently. Reduced uses fades only.")
                 }
                 Button("Preview the folder") { AppModel.shared.folder.open() }
             }
@@ -319,6 +382,7 @@ struct ShortcutsPage: View {
                 LabeledContent("Keep the Mac awake, or not") { ShortcutRecorder(key: Pref.shortcutAwake) }
                 LabeledContent("Show or hide your chosen feed") { ShortcutRecorder(key: Pref.shortcutX) }
                 LabeledContent("Show or hide Inbox") { ShortcutRecorder(key: Pref.shortcutInbox) }
+                LabeledContent("Show or hide Quick Actions") { ShortcutRecorder(key: Pref.shortcutNotch) }
                 LabeledContent("Show or hide Float") { ShortcutRecorder(key: Pref.shortcutFloat) }
             } footer: {
                 Note("Choose a suggestion or click Record and press your keys. Include ⌘, ⌥ or ⌃. Esc cancels and Delete clears the shortcut.")

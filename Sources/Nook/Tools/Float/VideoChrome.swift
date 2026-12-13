@@ -7,6 +7,7 @@ import SwiftUI
 struct VideoChrome: View {
     @Bindable var c: FloatController
     @FocusState private var editing: Bool
+    @Namespace private var speedSelection
 
     var body: some View {
         if c.isVideo {
@@ -52,9 +53,9 @@ struct VideoChrome: View {
             let compact = geo.size.width < 345
             let visible = c.controlsShown || c.linkOpen || c.failure != nil
             ZStack {
-                VideoSurface { [weak controller = c] in controller?.togglePlay() }
+                FloatDragArea(controller: c, playsOnClick: true)
                     .accessibilityLabel("Video")
-                    .accessibilityHint("Click to play or pause. Drag to move the window.")
+                    .accessibilityHint("Click to play or pause. Drag to move. Hold Option to move freely or Command to snap to a corner.")
                 if let message = c.failure {
                     VStack(spacing: 6) {
                         Text(message).lineLimit(2).multilineTextAlignment(.center)
@@ -70,7 +71,7 @@ struct VideoChrome: View {
                 VStack(spacing: 0) {
                     HStack(spacing: 7) {
                         playerButton("xmark", "Close", action: c.close)
-                            .background(.black.opacity(0.52), in: .circle)
+                            .modifier(PlayerGlass())
                         if c.linkOpen {
                             TextField("Paste a link", text: $c.address)
                                 .focused($editing).textFieldStyle(.roundedBorder)
@@ -90,9 +91,11 @@ struct VideoChrome: View {
                                     c.setPinned(!c.state.pinned)
                                 }
                                 playerButton("ellipsis", "Playback, subtitles and window options") { c.optionsOpen.toggle() }
-                                    .popover(isPresented: $c.optionsOpen, arrowEdge: .bottom) { options }
+                                    .background(.white.opacity(c.optionsOpen ? 0.18 : 0), in: .circle)
+                                    .animation(Motion.tick, value: c.optionsOpen)
+                                    .popover(isPresented: $c.optionsOpen) { options }
                             }
-                            .background(.black.opacity(0.58), in: .capsule)
+                            .modifier(PlayerGlass())
                         }
                     }
                     .padding(.horizontal, 11).padding(.top, 9)
@@ -128,30 +131,64 @@ struct VideoChrome: View {
     }
 
     private var options: some View {
-        VStack(alignment: .leading, spacing: 11) {
-            if c.isVideo {
-                Text("Playback speed").font(.headline)
-                Picker("Playback speed", selection: Binding(get: { c.video.rate }, set: { c.setRate($0) })) {
-                    ForEach([0.5, 0.75, 1, 1.25, 1.5, 1.75, 2], id: \.self) { rate in
-                        Text(VideoTime.rate(rate)).tag(rate)
+        VStack(alignment: .leading, spacing: 10) {
+            Label("Playback speed", systemImage: "speedometer").font(.headline)
+            // Equal-width buttons keep all seven rates inside the popover’s glass bezel.
+            HStack(spacing: 0) {
+                ForEach([0.5, 0.75, 1, 1.25, 1.5, 1.75, 2], id: \.self) { rate in
+                    let selected = c.video.rate == rate
+                    Button { c.setRate(rate) } label: {
+                        Text(VideoTime.rate(rate))
+                            .font(.system(size: 12, weight: .semibold, design: .rounded))
+                            .lineLimit(1).minimumScaleFactor(0.9)
+                            .frame(maxWidth: .infinity, minHeight: 30)
+                            .contentShape(Rectangle())
+                            .foregroundStyle(selected ? .black : .white)
+                            .background {
+                                if selected {
+                                    Capsule().fill(.white)
+                                        .matchedGeometryEffect(id: "speed", in: speedSelection)
+                                }
+                            }
                     }
-                }.labelsHidden().pickerStyle(.segmented).controlSize(.small)
-                if c.video.duration != nil {
-                    HStack {
-                        Button { c.skip(-10) } label: { Label("Back 10s", systemImage: "gobackward.10") }
-                        Button { c.skip(10) } label: { Label("Forward 10s", systemImage: "goforward.10") }
+                    .buttonStyle(PressableStyle(scale: 0.94))
+                    .accessibilityLabel(rate == 1 ? "Normal speed" : VideoTime.rate(rate) + " speed")
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+            .padding(3)
+            .background(.white.opacity(0.1), in: .capsule)
+            .animation(Motion.moves ? Motion.pop : nil, value: c.video.rate)
+            if c.video.duration != nil {
+                HStack(spacing: 8) {
+                    Button { c.skip(-10) } label: {
+                        Label("Back 10s", systemImage: "gobackward.10").frame(maxWidth: .infinity)
+                    }
+                    Button { c.skip(10) } label: {
+                        Label("Forward 10s", systemImage: "goforward.10").frame(maxWidth: .infinity)
                     }
                 }
-                Divider()
-                Menu { captions } label: { Label("Subtitles and position", systemImage: "captions.bubble") }
+                .buttonStyle(PlaybackActionStyle())
             }
-            Button { c.optionsOpen = false; c.editLink() } label: { Label("Change link…", systemImage: "link") }
-            if c.isWeb && c.isVideo {
-                Button { c.optionsOpen = false; c.switchKind(.web) } label: { Label("Show full page", systemImage: "globe") }
-            }
+            Divider()
+            Menu { captions } label: { Label("Subtitles and position", systemImage: "captions.bubble") }
             Menu { WindowMenuItems(c: c) } label: { Label("Window and sharing", systemImage: "macwindow") }
+            Divider()
+            Button { c.optionsOpen = false; c.editLink() } label: {
+                Label("Change link…", systemImage: "link").frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if c.isWeb {
+                Button { c.optionsOpen = false; c.switchKind(.web) } label: {
+                    Label("Show full page", systemImage: "globe").frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
         }
-        .padding(15).frame(width: 322).tint(.accentColor)
+        .buttonStyle(.plain)
+        .menuStyle(.borderlessButton)
+        .frame(width: 306)
+        .padding(15)
+        .tint(.accentColor)
+        .environment(\.colorScheme, .dark)
     }
 
     @ViewBuilder private var captions: some View {
@@ -184,8 +221,7 @@ struct VideoChrome: View {
                          c.video.muted ? "Unmute (M)" : "Mute (M)") { c.toggleMute() }
         }
         .padding(.horizontal, 5).padding(.vertical, 4)
-        .background(Color.black.opacity(0.72), in: .capsule)
-        .overlay(Capsule().strokeBorder(.white.opacity(0.19), lineWidth: 0.75).allowsHitTesting(false))
+        .modifier(PlayerGlass())
         .frame(maxWidth: 560)
     }
 
@@ -197,8 +233,35 @@ struct VideoChrome: View {
     }
 }
 
-private struct VideoTimeline: View {
+// Keep the contrast layer in the video surface so the zoom transition can capture it.
+private struct PlayerGlass: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .background(.black.opacity(0.58), in: .capsule)
+            .background(.ultraThinMaterial, in: .capsule)
+            .overlay {
+                Capsule().strokeBorder(.linearGradient(colors: [.white.opacity(0.36), .white.opacity(0.10)],
+                                                       startPoint: .top, endPoint: .bottom), lineWidth: 0.75)
+                    .allowsHitTesting(false)
+            }
+    }
+}
+
+private struct PlaybackActionStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.callout.weight(.medium))
+            .frame(height: 30)
+            .background(.white.opacity(configuration.isPressed ? 0.22 : 0.1), in: .capsule)
+            .contentShape(.capsule)
+            .scaleEffect(configuration.isPressed && Motion.moves ? 0.96 : 1)
+            .animation(Motion.press, value: configuration.isPressed)
+    }
+}
+
+struct VideoTimeline: View {
     let c: FloatController
+    var compact = false
     @State private var preview: Double?
     @State private var over = false
 
@@ -206,14 +269,16 @@ private struct VideoTimeline: View {
         GeometryReader { geo in
             let width = max(1, geo.size.width)
             let progress = c.video.progress(at: preview)
-            let expanded = over || c.scrubbing
+            let expanded = over || preview != nil
+            let diameter: CGFloat = expanded ? 11 : (compact ? 5 : 7)
+            let tint = compact ? Color(red: 0.65, green: 0.73, blue: 1) : .white
             ZStack(alignment: .leading) {
-                Capsule().fill(.white.opacity(0.35))
-                Capsule().fill(.white).frame(width: width * progress)
-                Circle().fill(.white).frame(width: expanded ? 11 : 7, height: expanded ? 11 : 7)
-                    .offset(x: (width - (expanded ? 11 : 7)) * progress)
+                Capsule().fill(.white.opacity(compact ? 0.18 : 0.35))
+                Capsule().fill(tint).frame(width: width * progress)
+                Circle().fill(tint).frame(width: diameter, height: diameter)
+                    .offset(x: (width - diameter) * progress)
             }
-            .frame(height: expanded ? 5 : 3)
+            .frame(height: expanded ? 5 : (compact ? 2 : 3))
             .frame(maxHeight: .infinity)
             .contentShape(.rect)
             .overlay(alignment: .leading) {
@@ -231,47 +296,25 @@ private struct VideoTimeline: View {
             .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .local)
                 .onChanged { value in
                     guard let time = c.video.seekTime(fraction: value.location.x / width) else { return }
-                    c.scrubbing = true
+                    if !compact {
+                        c.scrubbing = true
+                        c.videoPreview(time)
+                    }
                     preview = time
-                    c.videoPreview(time)
                 }
                 .onEnded { value in
                     if let time = c.video.seekTime(fraction: value.location.x / width) { c.seek(to: time, final: true) }
                     preview = nil
-                    c.scrubbing = false
+                    if !compact { c.scrubbing = false }
                 })
         }
         .accessibilityElement()
         .accessibilityLabel("Playback position")
         .accessibilityValue(VideoTime.format(preview ?? c.video.time))
         .accessibilityAdjustableAction { direction in c.skip(direction == .increment ? 5 : -5) }
-        .onDisappear { preview = nil; c.scrubbing = false }
-    }
-}
-
-private struct VideoSurface: NSViewRepresentable {
-    let click: () -> Void
-    func makeNSView(context: Context) -> Surface { Surface() }
-    func updateNSView(_ view: Surface, context: Context) { view.click = click }
-
-    final class Surface: NSView {
-        var click: (() -> Void)?
-        private var down: NSEvent?
-        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-        override func mouseDown(with event: NSEvent) {
-            window?.makeKey()
-            window?.makeFirstResponder(nil)
-            down = event
-        }
-        override func mouseDragged(with event: NSEvent) {
-            guard let start = down, hypot(event.locationInWindow.x - start.locationInWindow.x,
-                                          event.locationInWindow.y - start.locationInWindow.y) > 3 else { return }
-            down = nil
-            window?.performDrag(with: start)
-        }
-        override func mouseUp(with event: NSEvent) {
-            if down != nil { click?() }
-            down = nil
+        .onDisappear {
+            preview = nil
+            if !compact { c.scrubbing = false }
         }
     }
 }

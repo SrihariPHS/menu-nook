@@ -10,7 +10,7 @@ final class BookTool: NookTool {
     let id = "book"
     let name = "Book"
     var symbol: String { readerOpen ? "book" : "book.closed" }
-    var tint: Color { .indigo }
+    var tint: Color { .mint }
 
     private(set) var state = BookState()
     /// Mirrors the reader so the tile icon opens and closes with it.

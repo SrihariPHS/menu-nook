@@ -37,13 +37,13 @@ final class PullDragSession: DragHandler {
     private var finished = false
 
     /// The Timer's pull: a timer of the length you let go at.
-    static func timer(_ tool: TimerTool, origin: NSRect) -> PullDragSession {
+    static func timer(_ tool: TimerTool, origin: NSRect, showFolder: Bool = true) -> PullDragSession {
         var scale = DragScale(mode: DragScaleMode.current(Pref.timerScale),
                               pointsPerStep: Pref.double(Pref.timerSensitivity),
                               linearMax: Pref.double(Pref.timerLinearMax) * 60)
         return PullDragSession(origin: origin, measure: { scale.value(dy: $0, dx: $1) }, label: { Fmt.short($0.seconds) }) { v in
             tool.add(seconds: v.seconds)
-            AppModel.shared.folder.open(select: tool.id)
+            if showFolder { AppModel.shared.folder.open(select: tool.id) }
         }
     }
 

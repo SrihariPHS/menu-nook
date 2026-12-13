@@ -131,7 +131,7 @@ final class ZoomTransition {
 
     /// Runs `work` once this turn's window and layer changes are on screen: after the main thread
     /// is free (Core Animation commits then), plus two frames for the render server to draw them.
-    static func afterDrawn(_ work: @escaping () -> Void) {
+    static func afterDrawn(_ work: @escaping @MainActor @Sendable () -> Void) {
         DispatchQueue.main.async { DispatchQueue.main.asyncAfter(deadline: .now() + 2.0 / 60, execute: work) }
     }
 }

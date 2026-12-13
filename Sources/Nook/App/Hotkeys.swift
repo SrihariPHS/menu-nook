@@ -68,6 +68,7 @@ final class Hotkeys {
         (8, Pref.shortcutAwake, { AppModel.shared.tool("awake")?.perform(NookCommand(tool: "awake", action: "toggle")) }),
         (9, Pref.shortcutFloat, { (AppModel.shared.tool("float") as? FloatTool)?.toggleFloat() }),
         (10, Pref.shortcutX, { (AppModel.shared.tool("float") as? FloatTool)?.toggleFeed(FeedsTool.primary) }),
+        (12, Pref.shortcutNotch, { AppModel.shared.notch.toggle(keyboard: true) }),
         (11, Pref.shortcutInbox, {
             let folder = AppModel.shared.folder
             if folder.isOpen && folder.model.selected == "inbox" { folder.close() }
@@ -147,6 +148,7 @@ struct ShortcutRecorder: View {
         let combo: (UInt32, String)
         switch key {
         case Pref.shortcutX: return Shortcut(keyCode: 126, modifiers: [.option], display: "↑")
+        case Pref.shortcutNotch: combo = (45, "N")
         case Pref.shortcutInbox: combo = (34, "I")
         case Pref.shortcutBook: combo = (11, "B")
         case Pref.shortcutFloat: combo = (3, "F")

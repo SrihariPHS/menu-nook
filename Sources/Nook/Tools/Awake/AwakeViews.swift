@@ -11,60 +11,91 @@ struct AwakePanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) {
-                Image(systemName: tool.reason == nil ? "cup.and.saucer" : "cup.and.heat.waves.fill")
-                    .font(.system(size: 26, weight: .medium))
-                    .foregroundStyle(tool.reason == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color.orange.gradient))
-                    .contentTransition(.symbolEffect(.replace))
-                    .frame(width: 36)
-                VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: statusSymbol)
+                    .font(.system(size: 22, weight: .medium))
+                    .foregroundStyle(tool.reason == nil ? Color.secondary : Color.orange)
+                    .frame(width: 30)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
                     Text(title).font(.headline)
-                    Text(detail).font(.caption).foregroundStyle(.secondary).contentTransition(.opacity)
+                    Text(detail).font(.callout).foregroundStyle(.secondary)
                 }
-                Spacer()
-                Toggle("", isOn: Binding(get: { tool.state.manual != nil }, set: { $0 ? tool.begin(for: AwakeTool.defaultLength) : tool.end() }))
-                    .toggleStyle(.switch)
-                    .labelsHidden()
+                Spacer(minLength: 0)
+                if tool.state.manual != nil {
+                    Button("Stop") { tool.end() }
+                        .help("End the manual session. Any active automatic rule can continue.")
+                } else {
+                    Button("Start") { tool.begin(for: AwakeTool.defaultLength) }
+                        .disabled(tool.blockedBatteryPercent != nil)
+                        .help("Start an Awake session using the default duration.")
+                }
             }
             HStack(spacing: 6) {
-                ForEach(AwakeTool.lengths, id: \.0) { label, minutes in
-                    Button(short(label, minutes)) { tool.begin(for: minutes.map { TimeInterval($0 * 60) }) }
-                        .buttonStyle(ChipStyle())
+                ForEach(AwakeTool.lengths.prefix(3), id: \.0) { label, minutes in
+                    Button(label) { start(minutes) }
                 }
+                Menu("More…") {
+                    ForEach(AwakeTool.lengths.dropFirst(3), id: \.0) { label, minutes in
+                        Button(label) { start(minutes) }
+                    }
+                }
+                .fixedSize()
+                .accessibilityLabel("More durations")
             }
+            .disabled(tool.blockedBatteryPercent != nil)
             HStack(spacing: 14) {
-                Toggle("Screen on", isOn: $screen)
-                Toggle("Lid closed", isOn: Binding(get: { lid && tool.lidHelperInstalled }, set: { on in
-                    if on, !tool.lidHelperInstalled { AppModel.shared.settings.show(tool.id) } else { lid = on }
-                }))
-                .help("Stay awake with the lid closed, even without an external display. Set it up in Awake settings first.")
+                Toggle("Keep screen on", isOn: $screen)
+                if tool.lidHelperInstalled {
+                    Toggle("Lid closed", isOn: $lid)
+                        .help("Allow Awake to keep the Mac awake with the lid closed.")
+                } else {
+                    Button("Closed-lid settings…") { AppModel.shared.settings.show(tool.id) }
+                }
             }
             .toggleStyle(.checkbox)
             .font(.callout)
         }
+        .buttonStyle(.bordered)
         .padding(14)
         .frame(width: 372)
-        .animation(Motion.layout, value: tool.reason)
     }
 
-    private var title: String { tool.reason == nil ? "Sleeps as usual" : "Staying awake" }
+    private var statusSymbol: String {
+        if tool.blockedBatteryPercent != nil { return "battery.25percent" }
+        if tool.assertionFailed { return "exclamationmark.circle" }
+        return tool.reason == nil ? "cup.and.saucer" : "cup.and.heat.waves.fill"
+    }
+
+    private var title: String {
+        if tool.blockedBatteryPercent != nil { return "Paused for low battery" }
+        if tool.assertionFailed { return "Couldn’t keep Mac awake" }
+        return tool.reason == nil ? "Sleep allowed" : "Staying awake"
+    }
 
     private var detail: String {
+        if let percent = tool.blockedBatteryPercent {
+            let floor = Pref.string(Pref.awakeBatteryFloor)
+            return "Battery at \(percent)%. Awake pauses at \(floor)% on battery power."
+        }
+        if tool.assertionFailed {
+            return "macOS didn’t apply the sleep setting."
+        }
         switch tool.reason {
-        case nil: tool.stoppedForBattery ? "Stopped: the battery got low." : "Click a length, or flip the switch."
-        case .manual(let until): until.map { "Until \($0.formatted(date: .omitted, time: .shortened))" } ?? "Until you stop it"
-        case .app(let name): "While \(name) is open"
-        case .schedule: "On your schedule"
-        case .charging: "While charging"
-        case .display: "With an external display"
-        case .download: "While a file downloads"
+        case nil: return tool.manualStoppedForBattery ? "Low battery ended your last session." : "Start a session or choose a duration."
+        case .manual(let until):
+            guard let until else { return "Until you stop it" }
+            let day: Date.FormatStyle.DateStyle = Calendar.current.isDateInToday(until) ? .omitted : .abbreviated
+            return "Until \(until.formatted(date: day, time: .shortened))"
+        case .app(let name): return "While \(name) is open"
+        case .schedule: return "On your schedule"
+        case .charging: return "While connected to power"
+        case .display: return "With an external display"
+        case .download: return "While a file downloads"
         }
     }
 
-    private func short(_ label: String, _ minutes: Int?) -> String {
-        guard let minutes else { return "∞" }
-        return minutes < 60 ? "\(minutes)m" : "\(minutes / 60)h"
-    }
+    private func start(_ minutes: Int?) { tool.begin(for: minutes.map { TimeInterval($0 * 60) }) }
 }
 
 struct AwakeSettingsPage: View {
@@ -86,9 +117,10 @@ struct AwakeSettingsPage: View {
             Section {
                 Toggle("Show the Awake tile in the folder", isOn: $show)
                 Toggle("Own icon in the menu bar (click to start or stop)", isOn: $pinned)
-                Picker("A click keeps it awake", selection: $defaultLength) {
-                    Text("Until I stop it").tag("0")
-                    ForEach([15, 30, 60, 120, 240, 480], id: \.self) { m in Text(m < 60 ? "For \(m) minutes" : "For \(m / 60) hour\(m == 60 ? "" : "s")").tag("\(m)") }
+                Picker("Default session length", selection: $defaultLength) {
+                    ForEach(AwakeTool.lengths, id: \.0) { label, minutes in
+                        Text(label).tag(String(minutes ?? 0))
+                    }
                 }
                 Toggle("Keep the screen on too", isOn: $screen)
                 Note("Off: the screen can dim and sleep, but the Mac keeps running (downloads, music, servers).")
@@ -118,7 +150,7 @@ struct AwakeSettingsPage: View {
             Section("Also stay awake") {
                 AppsList(tool: tool)
                 ScheduleEditor(tool: tool)
-                Toggle("While charging", isOn: $whileCharging)
+                Toggle("While connected to power", isOn: $whileCharging)
                 Toggle("With an external display", isOn: $whileDisplay)
                 Toggle("While a file downloads", isOn: $whileDownloading)
                 Note("Downloads: Nook watches the Downloads folder for files still arriving (Safari, Chrome, Firefox and others). macOS asks once for access to Downloads.")
@@ -175,7 +207,7 @@ private struct AppsList: View {
 
 private struct ScheduleEditor: View {
     let tool: AwakeTool
-    private let symbols = Calendar.current.veryShortWeekdaySymbols
+    private let calendar = Calendar.current
 
     var body: some View {
         let s = tool.state.schedule
@@ -183,19 +215,28 @@ private struct ScheduleEditor: View {
             Toggle("On a schedule", isOn: Binding(get: { s.on }, set: { var n = s; n.on = $0; tool.setSchedule(n) }))
             if s.on {
                 HStack(spacing: 4) {
-                    ForEach(1...7, id: \.self) { day in
+                    ForEach((0..<7).map { (calendar.firstWeekday - 1 + $0) % 7 + 1 }, id: \.self) { day in
                         let on = s.days.contains(day)
-                        Button(symbols[day - 1]) {
+                        Button(calendar.veryShortWeekdaySymbols[day - 1]) {
                             var n = s
                             if on { n.days.remove(day) } else { n.days.insert(day) }
                             tool.setSchedule(n)
                         }
                         .buttonStyle(ChipStyle(selected: on))
+                        .accessibilityLabel(calendar.weekdaySymbols[day - 1])
+                        .accessibilityAddTraits(on ? .isSelected : [])
                     }
                 }
                 HStack {
                     DatePicker("From", selection: time(\.from), displayedComponents: .hourAndMinute)
-                    DatePicker("to", selection: time(\.to), displayedComponents: .hourAndMinute)
+                    DatePicker("To", selection: time(\.to), displayedComponents: .hourAndMinute)
+                }
+                if s.days.isEmpty {
+                    Note("Choose at least one day.")
+                } else if s.from == s.to {
+                    Note("Choose different start and end times.")
+                } else if s.to < s.from {
+                    Note("Ends on the following day.")
                 }
             }
         }
@@ -203,11 +244,16 @@ private struct ScheduleEditor: View {
 
     private func time(_ key: WritableKeyPath<AwakeSchedule, Int>) -> Binding<Date> {
         Binding(get: {
-            Calendar.current.date(bySettingHour: tool.state.schedule[keyPath: key] / 60, minute: tool.state.schedule[keyPath: key] % 60, second: 0, of: Date())!
+            // The picker edits a time of day. Anchor it to a day without a missing DST hour.
+            var reference = Calendar(identifier: .gregorian)
+            reference.timeZone = calendar.timeZone
+            let minute = tool.state.schedule[keyPath: key]
+            return reference.date(from: DateComponents(year: 2001, month: 1, day: 15, hour: minute / 60, minute: minute % 60)) ?? Date()
         }, set: { d in
-            let c = Calendar.current.dateComponents([.hour, .minute], from: d)
+            let c = calendar.dateComponents([.hour, .minute], from: d)
+            guard let hour = c.hour, let minute = c.minute else { return }
             var n = tool.state.schedule
-            n[keyPath: key] = c.hour! * 60 + c.minute!
+            n[keyPath: key] = hour * 60 + minute
             tool.setSchedule(n)
         })
     }

@@ -36,6 +36,7 @@ final class AppModel {
 
     let tools: [any NookTool]
     let folder = FolderController()
+    let notch = NotchController()
     let status = StatusItemController()
     let settings = SettingsWindowController()
     let hotkeys = Hotkeys()
@@ -99,6 +100,13 @@ final class AppModel {
             case "close": folder.close()
             // Like clicking that tool's tile.
             default: folder.isOpen ? folder.toggleSelection(cmd.action) : folder.open(select: cmd.action)
+            }
+        case "notch":
+            switch cmd.action {
+            case "close": notch.hide()
+            case "toggle": notch.toggle()
+            case "", "show": notch.show()
+            default: break
             }
         case "settings": settings.show(cmd.action.isEmpty ? nil : cmd.action)
         case "quit": NSApp.terminate(nil)

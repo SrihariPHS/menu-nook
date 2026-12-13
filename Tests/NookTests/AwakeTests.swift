@@ -33,6 +33,30 @@ struct AwakeTests {
         #expect(!s.isActive(at: date(11, 1), calendar: cal))     // Friday 01:00 (Thursday wasn't on)
     }
 
+    @Test func scheduleSkipsInactiveDays() {
+        let s = AwakeSchedule(on: true, days: [2], from: 9 * 60, to: 17 * 60)
+        #expect(s.nextChange(after: date(7, 17), calendar: cal) == date(14, 9))
+        #expect(AwakeSchedule(on: true, days: []).nextChange(after: date(7, 9), calendar: cal) == nil)
+    }
+
+    @Test func overnightScheduleEndsOnTheFollowingDay() {
+        let s = AwakeSchedule(on: true, days: [6], from: 22 * 60, to: 2 * 60)
+        #expect(s.nextChange(after: date(11, 22), calendar: cal) == date(12, 2))
+        #expect(s.nextChange(after: date(12, 2), calendar: cal) == date(18, 22))
+    }
+
+    @Test func movingClocksBackCanResumeAnActiveWindow() throws {
+        var local = cal
+        local.timeZone = try #require(TimeZone(identifier: "Australia/Sydney"))
+        let iso = ISO8601DateFormatter()
+        let now = try #require(iso.date(from: "2026-04-05T02:30:00+11:00"))
+        let transition = try #require(iso.date(from: "2026-04-05T02:00:00+10:00"))
+        let s = AwakeSchedule(on: true, days: [1], from: 90, to: 140)
+        #expect(!s.isActive(at: now, calendar: local))
+        #expect(s.isActive(at: transition, calendar: local))
+        #expect(s.nextChange(after: now, calendar: local) == transition)
+    }
+
     @Test func reasonsInOrderAndSessions() {
         let now = date(7, 10)
         var state = AwakeState(manual: AwakeSession(started: now, until: now.addingTimeInterval(60)), apps: ["a.b"])

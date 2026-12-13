@@ -14,6 +14,8 @@ final class FloatController: NSObject, NSWindowDelegate {
     private(set) var canGoBack = false
     private(set) var canGoForward = false
     private(set) var scrollSpeed = 0.0
+    private(set) var lastScrollSpeed = 55.0
+    private(set) var pageProgress = 0.0
     private(set) var ghost = false
     /// Subtitle height while you drag them (nil: the saved one).
     var liveLift: Double? { didSet { relayout() } }
@@ -51,7 +53,8 @@ final class FloatController: NSObject, NSWindowDelegate {
     @ObservationIgnored private var prefsWatch: NSObjectProtocol?
     @ObservationIgnored private var lastPrefs = ""
     @ObservationIgnored private var videoSize: CGSize?
-    @ObservationIgnored private var settle: DispatchWorkItem?
+    @ObservationIgnored private var startFrame: NSRect?
+    @ObservationIgnored private(set) var snapHint: FloatingPanel?
     @ObservationIgnored private var barToken = 0
     @ObservationIgnored private let onChange: (FloatWindowState) -> Void
     @ObservationIgnored private let onClose: (UUID) -> Void
@@ -96,6 +99,8 @@ final class FloatController: NSObject, NSWindowDelegate {
         applyWindowState()
         let bar = NSHostingView(rootView: FloatBar(c: self))
         bar.sizingOptions = []
+        // Confine the glass backdrop to its strip, including in the zoom transition's snapshot.
+        bar.clipsToBounds = true
         bar.isHidden = true
         bar.alphaValue = 0
         self.bar = bar
@@ -148,6 +153,9 @@ final class FloatController: NSObject, NSWindowDelegate {
             w.onState = { [weak self] in self?.video = $0 }
             w.view.pageZoom = state.zoom
             watches = [
+                w.view.observe(\.estimatedProgress, options: [.new]) { [weak self] v, _ in
+                    MainActor.assumeIsolated { self?.pageProgress = v.estimatedProgress }
+                },
                 w.view.observe(\.url, options: [.new]) { [weak self] v, _ in
                     MainActor.assumeIsolated { self?.navigated(v.url, title: nil) }
                 },
@@ -163,12 +171,14 @@ final class FloatController: NSObject, NSWindowDelegate {
             ]
             web = w
             content = w.view
+            if state.hidden && Pref.bool(Pref.floatPauseHidden) { w.suspendMedia(true) }
             w.load(url)
         }
         address = state.url
         if let content { container.addSubview(content) }
         makeSubtitles()
         hover(hovering)
+        watchPlayback()
         relayout()
     }
 
@@ -198,6 +208,7 @@ final class FloatController: NSObject, NSWindowDelegate {
         failure = nil
         canGoBack = false
         canGoForward = false
+        pageProgress = 0
         watches = []
         web?.tearDown()
         web?.view.removeFromSuperview()
@@ -325,6 +336,8 @@ final class FloatController: NSObject, NSWindowDelegate {
     }
 
     func autoScroll(_ speed: Double) {
+        guard speed.isFinite, speed >= 0, !isVideo, speed != scrollSpeed else { return }
+        if speed > 0 { lastScrollSpeed = speed }
         scrollSpeed = speed
         web?.autoScroll(speed)
     }
@@ -412,15 +425,22 @@ final class FloatController: NSObject, NSWindowDelegate {
             layer.render(in: ctx)
             card.contents = ctx.makeImage()
             if opening && (web?.hasDocument == false || (player != nil && videoSize == nil)) {
-                let glyph = CATextLayer()
-                glyph.string = state.site == .x ? "𝕏" : (isVideo ? "▶" : displayName)
-                glyph.fontSize = state.site == nil && !isVideo ? 17 : 32
-                glyph.foregroundColor = NSColor.white.cgColor
-                glyph.alignmentMode = .center
-                glyph.truncationMode = .end
-                glyph.contentsScale = panel.backingScaleFactor
-                glyph.frame = CGRect(x: 16, y: size.height / 2 - 22, width: size.width - 32, height: 44)
-                card.addSublayer(glyph)
+                // WebKit has no first frame yet. Keep the launch dark and use the same
+                // open strokes as the menu bar, without flashing an empty document.
+                card.contents = nil
+                if state.site == .x {
+                    card.addSublayer(FeedMark.openingSymbol(center: .init(x: size.width / 2, y: size.height / 2)))
+                } else {
+                    let glyph = CATextLayer()
+                    glyph.string = isVideo ? "▶" : displayName
+                    glyph.fontSize = state.site == nil && !isVideo ? 17 : 32
+                    glyph.foregroundColor = NSColor.white.cgColor
+                    glyph.alignmentMode = .center
+                    glyph.truncationMode = .end
+                    glyph.contentsScale = panel.backingScaleFactor
+                    glyph.frame = CGRect(x: 16, y: size.height / 2 - 22, width: size.width - 32, height: 44)
+                    card.addSublayer(glyph)
+                }
             }
         }
         if !opening { panel.orderOut(nil) }
@@ -442,16 +462,19 @@ final class FloatController: NSObject, NSWindowDelegate {
             return
         }
         state.hidden = hidden
+        watchPlayback()
         changed()
         if hidden {
+            endMove(flags: .option)
             optionsOpen = false
             linkOpen = false
             hover(false)
-            if Pref.bool(Pref.floatPauseHidden) { web?.pauseMedia(); player?.player.pause() }
+            if Pref.bool(Pref.floatPauseHidden) { web?.suspendMedia(true); player?.player.pause() }
             autoScroll(0)
             fly(opening: false)
             freeSubs?.orderOut(nil)
         } else {
+            web?.suspendMedia(false)
             fly(opening: true, from: origin)
             relayout()
         }
@@ -463,7 +486,7 @@ final class FloatController: NSObject, NSWindowDelegate {
         saveFrame()
         if let p = prefsWatch { NotificationCenter.default.removeObserver(p) }
         prefsWatch = nil
-        settle?.cancel()
+        endMove(flags: .option)
         optionsOpen = false
         tearDownContent()
         freeSubs?.close()
@@ -519,33 +542,78 @@ final class FloatController: NSObject, NSWindowDelegate {
     }
 
     func windowDidMove(_ notification: Notification) {
-        if let w = notification.object as? NSWindow, w === freeSubs { return freeSubsMoved() }
-        // Snap after the drag ends: wait until the button is up (no events say so for a window drag).
-        settle?.cancel()
-        let work = DispatchWorkItem { [weak self] in self?.settled() }
-        settle = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
+        if notification.object as? NSWindow === freeSubs { freeSubsMoved() }
     }
 
-    private func settled() {
-        guard NSEvent.pressedMouseButtons == 0 else { return windowDidMove(Notification(name: NSWindow.didMoveNotification, object: panel)) }
-        if Pref.bool(Pref.floatSnap), let s = panel.screen?.visibleFrame {
-            let f = panel.frame
-            if let (x, y) = FloatURL.snap(frame: (f.minX, f.minY, f.width, f.height), screen: (s.minX, s.minY, s.width, s.height)),
-               abs(x - f.minX) > 0.5 || abs(y - f.minY) > 0.5 {
-                NSAnimationContext.runAnimationGroup { ctx in
-                    ctx.duration = Motion.moves ? 0.22 : 0
-                    ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.23, 1, 0.32, 1)
-                    panel.animator().setFrame(NSRect(x: x, y: y, width: f.width, height: f.height), display: true)
-                }
-                state.x = x
-                state.y = y
-                changed()
-                return
+    func beginMove() {
+        startFrame = panel.frame
+        panel.onModifiersChanged = { [weak self] flags in self?.previewMove(flags: flags) }
+    }
+
+    func move(by delta: CGSize, flags: NSEvent.ModifierFlags) {
+        guard let startFrame else { return }
+        panel.setFrameOrigin(NSPoint(x: startFrame.minX + delta.width, y: startFrame.minY + delta.height))
+        previewMove(flags: flags)
+    }
+
+    private func snapTarget(flags: NSEvent.ModifierFlags) -> CGRect? {
+        guard let screen = (panel.screen ?? NSScreen.main)?.visibleFrame else { return nil }
+        return FloatLayout.snapTarget(panel.frame, in: screen, enabled: Pref.bool(Pref.floatSnap),
+                                      option: flags.contains(.option), command: flags.contains(.command))
+    }
+
+    private func previewMove(flags: NSEvent.ModifierFlags) {
+        guard let target = snapTarget(flags: flags) else {
+            snapHint?.orderOut(nil)
+            return
+        }
+        if snapHint == nil {
+            let hint = FloatingPanel()
+            hint.ignoresMouseEvents = true
+            hint.host(SnapHint(radius: FloatLayout.radius(width: target.width)))
+            snapHint = hint
+        }
+        guard let hint = snapHint, !hint.isVisible || hint.frame != target else { return }
+        hint.setFrame(target, display: true)
+        hint.orderFrontRegardless()
+    }
+
+    func endMove(flags: NSEvent.ModifierFlags = [], cancelled: Bool = false) {
+        guard let startFrame else { return }
+        self.startFrame = nil
+        panel.onModifiersChanged = nil
+        snapHint?.orderOut(nil)
+        snapHint = nil
+        let target = cancelled ? startFrame : snapTarget(flags: flags)
+            ?? FloatLayout.reachable(panel.frame, screens: NSScreen.screens.map(\.visibleFrame))
+        if target != panel.frame { placeWindow(target) }
+        else {
+            saveFrame()
+            placeFreeSubs()
+        }
+    }
+
+    func moveToCorner(_ index: Int) {
+        guard let screen = (panel.screen ?? NSScreen.main)?.visibleFrame else { return }
+        optionsOpen = false
+        let size = panel.frame.size
+        let (x, y) = FloatURL.corner(index, size: (size.width, size.height),
+                                     screen: (screen.minX, screen.minY, screen.width, screen.height))
+        placeWindow(FloatURL.fittedFrame(CGRect(origin: CGPoint(x: x, y: y), size: size), in: screen))
+    }
+
+    private func placeWindow(_ frame: NSRect) {
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = Motion.snapDuration
+            ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.23, 1, 0.32, 1)
+            panel.animator().setFrame(frame, display: true)
+        } completionHandler: { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.startFrame == nil, self.panel.delegate != nil else { return }
+                self.saveFrame()
+                self.placeFreeSubs()
             }
         }
-        saveFrame()
-        placeFreeSubs()
     }
 
     private func saveFrame() {
@@ -571,11 +639,30 @@ final class FloatController: NSObject, NSWindowDelegate {
 
     // MARK: Video controls
 
+    @ObservationIgnored private var notchVisible = false
+    func watchFromNotch(_ visible: Bool) {
+        notchVisible = visible
+        watchPlayback()
+    }
+
+    @ObservationIgnored private var islandVisible = false
+    func watchFromIsland(_ visible: Bool) {
+        guard islandVisible != visible else { return }
+        islandVisible = visible
+        watchPlayback()
+    }
+
+    private func watchPlayback() {
+        let details = controlsShown || notchVisible
+        let watch = (details || islandVisible) && !state.hidden && panel.delegate != nil
+        web?.watch(watch, changesOnly: !details)
+        player?.watch(watch, changesOnly: !details)
+    }
+
     private func setControls(_ show: Bool) {
         guard show != controlsShown else { scheduleHide(); return }
         controlsShown = show
-        web?.watch(show)
-        player?.watch(show)
+        watchPlayback()
         scheduleHide()
     }
 
@@ -644,6 +731,7 @@ final class FloatController: NSObject, NSWindowDelegate {
     private func key(_ e: NSEvent) -> Bool {
         if e.modifierFlags.intersection([.command, .control, .option, .shift]) == .command,
            e.charactersIgnoringModifiers?.lowercased() == "l" { editLink(); return true }
+        if e.keyCode == 53 && startFrame != nil { endMove(cancelled: true); return true }
         if e.keyCode == 53 && xHelp { dismissXHelp(); return true }
         guard isVideo, !linkOpen, e.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return false }
         switch (e.keyCode, e.charactersIgnoringModifiers?.lowercased()) {
@@ -861,125 +949,155 @@ struct FloatBar: View {
         return path.hasPrefix("/i/jf/") || path.hasPrefix("/i/flow/") || path == "/login"
     }
 
+    private var compact: Bool { c.state.width < 342 }
+    private var title: String {
+        switch c.state.site {
+        case .x: c.url?.path.hasPrefix("/notifications") == true ? "Notifications" : "X"
+        case .pinterest: "Pinterest"
+        case nil: c.displayName
+        }
+    }
+
     var body: some View {
-        HStack(spacing: 2) {
-            if c.state.site != nil {
-                BarButton("chevron.up", "Hide and keep your place") { c.setHidden(true) }
+        HStack(spacing: 3) {
+            if c.editing {
+                BarButton("xmark", "Cancel editing (Esc)") { c.editing = false }
+                TextField("Search or type a link", text: $c.address)
+                    .textFieldStyle(.plain).font(.system(size: 12))
+                    .padding(.horizontal, 10).frame(height: 26)
+                    .background(.white.opacity(0.12), in: .capsule)
+                    .focused($focused)
+                    .onSubmit(openAddress)
+                    .onExitCommand { c.editing = false }
+                    .onAppear { c.address = c.state.url; focused = true }
+                    .onChange(of: focused) { if !focused { c.editing = false } }
+                BarButton("arrow.right.circle.fill", "Open link or search", action: openAddress)
+                    .disabled(c.address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             } else {
-                BarButton("xmark", "Close") { c.close() }
-            }
-            if !c.editing && !signingIn && c.state.width >= 320 {
-                BarButton("chevron.left", "Back") { c.web?.view.goBack() }.disabled(!c.canGoBack)
-                BarButton("chevron.right", "Forward") { c.web?.view.goForward() }.disabled(!c.canGoForward)
-            }
-            Group {
-                if c.editing {
-                    TextField("Search or type a link", text: $c.address)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 12))
-                        .padding(.horizontal, 9)
-                        .frame(height: 22)
-                        .background(.white.opacity(0.12), in: .capsule)
-                        .focused($focused)
-                        .onSubmit {
-                            c.go(c.address)
-                            c.editing = false
-                        }
-                        .onExitCommand { c.editing = false }
-                        .onAppear {
-                            c.address = c.state.url
-                            focused = true
-                        }
-                        .onChange(of: focused) {
-                            if !focused { c.editing = false }
-                        }
-                        .transition(.opacity)
+                if c.state.site != nil {
+                    BarButton("chevron.up", "Hide and keep your place") { c.setHidden(true) }
                 } else {
-                    HStack(spacing: 3) {
-                        HStack(spacing: 4) {
-                            Image(systemName: "line.3.horizontal").font(.system(size: 10))
-                            Text(signingIn ? "X" : c.displayName)
-                                .font(.system(size: 11, weight: .medium))
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                        }
-                        .foregroundStyle(.white.opacity(0.82))
-                        .frame(maxWidth: .infinity).frame(height: 30)
-                        .contentShape(.rect)
-                        .gesture(WindowDragGesture())
-                        .help("Drag to move this page")
-                        if !signingIn { BarButton("link", "Edit link or search (⌘L)") { c.editLink() } }
+                    BarButton("xmark", "Close") { c.close() }
+                }
+                if !compact && !signingIn && c.canGoBack {
+                    BarButton("chevron.left", "Back") { c.web?.view.goBack() }
+                }
+                HStack(spacing: 5) {
+                    if !compact || c.state.site != nil {
+                        Image(systemName: "line.3.horizontal")
+                            .font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
                     }
-                    .transition(.opacity)
+                    Text(title).font(.system(size: 12, weight: .semibold))
+                        .lineLimit(1).truncationMode(.middle)
                 }
-            }
-            .frame(maxWidth: .infinity)
-            .animation(Motion.tick, value: c.editing)
-            if !c.editing && signingIn {
-                Button(c.xHelp ? "Back to X" : "Sign-in help") {
-                    if c.xHelp { c.dismissXHelp() } else { c.showXHelp() }
-                }
-                    .font(.caption.bold()).buttonStyle(.plain).fixedSize()
+                .frame(maxWidth: .infinity).frame(height: 32)
+                .contentShape(.rect)
+                .overlay { FloatDragArea(controller: c) }
+                .help("Drag to move · ⌥ moves freely · ⌘ snaps to a corner")
+                if signingIn {
+                    Button(c.xHelp ? "Back to X" : "Sign-in help") {
+                        if c.xHelp { c.dismissXHelp() } else { c.showXHelp() }
+                    }
+                    .font(.caption.bold()).buttonStyle(PressableStyle()).fixedSize()
                     .padding(.horizontal, 8).padding(.vertical, 5)
                     .background(.blue.opacity(0.38), in: .capsule)
-            } else if !c.editing {
-                BarButton(c.scrollSpeed > 0 ? "pause.circle.fill" : "arrow.down.circle",
-                          c.scrollSpeed > 0 ? "Pause scrolling" : "Start scrolling · speed in More") {
-                    c.autoScroll(c.scrollSpeed > 0 ? 0 : 55)
+                } else {
+                    if !compact && c.state.site == nil {
+                        BarButton("link", "Edit link or search (⌘L)") { c.editLink() }
+                    }
+                    if !compact && c.state.site == .x {
+                        let notifications = c.url?.path.hasPrefix("/notifications") == true
+                        BarButton(notifications ? "house" : "bell", notifications ? "Home timeline" : "Notifications") {
+                            c.go(notifications ? FeedSite.x.home : "https://x.com/notifications")
+                        }
+                    }
+                    BarButton(c.scrollSpeed > 0 ? "pause.fill" : "arrow.down.circle",
+                              c.scrollSpeed > 0 ? "Pause scrolling" : "Start scrolling · speed in More") {
+                        c.autoScroll(c.scrollSpeed > 0 ? 0 : c.lastScrollSpeed)
+                    }
+                    .background(.blue.opacity(c.scrollSpeed > 0 ? 0.8 : 0), in: .circle)
+                    .disabled(c.failure != nil)
                 }
+                HStack(spacing: 0) {
+                    if !compact || !signingIn {
+                        BarButton(c.state.pinned ? "pin.fill" : "pin", c.state.pinned ? "Stop keeping on top" : "Keep on top") {
+                            c.setPinned(!c.state.pinned)
+                        }
+                    }
+                    more
+                }
+                .padding(.horizontal, 2)
+                .glassEffect(.regular.tint(.white.opacity(0.04)), in: .capsule)
             }
-            BarButton(c.state.pinned ? "pin.fill" : "pin", c.state.pinned ? "On top: click to let other windows cover it" : "Keep on top") {
-                c.setPinned(!c.state.pinned)
-            }
-            Menu {
-                if signingIn { Button("Change link…") { c.dismissXHelp(); c.editLink() } }
-                if c.state.width < 320 || signingIn {
-                    Button("Back") { c.web?.view.goBack() }.disabled(!c.canGoBack)
-                    Button("Forward") { c.web?.view.goForward() }.disabled(!c.canGoForward)
-                }
-                if c.state.site == .x {
-                    Button("Home timeline") { c.go(FeedSite.x.home) }
-                    Button("Notifications") { c.go("https://x.com/notifications") }
-                    Button("Sign in to X…") { c.showXHelp() }
-                    Divider()
-                    Toggle("Filter X Posts", isOn: $filter)
-                    Button("Edit Exclusions…") { AppModel.shared.settings.show("feeds") }
-                    Divider()
-                }
-                Button("Reload") { c.web?.view.reload() }
-                Toggle("Phone Layout", isOn: Binding(get: { c.state.mobile }, set: { c.setMobile($0) }))
-                Picker("Auto-scroll speed", selection: Binding(get: { c.scrollSpeed }, set: { c.autoScroll($0) })) {
-                    Text("Off").tag(0.0)
-                    Text("Slowly").tag(25.0)
-                    Text("Steadily").tag(55.0)
-                    Text("Quickly").tag(110.0)
-                }
-                Menu("Zoom") {
-                    Button("Zoom In") { c.zoom(1) }
-                    Button("Zoom Out") { c.zoom(-1) }
-                    Button("Actual Size") { c.zoom(0) }
-                }
-                Button("Float Just the Video") { c.switchKind(.video) }
-                Divider()
-                WindowMenuItems(c: c)
-            } label: {
-                Image(systemName: "ellipsis.circle")
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .padding(.horizontal, 4)
-            .accessibilityLabel("More")
         }
-        .padding(.horizontal, 11)
+        .padding(.horizontal, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .foregroundStyle(.white)
         .background {
-            // Drag the bar's background to move the window.
-            Rectangle().fill(Color(white: 0.105)).gesture(WindowDragGesture())
-                .overlay(alignment: .bottom) { Divider().overlay(.white.opacity(0.1)) }
+            FloatDragArea(controller: c)
+                .background(LinearGradient(colors: [Color(white: 0.18), Color(white: 0.10)], startPoint: .top, endPoint: .bottom))
+        }
+        .overlay(alignment: .bottomLeading) {
+            Rectangle().fill(.white.opacity(0.1)).frame(height: 1)
+            if c.pageProgress > 0 && c.pageProgress < 1 && c.failure == nil {
+                GeometryReader { g in
+                    Capsule().fill(.cyan).frame(width: g.size.width * c.pageProgress)
+                }
+                .frame(height: 2)
+                .animation(Motion.moves ? Motion.press : nil, value: c.pageProgress)
+                .accessibilityLabel("Loading page")
+                .accessibilityValue(c.pageProgress.formatted(.percent))
+            }
         }
         .environment(\.colorScheme, .dark)
+        .animation(Motion.tick, value: c.editing)
+        .animation(Motion.tick, value: c.scrollSpeed > 0)
+    }
+
+    private func openAddress() {
+        c.go(c.address)
+        c.editing = false
+    }
+
+    private var more: some View {
+        Menu {
+            Button("Change Link…") { c.dismissXHelp(); c.editLink() }
+            Button("Back") { c.web?.view.goBack() }.disabled(!c.canGoBack)
+            Button("Forward") { c.web?.view.goForward() }.disabled(!c.canGoForward)
+            if c.state.site == .x {
+                Button("Home timeline") { c.go(FeedSite.x.home) }
+                Button("Notifications") { c.go("https://x.com/notifications") }
+                Button("Sign in to X…") { c.showXHelp() }
+                Divider()
+                Toggle("Filter X Posts", isOn: $filter)
+                Button("Edit Exclusions…") { AppModel.shared.settings.show("feeds") }
+                Divider()
+            }
+            Button("Reload") { c.web?.view.reload() }
+            Toggle("Phone Layout", isOn: Binding(get: { c.state.mobile }, set: { c.setMobile($0) }))
+            Picker("Auto-scroll speed", selection: Binding(get: { c.scrollSpeed }, set: { c.autoScroll($0) })) {
+                Text("Off").tag(0.0)
+                Text("Slowly").tag(25.0)
+                Text("Steadily").tag(55.0)
+                Text("Quickly").tag(110.0)
+            }
+            Menu("Zoom") {
+                Button("Zoom In") { c.zoom(1) }
+                Button("Zoom Out") { c.zoom(-1) }
+                Button("Actual Size") { c.zoom(0) }
+            }
+            Button("Float Just the Video") { c.switchKind(.video) }
+            Divider()
+            WindowMenuItems(c: c)
+        } label: {
+            Image(systemName: "ellipsis").font(.system(size: 13, weight: .bold))
+                .frame(width: 27, height: 28).contentShape(.circle)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Page and window options")
+        .accessibilityLabel("More")
     }
 }
 
@@ -989,6 +1107,11 @@ struct WindowMenuItems: View {
 
     var body: some View {
         Toggle("Keep on Top", isOn: Binding(get: { c.state.pinned }, set: { c.setPinned($0) }))
+        Menu("Move to Corner") {
+            ForEach(Array(FloatTool.cornerNames.enumerated()), id: \.offset) { index, name in
+                Button(name) { c.moveToCorner(index) }
+            }
+        }
         Toggle("Click Through", isOn: Binding(get: { c.ghost }, set: { c.setGhost($0) }))
         Picker("Opacity", selection: Binding(get: { c.state.opacity }, set: { c.setOpacity($0) })) {
             ForEach([1.0, 0.85, 0.7, 0.5, 0.35], id: \.self) { Text("\(Int($0 * 100))%").tag($0) }
@@ -1008,6 +1131,7 @@ struct WindowMenuItems: View {
 }
 
 struct BarButton: View {
+    @State private var over = false
     let symbol: String
     let help: String
     let action: () -> Void
@@ -1021,10 +1145,14 @@ struct BarButton: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 12, weight: .semibold))
-                .frame(width: 24, height: 24)
-                .contentShape(.rect)
+                .contentTransition(Motion.moves ? .symbolEffect(.replace) : .opacity)
+                .frame(width: 28, height: 28)
+                .background(.white.opacity(over ? 0.14 : 0), in: .circle)
+                .contentShape(.circle)
         }
         .buttonStyle(PressableStyle(scale: 0.88))
+        .onHover { over = $0 }
+        .animation(Motion.press, value: over)
         .help(help)
         .accessibilityLabel(help)
     }

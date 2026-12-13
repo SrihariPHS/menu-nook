@@ -46,29 +46,59 @@ A small folder in your Mac's menu bar. Click it and it opens into tool tiles:
   your answer in a calm, sure voice.
 - **Wisdom**: a quiet line on a schedule (every minute to every few hours), drawn from timeless
   classics, the books you're reading and lines you keep. Kept lines go to Plan as notes to remember.
-- **Apps**: add any app, file or folder so it opens from the menu bar. The Apps tile is a folder:
+- **Apps** stays hidden until you add shortcuts or enable it in Settings → Apps. Your saved
+  app list is preserved when you hide the folder. With the Apps tile enabled,
   click it and your apps spring out of it as tiles, like an iOS folder. Or give an app its own
   tile, with its own icon, a translucent one, a symbol from the library, or your own SVG or PNG.
 - **Menu Bar** groups icons into shown, hidden and always hidden sections. Settings → Menu Bar
   controls whether opening the folder reveals icons, how long to hover and when to hide them
   again. Moving icons and opening another app’s menu require macOS Accessibility access.
+- **Notch & Island** gives you Quick Actions for Folder, Float, X or Pinterest, Book and
+  Timer. Click Nook’s menu bar icon to open Quick Actions. Shift-click opens the full
+  folder. Swap these in Settings → Menu Bar. Saved choices still apply.
+  - On a Mac with a camera cutout, the countdown or playback control sits in the menu
+    bar beside the camera. macOS chooses the slot. Click the ring or time to expand or click
+    the play/pause symbol to control playback or the timer. Option-click also toggles it.
+  - Displays without a notch use a floating island. In **Settings → Notch & Island**,
+    choose to show it during activity, always or never. You can also choose a floating
+    island on a notched display. Titles stay private by default.
+  - Use **⌘1–5** to switch between Home, Today, Media, Tray and All Tools. Use the
+    arrow keys and Return to choose a tool, and Escape to go back from its detail panel.
+  - Click **Timer** for 5, 15 and 25 minute presets, type a duration such as `3m` or an
+    end time such as `3:30pm`, or pull down on Timer. Open **Float** or press ⌘L to
+    enter a link or a YouTube search. Drop a link or movie to open it directly.
+  - When using a shortcut, move between tools with ← and → and press Return to open.
+    Escape goes back or closes the panel. Hover leaves typing focus in the current app.
+  - If both a timer and video are active, switch between them using the player or timer
+    symbol. Skip 10 seconds or drag the playback timeline to seek. The shortcuts-only
+    layout hides the activity row.
 - **Float** plays YouTube, video links and local media. Paste with ⌘V, choose Open file or
   pick a video on YouTube. Drag the picture to move it. Click or press Space to play or pause.
   J and L jump ten seconds, arrow keys jump five seconds and M toggles mute. Drag the timeline
   to preview a time, then release to seek. Open **…** for speed, captions, window options and
   the full page. Use ⌘L to change links.
+  - Click Nook, then press **⌘V** to open a copied link. This works in Quick Actions
+    and the folder. Text fields keep their normal paste behaviour.
+  - Drop a link or movie onto the camera cutout, island or Nook icon. Timer gestures,
+    window moves, mixed file selections and ordinary documents leave Float closed.
+    Choose **Float File…** to preview a document or open local media. To collect files,
+    open **Tray** before dragging them in. The tray keeps references until you quit.
+  - As you move a video or page, a corner preview shows where it will land. Hold **⌥ Option**
+    to place it freely or **⌘ Command** to snap even with automatic snapping off. Option
+    wins if both are held. **Esc** cancels. You can also pick **Move to Corner** under **…**.
   - Open an SRT or VTT file for a local video. Settings → Float places captions over the picture,
     below it or in a separate window. Web captions and playback depend on the site.
   - Hidden windows pause media by default. URLs and window positions are saved locally. Change
     restoration in Settings → Float.
-- **Feeds** opens X, Pinterest or any site in a movable portrait window. Each featured site
+- **X** opens directly with one click or **⌥↑**. Option-click for Pinterest or choose
+  Pinterest as the default in Settings → X. Right-click the tile to manage both. Each site
   remembers its own frame. Drag the header to move it, click the down arrow to scroll and use
   **…** for speed or phone layout. A click, keystroke or manual scroll takes over.
-  - To sign in inside Nook, choose **Feeds → Sign in** and use the email, username or phone option on X.
+  - To sign in inside Nook, choose **Settings → X → Sign in to X** and use the email, username or phone option on X.
     For Google, choose **Use browser**. Browser sessions stay separate from Nook. The Google popup cannot replace your timeline.
-  - In Settings → Feeds, assign a shortcut to toggle only X. Settings → Shortcuts offers one-click
+  - In Settings → X, change the shortcut for your preferred feed. Settings → Shortcuts offers one-click
     suggestions for Inbox and Float too. A shortcut in use is flagged.
-  - Use Settings → Feeds to exclude words, phrases, @accounts or reposts on X. Toggle the
+  - Use Settings → X to exclude words, phrases, @accounts or reposts on X. Toggle the
     filter from the page menu. Filtering changes the local display and depends on X’s page layout.
 - **Inbox** reads up to eight recent Apple Mail headers when you choose Check Mail. Select
   Stream alerts to look for English live announcements among up to 40 recent subjects instead.
@@ -76,6 +106,7 @@ A small folder in your Mac's menu bar. Click it and it opens into tool tiles:
   Gmail accounts configured in Mail work here too. Web shortcuts open Gmail, X notifications,
   YouTube subscriptions and Twitch live. Sign-in may require your browser.
 - **Awake** keeps the Mac awake for a chosen duration, until a time, or while a rule matches.
+  The panel shows the active reason, end time and any low-battery limit.
   Closed-lid operation is optional. Review the system-wide permission in Settings → Awake before
   setting it up. Regular sessions work without installing the closed-lid helper.
 - **Clipboard → ClipSync** pairs two Macs. With clipboard history enabled, choose Create code
@@ -87,6 +118,8 @@ A small folder in your Mac's menu bar. Click it and it opens into tool tiles:
 - **Settings → MiniCast** opens a view-only H.264 stream from a MiniCast Host on another Mac.
   Enter the host’s private IPv4 address and token. Use a trusted network or an encrypted tunnel.
   The original protocol sends video and the token in cleartext. Close the viewer to disconnect.
+  Choose **Open Tandem** to set up phone or Mac sharing. **All Devices in Browser**
+  opens the local Tandem home. Choose **Add a device → Phone** there for a phone remote.
   Enable Show MiniCast in the folder for a shortcut. The separate host app controls screen sharing.
   - The standalone app controls remain available in Settings. The CLI status commands below
     report those companion processes, independently of pairing or viewing inside Nook.
@@ -128,7 +161,8 @@ everyone: `scripts/release.sh 1.2.0 "What changed"`.
 
 ## Keyboard setup
 
-Settings → General → Quick setup links to Book, Feeds and Shortcuts. In Book, choose a PDF
+Use the arrow keys to highlight folder tiles and Return or Space to open one.
+Settings → General → Quick setup links to Book, Float, X & Pinterest and Shortcuts. In Book, choose a PDF
 and click **Try shortcut** to preview the keyboard animation. The same shortcut opens and
 closes the reader. Nook preserves an existing custom shortcut and respects Reduce Motion.
 
@@ -141,15 +175,21 @@ nook timer 25m tea
 nook book open ~/Books/novel.pdf
 nook plan add call mum tomorrow 4pm
 nook wisdom now
+nook notch
+nook notch close
 nook feeds x
 nook feeds pinterest
 nook inbox open
 nook float video ~/Movies/talk.mp4
 nook float subtitles ~/Movies/talk.srt
 nook float list --json
+nook float corner top-right 1  # top-left, top-right, bottom-left or bottom-right
 nook awake status --json
 nook clipboard sync --json    # reports ClipSync status without reading clipboard history
 nook minicast status --json
+nook minicast tandem-status --json
+nook minicast open-tandem
+nook minicast devices
 nook help
 ```
 

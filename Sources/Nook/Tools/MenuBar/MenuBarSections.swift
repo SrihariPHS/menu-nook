@@ -35,7 +35,7 @@ final class MenuBarSections {
 
     var isOn: Bool { hiddenDivider != nil }
     var isTucked: Bool { isOn && level < .all }
-    static let smallLength: CGFloat = 14
+    static let smallLength: CGFloat = 22
 
     /// Just under half the narrowest display.
     private var piece: CGFloat {
@@ -54,8 +54,10 @@ final class MenuBarSections {
                 watchNookIcon()
             }
             if Pref.bool(Pref.menuBarAlways), alwaysDivider == nil {
+                set(.all)
                 alwaysDivider = makeDivider(autosave: "Nook.always", label: "Show always-hidden menu bar icons")
             } else if !Pref.bool(Pref.menuBarAlways), let a = alwaysDivider {
+                set(.all)
                 NSStatusBar.system.removeStatusItem(a)
                 alwaysDivider = nil
             }
@@ -79,23 +81,31 @@ final class MenuBarSections {
             b.action = #selector(clicked)
             b.sendAction(on: [.leftMouseUp])
             b.setAccessibilityLabel(label)
-            b.toolTip = "⌘-drag icons left of this to hide them. Click to show or hide them; ⌥-click shows every icon."
+            b.toolTip = "Command-drag icons to the left to hide them. Option-click to show all."
         }
         return item
     }
 
     @objc private func clicked() { onClick?(NSEvent.modifierFlags.contains(.option)) }
 
-    /// Should macOS hide Nook's own icon (spacers on a wide display), drop the spacers: Nook's
-    /// icon matters more than a fully tucked bar.
+    /// Give the main Nook item its space back if a divider pushes it off the bar.
     private func watchNookIcon() {
-        let icon = AppModel.shared.status.buttonWindow
+        guard let icon = AppModel.shared.status.buttonWindow else { return }
         nookHidden = NotificationCenter.default.addObserver(
             forName: NSWindow.didChangeOcclusionStateNotification, object: icon, queue: .main
         ) { [weak self, weak icon] _ in
             MainActor.assumeIsolated {
-                guard let self, let icon, !icon.occlusionState.contains(.visible), !self.spacers.isEmpty else { return }
-                self.removeSpacers()
+                guard let self, let icon, self.isTucked, !icon.occlusionState.contains(.visible) else { return }
+                DispatchQueue.main.async {
+                    guard self.isTucked, !icon.occlusionState.contains(.visible) else { return }
+                    if self.spacers.isEmpty { self.set(.all) }
+                    else {
+                        self.removeSpacers()
+                        DispatchQueue.main.async {
+                            if self.isTucked, !icon.occlusionState.contains(.visible) { self.set(.all) }
+                        }
+                    }
+                }
             }
         }
     }
@@ -105,7 +115,7 @@ final class MenuBarSections {
     /// Sets how much is shown. Never tucks while a divider is out of place (the mover fixes that).
     func set(_ new: Level) {
         guard let hiddenDivider else { level = .all; return }
-        let target = isPlacedRight ? new : .all
+        let target = isPlacedRight && !(new == .hidden && alwaysDivider == nil) ? new : .all
         guard target != level else { return }
         removeSpacers()
         let piece = piece
@@ -151,11 +161,11 @@ final class MenuBarSections {
     private func drawGlyphs() {
         func glyph(_ name: String) -> NSImage? {
             let img = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
-                .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 11, weight: .semibold))
+                .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 13, weight: .semibold))
             img?.isTemplate = true
             return img
         }
-        hiddenDivider?.button?.image = level == .tucked ? nil : glyph("chevron.compact.left")
+        hiddenDivider?.button?.image = level == .tucked ? nil : glyph("chevron.left")
         alwaysDivider?.button?.image = level < .all ? nil : glyph("chevron.left.2")
         hiddenDivider?.button?.appearsDisabled = false
     }
@@ -164,7 +174,7 @@ final class MenuBarSections {
 
     /// Screen points from the top left, as events and accessibility use.
     static func fromTop(_ f: CGRect) -> CGRect {
-        CGRect(x: f.minX, y: (NSScreen.screens.first?.frame.height ?? 0) - f.maxY, width: f.width, height: f.height)
+        CGRect(x: f.minX, y: (NSScreen.screens.first?.frame.maxY ?? 0) - f.maxY, width: f.width, height: f.height)
     }
 
     var hiddenRect: CGRect? { trueFrame(hiddenDivider) }
@@ -174,7 +184,9 @@ final class MenuBarSections {
     /// edge (that edge is right; a stretched item's width isn't). Falls back to the window.
     private func trueFrame(_ item: NSStatusItem?) -> CGRect? {
         guard let w = (item?.button?.window?.frame).map(Self.fromTop) else { return nil }
-        if let best = BarScanner.ownFrames.min(by: { abs($0.minX - w.minX) < abs($1.minX - w.minX) }), abs(best.minX - w.minX) < 40 { return best }
+        if let best = BarScanner.ownFrames.first(where: { abs($0.minX - w.minX) <= 2 && abs($0.midY - w.midY) < w.height / 2 }) {
+            return best
+        }
         // Not drawn (a stretched divider sits in macOS's « overflow): only its left edge counts.
         return CGRect(x: w.minX, y: w.minY, width: min(w.width, 30), height: w.height)
     }
@@ -183,8 +195,10 @@ final class MenuBarSections {
     /// Dividers in order, left of Nook's icon: `always` left of `hidden` left of Nook.
     var isPlacedRight: Bool {
         guard let h = hiddenRect, let nook = nookRect else { return false }
-        guard h.midX < nook.minX else { return false }
-        if let a = alwaysRect, a.midX > h.minX { return false }
+        guard abs(h.midY - nook.midY) < nook.height / 2, h.midX < nook.minX else { return false }
+        if alwaysDivider != nil {
+            guard let a = alwaysRect, abs(a.midY - h.midY) < h.height / 2, a.midX < h.minX else { return false }
+        }
         return true
     }
 

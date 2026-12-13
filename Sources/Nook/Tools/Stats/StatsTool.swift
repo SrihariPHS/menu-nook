@@ -95,7 +95,7 @@ final class StatsTool: NookTool {
             app.localizedName.map { (app.processIdentifier, $0) }
         }, uniquingKeysWith: { a, _ in a }))
         let sampler = sampler
-        sampler.queue.async { [weak self] in
+        sampler.queue.async { [weak self, needs] in
             let snap = sampler.sample(needs)
             DispatchQueue.main.async {
                 MainActor.assumeIsolated { self?.received(snap) }

@@ -4,6 +4,19 @@ Install or update: `curl -fsSL https://raw.githubusercontent.com/SrihariPHS/menu
 
 ## Unreleased
 
+- Keep the active countdown or playback control in the Mac menu bar beside a physical notch, leaving browser tabs clear.
+- Click Nook and press ⌘V to float a link. Automatic drops accept web links and movies. Use Tray or Float File… for other files.
+- Added Home, Today, Media, Tray and All Tools to Quick Actions, with ⌘1–5 navigation and a return path from tool details.
+- Made Apps optional, clarified Awake sessions and overnight schedules, and added a Tandem handoff from MiniCast.
+
+- Quick Actions expands from the camera or a floating island on displays without a notch. The island can stay visible, appear for timers and videos or stay hidden. Pause and resume in one click.
+- Start a timer from a preset, type an end time, pull down to set one or enter a Float link without opening another panel. Use the video timeline and ten-second skips in Quick Actions.
+- The folder uses a single dark glass surface with colourful icons. Choose Quick Actions or the folder for the primary menu bar click. Shift-click opens the other one.
+- X now uses the same tint and sizing as the other symbols. Open it directly with ⌥↑ or Option-click for the other feed.
+- Drop links and movies on the camera cutout or Nook icon. Hold Option to move freely, Command to preview the nearest corner or Escape to cancel.
+- Fixed clipped playback speed controls and kept the address field, captions and site controls usable in narrow windows.
+- Added keyboard tile navigation, a live appearance preview and clearer menu bar setup. Folder panels open from the selected tile and respect Reduce Motion.
+
 - Fixed a crash during web window resizing. X recovers saved Google popup pages and offers a direct sign-in route.
 - Added Quick setup, separate X and Inbox shortcuts, shortcut conflict feedback and a Book keyboard animation preview.
 

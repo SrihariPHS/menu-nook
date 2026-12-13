@@ -208,15 +208,20 @@ final class FloatPlayer {
         DispatchQueue.main.async { [weak self] in self?.post() }
     }
 
-    /// Nook's controls are showing: report the time four times a second (and nothing once they hide).
-    func watch(_ on: Bool) {
-        guard on != (tick != nil) else { return }
+    var watchingTime: Bool { tick != nil }
+    var watchingPlayback: Bool { playWatch != nil }
+
+    /// The small island needs play/pause events only. Subscribe to time while a timeline is visible.
+    func watch(_ on: Bool, changesOnly: Bool = false) {
+        guard watchingPlayback != on || watchingTime != (on && !changesOnly) else { return }
         if let tick { player.removeTimeObserver(tick) }
         tick = nil
         playWatch = nil
         guard on else { return }
-        tick = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 4), queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.post() }
+        if !changesOnly {
+            tick = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 4), queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.post() }
+            }
         }
         playWatch = player.observe(\.timeControlStatus) { [weak self] _, _ in
             DispatchQueue.main.async { self?.post() }
@@ -225,7 +230,7 @@ final class FloatPlayer {
     }
 
     private func post() {
-        guard tick != nil, let item = player.currentItem else { return }
+        guard watchingPlayback, let item = player.currentItem else { return }
         let duration = item.duration.seconds
         let time = player.currentTime().seconds
         onState?(VideoStatus(time: time.isFinite ? time : 0, duration: duration.isFinite && duration > 0 ? duration : nil,
