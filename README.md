@@ -30,7 +30,7 @@
 
 ## What it is
 
-A small folder in your Mac's menu bar. Click it and it opens into tool tiles:
+Open Nook from the camera notch or floating island. Home keeps your most-used tools close, and Tools lists the rest.
 
 <p align="center"><img src="docs/images/plan.jpg" width="520" alt="Nook open on Plan, with to-dos under the tool tiles"></p>
 
@@ -65,17 +65,19 @@ A small folder in your Mac's menu bar. Click it and it opens into tool tiles:
   - The top strip takes you directly to Home, Today, Media, Tray and All Tools.
     Right-click a tool in All Tools to add it to Home or move it to another slot.
   - Right-click the camera area to open **Settings → Notch & Island**. Choose Instant,
-    Quick or Deliberate hover, switch to click only, or hide Nook’s menu bar icon.
-    Right-click **Search** or the island for Settings, the full folder and Quit.
+    Quick or Deliberate hover, switch to click only, or turn off **Use the notch only**.
+    Right-click **Search** or the island for Settings, All Tools and Quit.
     With Quick Actions focused, **⌘,** opens Notch & Island settings.
     If you use the Menu Bar organizer, Option-click the camera or island to reveal
     all icons. Option-click again to tuck them away.
     If there’s no camera target or permanent island, Nook restores the icon.
-  - By default clicking the menu bar icon opens Quick Actions and Shift-click opens
-    the full folder. Swap these in Settings → Menu Bar. Saved choices still apply.
-  - On a Mac with a camera cutout, the countdown or playback control sits in the menu
-    bar beside the camera. macOS chooses the slot. Click the ring or time to expand or click
-    the play/pause symbol to control playback or the timer. Option-click also toggles it.
+  - Swipe sideways with two fingers to change sections. Over **Book**, swipe or drag
+    sideways to switch books. Drop PDFs onto Book to add them and open the first.
+    Drag the reader by its header. Reorder your shelf in Settings → Book.
+  - On a Mac with a camera cutout, Nook defaults to notch-only mode. The timer or
+    playback control sits just below the camera. Click the readout to expand or use
+    play/pause on the right. Turn off notch-only mode to restore the menu icon,
+    saved pins and optional Stats readout. Shift-click the icon for the full folder.
   - Displays without a notch use a floating island. In **Settings → Notch & Island**,
     choose to show it during activity, always or never. You can also choose a floating
     island on a notched display. Titles stay private by default.

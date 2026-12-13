@@ -97,6 +97,7 @@ extension NookTool {
         let shortcut = Shortcut(stored: Pref.string(shortcutKey)).map { "  " + $0.label } ?? ""
         let detail = switch id {
         case "feeds": "Option-click for " + (FeedsTool.primary == .x ? "Pinterest" : "X")
+        case "book": "Drop PDFs here. Drag or swipe sideways with two fingers to choose a book. Option-←/→ when selected."
         case "timer": "Drag down to set a timer"
         case "float": "Drop a link or video here. Option-click to float a copied link."
         default: ""

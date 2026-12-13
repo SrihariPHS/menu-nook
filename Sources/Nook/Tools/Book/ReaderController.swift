@@ -29,7 +29,7 @@ final class ReaderModel {
 /// Reader window: key-capable without activating Nook, so you keep your place in your own app.
 final class ReaderPanel: FloatingPanel {
     var keyHandler: ((NSEvent) -> Bool)?
-    var zoomHandler: ((NSEvent) -> Bool)?
+    var pointerHandler: ((NSEvent) -> Bool)?
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         keyHandler?(event) == true || super.performKeyEquivalent(with: event)
     }
@@ -39,7 +39,7 @@ final class ReaderPanel: FloatingPanel {
     override func sendEvent(_ event: NSEvent) {
         let handled = switch event.type {
         case .keyDown: keyHandler?(event) == true
-        case .magnify, .smartMagnify, .scrollWheel: zoomHandler?(event) == true
+        case .magnify, .smartMagnify, .scrollWheel: pointerHandler?(event) == true
         default: false
         }
         if !handled { super.sendEvent(event) }
@@ -83,6 +83,8 @@ final class ReaderController: NSObject, NSWindowDelegate {
     private var placing = false
     private var defaultsObserver: NSObjectProtocol?
     private var unloadWork: DispatchWorkItem?
+    private var pageSwipe: SectionSwipe?
+    private var pagingMomentum = false
     private(set) var isOpen = false
 
     static let radius: CGFloat = 18
@@ -170,6 +172,8 @@ final class ReaderController: NSObject, NSWindowDelegate {
         tool.readerOpen = false
         model.finding = false
         model.goingTo = false
+        pageSwipe = nil
+        pagingMomentum = false
         removeMonitor()
         let inFlight = transition?.current
         transition?.finish()
@@ -213,7 +217,7 @@ final class ReaderController: NSObject, NSWindowDelegate {
         p.delegate = self
         p.onEscape = { [weak self] in self?.escape() }
         p.keyHandler = { [weak self] in self?.key($0) ?? false }
-        p.zoomHandler = { [weak self] in self?.pointerZoom($0) ?? false }
+        p.pointerHandler = { [weak self] in self?.pointerZoom($0) ?? false }
 
         let hover = HoverView()
         hover.onHover = { [weak self] in self?.hoverChanged($0) }
@@ -347,6 +351,12 @@ final class ReaderController: NSObject, NSWindowDelegate {
         panel?.makeFirstResponder(pdfView)
     }
 
+    func turnPage(_ direction: Int) {
+        guard !model.needsPassword else { return }
+        if direction < 0 { pdfView.goToPreviousPage(nil) }
+        else { pdfView.goToNextPage(nil) }
+    }
+
     func toggleBookmark() {
         guard var r = record else { return }
         r.toggleBookmark(model.page)
@@ -419,15 +429,54 @@ final class ReaderController: NSObject, NSWindowDelegate {
     private func pointerZoom(_ e: NSEvent) -> Bool {
         switch e.type {
         case .magnify, .smartMagnify:
+            pageSwipe = nil
             guard let scroll = pdfView.documentView?.enclosingScrollView else { return false }
             e.type == .magnify ? scroll.magnify(with: e) : scroll.smartMagnify(with: e)
         case .scrollWheel where e.modifierFlags.contains(.command):
+            pageSwipe = nil
             let step = e.hasPreciseScrollingDeltas ? e.scrollingDeltaY * 0.01 : e.scrollingDeltaY * 0.1
             pdfView.autoScales = false
             pdfView.scaleFactor = min(max(pdfView.scaleFactor * exp(step), pdfView.minScaleFactor), pdfView.maxScaleFactor)
+        case .scrollWheel: return swipePage(e)
         default: return false
         }
         return true
+    }
+
+    private func swipePage(_ e: NSEvent) -> Bool {
+        guard e.hasPreciseScrollingDeltas else { return false }
+        if !e.momentumPhase.isEmpty {
+            defer { if e.momentumPhase == .ended { pagingMomentum = false } }
+            return pagingMomentum
+        }
+        if e.phase == .began {
+            pagingMomentum = false
+            pageSwipe = SectionSwipe()
+        }
+        guard var movement = pageSwipe else { return false }
+        // Leave horizontal panning to PDFKit whenever the document is wider than the viewport.
+        guard isOpen, !model.needsPassword, model.pageCount > 1,
+              !model.finding, !model.goingTo, NSEvent.pressedMouseButtons == 0,
+              e.modifierFlags.intersection([.shift, .control, .option]).isEmpty,
+              pdfView.currentSelection?.string?.isEmpty != false,
+              pdfView.bounds.contains(pdfView.convert(e.locationInWindow, from: nil)),
+              let document = pdfView.documentView, let clip = document.enclosingScrollView?.contentView,
+              document.frame.width <= clip.bounds.width + 2 else {
+            pageSwipe = nil
+            return false
+        }
+        switch e.phase {
+        case .began, .changed:
+            let dx = e.isDirectionInvertedFromDevice ? e.scrollingDeltaX : -e.scrollingDeltaX
+            movement.move(x: dx, y: e.scrollingDeltaY)
+            pageSwipe = movement
+        case .ended, .cancelled:
+            pageSwipe = nil
+            pagingMomentum = movement.horizontal
+            if e.phase == .ended, movement.step != 0 { turnPage(movement.step) }
+        default: return false
+        }
+        return movement.horizontal
     }
 
     private func escape() {
@@ -442,6 +491,17 @@ final class ReaderController: NSObject, NSWindowDelegate {
 
     private func key(_ e: NSEvent) -> Bool {
         let mods = e.modifierFlags.intersection([.command, .option, .shift, .control])
+        if [UInt16(123), 124].contains(e.keyCode), !model.finding, !model.goingTo, !model.needsPassword {
+            let direction = e.keyCode == 123 ? -1 : 1
+            if mods == .option {
+                turnPage(direction)
+                return true
+            }
+            if mods == [.command, .option], tool.swipesOnTile {
+                tool.step(direction, animated: false)
+                return true
+            }
+        }
         guard mods.contains(.command), let k = e.charactersIgnoringModifiers?.lowercased() else { return false }
         switch (k, mods.subtracting(.command)) {
         case ("f", []): model.finding = true

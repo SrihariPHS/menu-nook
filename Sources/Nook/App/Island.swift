@@ -2,8 +2,7 @@ import AppKit
 import NookCore
 import SwiftUI
 
-/// Floating activity uses a compact window. On a notched Mac, macOS lays out the
-/// integrated activity with the other status items in the menu bar.
+/// Live activity follows the selected launcher on each display.
 final class IslandShelf: NSObject {
     private let screens: [NSScreen]
     private let always: Bool
@@ -23,6 +22,7 @@ final class IslandShelf: NSObject {
     private static let transportWidth: CGFloat = 24
     fileprivate static let pillTransportWidth: CGFloat = 32
     fileprivate static let pillTransportInset: CGFloat = 3
+    fileprivate static let cameraTransportInset: CGFloat = 7
 
     var activityButton: NSStatusBarButton? { activityItem?.button }
 
@@ -40,12 +40,14 @@ final class IslandShelf: NSObject {
 
     var showsIntegratedTimer: Bool { menuBarTimer != nil && activityButtonRect != nil }
     private var menuBarTimer: NookTimer? {
-        MenuBarCountdown.current(Pref.timerMenuBar) == .off ? nil : status.timer
+        status.cameraCountdown == .off ? nil : status.timer
     }
 
     @Observable final class Status {
         var timer: NookTimer?
         var video: FloatController?
+        var cameraCountdown = MenuBarCountdown.current(Pref.timerMenuBar)
+        var cameraRingSteps = RingSteps.current(Pref.ringSteps).count
     }
 
     init(screens: [NSScreen], always: Bool, integrateCamera: Bool) {
@@ -72,7 +74,7 @@ final class IslandShelf: NSObject {
         let (timer, video, paused) = withObservationTracking {
             let timer = (model.tool("timer") as? TimerTool)?.soonest
             let video = Pref.bool(Pref.floatShow) ? (model.tool("float") as? FloatTool)?.activeVideo : nil
-            return (timer, video, hasCameraActivity ? video?.video.paused : nil)
+            return (timer, video, integrateCamera ? video?.video.paused : nil)
         } onChange: { [weak self] in
             Task { @MainActor in self?.observe() }
         }
@@ -82,7 +84,7 @@ final class IslandShelf: NSObject {
             status.video = video
             updateActivity()
             updatePanels()
-        } else if menuBarTimer == nil, paused != videoPaused {
+        } else if activityButton != nil, menuBarTimer == nil, paused != videoPaused {
             renderActivity()
         }
     }
@@ -95,10 +97,15 @@ final class IslandShelf: NSObject {
 
     func launcherFrame(on screen: NSScreen) -> NSRect? {
         guard var frame = frame(on: screen) else { return nil }
-        if status.timer != nil || status.video != nil {
-            frame.size.width -= Self.pillTransportWidth + Self.pillTransportInset
+        let attached = connection(on: screen) != nil
+        if (attached ? menuBarTimer : status.timer) != nil || status.video != nil {
+            frame.size.width -= Self.pillTransportWidth + (attached ? Self.cameraTransportInset : Self.pillTransportInset)
         }
         return frame
+    }
+
+    func hasAttachedActivity(on screen: NSScreen) -> Bool {
+        connection(on: screen) != nil && panels.contains { $0.screen == screen && $0.isVisible }
     }
 
     /// The expanding surface replaces its source capsule on that display only.
@@ -108,23 +115,35 @@ final class IslandShelf: NSObject {
         updatePanels()
     }
 
-    private var hasCameraActivity: Bool {
-        screens.contains { connection(on: $0) != nil }
+    private func cameraFrame(on screen: NSScreen) -> NSRect? {
+        guard Pref.bool(Pref.hideNookIcon), connection(on: screen) != nil, let seam = screen.nookConnection,
+              seam.width >= NotchLayout.islandSize.width,
+              seam.minY - NotchLayout.activityHeight >= screen.visibleFrame.minY else { return nil }
+        return NSRect(x: seam.minX, y: seam.minY - NotchLayout.activityHeight,
+                      width: seam.width, height: NotchLayout.activityHeight)
+    }
+
+    private var usesMenuBarActivity: Bool {
+        screens.contains { connection(on: $0) != nil } && !screens.contains { cameraFrame(on: $0) != nil }
     }
 
     func refreshActivity() {
         guard !stopped else { return }
         updateActivity()
-        updatePlaybackWatch()
+        updatePanels()
     }
 
     private func updateActivity() {
-        guard hasCameraActivity, menuBarTimer != nil || status.video != nil else {
+        let mode = MenuBarCountdown.current(Pref.timerMenuBar)
+        let steps = RingSteps.current(Pref.ringSteps).count
+        if status.cameraCountdown != mode { status.cameraCountdown = mode }
+        if status.cameraRingSteps != steps { status.cameraRingSteps = steps }
+        guard usesMenuBarActivity, menuBarTimer != nil || status.video != nil else {
             removeActivity()
             syncMainTimer()
             return
         }
-        let width: CGFloat = menuBarTimer != nil && MenuBarCountdown.current(Pref.timerMenuBar) == .ring ? 56 : Self.itemWidth
+        let width: CGFloat = menuBarTimer != nil && mode == .ring ? 56 : Self.itemWidth
         if activityItem == nil {
             let item = NSStatusBar.system.statusItem(withLength: width)
             activityItem = item
@@ -222,7 +241,7 @@ final class IslandShelf: NSObject {
         let timer = menuBarTimer
         let date = Date.now
         let left = timer?.remaining(at: date) ?? 0
-        let mode = MenuBarCountdown.current(Pref.timerMenuBar)
+        let mode = status.cameraCountdown
         let ringOnly = timer != nil && mode == .ring
         let useMinutes = mode == .minutes
         let title = timer == nil ? "Float" : ringOnly ? "" : useMinutes ? Fmt.minutes(left) : Fmt.clock(left)
@@ -233,7 +252,7 @@ final class IslandShelf: NSObject {
         let action = (paused ? "Resume " : "Pause ") + subject.lowercased()
         let summary = timer == nil ? (paused ? "Paused" : "Playing") : (paused ? "Paused, " : "") + Fmt.clock(left) + " left"
 
-        let steps = RingSteps.current(Pref.ringSteps).count
+        let steps = status.cameraRingSteps
         button.image = Self.activityImage(title: title, width: width, progress: timer.map { steps > 0 ? $0.progress(at: date) : 0 }, paused: paused)
         button.setAccessibilityValue(summary)
         if button.accessibilityCustomActions()?.first?.name != action {
@@ -244,11 +263,9 @@ final class IslandShelf: NSObject {
             button.toolTip = "Open Quick Actions · " + action
         }
 
-        guard let timer, timer.state == .running, left > 0, activityButtonRect != nil else { return }
-        let interval: TimeInterval = useMinutes ? 60 : 1
-        let textDelay = left - (ceil(left / interval) - 1) * interval
-        let ringDelay = steps > 0 ? max(1, timer.duration / steps) : left
-        let delay = ringOnly ? ringDelay : min(textDelay, ringDelay)
+        guard let timer, timer.state == .running, left > 0, activityButtonRect != nil,
+              !ringOnly || steps > 0 else { return }
+        let delay = CountdownCadence(mode: mode, ringSteps: steps).delay(left: left, duration: timer.duration)
         let tick = DispatchSource.makeTimerSource(queue: .main)
         tick.schedule(wallDeadline: .now() + max(0.025, delay), leeway: .milliseconds(50))
         tick.setEventHandler { [weak self] in MainActor.assumeIsolated { self?.renderActivity() } }
@@ -289,22 +306,22 @@ final class IslandShelf: NSObject {
     }
 
     private func updatePanels() {
-        let active = status.timer != nil || status.video != nil
         panels.removeAll { window in
-            if window.screen != nil, active || always { return false }
+            if let screen = window.screen, panelFrame(on: screen) != nil { return false }
             window.orderOut(nil)
             window.contentView = nil
             return true
         }
-        for screen in screens where connection(on: screen) == nil && frame(on: screen) == nil {
-            guard active || always, let bounds = NotchLayout.island(in: screen.visibleFrame) else { continue }
+        for screen in screens where frame(on: screen) == nil {
+            guard let bounds = panelFrame(on: screen) else { continue }
             let window = NSPanel(contentRect: bounds, styleMask: [.borderless, .nonactivatingPanel],
                                  backing: .buffered, defer: false)
-            window.title = "Nook Island"
+            let attached = connection(on: screen) != nil
+            window.title = attached ? "Nook Live Activity" : "Nook Island"
             window.level = .nookShelf
             window.isOpaque = false
             window.backgroundColor = .clear
-            window.hasShadow = true
+            window.hasShadow = !attached
             window.hidesOnDeactivate = false
             window.animationBehavior = .none
             window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
@@ -317,7 +334,8 @@ final class IslandShelf: NSObject {
                     window.contentView = nil
                 }
             } else if !window.isVisible, let screen = window.screen {
-                let host = IslandHost(rootView: IslandPill(status: status, screen: screen))
+                let cameraWidth = connection(on: screen) == nil ? nil : window.frame.width
+                let host = IslandHost(rootView: IslandPill(status: status, screen: screen, cameraWidth: cameraWidth))
                 host.sizingOptions = []
                 host.frame = NSRect(origin: .zero, size: window.frame.size)
                 host.addTrackingArea(NSTrackingArea(rect: .zero,
@@ -332,9 +350,21 @@ final class IslandShelf: NSObject {
         updatePlaybackWatch()
     }
 
+    private func panelFrame(on screen: NSScreen) -> NSRect? {
+        if connection(on: screen) != nil {
+            guard menuBarTimer != nil || status.video != nil else { return nil }
+            return cameraFrame(on: screen)
+        }
+        guard always || status.timer != nil || status.video != nil else { return nil }
+        return NotchLayout.island(in: screen.visibleFrame)
+    }
+
     private func updatePlaybackWatch() {
         let showsVideo = (menuBarTimer == nil && activityButtonRect != nil)
-            || (status.timer == nil && panels.contains(where: \.isVisible))
+            || panels.contains { window in
+                guard window.isVisible, let screen = window.screen else { return false }
+                return (connection(on: screen) == nil ? status.timer : menuBarTimer) == nil
+            }
         let player = showsVideo ? status.video : nil
         guard watching !== player else { return }
         watching?.watchFromIsland(false)
@@ -409,26 +439,33 @@ final class IslandShelf: NSObject {
 struct IslandPill: View {
     let status: IslandShelf.Status
     let screen: NSScreen
+    var cameraWidth: CGFloat? = nil
     var acceptsDrop: Bool?
     var preview = false
     @State private var over = false
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     private var notch: NotchController { AppModel.shared.notch }
+    private var attached: Bool { cameraWidth != nil }
+    private var timer: NookTimer? {
+        attached && status.cameraCountdown == .off ? nil : status.timer
+    }
     private var tint: Color {
         if let acceptsDrop { return acceptsDrop ? .mint : .orange }
-        return status.timer == nil ? .init(red: 0.58, green: 0.69, blue: 1) : .orange
+        return timer == nil ? .init(red: 0.58, green: 0.69, blue: 1) : .orange
     }
 
     var body: some View {
-        let cap = NotchSilhouette(neck: 0, progress: 0, fromIsland: true)
-        let height = NotchLayout.islandSize.height
+        let cap = NotchSilhouette(neck: cameraWidth ?? 0, progress: 0, fromIsland: true)
+        let height = attached ? NotchLayout.activityHeight : NotchLayout.islandSize.height
+        let glow = attached ? (over ? 0.28 : 0.16) : (over ? 0.32 : 0.18)
         HStack(spacing: 0) {
             Button { notch.clickTopEdge(on: screen, modifiers: NSEvent.modifierFlags) } label: {
                 HStack(spacing: 8) {
                     if let acceptsDrop {
                         Image(systemName: acceptsDrop ? (notch.state.trayDrop ? "tray.and.arrow.down" : "pip.enter") : "exclamationmark.circle").foregroundStyle(tint)
                         Text(acceptsDrop ? (notch.state.trayDrop ? "Tray" : "Float") : "Check link")
-                    } else if let timer = status.timer {
+                    } else if let timer {
                         timerLine(timer)
                     } else {
                         Image(systemName: status.video == nil ? "square.grid.2x2.fill" : "pip")
@@ -440,7 +477,7 @@ struct IslandPill: View {
                         }
                     }
                 }
-                .padding(.leading, status.timer == nil && status.video == nil || acceptsDrop != nil ? 0 : 8)
+                .padding(.leading, timer == nil && status.video == nil || acceptsDrop != nil ? 0 : 8)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(.capsule)
             }
@@ -450,88 +487,139 @@ struct IslandPill: View {
                 guard !preview else { return }
                 over = inside
             }
-            if acceptsDrop == nil, status.timer != nil || status.video != nil {
-                let paused = status.timer.map { $0.state == .paused } ?? status.video?.video.paused ?? false
+            if acceptsDrop == nil, timer != nil || status.video != nil {
+                let paused = timer.map { $0.state == .paused } ?? status.video?.video.paused ?? false
                 Button {
-                    if let t = status.timer, let timers = AppModel.shared.tool("timer") as? TimerTool {
-                        if paused { timers.resume(t.id) } else { timers.pause(t.id) }
-                    } else { status.video?.togglePlay() }
+                    if let timer {
+                        guard let timers = AppModel.shared.tool("timer") as? TimerTool,
+                              let current = timers.soonest, current.id == timer.id else { return }
+                        if current.state == .paused { timers.resume(current.id) } else { timers.pause(current.id) }
+                    } else {
+                        status.video?.togglePlay()
+                    }
                 } label: {
                     Image(systemName: paused ? "play.fill" : "pause.fill")
                         .font(.system(size: 11, weight: .bold))
                         .contentTransition(Motion.moves ? .symbolEffect(.replace) : .opacity)
+                        .background {
+                            if attached {
+                                ZStack {
+                                    if reduceTransparency {
+                                        Capsule().fill(.white.opacity(0.14))
+                                    } else {
+                                        Color.clear.glassEffect(.regular.tint(.black.opacity(0.45)), in: .capsule)
+                                    }
+                                }
+                                .frame(width: 27, height: 19)
+                                .allowsHitTesting(false)
+                            }
+                        }
                         .frame(width: IslandShelf.pillTransportWidth, height: height)
                         .contentShape(.rect)
                 }
-                .padding(.trailing, IslandShelf.pillTransportInset)
-                .accessibilityLabel((paused ? "Resume " : "Pause ") + (status.timer == nil ? "video" : "timer"))
+                .padding(.trailing, attached ? IslandShelf.cameraTransportInset : IslandShelf.pillTransportInset)
+                .accessibilityLabel((paused ? "Resume " : "Pause ") + (timer == nil ? "video" : "timer"))
             }
         }
         .font(.system(size: 13, weight: .semibold, design: .rounded))
         .foregroundStyle(.white)
-        .buttonStyle(PressableStyle(scale: 0.92))
+        .buttonStyle(PressableStyle(scale: attached ? 0.97 : 0.92))
         .lineLimit(1)
         .minimumScaleFactor(0.8)
-        .frame(width: NotchLayout.islandSize.width, height: height)
+        .frame(width: cameraWidth ?? NotchLayout.islandSize.width, height: height)
         .background {
             ZStack {
-                LinearGradient(colors: [.black, Color(white: 0.07)], startPoint: .top, endPoint: .bottom)
-                RadialGradient(colors: [tint.opacity(over ? 0.32 : 0.18), .clear],
-                               center: UnitPoint(x: 0.14, y: 1), startRadius: 1, endRadius: 52)
-            }.clipShape(cap)
+                LinearGradient(colors: [.black, Color(white: attached ? 0.045 : 0.07)], startPoint: .top, endPoint: .bottom)
+                RadialGradient(colors: [tint.opacity(glow), .clear],
+                               center: UnitPoint(x: attached ? 0.32 : 0.14, y: 1), startRadius: 1, endRadius: 52)
+                if attached {
+                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .center)
+                }
+            }
         }
+        .clipShape(cap)
         .overlay {
-            cap.stroke(LinearGradient(stops: [.init(color: .white.opacity(0.24), location: 0),
-                                              .init(color: .white.opacity(0.14), location: 0.17),
+            cap.stroke(LinearGradient(stops: [.init(color: attached ? .clear : .white.opacity(0.24), location: 0),
+                                              .init(color: .white.opacity(attached ? 0.07 : 0.14), location: 0.17),
                                               .init(color: tint.opacity(0.26), location: 1)],
                                       startPoint: .top, endPoint: .bottom),
                        lineWidth: contrast == .increased ? 1.65 : 0.8)
                 .allowsHitTesting(false)
         }
         .animation(Motion.press, value: over)
-        .animation(Motion.layout, value: status.timer?.id)
+        .animation(Motion.layout, value: timer?.id)
         .animation(Motion.layout, value: status.video?.state.id)
         .environment(\.colorScheme, .dark)
     }
 
     private func timerLine(_ timer: NookTimer) -> some View {
-        CountdownLabel(timer: timer, compact: true, preview: preview) { date, label in
+        let cadence = attached ? CountdownCadence(mode: status.cameraCountdown, ringSteps: status.cameraRingSteps) : nil
+        return CountdownLabel(timer: timer, compact: true, preview: preview, cadence: cadence) { date, label in
             HStack(spacing: 8) {
                 ZStack {
                     Circle().stroke(tint.opacity(0.3), lineWidth: 2)
-                    Circle().trim(from: 0, to: max(0, 1 - timer.progress(at: date)))
+                    Circle().trim(from: 0, to: cadence?.ringSteps == 0 ? 1 : max(0, 1 - timer.progress(at: date)))
                         .stroke(tint, style: .init(lineWidth: 2, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                 }
                 .frame(width: 13, height: 13)
-                Text(label).monospacedDigit()
+                .accessibilityHidden(true)
+                Text(cadence?.mode == .ring ? "Timer" : label).monospacedDigit()
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Timer")
+            .accessibilityValue((timer.state == .paused ? "Paused, " : "") + Fmt.clock(timer.remaining(at: date)) + " left")
         }
     }
 }
 
+struct CountdownCadence: Equatable {
+    let mode: MenuBarCountdown
+    let ringSteps: Double
+
+    func delay(left: TimeInterval, duration: TimeInterval) -> TimeInterval {
+        let ringDelay = ringSteps > 0 ? max(1, duration / ringSteps) : left
+        if mode == .ring { return min(left, ringDelay) }
+        let interval: TimeInterval = mode == .minutes ? 60 : 1
+        let textDelay = left - (ceil(left / interval) - 1) * interval
+        return min(textDelay, ringDelay)
+    }
+}
+
 /// Redraw on the next visible digit change, without an animation display link. A stopped
-/// timer or settings preview doesn't schedule any work. Sleep uses wall time so waking
-/// from sleep re-evaluates the timer from its absolute deadline.
+/// timer or settings preview doesn't schedule any work. Re-read the wall clock on every tick.
 struct CountdownLabel<Content: View>: View {
     let timer: NookTimer
     let compact: Bool
     let preview: Bool
+    var cadence: CountdownCadence? = nil
     @ViewBuilder var content: (Date, String) -> Content
     @State private var now = Date.now
 
+    private struct Tick: Equatable {
+        let timer: NookTimer
+        let cadence: CountdownCadence?
+    }
+
+    private func textInterval(left: TimeInterval) -> TimeInterval {
+        if let cadence { return cadence.mode == .minutes ? 60 : 1 }
+        return compact && left > 60 && ProcessInfo.processInfo.isLowPowerModeEnabled ? 60 : 1
+    }
+
     var body: some View {
         let left = timer.remaining(at: now)
-        let minutes = compact && left > 60 && ProcessInfo.processInfo.isLowPowerModeEnabled
+        let minutes = textInterval(left: left) == 60
         content(now, minutes ? Fmt.minutes(left) : Fmt.clock(left))
-            .task(id: timer) {
+            .task(id: Tick(timer: timer, cadence: cadence)) {
                 now = .now
                 guard !preview, timer.state == .running else { return }
+                if let cadence, cadence.mode == .ring && cadence.ringSteps == 0 { return }
                 while !Task.isCancelled {
                     let left = timer.remaining(at: now)
                     guard left > 0 else { break }
-                    let interval = compact && left > 60 && ProcessInfo.processInfo.isLowPowerModeEnabled ? 60.0 : 1.0
-                    let delay = left - (ceil(left / interval) - 1) * interval
+                    let interval = textInterval(left: left)
+                    let delay = cadence?.delay(left: left, duration: timer.duration)
+                        ?? left - (ceil(left / interval) - 1) * interval
                     do {
                         try await Task.sleep(for: .seconds(max(0.025, delay)), tolerance: .milliseconds(50))
                     } catch { break }

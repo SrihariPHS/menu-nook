@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The Book tile: the book you're reading. Swipe two fingers across it and the book follows,
 /// tipping like a page; let go past a third (or flick) and the next one on the shelf slides in
-/// from that side with a springy blur-and-scale, while dots show where you are on the shelf.
+/// from that side with a springy blur-and-scale. Dots show where you are on the shelf.
 struct BookTileFace: View {
     let tool: BookTool
     @AppStorage(Pref.bookTileTitle) private var showTitle = true
@@ -57,7 +57,7 @@ struct BookTileFace: View {
 
     @ViewBuilder private var dots: some View {
         let ids = tool.state.shelfIDs
-        if tool.dotsShown, ids.count > 1 {
+        if ids.count > 1 {
             HStack(spacing: 3) {
                 ForEach(ids, id: \.self) { id in
                     Capsule()
@@ -65,8 +65,8 @@ struct BookTileFace: View {
                         .frame(width: id == tool.state.currentID ? 10 : 4, height: 4)
                 }
             }
-            .animation(Motion.tick, value: tool.state.currentID)
-            .transition(Motion.moves ? .opacity.combined(with: .scale(scale: 0.6)) : .opacity)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
         }
     }
 }

@@ -53,5 +53,16 @@
 	<true/>
 	<key>NSHumanReadableCopyright</key>
 	<string>Nook</string>
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>app.nook.book-shelf-item</string>
+			<key>UTTypeDescription</key>
+			<string>Nook Book Shelf Item</string>
+			<key>UTTypeConformsTo</key>
+			<array><string>public.data</string></array>
+		</dict>
+	</array>
 </dict>
 </plist>

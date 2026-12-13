@@ -13,6 +13,8 @@ struct NotchWorkspace: View {
     @Environment(\.redactionReasons) private var redaction
     @Environment(\.colorSchemeContrast) private var contrast
 
+    @Environment(\.accessibilityReduceTransparency) private var solid
+
     private let taskTint = NotchController.Page.today.tint
     private let trayTint = NotchController.Page.tray.tint
     private var isPrivate: Bool { redaction.contains(.privacy) }
@@ -28,16 +30,16 @@ struct NotchWorkspace: View {
         let tray = model?.notch.tray.items
 
         HStack(spacing: 10) {
-            well {
+            well(tint: taskTint) {
                 if let item = pendingTask(in: plan) {
-                    taskRow(item)
+                    taskRow(item, open: plan?.todos.filter { !$0.isDone }.count ?? 1)
                 } else {
                     noteRow
                 }
             }
-            well {
+            well(tint: trayTint, recessed: state.trayDrop && state.acceptsDrop == true) {
                 if let tray, let file = tray.selected {
-                    fileRow(file, count: tray.files.count)
+                    fileRow(file, files: tray.files)
                 } else {
                     emptyTrayRow
                 }
@@ -61,22 +63,43 @@ struct NotchWorkspace: View {
         plan?.upNext ?? plan?.todos.first { !$0.isDone }
     }
 
-    private func well<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 16)
+    private func well<Content: View>(tint: Color, recessed: Bool = false, @ViewBuilder content: () -> Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        let opaque = solid || contrast == .increased
         return content()
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .background {
-                shape.fill(.linearGradient(colors: [Color(white: 0.105), Color(white: 0.068)],
-                                           startPoint: .top, endPoint: .bottom))
+                if opaque {
+                    shape.fill(Color(white: 0.14))
+                } else if recessed {
+                    shape.fill(.black.opacity(0.52))
+                    shape.fill(.radialGradient(colors: [tint.opacity(0.1), .clear], center: .leading,
+                                               startRadius: 0, endRadius: 130))
+                } else {
+                    Color.clear.glassEffect(.clear.tint(.black.opacity(0.28)), in: shape)
+                        .background(Color(white: 0.075), in: shape)
+                    shape.fill(.radialGradient(colors: [tint.opacity(0.12), .clear],
+                                               center: UnitPoint(x: 0.06, y: 0.15), startRadius: 0, endRadius: 150))
+                    shape.fill(.linearGradient(colors: [.white.opacity(0.075), .clear, .black.opacity(0.15)],
+                                               startPoint: .top, endPoint: .bottom))
+                }
             }
             .overlay {
-                shape.strokeBorder(.white.opacity(contrast == .increased ? 0.36 : 0.12), lineWidth: 1)
+                if recessed {
+                    shape.strokeBorder(.white.opacity(opaque ? 0.48 : 0.25), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                        .allowsHitTesting(false)
+                } else {
+                shape.strokeBorder(.linearGradient(colors: [.white.opacity(opaque ? 0.45 : 0.28),
+                                                             .white.opacity(opaque ? 0.38 : 0.07),
+                                                             .white.opacity(opaque ? 0.38 : 0.13)],
+                                                   startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 0.8)
                     .allowsHitTesting(false)
+                }
             }
     }
 
     @ViewBuilder
-    private func taskRow(_ item: PlanItem) -> some View {
+    private func taskRow(_ item: PlanItem, open: Int) -> some View {
         if titlesVisible {
             HStack(spacing: 0) {
                 Button {
@@ -111,7 +134,7 @@ struct NotchWorkspace: View {
             Button {
                 currentNotch?.select(.today)
             } label: {
-                rowLabel("Open Today to review", detail: "Next task") {
+                rowLabel(open == 1 ? "1 open task" : "\(open) open tasks", detail: "Review in Today") {
                     glyph("checklist", tint: taskTint)
                 }
             }
@@ -129,7 +152,7 @@ struct NotchWorkspace: View {
                   pendingTask(in: plan) == nil else { return }
             notch.activate("note")
         } label: {
-            rowLabel(hasDraft ? "Note draft" : "New note", detail: "No open tasks") {
+            rowLabel(hasDraft ? "Resume note" : "New note", detail: hasDraft ? "Draft" : "Quick capture") {
                 glyph("square.and.pencil", tint: taskTint)
             }
         }
@@ -137,7 +160,8 @@ struct NotchWorkspace: View {
         .help(action)
     }
 
-    private func fileRow(_ file: URL, count: Int) -> some View {
+    private func fileRow(_ file: URL, files: [URL]) -> some View {
+        let count = files.count
         let countText = count == 1 ? "1 parked file" : "\(count.formatted()) parked files"
         return Button {
             currentNotch?.select(.tray)
@@ -148,11 +172,19 @@ struct NotchWorkspace: View {
                 }
             } else {
                 rowLabel(file.lastPathComponent, detail: countText, privateTitle: true) {
-                    Image(nsImage: NSWorkspace.shared.icon(for: UTType(filenameExtension: file.pathExtension) ?? .data))
-                        .resizable().scaledToFit()
-                        .frame(width: 27, height: 29)
-                        .frame(width: 38, height: 38)
-                        .accessibilityHidden(true)
+                    let fan = [file] + Array(files.lazy.filter { $0 != file }.prefix(2))
+                    ZStack {
+                        ForEach(Array(fan.enumerated().reversed()), id: \.element) { index, url in
+                            Image(nsImage: NSWorkspace.shared.icon(for: UTType(filenameExtension: url.pathExtension) ?? .data))
+                                .resizable().scaledToFit()
+                                .frame(width: 30, height: 34)
+                                .rotationEffect(.degrees(index == 0 ? 0 : index == 1 ? -14 : 14))
+                                .offset(x: index == 0 ? 0 : index == 1 ? -7 : 7)
+                                .shadow(color: .black.opacity(0.4), radius: 3, y: 2)
+                        }
+                    }
+                    .frame(width: 42, height: 38)
+                    .accessibilityHidden(true)
                 }
                 .contentShape(.rect)
                 .onDrag {
@@ -212,10 +244,10 @@ struct NotchWorkspace: View {
 
     private func glyph(_ name: String, tint: Color) -> some View {
         Image(systemName: name)
-            .font(.system(size: 17, weight: .medium))
+            .font(.system(size: 21, weight: .medium))
             .foregroundStyle(tint)
             .frame(width: 38, height: 38)
-            .background(tint.opacity(0.1), in: .rect(cornerRadius: 10))
+            .shadow(color: tint.opacity(0.28), radius: 6, y: 2)
             .accessibilityHidden(true)
     }
 
@@ -243,7 +275,7 @@ private struct WorkspaceButtonStyle: ButtonStyle {
         let pressed = configuration.isPressed
         return configuration.label
             .background {
-                RoundedRectangle(cornerRadius: 12)
+                RoundedRectangle(cornerRadius: 18)
                     .fill(.white.opacity(pressed ? 0.12 : hovered ? 0.065 : 0))
                     .padding(2)
             }

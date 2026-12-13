@@ -71,6 +71,7 @@ final class NotchController {
     @Observable final class Tray { var items = FileTray() }
     let tray = Tray()
     private var noticeWork: DispatchWorkItem?
+    private let horizontal = NotchSwipe()
     private var explicitlyOpened = false
     private var timerDrag: PullDragSession?
     private var outside: Any?
@@ -262,7 +263,7 @@ final class NotchController {
         Shortcut(id: "note", name: "New note", icon: "square.and.pencil", page: .today, entry: .note)
     ]
     static func destination(_ id: String) -> Shortcut? { destinations.first { $0.id == id } }
-    static func shortcutName(_ id: String) -> String { destination(id)?.name ?? tool(id)?.name ?? "Folder" }
+    static func shortcutName(_ id: String) -> String { destination(id)?.name ?? tool(id)?.name ?? "Search" }
     static var shortcutIDs: Set<String> { Set(availableTools.map(\.id) + destinations.map(\.id) + ["folder"]) }
 
     static func tool(_ id: String) -> (any NookTool)? {
@@ -279,7 +280,7 @@ final class NotchController {
         let tools = AppModel.shared.tools
         return QuickLayout.directory(registered: tools.map(\.id),
                                      enabled: Set(tools.filter(\.showsTile).map(\.id)),
-                                     apps: enabledApps.map(\.id)) + destinations.map(\.id)
+                                     apps: enabledApps.map(\.id)).filter { $0 != "folder" } + destinations.map(\.id)
     }
 
     static func directory(matching text: String?) -> [String] {
@@ -370,10 +371,8 @@ final class NotchController {
         case "feeds":
             hide()
             tool?.toggleFeed(FeedsTool.clickedSite, from: origin)
-        case "folder" where state.page == .home:
-            findTools(keyboard: keyboard)
         case "folder":
-            model.folder.openFromNotch()
+            findTools(keyboard: keyboard)
         case "wisdom" where WisdomClick.current(Pref.wisdomClick) != .card:
             model.folder.openFromNotch(select: id)
         case "book", "wisdom":
@@ -426,6 +425,31 @@ final class NotchController {
         }
     }
 
+    private func swipeSections(_ event: NSEvent) -> Bool {
+        guard isOpen, swipeAvailable, state.entry == nil, state.search == nil,
+              let host = panel?.contentView, !(panel?.firstResponder is NSTextView) else {
+            horizontal.cancel()
+            return false
+        }
+        // Leave the horizontal file shelf in charge of its own scrolling.
+        if event.phase == .began, state.page == .tray, !tray.items.files.isEmpty,
+           !Pref.bool(Pref.notchCompact) {
+            let layout = NotchLayout.Content(size: host.bounds.size, compact: false, attached: true, section: "Tray")
+            let y = host.convert(event.locationInWindow, from: nil).y - layout.top - layout.tabs - layout.header - layout.timeline
+            if (0...88).contains(y) { horizontal.cancel(); return false }
+        }
+        func tile() -> (any NookTool)? {
+            guard let hit = host.hitTest(event.locationInWindow) as? TileCatcher.CatcherView,
+                  let id = hit.handlers?.id, let tool = Self.tool(id), tool.swipesOnTile else { return nil }
+            return tool
+        }
+        return horizontal.handle(event, tile: tile()) { [weak self] step in
+            guard let self, let index = Page.allCases.firstIndex(of: state.page),
+                  Page.allCases.indices.contains(index + step) else { return }
+            select(Page.allCases[index + step])
+        }
+    }
+
     private func navigate(_ event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
         if event.keyCode == 53 {
@@ -433,6 +457,12 @@ final class NotchController {
             else if state.entry != nil { back(keyboard: true) }
             else if state.page != .home { select(.home, keyboard: true) }
             else { hide() }
+            return true
+        }
+        if state.entry == nil, state.search == nil, state.page == .home, state.highlighted == "book",
+           flags == .option, [123, 124].contains(event.keyCode),
+           let book = Self.tool("book") as? BookTool, book.swipesOnTile {
+            book.step(event.keyCode == 123 ? -1 : 1)
             return true
         }
         // Nonactivating panels can skip SwiftUI’s shortcut pass. Handle tray edits
@@ -631,6 +661,7 @@ final class NotchController {
             state.contentHeight = frame.height
             let w = FloatingPanel()
             w.setFrame(frame, display: false)
+            w.onScroll = { [weak self] in self?.swipeSections($0) == true }
             w.onKey = { [weak self] event in self?.navigate(event) == true }
             w.onEscape = { [weak self] in self?.hide() }
             w.onPaste = { [weak self] in
@@ -701,6 +732,7 @@ final class NotchController {
         cancelHover()
         if let outside { NSEvent.removeMonitor(outside); self.outside = nil }
         if let inside { NSEvent.removeMonitor(inside); self.inside = nil }
+        horizontal.cancel()
         timerDrag?.cancel()
         timerDrag = nil
         guard panel != nil else { return }

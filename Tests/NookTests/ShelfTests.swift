@@ -29,6 +29,14 @@ import Testing
         #expect(library(1).stepped(1) == nil)
     }
 
+    @Test func stepsEnterAtShelfBoundaryWhenNoBookIsSelected() {
+        var s = library(3)
+        s.shelf = s.records.map(\.id)
+        s.currentID = nil
+        #expect(s.stepped(1) == s.records[0].id)
+        #expect(s.stepped(-1) == s.records[2].id)
+    }
+
     @Test func fullShelfDropsTheLongestUnopenedButNeverTheCurrent() {
         var s = library(7)
         s.shelf = Array(s.records.prefix(6).map(\.id))
@@ -56,5 +64,20 @@ import Testing
         let json = #"{"records":[],"locked":false}"#
         let s = try JSONDecoder().decode(BookState.self, from: Data(json.utf8))
         #expect(s.shelf == nil)
+    }
+
+    @Test func movingOntoAnotherRowOnlyChangesShelfOrder() {
+        var s = library(3)
+        s.shelf = s.records.map(\.id)
+        s.records[0].pageIndex = 6
+        s.records[0].pointY = 200
+        let records = s.records
+        let selected = s.currentID
+        s.move(records[0].id, to: 2)
+        #expect(s.shelfIDs == [records[1].id, records[2].id, records[0].id])
+        s.move(UUID(), to: 1)
+        #expect(s.shelfIDs == [records[1].id, records[2].id, records[0].id])
+        #expect(s.records == records)
+        #expect(s.currentID == selected)
     }
 }

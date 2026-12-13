@@ -160,7 +160,8 @@ final class FloatDrop: NSView {
         let screen = shelf?.screen ?? notch.screen
         for target in cutoutTargets {
             guard let display = target.screen else { continue }
-            let connected = display.nookConnection != nil && display == screen
+            let connected = display.nookConnection != nil &&
+                (display == screen || notch.islands?.hasAttachedActivity(on: display) == true)
             target.backgroundColor = connected ? .black : NSColor.black.withAlphaComponent(0.012)
         }
     }

@@ -22,9 +22,6 @@ final class BookTool: NookTool {
     private(set) var dragging = false
     /// Which way the last switch went (+1 on, -1 back): the new book slides in from that side.
     private(set) var direction = 1
-    /// The shelf's dots, shown while swiping and for a moment after.
-    private(set) var dotsShown = false
-    @ObservationIgnored private var dotsToken = 0
     /// Where a switch still landing is going, so a quick second swipe steps on from there.
     @ObservationIgnored private var landing: UUID?
 
@@ -203,7 +200,6 @@ final class BookTool: NookTool {
     func tileSwipe(drag: CGFloat) {
         dragging = true
         self.drag = drag
-        showDots()
     }
 
     /// Past a third of the tile, or a quick flick, switches; otherwise it springs back.
@@ -213,28 +209,40 @@ final class BookTool: NookTool {
         // The book follows the fingers: pushing it left brings in the next one from the right.
         if push != 0 { step(push < 0 ? 1 : -1) }
         withAnimation(Motion.pop) { self.drag = 0 }
-        showDots()
     }
 
     /// Moves along the shelf. With the reader open, it switches to that book in place.
-    func step(_ by: Int) {
+    func step(_ by: Int, animated: Bool = true) {
         var from = state
         from.currentID = landing ?? state.currentID
         guard let id = from.stepped(by) else { return }
         if state.shelf == nil { state.shelf = state.shelfIDs }
         landing = id
         direction = by < 0 ? -1 : 1
-        showDots()
         // Next turn of the run loop, so the book leaving already knows which way to go.
         AppModel.shared.folder.record("book swap")
         DispatchQueue.main.async { [self] in
-            withAnimation(Motion.pop) { state.currentID = id }
             if landing == id { landing = nil }
+            guard state.shelfIDs.contains(id) else { return }
+            select(id, reading: readerOpen, animated: animated)
             NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
-            saveNow()
-            if reader.isOpen, let r = state.current { open(url: URL(fileURLWithPath: r.path), animated: false) }
         }
     }
+
+    /// Select by record ID so bookmarks can resolve PDFs that moved since the last read.
+    private func select(_ id: UUID, reading: Bool, animated: Bool, animateReader: Bool = false) {
+        guard let index = state.records.firstIndex(where: { $0.id == id }) else { return }
+        if state.currentID != id, readerOpen { reader.close(animated: false) }
+        if reading {
+            state.records[index].lastOpened = .now
+            state.shelve(id)
+        }
+        withAnimation(animated ? Motion.pop : nil) { state.currentID = id }
+        saveNow()
+        if reading, !readerOpen { reader.open(from: nil, animated: animateReader) }
+    }
+
+    func read(_ id: UUID) { select(id, reading: true, animated: false, animateReader: true) }
 
     func moveOnShelf(_ id: UUID, to position: Int) {
         withAnimation(Motion.layout) { state.move(id, to: position) }
@@ -244,16 +252,6 @@ final class BookTool: NookTool {
     func setShelved(_ id: UUID, _ on: Bool) {
         withAnimation(Motion.layout) { on ? state.shelve(id) : state.unshelve(id) }
         saveNow()
-    }
-
-    private func showDots() {
-        dotsToken += 1
-        let token = dotsToken
-        if !dotsShown { withAnimation(Motion.pop) { dotsShown = true } }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.3) { [weak self] in
-            guard let self, token == dotsToken, !dragging else { return }
-            withAnimation(Motion.exit) { dotsShown = false }
-        }
     }
 
     // MARK: Pickers
@@ -300,28 +298,49 @@ final class BookTool: NookTool {
         reader.toggle(from: origin, animated: true)
     }
 
-    func acceptsDrop(_ urls: [URL]) -> Bool { urls.contains { $0.pathExtension.lowercased() == "pdf" } }
+    func acceptsDrop(_ urls: [URL]) -> Bool { urls.contains(where: isPDF) }
+
+    private func isPDF(_ url: URL) -> Bool { url.isFileURL && url.pathExtension.lowercased() == "pdf" }
 
     /// Every dropped PDF joins the library; the first one opens.
     func drop(_ urls: [URL]) {
-        let pdfs = urls.filter { $0.pathExtension.lowercased() == "pdf" }
-        guard let first = pdfs.first else { return }
-        pdfs.dropFirst().reversed().forEach { add(url: $0) }
-        AppModel.shared.folder.close()
-        open(url: first, from: AppModel.shared.status.buttonRect)
+        importDroppedPDFs(urls, openingFirst: true)
+    }
+
+    func importDroppedPDFs(_ urls: [URL], openingFirst: Bool = false) {
+        let pdfs = urls.filter(isPDF)
+        // Open the first URL last so a full shelf keeps the PDF the person is about to read.
+        let ordered = openingFirst ? Array(pdfs.reversed()) : pdfs
+        Task {
+            for (index, url) in ordered.enumerated() {
+                let readable = await withCheckedContinuation { continuation in
+                    whenReadable(url.path) { continuation.resume(returning: $0) }
+                }
+                guard readable else { continue }
+                if openingFirst, index == ordered.count - 1 {
+                    open(url: url, from: AppModel.shared.status.buttonRect)
+                } else if let record = add(url: url), !openingFirst, state.currentID == nil {
+                    select(record.id, reading: false, animated: false)
+                }
+            }
+        }
     }
 
     func menu() -> NSMenu? {
         var items: [NSMenuItem] = state.recent.prefix(8).map { r in
             let item = ClosureMenuItem(r.title, checked: r.id == state.currentID) {
-                self.state.currentID = r.id
-                self.open(url: URL(fileURLWithPath: r.path))
+                self.read(r.id)
             }
             item.toolTip = "Page \(r.pageIndex + 1) of \(r.pageCount)"
             return item
         }
         if !items.isEmpty { items.append(.separator()) }
+        if swipesOnTile {
+            items.append(ClosureMenuItem("Previous Book", symbol: "chevron.left") { self.step(-1) })
+            items.append(ClosureMenuItem("Next Book", symbol: "chevron.right") { self.step(1) })
+        }
         items.append(ClosureMenuItem("Open PDF…", symbol: "doc.badge.plus") { self.chooseFile() })
+        items.append(ClosureMenuItem("Manage Shelf…", symbol: "books.vertical") { AppModel.shared.settings.show(self.id) })
         if let current = state.current {
             items.append(ClosureMenuItem("Lock reader open", symbol: "lock", checked: state.locked) {
                 self.reader.setLocked(!self.state.locked)

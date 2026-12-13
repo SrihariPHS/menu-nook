@@ -6,10 +6,7 @@ struct NotchTabs: View {
     let state: NotchController.Presentation
     let labeled: Bool
     let fileCount: Int
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
-    @Namespace private var selection
     @State private var hovered: String?
     private var model: AppModel { .shared }
 
@@ -18,15 +15,6 @@ struct NotchTabs: View {
     private static let utilityWidth: CGFloat = 28
     private static let utilitySpacing: CGFloat = 2
     private static let separate: CGFloat = 8
-
-    static func anchor(for page: NotchController.Page, width: CGFloat) -> UnitPoint {
-        guard width > 0, let index = NotchController.Page.allCases.firstIndex(of: page) else { return .top }
-        let count = CGFloat(NotchController.Page.allCases.count)
-        let available = width - 2 * utilityWidth - utilitySpacing - separate - (count - 1) * sectionSpacing
-        let slot = min(sectionWidth(width >= 530), max(0, available / count))
-        let center = CGFloat(index) * (slot + sectionSpacing) + slot / 2
-        return UnitPoint(x: min(1, center / width), y: 0)
-    }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -40,26 +28,18 @@ struct NotchTabs: View {
                     } label: {
                         control(name, icon: icon(for: page), width: Self.sectionWidth(labeled), selected: selected, count: count)
                     }
-                    .background {
-                        Color.clear
-                            .matchedGeometryEffect(id: page, in: selection)
-                            .padding(.horizontal, 2)
-                            .padding(.vertical, 5)
+                    .overlay(alignment: .bottom) {
+                        Capsule().fill(.white.opacity(selected ? 0.94 : 0))
+                            .frame(width: labeled ? 23 : 14, height: contrast == .increased ? 3 : 2)
+                            .padding(.bottom, 1)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
                     }
                     .accessibilityLabel(name)
                     .accessibilityValue(page == .tray ? (count == 1 ? "1 file" : "\(count) files") : "")
                     .accessibilityAddTraits(selected ? .isSelected : [])
-                    .help("\(name)  ⌘\(index + 1)")
+                    .help("\(name)  ⌘\(index + 1)  ·  Swipe sideways with two fingers")
                 }
-            }
-            .background {
-                selectionPill
-                    .matchedGeometryEffect(id: state.page, in: selection, isSource: false)
-                    .transaction {
-                        if reduceMotion || !Motion.moves { $0.animation = nil }
-                    }
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
             }
             Spacer(minLength: Self.separate)
             HStack(spacing: Self.utilitySpacing) {
@@ -73,18 +53,8 @@ struct NotchTabs: View {
             }
             .fixedSize(horizontal: true, vertical: false)
         }
+        .padding(.trailing, 10)
         .buttonStyle(PressableStyle(scale: 0.97))
-    }
-
-    private var selectionPill: some View {
-        let solid = reduceTransparency || contrast == .increased
-        return Capsule()
-            .fill(LinearGradient(colors: solid ? [Color(white: 0.22), Color(white: 0.22)]
-                                  : [.white.opacity(0.17), .white.opacity(0.08)],
-                                 startPoint: .top, endPoint: .bottom))
-            .overlay {
-                Capsule().strokeBorder(.white.opacity(solid ? 0.37 : 0.16), lineWidth: 0.75)
-            }
     }
 
     private func icon(for page: NotchController.Page) -> String {
@@ -100,9 +70,9 @@ struct NotchTabs: View {
     private func control(_ name: String, icon: String, width: CGFloat, selected: Bool = false, count: Int = 0) -> some View {
         let over = hovered == name
         return HStack(spacing: 3) {
-            Image(systemName: icon).font(.system(size: 13, weight: selected ? .semibold : .medium))
+            Image(systemName: icon).font(.system(size: 13, weight: .medium))
             if width > 40 {
-                Text(name).font(.system(size: 12, weight: selected ? .semibold : .medium))
+                Text(name).font(.system(size: 12, weight: .medium))
                     .lineLimit(1).minimumScaleFactor(0.85)
             }
             if count > 0 {
@@ -112,9 +82,9 @@ struct NotchTabs: View {
                     .minimumScaleFactor(0.8)
             }
         }
-        .foregroundStyle(.white.opacity(selected || over ? 1 : 0.73))
+        .foregroundStyle(.white.opacity(selected || over ? 1 : contrast == .increased ? 0.85 : 0.65))
         .accessibilityHidden(true)
-        .frame(maxWidth: width, maxHeight: .infinity)
+        .frame(minWidth: 0, maxWidth: width, maxHeight: .infinity)
         .background {
             Capsule()
                 .fill(.white.opacity(over && !selected ? 0.09 : 0))
@@ -199,7 +169,7 @@ struct NotchToolSearch: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.orange)
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
             TextField("Find a tool", text: Binding(
                 get: { state.search ?? "" },
                 set: { if state.search != nil { AppModel.shared.notch.findTools($0) } }
@@ -214,7 +184,7 @@ struct NotchToolSearch: View {
         }
         .padding(.horizontal, 10).frame(height: 32)
         .background(.white.opacity(0.08), in: .capsule)
-        .overlay { Capsule().strokeBorder(.orange.opacity(focused ? 0.52 : 0.13)) }
+        .overlay { Capsule().strokeBorder(.white.opacity(focused ? 0.45 : 0.13)) }
         .onAppear { focused = true }
     }
 }
@@ -283,7 +253,10 @@ struct NotchTodayHeader: View {
             let wide = geometry.size.width >= 450
             HStack(spacing: 12) {
                 if wide {
-                    NotchHeading(icon: "calendar", tint: .mint, title: "Today", detail: date)
+                    Text(date)
+                        .font(.system(size: 16, weight: .semibold))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .lineLimit(1)
                         .accessibilityAddTraits(.isHeader)
                 }
                 calendar(date, wide: wide)
@@ -518,14 +491,14 @@ struct NotchToday: View {
                             Label("Start", systemImage: "play.fill")
                                 .frame(maxWidth: .infinity)
                                 .frame(height: 30)
-                                .background(.mint.opacity(0.12), in: .rect(cornerRadius: 8))
+                                .background(.white.opacity(0.055), in: .capsule)
                         }
                         .accessibilityLabel("Start a \(max(1, startMinutes))-minute timer for \(title)")
                         .help("Start \(max(1, startMinutes)) min")
                     }
                 }
                 .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.mint)
+                .foregroundStyle(timer == nil ? Color.white.opacity(0.85) : .mint)
                 .lineLimit(1)
                 .frame(width: 76, height: height)
                 .padding(.trailing, 4)
@@ -544,9 +517,9 @@ struct NotchToday: View {
     private func captureControls(height: CGFloat) -> some View {
         HStack(spacing: 6) {
             captureButton("New task", draft: model.notch.state.draftTask, icon: "plus",
-                          tint: .mint, shortcut: "⌘T", destination: "task", height: height)
+                          shortcut: "⌘T", destination: "task", height: height)
             captureButton("New note", draft: model.notch.state.draftNote, icon: "square.and.pencil",
-                          tint: .yellow, shortcut: "⌘N", destination: "note", height: height)
+                          shortcut: "⌘N", destination: "note", height: height)
             Button { openPlan(.note) } label: {
                 Label("Notes", systemImage: "note.text")
                     .lineLimit(1)
@@ -558,16 +531,16 @@ struct NotchToday: View {
         }
     }
 
-    private func captureButton(_ label: String, draft: String, icon: String, tint: Color,
+    private func captureButton(_ label: String, draft: String, icon: String,
                                shortcut: String, destination: String, height: CGFloat) -> some View {
         let title = draft.isEmpty ? label : (destination == "task" ? "Task draft" : "Note draft")
         return Button { model.notch.activate(destination) } label: {
             Label(title, systemImage: icon)
                 .lineLimit(1)
                 .minimumScaleFactor(0.82)
-                .foregroundStyle(tint)
+                .foregroundStyle(.white.opacity(0.92))
                 .frame(maxWidth: .infinity, minHeight: height)
-                .background(tint.opacity(0.10), in: .rect(cornerRadius: 11))
+                .background(.white.opacity(0.08), in: .rect(cornerRadius: 11))
         }
         .help("\(title)  \(shortcut)")
     }

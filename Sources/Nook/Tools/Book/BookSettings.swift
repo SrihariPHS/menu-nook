@@ -8,27 +8,16 @@ struct BookSettingsPage: View {
         let others = tool.state.recent.filter { r in !books.contains { $0.id == r.id } }
         Section {
             if books.isEmpty {
-                Note("Drop PDFs on the Book tile, or open them from its menu, and they go on the shelf.")
+                Note("Drop PDFs here to add them to your shelf.")
+                    .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+                    .dropDestination(for: URL.self) { urls, _ in addPDFs(urls, to: tool) }
             } else {
-                List {
-                    ForEach(books) { r in
-                        HStack(spacing: 8) {
-                            Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary)
-                            Text(r.title).lineLimit(1)
-                            if r.id == tool.state.currentID { Text("Reading").font(.caption).foregroundStyle(.secondary) }
-                            Spacer()
-                            Text("\(Int((r.progress * 100).rounded()))%").monospacedDigit().foregroundStyle(.secondary)
-                            Button { tool.setShelved(r.id, false) } label: { Image(systemName: "minus.circle") }
-                                .buttonStyle(.borderless)
-                                .help("Take off the shelf (it stays in your library)")
-                        }
-                    }
-                    .onMove { from, to in
-                        guard let i = from.first else { return }
-                        tool.moveOnShelf(books[i].id, to: to > i ? to - 1 : to)
+                VStack(spacing: 2) {
+                    ForEach(books) { book in
+                        BookShelfRow(tool: tool, book: book)
                     }
                 }
-                .frame(height: CGFloat(books.count) * 30 + 10)
+                .dropDestination(for: URL.self) { urls, _ in addPDFs(urls, to: tool) }
             }
             if !others.isEmpty {
                 Menu("Put a book on the shelf") {
@@ -40,10 +29,15 @@ struct BookSettingsPage: View {
         } header: {
             Text("Shelf")
         } footer: {
-            Note("Swipe two fingers left or right across the Book tile to switch between these books (\(BookState.shelfSize) at most). Drag to put them in your order. A new book takes the place of the one you've gone longest without opening.")
+            Note("Swipe left or right with two fingers over the Book tile to choose a book. In the reader, use ⌥⌘← or ⌥⌘→. Drag the grip to change the shelf order, or use the row’s menu.")
         }
     }
 
+    private func addPDFs(_ urls: [URL], to tool: BookTool) -> Bool {
+        guard tool.acceptsDrop(urls) else { return false }
+        tool.importDroppedPDFs(urls)
+        return true
+    }
 
     @AppStorage(Pref.bookStyle) private var style = ReaderStyle.quickLook.rawValue
     @AppStorage(Pref.bookGhost) private var ghost = true
@@ -117,7 +111,7 @@ struct BookSettingsPage: View {
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
-                            Button("Read") { tool.open(url: URL(fileURLWithPath: r.path)) }
+                            Button("Read") { tool.read(r.id) }
                             Button("Remove", role: .destructive) { tool.remove(r.id) }
                                 .help("Forget this book and its place. The file isn't touched.")
                         }
@@ -136,5 +130,82 @@ struct BookSettingsPage: View {
         case .drawer: "Slides in along the right edge at full height. Good next to a document you're writing."
         case .focus: "Tall and centred, with the rest of the screen dimmed."
         }
+    }
+}
+
+private struct BookShelfRow: View {
+    private static let dragType = "app.nook.book-shelf-item"
+    let tool: BookTool
+    let book: BookRecord
+    @State private var dropTarget = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "line.3.horizontal")
+                .foregroundStyle(.secondary)
+                .frame(width: 24, height: 30)
+                .contentShape(.rect)
+                .onDrag { dragItem() }
+                .help("Drag to reorder \(book.title)")
+                .accessibilityHidden(true)
+            Button { tool.read(book.id) } label: {
+                Text(book.title).lineLimit(1)
+            }
+            .buttonStyle(.plain)
+            .help("Read \(book.title)")
+            if book.id == tool.state.currentID {
+                Text("Selected").font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 4)
+            Text("\(Int((book.progress * 100).rounded()))%")
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+            actions
+        }
+        .padding(.trailing, 4)
+        .background(dropTarget ? Color.accentColor.opacity(0.14) : .clear, in: .rect(cornerRadius: 6))
+        .contentShape(.rect)
+        .onDrop(of: [Self.dragType], isTargeted: $dropTarget, perform: reorder)
+    }
+
+    private var actions: some View {
+        let ids = tool.state.shelfIDs
+        let index = ids.firstIndex(of: book.id) ?? 0
+        return Menu {
+            Button("Move Up") { tool.moveOnShelf(book.id, to: index - 1) }.disabled(index == 0)
+            Button("Move Down") { tool.moveOnShelf(book.id, to: index + 1) }.disabled(index + 1 >= ids.count)
+            Divider()
+            Button("Remove from Shelf") { tool.setShelved(book.id, false) }
+        } label: {
+            Image(systemName: "ellipsis.circle")
+                .accessibilityLabel("Shelf actions for \(book.title)")
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+    }
+
+    private func dragItem() -> NSItemProvider {
+        let provider = NSItemProvider()
+        let payload = Data(book.id.uuidString.utf8)
+        provider.suggestedName = book.title
+        provider.registerDataRepresentation(forTypeIdentifier: Self.dragType, visibility: .ownProcess) { completion in
+            completion(payload, nil)
+            return nil
+        }
+        return provider
+    }
+
+    private func reorder(_ providers: [NSItemProvider]) -> Bool {
+        guard let provider = providers.first else { return false }
+        let target = book.id
+        _ = provider.loadDataRepresentation(forTypeIdentifier: Self.dragType) { data, _ in
+            guard let data, let id = UUID(uuidString: String(decoding: data, as: UTF8.self)), id != target else { return }
+            DispatchQueue.main.async {
+                guard let index = tool.state.shelfIDs.firstIndex(of: target) else { return }
+                tool.moveOnShelf(id, to: index)
+            }
+        }
+        return true
     }
 }

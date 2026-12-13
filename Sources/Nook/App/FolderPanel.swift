@@ -10,6 +10,7 @@ class FloatingPanel: NSPanel {
     var onClose: (() -> Void)?
     /// Keys before anything else sees them (a floating video's space, arrows, M). True: handled.
     var onKey: ((NSEvent) -> Bool)?
+    var onScroll: ((NSEvent) -> Bool)?
     var onModifiersChanged: ((NSEvent.ModifierFlags) -> Void)?
     /// ⌘V with no text field focused (Float: a copied link floats at once). True: handled.
     var onPaste: (() -> Bool)?
@@ -53,6 +54,7 @@ class FloatingPanel: NSPanel {
 
     /// Nook is never the active app, so AppKit may skip the key-equivalent pass: catch them here too.
     override func sendEvent(_ event: NSEvent) {
+        if event.type == .scrollWheel, onScroll?(event) == true { return }
         if event.type == .flagsChanged { onModifiersChanged?(event.modifierFlags) }
         if event.type == .keyDown, onKey?(event) == true || command(event) { return }
         super.sendEvent(event)
@@ -147,7 +149,9 @@ final class FolderController {
     var isOpen: Bool { model.isOpen }
 
     func toggle() {
-        if wantsOpen { close() } else { open() }
+        if wantsOpen { close() }
+        else if AppModel.shared.status.hiddenForNotch { AppModel.shared.notch.toggle(keyboard: true) }
+        else { open() }
     }
 
     private func navigate(_ event: NSEvent) -> Bool {
@@ -191,6 +195,10 @@ final class FolderController {
     }
 
     func toggleSelection(_ id: String) {
+        if model.fromNotch && wantsOpen && model.selected == id {
+            backToQuickActions()
+            return
+        }
         let kind = AppModel.shared.tool(id)?.isFolder == true || subfolderOpen ? "subfolder" : "panel"
         probe(model.selected == id ? "\(kind) close" : "\(kind) open")
         // Not animated: the folder takes its new size at once (the tiles are centred, so they don't
@@ -200,6 +208,14 @@ final class FolderController {
     }
 
     func open(select: String? = nil, focusInput: Bool = false) {
+        if AppModel.shared.status.hiddenForNotch && !holdOpen {
+            if let select { openFromNotch(select: select, focusInput: focusInput) }
+            else {
+                if wantsOpen { close() }
+                AppModel.shared.notch.show(takeFocus: true)
+            }
+            return
+        }
         let insideFolder = panel != nil && NSApp.currentEvent?.window === panel
         open(select: select, focusInput: focusInput, fromNotch: model.fromNotch && wantsOpen && insideFolder)
     }
@@ -208,7 +224,7 @@ final class FolderController {
         let notch = AppModel.shared.notch
         notchScreen = notch.screen ?? NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
         notchConnection = notchScreen?.nookConnection
-        notchPage = notch.state.page
+        notchPage = notch.isOpen ? notch.state.page : .home
         if select == nil { model.selected = nil }
         notch.hide(animated: false)
         open(select: select, focusInput: focusInput, fromNotch: true)
@@ -288,9 +304,7 @@ final class FolderController {
         if model.fromNotch { AppModel.shared.notch.islands?.cover(on: nil) }
         model.focusedTile = nil
         swiping = false
-        swallowMomentum = false
-        if let tileSwiper { tileSwiper.tileSwipeEnded(drag: 0, flick: 0) }
-        tileSwiper = nil
+        shelfSwipe.cancel()
         model.pageDrag = 0
         closeWork?.cancel()
         shrinkWork?.cancel()
@@ -491,18 +505,14 @@ final class FolderController {
 
     private var swiping = false
     private var lastSwipeDelta: CGFloat = 0
-    /// A tile that took this swipe (Book), and how far the fingers have gone.
-    private var tileSwiper: (any NookTool)?
-    private var tileDrag: CGFloat = 0
-    /// After a tile's swipe ends, the momentum that follows is swallowed, not paged.
-    private var swallowMomentum = false
+    private let shelfSwipe = NotchSwipe()
 
     /// Follows the fingers 1:1 (with rubber-banding past the first and last page), then springs
     /// to the nearest page; a quick flick turns the page however short it was. Returns true when
     /// it used the event, so vertical scrolls still reach lists inside the panels.
     private func swipe(_ e: NSEvent) -> Bool {
-        guard e.window === panel, e.hasPreciseScrollingDeltas else { return false }
-        if tileSwipe(e) { return true }
+        guard !(model.fromNotch && model.selected != nil), e.window === panel, e.hasPreciseScrollingDeltas else { return false }
+        if shelfSwipe.handle(e, tile: subfolderOpen ? nil : toolUnderPointer()) { return true }
         guard model.pageCount > 1 else { return false }
         if e.momentumPhase != [] { return swiping || abs(e.scrollingDeltaX) > abs(e.scrollingDeltaY) }
         // Content follows the fingers whichever way scrolling is set.
@@ -526,38 +536,6 @@ final class FolderController {
             turn(to: target)
         default:
             return swiping
-        }
-        return true
-    }
-
-    /// A sideways swipe that starts on a tile that wants it (Book: switch book) goes to that tile.
-    private func tileSwipe(_ e: NSEvent) -> Bool {
-        if e.momentumPhase != [] {
-            if e.momentumPhase == .ended { defer { swallowMomentum = false }; return swallowMomentum }
-            return swallowMomentum
-        }
-        let dx = e.isDirectionInvertedFromDevice ? e.scrollingDeltaX : -e.scrollingDeltaX
-        switch e.phase {
-        case .began:
-            swallowMomentum = false
-            guard !subfolderOpen, abs(e.scrollingDeltaX) > abs(e.scrollingDeltaY),
-                  let tool = toolUnderPointer(), tool.swipesOnTile else { return false }
-            tileSwiper = tool
-            tileDrag = dx
-            lastSwipeDelta = dx
-            tool.tileSwipe(drag: tileDrag)
-        case .changed:
-            guard let tool = tileSwiper else { return false }
-            tileDrag += dx
-            lastSwipeDelta = dx
-            tool.tileSwipe(drag: tileDrag)
-        case .ended, .cancelled:
-            guard let tool = tileSwiper else { return false }
-            tileSwiper = nil
-            swallowMomentum = true
-            tool.tileSwipeEnded(drag: tileDrag, flick: lastSwipeDelta)
-        default:
-            return tileSwiper != nil
         }
         return true
     }
@@ -586,6 +564,7 @@ final class FolderController {
 
     func closeSubfolder() {
         guard subfolderOpen else { return }
+        if model.fromNotch { backToQuickActions(); return }
         probe("subfolder close")
         model.selected = nil
     }
@@ -688,79 +667,99 @@ struct FolderView: View {
         let body = VStack(spacing: 0) {
             if model.mounted {
                 if notch {
-                    Button {
-                        AppModel.shared.folder.backToQuickActions()
-                    } label: {
-                        Label("Quick Actions", systemImage: "chevron.left")
-                            .font(.system(size: 12, weight: .semibold))
+                    HStack {
+                        Button { AppModel.shared.folder.backToQuickActions() } label: {
+                            Label("Back", systemImage: "chevron.left").padding(.horizontal, 10).frame(height: 30)
+                        }
+                        .help("Back to the notch  Esc")
+                        Spacer()
+                        Button { AppModel.shared.folder.close() } label: {
+                            Image(systemName: "xmark").frame(width: 30, height: 30)
+                        }
+                        .accessibilityLabel("Close")
                     }
-                    .buttonStyle(.plain)
-                    .padding(.bottom, 8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .buttonStyle(PressableStyle(scale: 0.95))
+                    .font(.system(size: 13, weight: .medium))
+                    .overlay { Text(selection?.name ?? "Tools").font(.headline).lineLimit(1).frame(maxWidth: 190) }
+                    .padding(.bottom, panelID == nil ? 8 : 0)
                 }
-                ZStack(alignment: .top) {
+                if notch, let selection, selection.isFolder {
                     VStack(spacing: 12) {
-                        Group {
-                            if pages.count == 1 {
-                                page(pages[0], columns: columns, enabled: !subOpen)
-                            } else {
-                                HStack(alignment: .top, spacing: pageGap) {
-                                    ForEach(pages.indices, id: \.self) { p in
-                                        page(pages[p], columns: columns, enabled: !subOpen)
+                        page(selection.contents, columns: columns, enabled: true)
+                        selection.folderAccessory
+                    }
+                    .nookTray(side: side, hasSharedSurface: true)
+                } else if !notch || panelID == nil {
+                    ZStack(alignment: .top) {
+                        VStack(spacing: 12) {
+                            Group {
+                                if pages.count == 1 {
+                                    page(pages[0], columns: columns, enabled: !subOpen)
+                                } else {
+                                    HStack(alignment: .top, spacing: pageGap) {
+                                        ForEach(pages.indices, id: \.self) { p in
+                                            page(pages[p], columns: columns, enabled: !subOpen)
+                                        }
                                     }
+                                    .fixedSize()
+                                    .frame(width: width, alignment: .leading)
+                                    .offset(x: -CGFloat(model.page) * (width + pageGap) + model.pageDrag)
+                                    // Neighbouring pages wait just out of sight; the margin leaves room for presses.
+                                    .mask { Rectangle().padding(-12) }
                                 }
-                                .fixedSize()
-                                .frame(width: width, alignment: .leading)
-                                .offset(x: -CGFloat(model.page) * (width + pageGap) + model.pageDrag)
-                                // Neighbouring pages wait just out of sight; the margin leaves room for presses.
-                                .mask { Rectangle().padding(-12) }
+                            }
+                            if pages.count > 1 { dots(pages.count) }
+                        }
+                        // A folder opening: Nook's tiles step back and fade while its apps come out.
+                        .scaleEffect(subOpen && Motion.moves ? 0.9 : 1)
+                        .blur(radius: subOpen && Motion.moves ? 6 : 0)
+                        .opacity(subOpen ? 0 : 1)
+                        // Back at once on close, so the folder's tile is there to take its apps in.
+                        .animation(subOpen ? Motion.pop : Motion.exit, value: subOpen)
+                        if let sub {
+                            // Right under the apps, so a short folder has no gap to cross.
+                            VStack(spacing: 14) {
+                                subfolder(sub, pages: pages, columns: columns, width: width)
+                                folderBar(sub)
                             }
                         }
-                        if pages.count > 1 { dots(pages.count) }
                     }
-                    // A folder opening: Nook's tiles step back and fade while its apps come out.
-                    .scaleEffect(subOpen && Motion.moves ? 0.9 : 1)
-                    .blur(radius: subOpen && Motion.moves ? 6 : 0)
-                    .opacity(subOpen ? 0 : 1)
-                    // Back at once on close, so the folder's tile is there to take its apps in.
-                    .animation(subOpen ? Motion.pop : Motion.exit, value: subOpen)
-                    if let sub {
-                        // Right under the apps, so a short folder has no gap to cross.
-                        VStack(spacing: 14) {
-                            subfolder(sub, pages: pages, columns: columns, width: width)
-                            folderBar(sub)
-                        }
-                    }
+                    .nookTray(side: side, hasSharedSurface: notch)
+                    .onGeometryChange(for: CGFloat.self, of: \.size.height) { tilesHeight = $0 }
                 }
-                .nookTray(side: side, hasSharedSurface: notch)
-                .onGeometryChange(for: CGFloat.self, of: \.size.height) { tilesHeight = $0 }
                 // Sharing a layer, a panel arriving and one leaving never push each other about.
                 ZStack(alignment: .top) {
-                if let id = morphID ?? panelID, let tool = all.first(where: { $0.id == id }) {
-                    let morph = PanelMorph(progress: 1, tile: tileRect(of: id, in: pages, columns: columns, width: width),
-                                           tileRadius: side * 0.3, width: max(width, Self.panelWidth))
-                    Group {
-                        if tool.panelMorphs { tool.panel() }
-                        else { tool.panel().morphCard() }
+                    if notch, panelID != nil, let selection {
+                        selection.panel()
+                            .id(selection.id)
+                            .frame(width: Self.panelWidth)
+                            .padding(.top, 10)
+                    } else if !notch, let id = morphID ?? panelID, let tool = all.first(where: { $0.id == id }) {
+                        let morph = PanelMorph(progress: 1, tile: tileRect(of: id, in: pages, columns: columns, width: width),
+                                               tileRadius: side * 0.3, width: max(width, Self.panelWidth))
+                        Group {
+                            if tool.panelMorphs { tool.panel() }
+                            else { tool.panel().morphCard() }
+                        }
+                            .id(id)
+                            .frame(width: morph.width)
+                            .modifier(MorphDriver(progress: morphOpen || !Motion.moves ? 1 : 0, base: morph))
+                            .opacity(morphOpen || Motion.moves ? 1 : 0)
+                            .allowsHitTesting(morphOpen)
+                            .padding(.top, 12)
                     }
-                        .id(id)
-                        .frame(width: morph.width)
-                        .modifier(MorphDriver(progress: morphOpen || !Motion.moves ? 1 : 0, base: morph))
-                        .opacity(morphOpen || Motion.moves ? 1 : 0)
-                        .allowsHitTesting(morphOpen)
-                        .padding(.top, 12)
-                }
                 }
             }
         }
-        .frame(width: max(width, Self.panelWidth), alignment: .top)
-        .padding(18)
+        .frame(width: notch && panelID != nil ? Self.panelWidth : max(width, Self.panelWidth), alignment: .top)
+        .padding(.horizontal, notch ? 30 : 18)
+        .padding(.vertical, 18)
 
         Group {
             if notch {
                 body
                     .modifier(NotchSurface(neck: model.notchNeck, expanded: model.isOpen, ready: false,
-                                           fromIsland: model.notchNeck > 0))
+                                           fromIsland: model.notchNeck > 0, continuous: true))
                     .padding(.horizontal, 14)
                     .padding(.bottom, 14)
                     .environment(\.colorScheme, .dark)
@@ -783,9 +782,9 @@ struct FolderView: View {
             model.focusedTile = nil
         }
         .onChange(of: columns, initial: true) { _, count in model.columns = count }
-        .onChange(of: folderID, initial: true) { _, id in showSubfolder(id) }
+        .onChange(of: folderID, initial: true) { _, id in showSubfolder(notch ? nil : id) }
         .onChange(of: model.isOpen ? panelID : nil, initial: true) { _, id in
-            showMorph(id)
+            showMorph(notch ? nil : id)
         }
     }
 
@@ -1166,6 +1165,7 @@ struct TileCatcher: NSViewRepresentable {
     var drop: ([URL]) -> Void
     var receivesDrops = true
     var dragEnded: (() -> Void)?
+    var dragFromPoint: ((NSPoint) -> (any DragHandler)?)?
 
     func makeNSView(context: Context) -> CatcherView { CatcherView() }
     func updateNSView(_ view: CatcherView, context: Context) {
@@ -1222,7 +1222,7 @@ struct TileCatcher: NSViewRepresentable {
             if moved, !dragStarted,
                handlers?.id != "timer" || (down > dragThreshold && down >= abs(dx)) {
                 dragStarted = true
-                handler = handlers?.drag(press.tile)
+                handler = handlers?.dragFromPoint?(press.point) ?? handlers?.drag(press.tile)
             }
             handler?.update(to: point)
         }

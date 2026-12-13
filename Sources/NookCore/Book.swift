@@ -118,7 +118,7 @@ public struct BookState: Codable, Equatable, Sendable {
     public func stepped(_ by: Int) -> UUID? {
         let ids = shelfIDs
         guard ids.count > 1 else { return nil }
-        let i = currentID.flatMap { ids.firstIndex(of: $0) } ?? 0
+        let i = currentID.flatMap { ids.firstIndex(of: $0) } ?? (by > 0 ? -1 : 0)
         return ids[((i + by) % ids.count + ids.count) % ids.count]
     }
 

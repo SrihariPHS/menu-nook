@@ -57,7 +57,9 @@ final class StatsTool: NookTool {
         rearm()
     }
 
-    private var barOn: Bool { Pref.bool(Pref.statsShow) && Pref.bool(Pref.statsBar) }
+    func launcherChanged() { rearm() }
+
+    private var barOn: Bool { !AppModel.shared.status.hiddenForNotch && Pref.bool(Pref.statsShow) && Pref.bool(Pref.statsBar) }
 
     /// One repeating read while something shows the numbers; none otherwise.
     private func rearm() {

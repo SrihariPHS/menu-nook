@@ -48,7 +48,7 @@ public enum NotchLayout {
         case "Home": (0, 0, compact ? 116 : 246)
         case "Entry": (0, 0, 88)
         case "Today": compact ? (52, 14, 80) : (58, 14, 174)
-        case "Tray": compact ? (52, 14, 80) : (58, 14, 154)
+        case "Tray": compact ? (52, 14, 80) : (58, 14, 174)
         case "Media", mediaWithPicker:
             (56, 24, (compact ? 68 : 112) + (section == mediaWithPicker ? pickerHeight(compact: compact) : 0))
         default: (44, 12, compact ? 144 : 216)
@@ -100,17 +100,13 @@ public enum NotchLayout {
 
     /// A single spring drives the outline and the content in both directions.
     public struct Expansion {
-        private let progress: CGFloat
         public let spread: CGFloat
         public let unfold: CGFloat
 
         public init(progress: CGFloat) {
             let p = min(1, max(0, progress))
-            let remaining = 1 - p
-            let remainingSquared = remaining * remaining
-            self.progress = p
-            spread = 1 - remainingSquared * remainingSquared * remaining
-            unfold = p * p * (3 - 2 * p)
+            spread = p * (2 - p)
+            unfold = spread - 0.08 * p * (1 - p)
         }
 
         public func depth(in height: CGFloat, collapsed: CGFloat) -> CGFloat {
@@ -122,26 +118,20 @@ public enum NotchLayout {
             depth(in: height, collapsed: fromActivity ? NotchLayout.activityHeight : 6)
         }
 
-        /// The foreground arrives once the panel has spread enough to fit the navigation.
+        /// Bring in the foreground at its settled size once the opening fits the controls.
         public var foregroundOpacity: CGFloat {
-            let p = min(1, max(0, (progress - 0.30) / 0.23))
+            let p = min(1, max(0, (unfold - 0.90) / 0.098))
             return p * p * (3 - 2 * p)
         }
-
-        public var foregroundScale: CGFloat { 1 - 0.07 * (1 - unfold) }
-        public var feather: CGFloat { 36 * (1 - unfold) }
     }
 
-    /// Both edges of the seam remain fixed through expansion and spring overshoot.
+    /// The opening starts at the camera and widens along the same menu bar edge.
     public struct CameraShape {
         public let seam: ClosedRange<CGFloat>
-        public let left: CGFloat
-        public let right: CGFloat
-        public let shoulder: CGFloat
-        public let leftShoulder: CGFloat
-        public let rightShoulder: CGFloat
-        public let leftCorner: CGFloat
-        public let rightCorner: CGFloat
+        public let top: ClosedRange<CGFloat>
+        public let sides: ClosedRange<CGFloat>
+        public let leftFlareDepth: CGFloat
+        public let rightFlareDepth: CGFloat
         public let bottom: CGFloat
         public let radius: CGFloat
 
@@ -151,21 +141,20 @@ public enum NotchLayout {
             let center = min(bounds.maxX, max(bounds.minX, bounds.midX + offset))
             let half = min(max(0, neck / 2), center - bounds.minX, bounds.maxX - center)
             seam = (center - half)...(center + half)
-            left = seam.lowerBound + (bounds.minX - seam.lowerBound) * spread
-            right = seam.upperBound + (bounds.maxX - seam.upperBound) * spread
-            let leftReach = seam.lowerBound - left
-            let rightReach = right - seam.upperBound
-            // Longer shoulders carry the early lateral motion out from the camera seam.
-            let shoulderReach = spread * (33 + 36 * (1 - spread))
-            leftShoulder = min(shoulderReach, leftReach * 0.54)
-            rightShoulder = min(shoulderReach, rightReach * 0.54)
+            let left = seam.lowerBound + (bounds.minX - seam.lowerBound) * spread
+            let right = seam.upperBound + (bounds.maxX - seam.upperBound) * spread
+            top = left...right
             let depth = expansion.cameraDepth(in: bounds.height, fromActivity: fromActivity)
-            shoulder = min(14 * spread, depth * 0.18, min(leftShoulder, rightShoulder) * 0.8)
+            // Keep each flare outside the camera and leave room for the bottom turn.
+            let flare = min(13, 10 + max(0, bounds.width - 400) * 0.012) * spread
+            let leftFlare = min(flare, seam.lowerBound - left, depth * 0.36)
+            let rightFlare = min(flare, right - seam.upperBound, depth * 0.36)
+            sides = (left + leftFlare)...(right - rightFlare)
+            leftFlareDepth = leftFlare * 1.6
+            rightFlareDepth = rightFlare * 1.6
             bottom = bounds.minY + depth
-            let bodyHeight = depth - shoulder
-            radius = min(16 + 18 * expansion.unfold, bodyHeight * 0.56, (right - left) / 2)
-            leftCorner = min(25 * spread, leftReach - leftShoulder, bodyHeight - radius)
-            rightCorner = min(25 * spread, rightReach - rightShoulder, bodyHeight - radius)
+            radius = min(15 + 20 * expansion.unfold, depth * 0.58,
+                         depth - max(leftFlareDepth, rightFlareDepth), (sides.upperBound - sides.lowerBound) / 2)
         }
     }
 

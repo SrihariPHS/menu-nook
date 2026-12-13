@@ -1,3 +1,4 @@
+import AppKit
 import NookCore
 import PDFKit
 import SwiftUI
@@ -62,14 +63,20 @@ struct ReaderView: View {
             if model.finding {
                 findField
             } else {
-                Text(model.title)
-                    .font(.system(size: 12, weight: .semibold))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .padding(.horizontal, 6)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(.rect)
-                    .gesture(WindowDragGesture())
+                HStack(spacing: 6) {
+                    Image(systemName: "circle.grid.2x2.fill")
+                        .font(.system(size: 8, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                    Text(model.title)
+                        .font(.system(size: 12, weight: .semibold))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                .padding(.horizontal, 6)
+                .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+                .overlay { ReaderWindowGrip().frame(maxWidth: .infinity, maxHeight: .infinity) }
+                .help("Drag to move the reader")
                 icon("magnifyingglass", "Find (⌘F)") { model.finding = true }
             }
             icon(model.bookmarked ? "bookmark.fill" : "bookmark", model.bookmarked ? "Remove bookmark (⌘D)" : "Bookmark this page (⌘D)") {
@@ -168,6 +175,8 @@ struct ReaderView: View {
                     .onSubmit { if let n = Int(pageText) { controller.go(toPage: n - 1) } }
                 Text("of \(model.pageCount)").foregroundStyle(.secondary)
             } else {
+                icon("chevron.left", "Previous page (⌥←)") { controller.turnPage(-1) }
+                    .disabled(model.page == 0 || model.needsPassword)
                 Button {
                     model.goingTo = true
                 } label: {
@@ -186,11 +195,13 @@ struct ReaderView: View {
                     Text("·").foregroundStyle(.tertiary)
                     Text("~\(Fmt.minutes(left)) left").foregroundStyle(.secondary)
                 }
+                icon("chevron.right", "Next page (⌥→)") { controller.turnPage(1) }
+                    .disabled(model.page + 1 >= model.pageCount || model.needsPassword)
             }
         }
         .font(.system(size: 12, weight: .medium, design: .rounded).monospacedDigit())
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
+        .padding(.horizontal, 4)
+        .padding(.vertical, 2)
         .glassEffect(.regular, in: .capsule)
     }
 
@@ -229,6 +240,19 @@ struct ReaderView: View {
         .buttonStyle(PressableStyle(scale: 0.88))
         .help(help)
         .accessibilityLabel(help)
+    }
+}
+
+/// Keeps the title's click in AppKit so a nonactivating reader can drag from the first click.
+private struct ReaderWindowGrip: NSViewRepresentable {
+    func makeNSView(context: Context) -> GripView { GripView() }
+    func updateNSView(_ nsView: GripView, context: Context) {}
+
+    final class GripView: NSView {
+        override var mouseDownCanMoveWindow: Bool { false }
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
+        override func mouseDown(with event: NSEvent) { window?.performDrag(with: event) }
     }
 }
 

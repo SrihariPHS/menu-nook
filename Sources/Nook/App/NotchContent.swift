@@ -1,7 +1,7 @@
 import NookCore
 import SwiftUI
 
-/// Only the body expands. The join stays the width of the camera on every frame.
+/// The body widens along the underside of the menu bar and extends down from the camera.
 nonisolated struct NotchSilhouette: Shape {
     let neck: CGFloat
     var progress: CGFloat = 1
@@ -15,12 +15,6 @@ nonisolated struct NotchSilhouette: Shape {
         min(height, max(0, self.height ?? height))
     }
 
-    func revealedDepth(in height: CGFloat) -> CGFloat {
-        let height = panelHeight(in: height)
-        if neck > 0 { return expansion.cameraDepth(in: height, fromActivity: fromIsland) }
-        return expansion.depth(in: height, collapsed: NotchLayout.islandSize.height)
-    }
-
     func path(in bounds: CGRect) -> Path {
         let rect = CGRect(x: bounds.minX, y: bounds.minY, width: bounds.width,
                           height: panelHeight(in: bounds.height))
@@ -31,7 +25,7 @@ nonisolated struct NotchSilhouette: Shape {
                 let pill = NotchLayout.islandSize
                 let startWidth = min(pill.width, rect.width)
                 let width = startWidth + (rect.width - startWidth) * expansion.spread
-                let height = revealedDepth(in: bounds.height)
+                let height = expansion.depth(in: rect.height, collapsed: pill.height)
                 let frame = CGRect(x: rect.midX - width / 2, y: rect.minY, width: width, height: height)
                 return Path(roundedRect: frame, cornerRadius: 16 + 16 * expansion.unfold, style: .continuous)
             }
@@ -39,42 +33,33 @@ nonisolated struct NotchSilhouette: Shape {
             let floating = rect.insetBy(dx: rect.width * inset * 0.04, dy: rect.height * inset * 0.04)
             return Path(roundedRect: floating, cornerRadius: 28, style: .continuous)
         }
-        let g = NotchLayout.CameraShape(bounds: rect, neck: neck, offset: neckOffset,
-                                        progress: p, fromActivity: fromIsland)
-        let seamLeft = g.seam.lowerBound, seamRight = g.seam.upperBound
-        let start = rect.minY, y = start + g.shoulder
-        let left = g.left, right = g.right, bottom = g.bottom, r = g.radius
-        let leftCorner = g.leftCorner, rightCorner = g.rightCorner
-        let leftShoulder = g.leftShoulder, rightShoulder = g.rightShoulder
-        // Longer handles ease each turn into the adjoining flat edges.
-        let k: CGFloat = 0.72
-        let end = 1 - k
+        let geometry = NotchLayout.CameraShape(bounds: rect, neck: neck, offset: neckOffset,
+                                               progress: p, fromActivity: fromIsland)
+        let top = rect.minY
+        let topLeft = geometry.top.lowerBound, topRight = geometry.top.upperBound
+        let left = geometry.sides.lowerBound, right = geometry.sides.upperBound
+        let bottom = geometry.bottom, radius = geometry.radius
+        let leftJoin = top + geometry.leftFlareDepth, rightJoin = top + geometry.rightFlareDepth
+        let handle: CGFloat = 0.64
+        let cornerControl = radius * (1 - handle)
         var path = Path()
-        path.move(to: CGPoint(x: seamLeft, y: start))
-        path.addLine(to: CGPoint(x: seamRight, y: start))
-        path.addCurve(to: CGPoint(x: seamRight + rightShoulder, y: y),
-                      control1: CGPoint(x: seamRight, y: start + g.shoulder * k),
-                      control2: CGPoint(x: seamRight + rightShoulder * end, y: y))
-        path.addLine(to: CGPoint(x: right - rightCorner, y: y))
-        path.addCurve(to: CGPoint(x: right, y: y + rightCorner),
-                      control1: CGPoint(x: right - rightCorner * end, y: y),
-                      control2: CGPoint(x: right, y: y + rightCorner * end))
-        path.addLine(to: CGPoint(x: right, y: bottom - r))
-        path.addCurve(to: CGPoint(x: right - r, y: bottom),
-                      control1: CGPoint(x: right, y: bottom - r * end),
-                      control2: CGPoint(x: right - r * end, y: bottom))
-        path.addLine(to: CGPoint(x: left + r, y: bottom))
-        path.addCurve(to: CGPoint(x: left, y: bottom - r),
-                      control1: CGPoint(x: left + r * end, y: bottom),
-                      control2: CGPoint(x: left, y: bottom - r * end))
-        path.addLine(to: CGPoint(x: left, y: y + leftCorner))
-        path.addCurve(to: CGPoint(x: left + leftCorner, y: y),
-                      control1: CGPoint(x: left, y: y + leftCorner * end),
-                      control2: CGPoint(x: left + leftCorner * end, y: y))
-        path.addLine(to: CGPoint(x: seamLeft - leftShoulder, y: y))
-        path.addCurve(to: CGPoint(x: seamLeft, y: start),
-                      control1: CGPoint(x: seamLeft - leftShoulder * end, y: y),
-                      control2: CGPoint(x: seamLeft, y: start + g.shoulder * k))
+        path.move(to: CGPoint(x: topLeft, y: top))
+        path.addLine(to: CGPoint(x: topRight, y: top))
+        path.addCurve(to: CGPoint(x: right, y: rightJoin),
+                      control1: CGPoint(x: topRight - (topRight - right) * handle, y: top),
+                      control2: CGPoint(x: right, y: rightJoin - geometry.rightFlareDepth * handle))
+        path.addLine(to: CGPoint(x: right, y: bottom - radius))
+        path.addCurve(to: CGPoint(x: right - radius, y: bottom),
+                      control1: CGPoint(x: right, y: bottom - cornerControl),
+                      control2: CGPoint(x: right - cornerControl, y: bottom))
+        path.addLine(to: CGPoint(x: left + radius, y: bottom))
+        path.addCurve(to: CGPoint(x: left, y: bottom - radius),
+                      control1: CGPoint(x: left + cornerControl, y: bottom),
+                      control2: CGPoint(x: left, y: bottom - cornerControl))
+        path.addLine(to: CGPoint(x: left, y: leftJoin))
+        path.addCurve(to: CGPoint(x: topLeft, y: top),
+                      control1: CGPoint(x: left, y: leftJoin - geometry.leftFlareDepth * handle),
+                      control2: CGPoint(x: topLeft + (left - topLeft) * handle, y: top))
         path.closeSubpath()
         return path
     }
@@ -89,6 +74,7 @@ struct NotchSurface: ViewModifier {
     var continuous = false
     var height: CGFloat? = nil
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     func body(content: Content) -> some View {
         let moves = Motion.moves
@@ -123,35 +109,21 @@ struct NotchSurface: ViewModifier {
             let foreground = attachedOrIsland ? expansion.foregroundOpacity : p
             let shell = attachedOrIsland ? 1 : min(1, p * 2)
             return content
-                .scaleEffect(attachedOrIsland && moves ? expansion.foregroundScale : 1, anchor: .top)
                 .offset(y: !attachedOrIsland && moves ? -4 * (1 - p) : 0)
                 .opacity(foreground)
-                .mask(alignment: .top) {
-                    if attachedOrIsland && expansion.feather > 0 {
-                        GeometryReader { proxy in
-                            let depth = shape.revealedDepth(in: proxy.size.height)
-                            let fadeStart = depth > 0 ? max(0, 1 - expansion.feather / depth) : 0
-                            // Keep text dim as the leading edge passes, then give it full contrast.
-                            LinearGradient(stops: [.init(color: .white, location: fadeStart),
-                                                   .init(color: .clear, location: 1)],
-                                           startPoint: .top, endPoint: .bottom)
-                                .frame(height: depth)
-                        }
-                    } else {
-                        Color.white
-                    }
-                }
                 .background {
                     GeometryReader { proxy in
-                        surface.finish.frame(height: shape.panelHeight(in: proxy.size.height))
+                        surface.finish(shape: shape)
+                            .frame(height: shape.panelHeight(in: proxy.size.height))
                     }
+                    .allowsHitTesting(false)
                 }
                 .overlay {
                     surface.rim(shape: shape)
                         .allowsHitTesting(false)
                 }
                 .clipShape(shape)
-                .shadow(color: .black.opacity(surface.continuous ? 0.40 * p : 0.52), radius: 8, y: 4)
+                .shadow(color: .black.opacity(surface.continuous ? 0.40 * p : 0.52), radius: attached ? 5 : 8, y: 4)
                 .offset(y: !attachedOrIsland && moves ? -5 * (1 - p) : 0)
                 .opacity(shell)
         }
@@ -159,27 +131,22 @@ struct NotchSurface: ViewModifier {
 
     private var active: Color { ready ? .mint : Color(red: 0.52, green: 0.62, blue: 1) }
 
-    private var sheen: LinearGradient {
-        LinearGradient(stops: [.init(color: .clear, location: 0),
-                               .init(color: .clear, location: 0.018),
-                               .init(color: .white, location: 0.09),
-                               .init(color: .white, location: 1)],
-                       startPoint: .top, endPoint: .bottom)
-    }
-
-    private var finish: some View {
-        ZStack {
+    private func finish(shape: NotchSilhouette) -> some View {
+        let solid = reduceTransparency || contrast == .increased
+        return ZStack {
             if continuous {
-                Color.black
-                ZStack {
-                    RadialGradient(colors: [.white.opacity(0.042), .clear],
-                                   center: UnitPoint(x: 0.17, y: 0.03), startRadius: 0, endRadius: 132)
-                    RadialGradient(colors: [.white.opacity(0.029), .clear],
-                                   center: UnitPoint(x: 0.85, y: 0.04), startRadius: 0, endRadius: 104)
-                    RadialGradient(colors: [.white.opacity(0.044), .clear],
-                                   center: UnitPoint(x: 0.60, y: 1.12), startRadius: 0, endRadius: 125)
+                if !solid {
+                    Color.clear.glassEffect(.regular, in: shape)
+                    LinearGradient(stops: [.init(color: .black, location: 0),
+                                           .init(color: .black, location: 0.035),
+                                           .init(color: .black.opacity(0.96), location: 0.36),
+                                           .init(color: .black.opacity(0.92), location: 1)],
+                                   startPoint: .top, endPoint: .bottom)
+                    RadialGradient(colors: [.white.opacity(0.055), .clear],
+                                   center: UnitPoint(x: 0.69, y: 1.1), startRadius: 0, endRadius: 132)
+                } else {
+                    Color.black
                 }
-                .mask { if neck > 0 { sheen } else { Color.white } }
             } else {
                 LinearGradient(stops: [.init(color: .black, location: 0),
                                        .init(color: .black, location: 0.12),
@@ -201,14 +168,14 @@ struct NotchSurface: ViewModifier {
     private func rim(shape: NotchSilhouette) -> some View {
         let increased = contrast == .increased
         let weight = increased ? 1.9 : 1.4
-        let light = increased ? 0.42 : 0.19
-        let bottom: Color = ready ? active.opacity(increased ? 0.68 : 0.38) : .white.opacity(increased ? 0.30 : 0.12)
+        let light = increased ? 0.46 : 0.26
+        let bottom: Color = ready ? active.opacity(increased ? 0.68 : 0.38) : .white.opacity(increased ? 0.38 : 0.23)
         let stops: [Gradient.Stop] = continuous ? [
             .init(color: neck > 0 ? .clear : .white.opacity(light), location: 0),
-            .init(color: neck > 0 ? .clear : .white.opacity(light), location: 0.016),
-            .init(color: .white.opacity(light), location: 0.075),
-            .init(color: .white.opacity(light * 0.42), location: 0.37),
-            .init(color: .white.opacity(light * 0.34), location: 0.78),
+            .init(color: neck > 0 ? .clear : .white.opacity(light), location: 0.010),
+            .init(color: .white.opacity(light), location: 0.06),
+            .init(color: .white.opacity(light * 0.33), location: 0.39),
+            .init(color: .white.opacity(light * 0.38), location: 0.76),
             .init(color: bottom, location: 1)
         ] : [
             .init(color: neck > 0 ? .clear : .white.opacity(increased ? 0.62 : 0.22), location: 0),
@@ -224,7 +191,7 @@ struct NotchSurface: ViewModifier {
     }
 }
 
-/// Keep settings and the full folder reachable in compact mode with the status icon hidden.
+/// Keep settings and tools reachable in compact mode with the status icon hidden.
 struct NotchAccessMenu: View {
     private var model: AppModel { .shared }
 
@@ -238,9 +205,9 @@ struct NotchAccessMenu: View {
                 model.notch.clickTopEdge(on: model.notch.screen, modifiers: .option)
             }
         }
-        Button("Open Folder", systemImage: "folder") {
-            if model.notch.isOpen { model.folder.openFromNotch() }
-            else { model.folder.open() }
+        Button("All Tools", systemImage: "square.grid.2x2") {
+            if !model.notch.isOpen { model.notch.show(takeFocus: true) }
+            model.notch.select(.more)
         }
         Divider()
         Button("Quit Nook") { NSApp.terminate(nil) }
@@ -277,7 +244,7 @@ struct NotchContent: View {
             let size = CGSize(width: proxy.size.width, height: state.contentHeight ?? proxy.size.height)
             let layout = NotchLayout.Content(size: size, compact: compact, attached: neck > 0,
                                              home: page == .home, section: state.entry == nil ? sectionName : "Entry")
-            let side = min(12, layout.inset / 2, max(0, (size.width - neck) / 2 - abs(neckOffset)))
+            let side = min(neck > 0 ? 8 : 12, layout.inset / 2, max(0, (size.width - neck) / 2 - abs(neckOffset)))
             let lowerEdge = min(12, layout.bottom / 2)
             let workspaceDrag = layout.homeTray != nil && state.entry == nil && state.acceptsDrop == true
             VStack(spacing: 0) {
@@ -306,7 +273,7 @@ struct NotchContent: View {
                         }
                         .frame(maxWidth: .infinity)
                         .id(page)
-                        .transition(pageTransition(width: max(0, size.width - 2 * layout.inset)))
+                        .transition(.opacity)
                     }
                 }
                 .frame(height: layout.header + layout.timeline + layout.body, alignment: .top)
@@ -342,11 +309,6 @@ struct NotchContent: View {
                 model.notch.resizeMediaIfNeeded()
             }
         }
-    }
-
-    private func pageTransition(width: CGFloat) -> AnyTransition {
-        guard Motion.moves else { return .opacity }
-        return .scale(scale: 0.98, anchor: NotchTabs.anchor(for: page, width: width)).combined(with: .opacity)
     }
 
     private var activityLine: some View {
@@ -473,7 +435,7 @@ struct NotchContent: View {
 
     @ViewBuilder private func shortcut(_ id: String, showsDetail: Bool) -> some View {
         if id == "folder" {
-            shortcut(id, showsDetail ? "Folder" : "Search", showsDetail ? "folder.fill" : "magnifyingglass", .white, showsDetail ? "Open the Nook folder" : "Search all tools  ⌘F", showsDetail: showsDetail)
+            shortcut(id, "Search", "magnifyingglass", .white, "Search all tools  ⌘F", showsDetail: showsDetail)
         } else if let target = NotchController.destination(id) {
             shortcut(id, target.name, target.icon, id == "note" ? .yellow : target.page.tint,
                      target.name, showsDetail: showsDetail)
@@ -504,6 +466,8 @@ struct NotchContent: View {
                         Spacer(minLength: 0)
                     }
                     .padding(.horizontal, 7)
+                } else if id == "book", !preview, let book = model.tool(id) as? BookTool {
+                    NotchBookLabel(book: book, compact: compact, tint: tint, lit: lit)
                 } else {
                     VStack(spacing: 4) {
                         glyph(id, icon: icon, size: compact ? 16 : 20, tint: tint)
@@ -521,8 +485,8 @@ struct NotchContent: View {
             .background {
                 if lit && showsDetail {
                     RoundedRectangle(cornerRadius: 13)
-                        .fill(tint.opacity(0.13))
-                        .overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(tint.opacity(0.35)) }
+                        .fill(.white.opacity(0.085))
+                        .overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(.white.opacity(0.26)) }
                 } else if lit {
                     RoundedRectangle(cornerRadius: 13)
                         .fill(tint.opacity(0.09))
@@ -537,7 +501,22 @@ struct NotchContent: View {
         }
         .buttonStyle(PressableStyle(scale: 0.95))
         .overlay {
-            if id == "timer", !showsDetail, !preview, let timer = model.tool(id) as? TimerTool {
+            if id == "book", !showsDetail, !preview, let book = model.tool(id) as? BookTool {
+                TileCatcher(id: id, onPress: { _ in }, onClick: { rect in
+                    if let rect, book.swipesOnTile {
+                        let point = NSApp.currentEvent.flatMap { event in event.window?.convertPoint(toScreen: event.locationInWindow) }
+                        if let point, point.y > rect.midY, abs(point.x - rect.midX) > 13 {
+                            book.step(point.x < rect.midX ? -1 : 1)
+                            return
+                        }
+                    }
+                    model.notch.activate(id)
+                },
+                            menu: book.menu, drag: { _ in nil }, acceptsDrop: book.acceptsDrop,
+                            drop: { urls in model.notch.hide(); book.drop(urls) },
+                            dragFromPoint: { book.swipesOnTile ? ShelfDrag(book, start: $0) : nil })
+                    .accessibilityHidden(true)
+            } else if id == "timer", !showsDetail, !preview, let timer = model.tool(id) as? TimerTool {
                 TileCatcher(id: id, onPress: { pullingTimer = $0 }, onClick: { _ in model.notch.activate(id) },
                             menu: timer.menu, drag: { model.notch.startTimerDrag(timer, from: $0) },
                             acceptsDrop: { _ in false }, drop: { _ in }, receivesDrops: false,
@@ -751,7 +730,7 @@ private struct NotchEntry: View {
                     Image(systemName: "ellipsis").font(.system(size: 15, weight: .semibold))
                         .frame(width: 30, height: 36)
                 }
-                .help("More options in the folder").accessibilityLabel("More options in the folder")
+                .help("More options").accessibilityLabel("More options")
             }
             HStack(spacing: 6) {
                 if !timer && query.isEmpty {
@@ -826,7 +805,7 @@ private struct NotchEntry: View {
         }
         .padding(.horizontal, 13).frame(height: 36)
         .background(.white.opacity(0.09), in: .capsule)
-        .overlay { Capsule().strokeBorder(error == nil ? tint.opacity(focused ? 0.78 : 0.3) : .orange) }
+        .overlay { Capsule().strokeBorder(error == nil ? Color.white.opacity(focused ? 0.44 : 0.2) : .orange) }
     }
 
     private func openCopiedLink() {
@@ -863,6 +842,37 @@ private struct NotchEntry: View {
     }
 }
 
+private struct NotchBookLabel: View {
+    let book: BookTool
+    let compact: Bool
+    let tint: Color
+    let lit: Bool
+    @AppStorage(Pref.bookTileTitle) private var titles = true
+
+    var body: some View {
+        let multiple = book.swipesOnTile
+        VStack(spacing: 4) {
+            HStack(spacing: 6) {
+                if multiple { Image(systemName: "chevron.left") }
+                Image(systemName: book.symbol)
+                    .font(.system(size: compact ? 16 : 20, weight: .medium))
+                    .foregroundStyle(tint)
+                    .offset(x: Motion.moves ? tanh(book.drag / 60) * 10 : 0)
+                if multiple { Image(systemName: "chevron.right") }
+            }
+            .font(.system(size: 9, weight: .bold))
+            .foregroundStyle(tint)
+            .opacity(lit ? 1 : 0.8)
+            Text(multiple && titles ? book.state.current?.title ?? "Book" : "Book")
+                .font(.system(size: compact ? 10.5 : 12, weight: .medium))
+                .opacity(lit ? 1 : 0.76)
+                .lineLimit(1).truncationMode(.tail)
+                .privacySensitive()
+                .id(book.state.currentID)
+        }
+    }
+}
+
 struct NotchDropLabel: View {
     var accepted: Bool?
     var park = false
@@ -894,7 +904,7 @@ struct NotchDropLabel: View {
 struct NotchSettings: View {
     @AppStorage(Pref.notchTaskTitle) private var taskTitle = false
     @AppStorage(Pref.notchHoverDelay) private var hoverDelay = 0.11
-    @AppStorage(Pref.hideNookIcon) private var hideIcon = false
+    @AppStorage(Pref.hideNookIcon) private var hideIcon = true
     @AppStorage(Pref.notchOpen) private var mode = "hover"
     @AppStorage(Pref.island) private var island = "always"
     @AppStorage(Pref.preferIsland) private var preferIsland = false
@@ -946,8 +956,8 @@ struct NotchSettings: View {
                     }.pickerStyle(.segmented)
                     Note("Move straight up for a faster open. Swipe down over the camera or island to open, or up on the top controls to close.")
                 }
-                Toggle("Hide Nook’s menu bar icon", isOn: $hideIcon).disabled(mode == "off")
-                Note("Right-click the camera or Search for settings. Nook restores the icon if no notch or permanent island is available.")
+                Toggle("Use the notch only", isOn: $hideIcon).disabled(mode == "off")
+                Note("Swipe sideways with two fingers to change sections. Right-click the camera for settings. Notch only hides the launcher, pins and Stats readout. The launcher returns if no notch or permanent island is available.")
                 if hideIcons {
                     Note("Option-click the camera or island to show or hide all menu bar icons.")
                 }
@@ -958,7 +968,7 @@ struct NotchSettings: View {
                 .pickerStyle(.segmented)
                 .disabled(mode == "off")
                 if !preferIsland {
-                    Toggle("Show activity in the menu bar", isOn: $activity).disabled(mode == "off")
+                    Toggle(hideIcon ? "Show activity below the camera" : "Show activity in the menu bar", isOn: $activity).disabled(mode == "off")
                 }
                 Picker(preferIsland ? "Floating island" : "Displays without a notch", selection: $island) {
                     Text("During activity").tag("activity")
@@ -969,7 +979,7 @@ struct NotchSettings: View {
                 if mode == "off" {
                     Note("The camera and island stay off. Use the menu bar or a shortcut to open Quick Actions.")
                 } else if !preferIsland && activity {
-                    Note("Timers and Float playback get a menu bar control. Click the readout to expand or use its play and pause button. The island setting applies to displays without a notch.")
+                    Note(hideIcon ? "Timers and Float appear under the camera. Click to expand, or use the right button to pause and resume." : "Timers and Float appear in the menu bar. Click to expand, or use the right button to pause and resume.")
                 } else if island != "never" {
                     Note("Click the island to expand. During a timer or video, use the button on the right to pause or resume.")
                 }

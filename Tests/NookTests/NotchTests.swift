@@ -131,8 +131,8 @@ struct NotchTests {
                 neck: 179, offset: 17, progress: progress, fromActivity: true
             )
             #expect(geometry.seam == 165.5...344.5)
-            #expect(geometry.left <= geometry.seam.lowerBound)
-            #expect(geometry.right >= geometry.seam.upperBound)
+            #expect(geometry.top.lowerBound <= geometry.seam.lowerBound)
+            #expect(geometry.top.upperBound >= geometry.seam.upperBound)
             #expect(geometry.bottom <= 274)
             if progress <= 0 { #expect(geometry.bottom == NotchLayout.activityHeight) }
         }

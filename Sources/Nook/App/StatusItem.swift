@@ -65,6 +65,11 @@ final class StatusItemController: NSObject {
         let changed = hiddenForNotch != hidden
         hiddenForNotch = hidden
         if item.isVisible == hidden { item.isVisible = !hidden }
+        if changed {
+            syncPinned()
+            refresh()
+            (AppModel.shared.tool("stats") as? StatsTool)?.launcherChanged()
+        }
         if changed, let bar = AppModel.shared.tool("menubar") as? MenuBarTool {
             bar.sections.launcherChanged()
             bar.collapse()
@@ -243,7 +248,7 @@ final class StatusItemController: NSObject {
 
     private func syncPinned() {
         for tool in AppModel.shared.tools {
-            let want = Pref.bool(Pref.pinned(tool.id))
+            let want = !hiddenForNotch && Pref.bool(Pref.pinned(tool.id))
             if want, pinned[tool.id] == nil {
                 let it = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
                 it.autosaveName = "Nook.\(tool.id)"
@@ -298,9 +303,9 @@ final class StatusItemController: NSObject {
     }
 
     func refresh() {
-        guard let button = item?.button else { return }
         redraw?.cancel()
         redraw = nil
+        guard !hiddenForNotch, let button = item?.button else { return }
         let mode = MenuBarCountdown.current(Pref.timerMenuBar)
         guard mode != .off, AppModel.shared.notch.islands?.showsIntegratedTimer != true,
               let timer = (AppModel.shared.tool("timer") as? TimerTool)?.soonest else {

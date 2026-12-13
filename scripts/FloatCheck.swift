@@ -17,7 +17,7 @@ UserDefaults.standard.setVolatileDomain(
         Pref.floatBlockAds: false, Pref.floatSnap: false, Pref.floatSubSource: "nook", Pref.floatSubPlace: "inside",
         Pref.floatPauseHidden: true, Pref.style: AppStyle.animated.rawValue,
         Pref.timerBanner: false, Pref.timerMenuBar: MenuBarCountdown.seconds.rawValue, Pref.notchOpen: "click", Pref.notchCompact: false,
-        Pref.preferIsland: false, Pref.notchActivity: true, Pref.quickTools: QuickLayout.defaults,
+        Pref.hideNookIcon: true, Pref.preferIsland: false, Pref.notchActivity: true, Pref.quickTools: QuickLayout.defaults,
         Pref.planAgenda: false, Pref.planReminders: false, Pref.menuBarHide: false, Pref.miniCastShow: true, Pref.awakeShow: true,
         Pref.floatShow: true, Pref.feedsShow: true, "feeds.primary": "x",
         Pref.floatRestore: false, "float.edgeDrop": true,
@@ -155,10 +155,21 @@ func checkStatusPaste(_ model: AppModel, _ screen: NSScreen) async {
         tool.closeAll()
     }
     model.status.install()
+    if screen.nookCutout != nil {
+        check(model.status.hiddenForNotch, "Notch only hides the launcher on a camera display")
+        model.folder.open()
+        await wait(0.5)
+        check(notch.isOpen && !model.folder.isOpen, "The global launcher opens Home without a folder")
+        notch.hide(animated: false)
+    }
+    var legacy = settings
+    legacy[Pref.hideNookIcon] = false
+    prefs.setVolatileDomain(legacy, forName: UserDefaults.argumentDomain)
+    model.status.syncVisibility()
     await wait(0.5)
     guard let button = testButton(model.status.buttonWindow?.contentView) else { return check(false, "Status button is available") }
     for choice in [NookClick.quick, .folder] {
-        var current = settings
+        var current = legacy
         current[Pref.menuBarClick] = choice.rawValue
         prefs.setVolatileDomain(current, forName: UserDefaults.argumentDomain)
         qaPasteboard.clearContents()
@@ -384,6 +395,30 @@ func checkAttached(_ model: AppModel, _ screen: NSScreen) async {
     let t = timers.add(seconds: 1225, name: "")
     defer { timers.stop(t.id); notch.hide(animated: false); notch.configureIslands(on: [], mode: "never") }
     await wait(0.48)
+    let prefs = UserDefaults.standard
+    let initial = prefs.volatileDomain(forName: UserDefaults.argumentDomain)
+    defer { prefs.setVolatileDomain(initial, forName: UserDefaults.argumentDomain) }
+    if let live = NSApp.windows.first(where: { $0.title == "Nook Live Activity" && $0.isVisible }) {
+        check(live.frame.maxY == gap.minY && live.frame.midX == gap.midX &&
+              notch.islands?.activityButton == nil, "Live timer touches the camera without a menu item")
+        click(live, NSPoint(x: live.frame.width - 19, y: live.frame.height / 2))
+        await wait(0.32)
+        check(timers.soonest?.state == .paused && !notch.isOpen, "Notch timer pauses in place")
+        click(live, NSPoint(x: live.frame.width - 19, y: live.frame.height / 2))
+        await wait(0.32)
+        check(timers.soonest?.state != .paused, "Notch timer resumes in place")
+        click(live, NSPoint(x: 32, y: live.frame.height / 2))
+        await wait(0.5)
+        check(notch.isOpen && !live.isVisible, "Expanded notch replaces the timer")
+        notch.hide(animated: false)
+        await wait(0.4)
+        check(notch.islands?.hasAttachedActivity(on: screen) == true, "Closing restores the live timer")
+    } else { check(false, "Live activity appears below the camera") }
+    var legacy = initial
+    legacy[Pref.hideNookIcon] = false
+    prefs.setVolatileDomain(legacy, forName: UserDefaults.argumentDomain)
+    notch.islands?.refreshActivity()
+    await wait(0.45)
     guard let strip = notch.islands?.activityButton, let window = strip.window else {
         return check(false, "Camera activity has a native menu bar slot")
     }
@@ -761,7 +796,8 @@ func checkNotchAndDrops() async {
     for progress: CGFloat in [0, 0.25, 0.5, 1] {
         let neck = NotchSilhouette(neck: 179, progress: progress).path(in: bounds)
         check(neck.contains(CGPoint(x: 93, y: 0.25)) && neck.contains(CGPoint(x: 271, y: 0.25)) &&
-              !neck.contains(CGPoint(x: 92, y: 0.25)) && !neck.contains(CGPoint(x: 272, y: 0.25)),
+              (progress != 0 || (!neck.contains(CGPoint(x: 92, y: 0.25)) && !neck.contains(CGPoint(x: 272, y: 0.25)))) &&
+              (progress != 1 || (neck.contains(CGPoint(x: 6, y: 0.25)) && neck.contains(CGPoint(x: 358, y: 0.25)))),
               "Both camera seams stay connected at progress \(progress)")
     }
     let pill = NotchSilhouette(neck: 0, progress: 0, fromIsland: true).path(in: bounds).boundingRect
@@ -822,6 +858,75 @@ func checkNotchAndDrops() async {
     await checkIsland(model, screen)
     await checkStatusPaste(model, screen)
     await checkCameraHover(model, screen)
+    await checkShelfGestures(model, screen)
+}
+
+nonisolated final class ScrollSample: NSEvent, @unchecked Sendable {
+    var part: NSEvent.Phase = .began
+    var dx: CGFloat = 0
+    var point: NSPoint = .zero
+    override var type: NSEvent.EventType { .scrollWheel }
+    override var hasPreciseScrollingDeltas: Bool { true }
+    override var isDirectionInvertedFromDevice: Bool { true }
+    override var locationInWindow: NSPoint { point }
+    override var phase: NSEvent.Phase { part }
+    override var momentumPhase: NSEvent.Phase { [] }
+    override var scrollingDeltaX: CGFloat { dx }
+    override var scrollingDeltaY: CGFloat { 0 }
+}
+
+@MainActor
+func checkShelfGestures(_ model: AppModel, _ screen: NSScreen) async {
+    let notch = model.notch
+    let book = model.tool("book") as! BookTool
+    for title in ["Blue skies", "A quiet morning", "Reading"] {
+        let url = root.appending(path: title + ".pdf")
+        var rect = CGRect(x: 0, y: 0, width: 320, height: 480)
+        let ctx = CGContext(url as CFURL, mediaBox: &rect, nil)!
+        ctx.beginPDFPage(nil)
+        ctx.fill(rect)
+        ctx.endPDFPage()
+        ctx.closePDF()
+        book.add(url: url)
+    }
+    notch.show(on: screen)
+    defer { notch.hide(animated: false) }
+    await wait(0.5)
+    guard let w = NSApp.windows.first(where: { notch.owns($0) && $0.isVisible }) as? FloatingPanel,
+          let host = w.contentView else { return check(false, "Home opens for shelf gestures") }
+    let layout = NotchLayout.Content(size: host.bounds.size, compact: false, attached: true, home: true)
+    let slotWidth = (host.bounds.width - layout.inset * 2 + 4) / 5
+    let spot = host.convert(NSPoint(x: layout.inset + 3.5 * slotWidth - 2,
+                                    y: layout.top + layout.tabs + layout.body - layout.shortcutHeight / 2), to: nil)
+    @MainActor func swipe(_ pt: NSPoint, cancelled: Bool = false) {
+        let event = ScrollSample()
+        event.point = pt
+        _ = w.onScroll?(event)
+        event.part = .changed
+        event.dx = -60
+        _ = w.onScroll?(event)
+        event.part = cancelled ? .cancelled : .ended
+        event.dx = 0
+        _ = w.onScroll?(event)
+    }
+    let initial = book.state.currentID
+    swipe(spot, cancelled: true)
+    await wait(0.15)
+    check(book.state.currentID == initial && notch.state.page == .home, "Cancelled swipe keeps selection")
+    swipe(spot)
+    await wait(0.4)
+    check(book.state.currentID != initial && notch.state.page == .home, "Horizontal Book swipe advances shelf only")
+    let second = book.state.currentID
+    for (kind, dx) in [(NSEvent.EventType.leftMouseDown, 0.0), (.leftMouseDragged, 44.0), (.leftMouseUp, 44.0)] {
+        w.sendEvent(NSEvent.mouseEvent(with: kind, location: NSPoint(x: spot.x + dx, y: spot.y), modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil,
+            eventNumber: 1, clickCount: 1, pressure: 1)!)
+    }
+    await wait(0.4)
+    check(book.state.currentID != second && notch.state.page == .home, "Pointer drag switches book")
+    swipe(NSPoint(x: 150, y: 150))
+    await wait(0.4)
+    check(notch.state.page == .today, "Two-finger swipe away from Book opens Today")
 }
 
 @MainActor
