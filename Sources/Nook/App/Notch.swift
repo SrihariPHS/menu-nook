@@ -338,6 +338,9 @@ final class NotchController {
             else { state.entryID = UUID() }
             return
         }
+        // End the old field editor before SwiftUI mounts its replacement. Otherwise
+        // the departing field can resign after the new one has requested focus.
+        if state.entry != nil { panel?.makeFirstResponder(nil) }
         withAnimation(keyboard ? nil : Motion.layout) {
             state.highlighted = nil
             state.hovered = nil

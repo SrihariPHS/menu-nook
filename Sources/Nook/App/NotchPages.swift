@@ -436,7 +436,11 @@ struct NotchComposer: View {
         .foregroundStyle(.white)
         .allowsHitTesting(isCurrent)
         .accessibilityHidden(!isCurrent)
-        .onAppear { if isCurrent { focused = true } }
+        .task(id: entryID) {
+            await Task.yield()
+            guard !Task.isCancelled, isCurrent else { return }
+            focused = true
+        }
         .onChange(of: text) { saveFailed = false }
     }
 

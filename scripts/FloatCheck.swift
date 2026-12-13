@@ -249,6 +249,16 @@ func checkNotchPages(_ model: AppModel, _ screen: NSScreen) async {
     check(notch.state.entry == .task && sheet.firstResponder is NSTextView, "Command-T focuses the task field")
     if let field = sheet.firstResponder as? NSTextView {
         field.insertText("Review a draft", replacementRange: NSRange(location: NSNotFound, length: 0))
+        keyPress(sheet, 45, "n", modifiers: .command)
+        await wait(0.3)
+        let noteField = sheet.firstResponder as? NSTextView
+        check(notch.state.entry == .note && noteField?.string == "", "Switching to Note focuses the separate blank draft")
+        noteField?.insertText("Private draft", replacementRange: NSRange(location: NSNotFound, length: 0))
+        keyPress(sheet, 17, "t", modifiers: .command)
+        await wait(0.3)
+        check((sheet.firstResponder as? NSTextView)?.string == "Review a draft" &&
+              notch.state.draftNote == "Private draft", "Switching back restores task focus and keeps both drafts")
+        notch.state.draftNote = ""
         keyPress(sheet, 53, "\u{1B}")
         await wait(0.33)
         check(plan.items.isEmpty && notch.state.draftTask == "Review a draft", "Escape preserves the unfinished task without saving")
