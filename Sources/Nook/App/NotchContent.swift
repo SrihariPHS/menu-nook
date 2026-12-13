@@ -139,7 +139,7 @@ struct NotchContent: View {
     var body: some View {
         GeometryReader { proxy in
             let size = proxy.size
-            let layout = NotchLayout.Content(size: size, compact: compact, attached: neck > 0)
+            let layout = NotchLayout.Content(size: size, compact: compact, attached: neck > 0, home: page == .home)
             let side = min(12, layout.inset / 2, max(0, (size.width - neck) / 2 - abs(neckOffset)))
             let lowerEdge = min(12, layout.bottom / 2)
             VStack(spacing: 0) {
@@ -186,6 +186,9 @@ struct NotchContent: View {
         }
         .environment(\.colorScheme, .dark)
         .animation(Motion.press, value: state.acceptsDrop)
+        .onChange(of: !preview && model.notch.hasActivity) {
+            if !preview && page == .home { model.notch.fitContent() }
+        }
         .onChange(of: page) {
             if page == .media { source = floatVideo == nil ? MusicApp.preferred : nil }
         }
@@ -221,7 +224,7 @@ struct NotchContent: View {
                         .contextMenu {
                             if NotchController.shortcutIDs.contains(id) {
                                 Menu(home.contains(id) ? "Move on Home" : "Add to Home") {
-                                    ForEach(Array(home.enumerated()), id: \.offset) { index, current in
+                                    ForEach(Array(home.prefix(5).enumerated()), id: \.offset) { index, current in
                                         let name = NotchController.tool(current)?.name ?? "Folder"
                                         Button("\(index + 1) · \(name)") {
                                             arrangement = QuickLayout.replacing(arrangement, available: NotchController.shortcutIDs, at: index, with: id)
@@ -272,7 +275,7 @@ struct NotchContent: View {
 
     @ViewBuilder private func shortcut(_ id: String, showsDetail: Bool) -> some View {
         if id == "folder" {
-            shortcut(id, "Folder", "square.grid.2x2.fill", .white, "Open the Nook folder", showsDetail: showsDetail)
+            shortcut(id, showsDetail ? "Folder" : "Tools", "square.grid.2x2.fill", .white, showsDetail ? "Open the Nook folder" : "Browse all tools or type to search", showsDetail: showsDetail)
         } else if let item = NotchController.tool(id) {
             let feed = id == "feeds" && primary == "x"
             let label = id == "feeds" ? (feed ? "X" : "Pinterest") : item.name
@@ -437,7 +440,7 @@ struct NotchContent: View {
         let active = state.entry.map { $0 == .timer ? "timer" : "float" } ?? highlighted
         let tool = active.flatMap { NotchController.tool($0) }
         let key = tool.flatMap { Shortcut(stored: Pref.string($0.shortcutKey)) }
-        let name = active == "folder" ? "Folder" : tool?.name ?? "Nook"
+        let name = active == "folder" ? "Tools" : tool?.name ?? "Nook"
         let detail = switch active {
         case "folder": "Type to search · Arrow keys to browse"
         case "float": state.entry == nil ? "⌥-click to float a copied link" : "Press Return to open"
@@ -633,6 +636,8 @@ struct NotchDropLabel: View {
 }
 
 struct NotchSettings: View {
+    @AppStorage(Pref.notchHoverDelay) private var hoverDelay = 0.11
+    @AppStorage(Pref.hideNookIcon) private var hideIcon = false
     @AppStorage(Pref.notchOpen) private var mode = "hover"
     @AppStorage(Pref.island) private var island = "always"
     @AppStorage(Pref.preferIsland) private var preferIsland = false
@@ -676,6 +681,15 @@ struct NotchSettings: View {
                     Text("Click only").tag("click")
                     Text("Off").tag("off")
                 }
+                if mode == "hover" {
+                    Picker("Hover delay", selection: $hoverDelay) {
+                        Text("Instant").tag(0.0)
+                        Text("Quick").tag(0.11)
+                        Text("Deliberate").tag(0.32)
+                    }.pickerStyle(.segmented)
+                }
+                Toggle("Hide Nook’s menu bar icon", isOn: $hideIcon).disabled(mode == "off")
+                Note("Right-click the camera area to return here. Nook restores the icon if no notch or permanent island is available.")
                 Picker("Displays with a notch", selection: $preferIsland) {
                     Text("Integrated").tag(false)
                     Text("Floating island").tag(true)
@@ -707,13 +721,13 @@ struct NotchSettings: View {
                 if drop { Note("Only links and videos trigger Float. Open Tray to park other files, then choose Float to preview one.") }
             }
             Section("Home shortcuts") {
-                let slots = NotchController.homeTools(arrangement)
+                let slots = QuickLayout.row(arrangement, available: NotchController.shortcutIDs)
                 let tools = NotchController.availableTools
                 ForEach(Array(slots.indices), id: \.self) { i in
                     Picker("Position \(i + 1)", selection: Binding(
                         get: { slots[i] },
                         set: { arrangement = QuickLayout.replacing(arrangement, available: NotchController.shortcutIDs, at: i, with: $0) })) {
-                        Label("Folder", systemImage: "square.grid.2x2.fill").tag("folder")
+                        Label("Tools", systemImage: "square.grid.2x2.fill").tag("folder")
                         Divider()
                         ForEach(tools, id: \.id) { tool in
                             HStack {
@@ -748,7 +762,7 @@ struct NotchSettings: View {
 
     private var preview: some View {
         let size = CGSize(width: compact ? NotchLayout.compactWidth : NotchLayout.width,
-                          height: compact ? NotchLayout.compactHeight : NotchLayout.height)
+                          height: NotchLayout.homeHeight(compact: compact, active: floating || activity))
         let camera: CGFloat = 176
         let menuHeight: CGFloat = 22
         return Button {

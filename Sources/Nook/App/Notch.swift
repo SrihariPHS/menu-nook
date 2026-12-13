@@ -82,27 +82,43 @@ final class NotchController {
         return NSRect(x: frame.midX - 23, y: frame.maxY - 57, width: 46, height: 40)
     }
 
-    func cancelHover() { pending?.cancel() }
+    private var dwell: (screen: NSScreen, island: Bool)?
 
-    func entered(_ screen: NSScreen, fromIsland: Bool = false) {
+    func cancelHover() {
         pending?.cancel()
-        guard Pref.string(Pref.notchOpen) == "hover", !state.open, NSEvent.pressedMouseButtons == 0 else { return }
-        after(screen.nookCutout == nil ? 0.36 : 0.2) { [weak self] in
-            let target = fromIsland ? self?.islands?.frame(on: screen) : screen.nookCutout ?? AppModel.shared.status.buttonRect
-            guard target?.contains(NSEvent.mouseLocation) == true, NSEvent.pressedMouseButtons == 0,
-                  !AppModel.shared.folder.isOpen else { return }
-            self?.show(on: screen, atMenuButton: !fromIsland && screen.nookCutout == nil)
+        dwell = nil
+    }
+
+    func entered(_ screen: NSScreen, fromIsland: Bool = false,
+                 pointer: @escaping @MainActor () -> NSPoint = { NSEvent.mouseLocation }) {
+        guard Pref.string(Pref.notchOpen) == "hover", timerDrag == nil,
+              NSEvent.pressedMouseButtons == 0 else { return }
+        if state.open {
+            if self.screen == screen { cancelHover() }
+            return
+        }
+        // Repeated mouseMoved events should rescue a missed entry, never restart the delay.
+        if dwell?.screen == screen, dwell?.island == fromIsland { return }
+        dwell = (screen, fromIsland)
+        after(min(1, max(0, Pref.double(Pref.notchHoverDelay)))) { [weak self] in
+            guard let self else { return }
+            dwell = nil
+            let target = fromIsland ? islands?.frame(on: screen) : screen.nookCutout ?? AppModel.shared.status.buttonRect
+            guard NotchLayout.hoverHit(pointer(), in: target),
+                  Pref.string(Pref.notchOpen) == "hover", NSEvent.pressedMouseButtons == 0,
+                  timerDrag == nil, !AppModel.shared.folder.isOpen else { return }
+            show(on: screen, atMenuButton: !fromIsland && screen.nookCutout == nil)
         }
     }
 
     func left() {
-        pending?.cancel()
+        cancelHover()
         guard state.open else { return }
-        after(0.27) { [weak self] in self?.hideIfOutside() }
+        after(0.21) { [weak self] in self?.hideIfOutside() }
     }
 
     func startTimerDrag(_ timer: TimerTool, from origin: NSRect) -> PullDragSession {
-        pending?.cancel()
+        cancelHover()
         let session = PullDragSession.timer(timer, origin: origin, showFolder: false)
         timerDrag = session
         return session
@@ -110,13 +126,14 @@ final class NotchController {
 
     func endTimerDrag() {
         timerDrag = nil
+        fitContent()
         after(1.6) { [weak self] in self?.hideIfOutside() }
     }
 
     private func hideIfOutside(click: Bool = false) {
         guard timerDrag == nil, click || (!explicitlyOpened && state.entry == nil) else { return }
         let p = NSEvent.mouseLocation
-        guard let panel, !panel.frame.contains(p), panel.screen?.nookCutout?.contains(p) != true,
+        guard let panel, !panel.frame.contains(p), !NotchLayout.hoverHit(p, in: panel.screen?.nookCutout),
               islands?.activityButtonRect?.contains(p) != true,
               AppModel.shared.status.buttonRect?.contains(p) != true else { return }
         hide()
@@ -162,7 +179,8 @@ final class NotchController {
     }
 
     static func homeTools(_ value: String) -> [String] {
-        QuickLayout.row(value, available: shortcutIDs)
+        let row = QuickLayout.row(value, available: shortcutIDs)
+        return row.contains("folder") ? row : row + ["folder"]
     }
 
     static var directory: [String] {
@@ -189,7 +207,7 @@ final class NotchController {
     }
 
     func select(_ page: Page, keyboard: Bool = false) {
-        pending?.cancel()
+        cancelHover()
         noticeWork?.cancel()
         panel?.makeKey()
         panel?.makeFirstResponder(nil)
@@ -202,6 +220,7 @@ final class NotchController {
             state.search = nil
             state.page = page
         }
+        fitContent()
     }
 
     func confirm(_ message: String) {
@@ -247,6 +266,8 @@ final class NotchController {
         case "feeds":
             hide()
             tool?.toggleFeed(FeedsTool.clickedSite, from: origin)
+        case "folder" where state.page == .home:
+            select(.more, keyboard: keyboard)
         case "folder":
             model.folder.openFromNotch()
         case "wisdom" where WisdomClick.current(Pref.wisdomClick) != .card:
@@ -262,7 +283,7 @@ final class NotchController {
     }
 
     func back() {
-        pending?.cancel()
+        cancelHover()
         withAnimation(Motion.layout) {
             state.highlighted = nil
             state.hovered = nil
@@ -272,7 +293,7 @@ final class NotchController {
     }
 
     private func edit(_ entry: Entry, keyboard: Bool) {
-        pending?.cancel()
+        cancelHover()
         noticeWork?.cancel()
         state.notice = nil
         panel?.makeKey()
@@ -294,7 +315,9 @@ final class NotchController {
         let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
         if event.keyCode == 53 {
             if state.search != nil { select(.more, keyboard: true) }
-            else if state.entry == nil { hide() } else { back() }
+            else if state.entry != nil { back() }
+            else if state.page != .home { select(.home, keyboard: true) }
+            else { hide() }
             return true
         }
         if flags == .command, event.charactersIgnoringModifiers?.lowercased() == "l", Pref.bool(Pref.floatShow) {
@@ -364,17 +387,36 @@ final class NotchController {
         return state.highlighted != nil
     }
 
+    var hasActivity: Bool {
+        let model = AppModel.shared
+        return (model.tool("timer") as? TimerTool)?.soonest != nil ||
+            (Pref.bool(Pref.floatShow) && (model.tool("float") as? FloatTool)?.activeVideo != nil)
+    }
+
+    func fitContent() {
+        guard let panel, let screen = panel.screen, timerDrag == nil else { return }
+        let compact = Pref.bool(Pref.notchCompact)
+        let desired = state.page == .home ? NotchLayout.homeHeight(compact: compact, active: hasActivity)
+            : (compact ? NotchLayout.compactHeight : NotchLayout.height)
+        var frame = panel.frame
+        let top = frame.maxY
+        frame.size.height = min(desired, max(0, top - screen.visibleFrame.minY))
+        frame.origin.y = top - frame.height
+        if frame != panel.frame { panel.setFrame(frame, display: true) }
+    }
+
     func show(on screen: NSScreen? = nil, keyboard: Bool = false, atMenuButton: Bool = false) {
         guard let s = screen ?? NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main else { return }
         let compact = Pref.bool(Pref.notchCompact)
         let island = atMenuButton ? nil : islands?.frame(on: s)
         let cutout = island == nil ? s.nookConnection : islands?.connection(on: s)
         let frame = NotchLayout.frame(visible: s.visibleFrame, cutout: cutout, compact: compact,
-                                      button: island == nil && (atMenuButton || s.nookCutout == nil) ? AppModel.shared.status.buttonRect : nil)
+                                      button: island == nil && (atMenuButton || s.nookCutout == nil) ? AppModel.shared.status.buttonRect : nil,
+                                      homeActivity: !isOpen || state.page == .home ? hasActivity : nil)
         guard frame.width > 0, frame.height > 0 else { return }
         if panel?.frame != frame { hide(animated: false) }
         explicitlyOpened = keyboard
-        pending?.cancel()
+        cancelHover()
         exitWork?.cancel()
         exitWork = nil
         if !state.open {
@@ -409,6 +451,7 @@ final class NotchController {
                                        fromIsland: island != nil, neckOffset: (cutout?.midX ?? frame.midX) - frame.midX)
             let host = NotchHost(rootView: content)
             host.sizingOptions = []
+            host.autoresizingMask = [.width, .height]
             host.frame = NSRect(origin: .zero, size: frame.size)
             if Pref.bool("float.edgeDrop") { host.registerForDraggedTypes(FloatDrop.types) }
             host.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .inVisibleRect, .activeAlways], owner: host, userInfo: nil))
@@ -434,13 +477,13 @@ final class NotchController {
                 return event
             }
         }
-        withAnimation(Motion.spring(0.32, bounce: 0.1)) { state.open = true }
+        withAnimation(Motion.spring(0.225, bounce: 0.07)) { state.open = true }
         // Keyboard and menu invocations may start with the pointer on a different display.
         if !keyboard { after(6) { [weak self] in self?.hideIfOutside() } }
     }
 
     func hide(animated: Bool = true) {
-        pending?.cancel()
+        cancelHover()
         if let outside { NSEvent.removeMonitor(outside); self.outside = nil }
         if let inside { NSEvent.removeMonitor(inside); self.inside = nil }
         timerDrag?.cancel()

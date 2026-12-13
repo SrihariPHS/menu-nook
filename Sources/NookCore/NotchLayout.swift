@@ -10,6 +10,16 @@ public enum NotchLayout {
     public static let compactHeight: CGFloat = 128
     public static let activityHeight: CGFloat = 28
 
+    /// The pointer can stop at maxY, outside CGRect's half-open interval.
+    public static func hoverHit(_ point: CGPoint, in rect: CGRect?) -> Bool {
+        guard let rect, !rect.isEmpty else { return false }
+        return (rect.minX...rect.maxX).contains(point.x) && (rect.minY...rect.maxY).contains(point.y)
+    }
+
+    public static func homeHeight(compact: Bool, active: Bool) -> CGFloat {
+        active ? (compact ? 178 : 192) : (compact ? 98 : 116)
+    }
+
     /// Only the visible capsule receives clicks. Its top edge stays fixed as the panel expands.
     public static func island(in visible: CGRect) -> CGRect? {
         let size = islandSize
@@ -41,14 +51,14 @@ public enum NotchLayout {
         public let body: CGFloat
         public let columns: Int
 
-        public init(size: CGSize, compact: Bool, attached: Bool) {
+        public init(size: CGSize, compact: Bool, attached: Bool, home: Bool = false) {
             inset = min(28, max(0, size.width - 180) / 3)
-            let showHeader = !compact && size.height >= 190
+            let showHeader = home ? size.height >= 170 : !compact && size.height >= 190
             top = min(size.height * 0.18, showHeader ? (attached ? 24 : 18) : (attached ? 18 : 14))
             bottom = min(24, size.height * 0.125)
             header = showHeader ? 52 : 0
             timeline = showHeader ? 20 : 0
-            tabs = min(showHeader ? 40 : 36, max(0, size.height - top - bottom - header - timeline - 35))
+            tabs = home ? 0 : min(showHeader ? 40 : 36, max(0, size.height - top - bottom - header - timeline - 35))
             body = max(0, size.height - top - bottom - header - timeline - tabs)
             let available = max(0, size.width - 2 * inset)
             columns = max(1, min(3, Int(available / 134)))
@@ -79,9 +89,9 @@ public enum NotchLayout {
         }
     }
 
-    public static func frame(visible: CGRect, cutout: CGRect?, compact: Bool, button: CGRect? = nil) -> CGRect {
+    public static func frame(visible: CGRect, cutout: CGRect?, compact: Bool, button: CGRect? = nil, homeActivity: Bool? = nil) -> CGRect {
         let width = min(compact ? compactWidth : Self.width, visible.width)
-        let preferred = compact ? compactHeight : Self.height
+        let preferred = homeActivity.map { homeHeight(compact: compact, active: $0) } ?? (compact ? compactHeight : Self.height)
         let gap = cutout == nil ? min(6, visible.height) : 0
         let height = max(0, min(preferred, (cutout?.minY ?? visible.maxY - gap) - visible.minY))
         let buttonX = button.flatMap { r in

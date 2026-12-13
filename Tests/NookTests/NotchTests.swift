@@ -8,6 +8,30 @@ struct NotchTests {
     let left = CGRect(x: -1470, y: 994, width: 649, height: 32)
     let right = CGRect(x: -649, y: 994, width: 649, height: 32)
 
+    @Test func cameraHoverIncludesScreenEdgeAndAvoidsTabs() {
+        let gap = NotchLayout.cutout(screen: display, left: left, right: right, top: 32)!
+        #expect(NotchLayout.hoverHit(CGPoint(x: gap.midX, y: display.maxY), in: gap))
+        #expect(!NotchLayout.hoverHit(CGPoint(x: gap.maxX + 1, y: gap.midY), in: gap))
+        #expect(!NotchLayout.hoverHit(CGPoint(x: gap.midX, y: gap.minY - 1), in: gap))
+        #expect(!NotchLayout.hoverHit(.zero, in: nil))
+    }
+
+    @Test func homeGrowsOnlyForActivityAndKeepsTheCameraJoin() {
+        for compact in [true, false] {
+            for camera in [nil, NotchLayout.cutout(screen: display, left: left, right: right, top: 32)] {
+                let idle = NotchLayout.frame(visible: display, cutout: camera, compact: compact, homeActivity: false)
+                let active = NotchLayout.frame(visible: display, cutout: camera, compact: compact, homeActivity: true)
+                #expect(idle.maxY == active.maxY && idle.midX == active.midX)
+                #expect(idle.height <= 116 && idle.height < active.height)
+                for frame in [idle, active] {
+                    let layout = NotchLayout.Content(size: frame.size, compact: compact, attached: camera != nil, home: true)
+                    #expect(layout.tabs == 0 && layout.body >= 56)
+                    #expect((layout.header > 0) == (frame == active))
+                }
+            }
+        }
+    }
+
     @Test func onlyPhysicalCutoutInterceptsEvents() {
         let gap = NotchLayout.cutout(screen: display, left: left, right: right, top: 32)
         #expect(gap == CGRect(x: -821, y: 994, width: 172, height: 32))

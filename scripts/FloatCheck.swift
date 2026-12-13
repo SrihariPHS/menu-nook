@@ -211,6 +211,8 @@ func checkNotchPages(_ model: AppModel, _ screen: NSScreen) async {
     guard let sheet = NSApp.windows.first(where: { $0.isVisible && notch.owns($0) }),
           let host = sheet.contentView else { return check(false, "Notch is visible for navigation") }
     let original = sheet.frame
+    func anchored() -> Bool { sheet.frame.maxY == original.maxY && sheet.frame.midX == original.midX }
+    check(original.height <= 116, "Idle Home opens as a single row")
     keyPress(sheet, 35, "p")
     await wait(0.36)
     check(notch.state.page == .more && notch.state.search == "p", "Typing from Home starts tool search")
@@ -218,7 +220,7 @@ func checkNotchPages(_ model: AppModel, _ screen: NSScreen) async {
         field.selectAll(nil)
         field.insertText("phone", replacementRange: NSRange(location: NSNotFound, length: 0))
         await wait(0.2)
-        check(notch.state.highlighted == "minicast" && sheet.frame == original, "Searching phone finds MiniCast in place")
+        check(notch.state.highlighted == "minicast" && anchored(), "Searching phone finds MiniCast in place")
         keyPress(sheet, 53, "\u{1B}")
         await wait(0.25)
         check(notch.state.search == nil && notch.isOpen, "Escape clears the tool search without closing Quick Actions")
@@ -226,7 +228,7 @@ func checkNotchPages(_ model: AppModel, _ screen: NSScreen) async {
     for (i, page) in NotchController.Page.allCases.enumerated() {
         keyPress(sheet, UInt16(18 + i), String(i + 1), modifiers: .command)
         await wait(0.4)
-        check(notch.state.page == page && sheet.frame == original, "⌘\(i + 1) opens \(page.rawValue) without shifting the panel")
+        check(notch.state.page == page && anchored(), "⌘\(i + 1) opens \(page.rawValue) without shifting the panel")
     }
     check(NotchController.directory.contains("awake") && NotchController.directory.contains("minicast"),
           "All Tools keeps Awake and MiniCast reachable")
@@ -313,8 +315,18 @@ func checkAttached(_ model: AppModel, _ screen: NSScreen) async {
     let t = timers.add(seconds: 1225, name: "")
     defer { timers.stop(t.id); notch.hide(animated: false); notch.configureIslands(on: [], mode: "never") }
     await wait(0.48)
-    guard let strip = notch.islands?.activityButton, let frame = notch.islands?.activityButtonRect,
-          let window = strip.window else { return check(false, "Camera activity has a native menu bar slot") }
+    guard let strip = notch.islands?.activityButton, let window = strip.window else {
+        return check(false, "Camera activity has a native menu bar slot")
+    }
+    guard let frame = notch.islands?.activityButtonRect else {
+        let raw = strip.nookScreenRect ?? .zero
+        let unavailable = !window.occlusionState.contains(.visible) || gap.intersects(raw) ||
+            raw.minX < gap.maxX - 1 || raw.maxX > screen.frame.maxX + 1
+        check(unavailable && notch.islands?.showsIntegratedTimer == false && island() == nil,
+              "An obscured activity slot leaves the main timer enabled and tabs clear")
+        print("SKIP Native transport click requires an unobscured activity slot")
+        return
+    }
     check(island() == nil && frame.minY >= screen.visibleFrame.maxY - 1 && !gap.intersects(frame),
           "Collapsed timer stays beside the camera and clear of app tabs")
     // Native status buttons track the pointer synchronously until mouse-up.
@@ -355,7 +367,7 @@ func checkQuickActions(_ model: AppModel, _ screen: NSScreen) async {
     await wait(0.52)
     guard let w = NSApp.windows.first(where: { $0.title == "Nook Notch" && $0.isVisible }),
           let host = w.contentView else { return check(false, "Keyboard opens Quick Actions") }
-    check(w.isKeyWindow && notch.state.highlighted == "folder", "Shortcut opens with keyboard focus on Folder")
+    check(w.isKeyWindow && notch.state.highlighted == "folder", "Shortcut opens with keyboard focus on Tools")
     keyPress(w, 123, "\u{F702}")
     check(notch.state.highlighted == "timer", "Left wraps to Timer")
     keyPress(w, 36, "\r")
@@ -373,7 +385,8 @@ func checkQuickActions(_ model: AppModel, _ screen: NSScreen) async {
         check(timers.soonest?.duration == 180 && notch.state.entry == nil && !model.folder.isOpen, "A typed duration starts without opening the folder")
         if let t = timers.soonest { timers.stop(t.id) }
     }
-    let grid = NotchLayout.Content(size: host.bounds.size, compact: false, attached: screen.nookConnection != nil)
+    await wait(0.2)
+    let grid = NotchLayout.Content(size: host.bounds.size, compact: false, attached: screen.nookConnection != nil, home: true)
     func inRow(_ x: CGFloat) -> NSPoint {
         host.convert(NSPoint(x: x, y: grid.top + grid.header + grid.timeline + grid.body / 2), to: nil)
     }
@@ -406,6 +419,7 @@ func checkQuickActions(_ model: AppModel, _ screen: NSScreen) async {
           "A timer pull after a movie drag opens neither Float nor the drop card")
     check(timers.soonest != nil && notch.state.entry == nil && !model.folder.isOpen, "Pulling down on Timer creates a timer without navigation")
     if let t = timers.soonest { timers.stop(t.id) }
+    await wait(0.2)
     click(w, inRow(last - 3 * step))
     await wait(0.4)
     check(notch.state.entry == .float && w.firstResponder is NSTextView, "Float opens an inline link field")
@@ -496,6 +510,41 @@ func checkQuickActions(_ model: AppModel, _ screen: NSScreen) async {
 }
 
 @MainActor
+func checkCameraHover(_ model: AppModel, _ screen: NSScreen) async {
+    guard let gap = screen.nookCutout else { return }
+    let notch = model.notch
+    let prefs = UserDefaults.standard
+    let settings = prefs.volatileDomain(forName: UserDefaults.argumentDomain)
+    defer {
+        notch.hide(animated: false)
+        prefs.setVolatileDomain(settings, forName: UserDefaults.argumentDomain)
+    }
+    let top = NSPoint(x: gap.midX, y: gap.maxY)
+    notch.entered(screen, pointer: { top })
+    await wait(0.24)
+    check(!notch.isOpen, "Click-only mode ignores a parked pointer")
+    var hover = settings
+    hover[Pref.notchOpen] = "hover"
+    hover[Pref.notchHoverDelay] = 0.11
+    prefs.setVolatileDomain(hover, forName: UserDefaults.argumentDomain)
+    await wait(0.2)
+    notch.entered(screen, pointer: { top })
+    notch.left()
+    await wait(0.2)
+    check(!notch.isOpen, "Crossing the camera briefly cancels hover")
+    let previous = NSApp.keyWindow
+    notch.entered(screen, pointer: { top })
+    await wait(0.35)
+    check(notch.isOpen && NSApp.keyWindow === previous, "Dwelling at the screen edge opens Home without taking keyboard focus")
+    notch.clickLauncher(on: screen)
+    await wait(0.2)
+    check(notch.owns(NSApp.keyWindow), "Clicking a hover preview takes keyboard focus")
+    notch.clickLauncher(on: screen)
+    await wait(0.3)
+    check(!notch.isOpen, "Clicking the camera again dismisses the panel")
+}
+
+@MainActor
 func checkNotchAndDrops() async {
     let model = AppModel.shared
     let tool = model.tool("float") as! FloatTool
@@ -546,7 +595,7 @@ func checkNotchAndDrops() async {
     guard let sheet = NSApp.windows.first(where: { $0.isVisible && $0.title == "Nook Notch" }),
           let host = sheet.contentView else { return check(false, "Notch appears on command") }
     check(keyBefore === NSApp.keyWindow && !sheet.isKeyWindow, "Notch leaves keyboard focus in place")
-    check(sheet.frame == NotchLayout.frame(visible: screen.visibleFrame, cutout: screen.nookCutout, compact: false),
+    check(sheet.frame == NotchLayout.frame(visible: screen.visibleFrame, cutout: screen.nookCutout, compact: false, homeActivity: true),
           "Notch respects the screen’s camera and menu bar")
     check(sheet.level == .nookShelf && sheet.level.rawValue < NSWindow.Level.popUpMenu.rawValue, "Quick Actions does not block menu bar re-hiding")
     let bounds = CGRect(x: 0, y: 0, width: 364, height: 149)
@@ -559,7 +608,7 @@ func checkNotchAndDrops() async {
     let pill = NotchSilhouette(neck: 0, progress: 0, fromIsland: true).path(in: bounds).boundingRect
     check(pill.size == NotchLayout.islandSize && pill.minY == 0 && pill.midX == bounds.midX, "Expansion starts on the island outline")
     inspectCorners(host, "Notch")
-    let layout = NotchLayout.Content(size: host.bounds.size, compact: false, attached: screen.nookConnection != nil)
+    let layout = NotchLayout.Content(size: host.bounds.size, compact: false, attached: screen.nookConnection != nil, home: true)
     func tap(_ indexFromRight: Int) {
         let x = host.bounds.width - layout.inset - 17 - CGFloat(indexFromRight) * 44
         click(sheet, host.convert(NSPoint(x: x, y: layout.top + layout.header / 2), to: nil))
@@ -600,6 +649,7 @@ func checkNotchAndDrops() async {
     await checkAttached(model, screen)
     await checkIsland(model, screen)
     await checkStatusPaste(model, screen)
+    await checkCameraHover(model, screen)
 }
 
 @MainActor

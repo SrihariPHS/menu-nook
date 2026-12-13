@@ -103,6 +103,7 @@ final class FloatDrop: NSView {
         notch.hide(animated: false)
         notch.configureIslands(on: mode == "off" ? [] : NSScreen.screens,
                                mode: islandMode, integrateCamera: !preferIsland)
+        AppModel.shared.status.syncVisibility()
         cutoutTargets.forEach { $0.orderOut(nil) }
         cutoutTargets.removeAll()
         guard enabled || mode != "off" else { return }
@@ -119,13 +120,15 @@ final class FloatDrop: NSView {
             let receiver = Receiver(owner: self, frame: NSRect(origin: .zero, size: rect.size))
             if !enabled { receiver.unregisterDraggedTypes() }
             if mode != "off" {
-                receiver.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                panel.acceptsMouseMovedEvents = true
+                receiver.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
                                                          owner: receiver, userInfo: nil))
             }
             panel.contentView = receiver
             panel.setAccessibilityElement(false)
             panel.orderFrontRegardless()
             cutoutTargets.append(panel)
+            if mode == "hover", NotchLayout.hoverHit(NSEvent.mouseLocation, in: rect) { notch.entered(screen) }
         }
         updateBridge()
     }
@@ -165,11 +168,25 @@ final class FloatDrop: NSView {
         }
         required init?(coder: NSCoder) { nil }
 
+        private var trackingHover = false
         override func mouseEntered(with event: NSEvent) {
             guard owner?.shelf == nil, let screen = window?.screen else { return }
+            trackingHover = true
             AppModel.shared.notch.entered(screen)
         }
-        override func mouseExited(with event: NSEvent) { AppModel.shared.notch.left() }
+        override func mouseMoved(with event: NSEvent) {
+            guard !trackingHover, !(superview is NSStatusBarButton), NSEvent.pressedMouseButtons == 0 else { return }
+            mouseEntered(with: event)
+        }
+        override func rightMouseDown(with event: NSEvent) {
+            guard !(superview is NSStatusBarButton), owner?.mode != "off" else { return }
+            AppModel.shared.notch.hide()
+            AppModel.shared.settings.show("notch")
+        }
+        override func mouseExited(with event: NSEvent) {
+            trackingHover = false
+            AppModel.shared.notch.left()
+        }
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
         override func mouseDown(with event: NSEvent) {
             guard !(superview is NSStatusBarButton), owner?.mode != "off" else { return }

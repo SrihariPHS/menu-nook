@@ -14,7 +14,7 @@ final class StatusItemController: NSObject {
     private var defaultsObserver: NSObjectProtocol?
 
     /// The icon's frame on screen: the folder and book zoom from here.
-    var buttonRect: NSRect? { item?.button?.nookScreenRect }
+    var buttonRect: NSRect? { item?.isVisible == true ? item?.button?.nookScreenRect : nil }
 
     func containsButton(at point: NSPoint) -> Bool {
         if let activity = AppModel.shared.notch.islands?.activityButtonRect,
@@ -44,6 +44,7 @@ final class StatusItemController: NSObject {
             b.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self, userInfo: nil))
         }
         self.item = item
+        syncVisibility()
         refresh()
         syncPinned()
         defaultsObserver = NotificationCenter.default.addObserver(
@@ -51,6 +52,16 @@ final class StatusItemController: NSObject {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.prefsChanged() }
         }
+    }
+
+    /// Never remove the last persistent launcher when displays or island policy change.
+    func syncVisibility() {
+        guard let item else { return }
+        let accessible = Pref.string(Pref.notchOpen) != "off" && NSScreen.screens.contains {
+            $0.nookCutout != nil || (Pref.string(Pref.island) == "always" && NotchLayout.island(in: $0.visibleFrame) != nil)
+        }
+        let visible = !accessible || !Pref.bool(Pref.hideNookIcon)
+        if item.isVisible != visible { item.isVisible = visible }
     }
 
     // MARK: Clicks
@@ -254,11 +265,12 @@ final class StatusItemController: NSObject {
     /// when a setting the menu bar shows actually changed.
     private var lastPrefs: [String] = []
     private func prefsChanged() {
-        let now = [Pref.timerMenuBar, Pref.ringSteps, Pref.precision, "feeds.primary", Pref.menuBarClick].map(Pref.string)
-            + [Pref.menuBarHide, "float.edgeDrop"].map { Pref.bool($0) ? "1" : "0" }
+        let now = [Pref.timerMenuBar, Pref.ringSteps, Pref.precision, "feeds.primary", Pref.menuBarClick, Pref.notchOpen, Pref.island].map(Pref.string)
+            + [Pref.menuBarHide, Pref.hideNookIcon, "float.edgeDrop"].map { Pref.bool($0) ? "1" : "0" }
             + AppModel.shared.tools.map { Pref.bool(Pref.pinned($0.id)) ? "1" + Pref.string($0.shortcutKey) : "0" }
         guard now != lastPrefs else { return }
         lastPrefs = now
+        syncVisibility()
         AppModel.shared.notch.islands?.refreshActivity()
         item?.button?.setAccessibilityHelp(buttonHelp)
         refresh()
