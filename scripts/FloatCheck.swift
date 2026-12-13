@@ -524,17 +524,19 @@ func checkNotchAndDrops() async {
     check(!target.performDragOperation(board), "Leaving the destination invalidates a movie drop")
     board.draggingSequenceNumber += 1
     let status = NSStatusBar.system.statusItem(withLength: 24)
-    defer { NSStatusBar.system.removeStatusItem(status) }
     let button = status.button!
     target.attach(to: button)
     let receiver = button.subviews.last!
     check(receiver.draggingEntered(board) == .copy && board.numberOfValidItemsForDrop == 1, "Menu bar target accepts a copied movie")
     receiver.draggingEnded(board)
     check(!receiver.performDragOperation(board) && tool.state.windows.isEmpty, "An ended drag cannot open a movie")
+    NSStatusBar.system.removeStatusItem(status)
     board.draggingSequenceNumber += 1
     board.draggingSourceOperationMask = .link
     check(target.draggingEntered(board) == .link && target.performDragOperation(board), "Link-only drag sources are supported")
-    check(!target.performDragOperation(board) && tool.state.windows.count == 1, "A duplicate drop opens one window")
+    let duplicateRejected = !target.performDragOperation(board)
+    await eventually { tool.state.windows.count == 1 }
+    check(duplicateRejected && tool.state.windows.count == 1, "A duplicate drop opens one window")
     guard let id = tool.state.windows.first?.id, let video = tool.controller(id) else { return check(false, "Drop produced a video window") }
     await eventually { video.player?.player.currentItem?.status == .readyToPlay }
     check(video.isVideo && video.player?.player.currentItem?.status == .readyToPlay, "Movie drop reaches the native decoder")

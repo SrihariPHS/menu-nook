@@ -39,10 +39,14 @@ public enum QuickLayout {
             "clipboard": "clipsync copy paste", "menubar": "icons menu bar",
             "wisdom": "quotes", "mirror": "camera", "saver": "battery"
         ]
-        return ids.filter { id in
+        let results = ids.filter { id in
             let text = [names[id] ?? "", aliases[id] ?? ""].joined(separator: " ")
             return terms.allSatisfy { text.localizedStandardContains($0) }
         }
+        // Prefer X over Inbox and exact app names over incidental matches.
+        let phrase = terms.joined(separator: " ")
+        func exact(_ id: String) -> Bool { names[id]?.localizedCaseInsensitiveCompare(phrase) == .orderedSame }
+        return results.filter(exact) + results.filter { !exact($0) }
     }
 
     public static func next(in ids: [String], after current: String?, direction: FolderGrid.Direction, columns: Int) -> String? {

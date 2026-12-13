@@ -216,7 +216,29 @@ struct NotchContent: View {
             } else {
                 NotchDirectory(ids: results, columns: layout.columns, height: layout.body, focused: state.highlighted,
                                searching: state.search != nil) {
-                    shortcut($0, showsDetail: true)
+                    let id = $0
+                    shortcut(id, showsDetail: true)
+                        .contextMenu {
+                            if NotchController.shortcutIDs.contains(id) {
+                                Menu(home.contains(id) ? "Move on Home" : "Add to Home") {
+                                    ForEach(Array(home.enumerated()), id: \.offset) { index, current in
+                                        let name = NotchController.tool(current)?.name ?? "Folder"
+                                        Button("\(index + 1) · \(name)") {
+                                            arrangement = QuickLayout.replacing(arrangement, available: NotchController.shortcutIDs, at: index, with: id)
+                                            model.notch.select(.home, keyboard: true)
+                                            state.highlighted = id
+                                        }
+                                        .disabled(current == id)
+                                    }
+                                }
+                            }
+                            if let tool = NotchController.tool(id), !id.hasPrefix("app.") {
+                                Button("\(tool.name) Settings…") {
+                                    model.notch.hide()
+                                    model.settings.show(id)
+                                }
+                            }
+                        }
                 }
             }
         case .today, .media, .tray:
@@ -417,7 +439,7 @@ struct NotchContent: View {
         let key = tool.flatMap { Shortcut(stored: Pref.string($0.shortcutKey)) }
         let name = active == "folder" ? "Folder" : tool?.name ?? "Nook"
         let detail = switch active {
-        case "folder": "Use arrow keys to pick a tool"
+        case "folder": "Type to search · Arrow keys to browse"
         case "float": state.entry == nil ? "⌥-click to float a copied link" : "Press Return to open"
         case "feeds": "⌥-click for " + (primary == "x" ? "Pinterest" : "X")
         case "book": "Open your current book"

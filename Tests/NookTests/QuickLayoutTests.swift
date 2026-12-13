@@ -59,7 +59,7 @@ struct QuickLayoutTests {
         #expect(find("YouTube") == ["float"])
         #expect(find("cafe") == ["app.123"])
         #expect(find("123").isEmpty)
-        #expect(find("x").contains("inbox"))
+        #expect(QuickLayout.matches("x", ids: ["inbox", "feeds"], names: ["inbox": "Inbox", "feeds": "X"]) == ["feeds", "inbox"])
     }
 
     @Test func trayRetainsOnlyLocalReferencesAndDeduplicates() throws {

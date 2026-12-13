@@ -28,6 +28,7 @@ final class FloatController: NSObject, NSWindowDelegate {
     /// Nook's video controls are on screen.
     private(set) var controlsShown = false { didSet { if controlsShown != oldValue { relayout(animated: true) } } }
     var failure: String?
+    private var webVideoReady = false
     private(set) var xHelp = false
     @ObservationIgnored private var helpView: NSHostingView<XLoginCard>?
     /// The small link field on a video (from its menu, or by pasting).
@@ -116,6 +117,8 @@ final class FloatController: NSObject, NSWindowDelegate {
     }
 
     var isWeb: Bool { web != nil }
+    var webVideoLoading: Bool { isVideo && !webVideoReady && failure == nil && isWeb }
+    var canChangeSpeed: Bool { failure == nil && !webVideoLoading && !video.ad }
     /// The page's title, else its site (no "www.").
     var displayName: String {
         if !state.title.isEmpty { return state.title }
@@ -147,6 +150,14 @@ final class FloatController: NSObject, NSWindowDelegate {
             w.onScrollStop = { [weak self] in self?.scrollSpeed = 0 }
             w.onError = { [weak self] message in
                 self?.setWebFailure(message)
+            }
+            w.onVideoReady = { [weak self] ready in
+                guard let self else { return }
+                self.webVideoReady = ready
+                if !ready {
+                    self.video = VideoStatus()
+                    self.cue = ""
+                }
             }
             w.onCue = { [weak self] in self?.receive(cue: $0) }
             w.onVideoSize = { [weak self] in self?.fit(video: $0) }
@@ -218,6 +229,7 @@ final class FloatController: NSObject, NSWindowDelegate {
         player = nil
         content = nil
         videoSize = nil
+        webVideoReady = false
         scrollSpeed = 0
         video = VideoStatus()
         linkOpen = false
@@ -232,11 +244,13 @@ final class FloatController: NSObject, NSWindowDelegate {
         if let url, url.absoluteString != state.url, ["https", "http", "file"].contains(url.scheme?.lowercased()) {
             if XSignIn.intercept(url, from: self.url) { showXHelp(); return }
             if FeedSite.match(url) != .x || url.path == "/home" { dismissXHelp() }
+            let previousVideo = self.url.flatMap(FloatURL.youTubeID)
             state.url = url.absoluteString
             if !isVideo { state.site = FeedSite.match(url) }
-            if !isVideo, FloatURL.youTubeID(url) != nil, Pref.bool("float.autoVideo"), state.site == nil {
+            if !isVideo, let nextVideo = FloatURL.youTubeID(url), nextVideo != previousVideo,
+               Pref.bool("float.autoVideo"), state.site == nil {
                 DispatchQueue.main.async { [weak self] in
-                    guard let self, self.url == url, !self.isVideo else { return }
+                    guard let self, !self.isVideo, self.url.flatMap(FloatURL.youTubeID) == nextVideo else { return }
                     self.switchKind(.video)
                 }
             }
@@ -301,7 +315,11 @@ final class FloatController: NSObject, NSWindowDelegate {
         setHidden(true)
     }
 
-    func retry() { makeContent() }
+    func retry() {
+        guard let web, let url else { makeContent(); return }
+        setWebFailure(nil)
+        web.retry(url)
+    }
 
     func editLink() {
         panel.makeKey()
@@ -716,9 +734,9 @@ final class FloatController: NSObject, NSWindowDelegate {
     }
 
     func setRate(_ rate: Double) {
+        guard canChangeSpeed else { return }
         web?.setRate(rate)
         player?.setRate(rate)
-        video.rate = rate
     }
 
     func toggleMute() {
@@ -733,7 +751,8 @@ final class FloatController: NSObject, NSWindowDelegate {
            e.charactersIgnoringModifiers?.lowercased() == "l" { editLink(); return true }
         if e.keyCode == 53 && startFrame != nil { endMove(cancelled: true); return true }
         if e.keyCode == 53 && xHelp { dismissXHelp(); return true }
-        guard isVideo, !linkOpen, e.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return false }
+        guard isVideo, !linkOpen, !optionsOpen, failure == nil,
+              e.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return false }
         switch (e.keyCode, e.charactersIgnoringModifiers?.lowercased()) {
         case (49, _), (_, "k"): togglePlay()
         case (123, _): skip(-5)

@@ -51,23 +51,11 @@ struct VideoChrome: View {
     private var player: some View {
         GeometryReader { geo in
             let compact = geo.size.width < 345
-            let visible = c.controlsShown || c.linkOpen || c.failure != nil
+            let visible = c.controlsShown || c.linkOpen || c.optionsOpen || c.failure != nil || c.webVideoLoading
             ZStack {
                 FloatDragArea(controller: c, playsOnClick: true)
                     .accessibilityLabel("Video")
                     .accessibilityHint("Click to play or pause. Drag to move. Hold Option to move freely or Command to snap to a corner.")
-                if let message = c.failure {
-                    VStack(spacing: 6) {
-                        Text(message).lineLimit(2).multilineTextAlignment(.center)
-                            .font(.callout).foregroundStyle(.white)
-                        HStack {
-                            Button("Retry") { c.retry() }
-                            if c.isWeb && c.isVideo { Button("Show page") { c.switchKind(.web) } }
-                        }
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.top, 22)
-                }
                 VStack(spacing: 0) {
                     HStack(spacing: 7) {
                         playerButton("xmark", "Close", action: c.close)
@@ -102,8 +90,27 @@ struct VideoChrome: View {
                     .background(LinearGradient(colors: [.black.opacity(0.54), .clear], startPoint: .top, endPoint: .bottom)
                         .allowsHitTesting(false))
                     .offset(y: Motion.moves && !visible ? -7 : 0)
-                    Spacer(minLength: 0)
-                    if c.failure == nil {
+                    if let message = c.failure {
+                        VStack(spacing: 6) {
+                            Text(message)
+                                .font(.callout).multilineTextAlignment(.center).lineLimit(3)
+                            HStack(spacing: 8) {
+                                Button("Retry") { c.retry() }
+                                if c.isWeb { Button("Full page") { c.switchKind(.web) } }
+                            }
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.bottom, 6)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else if c.webVideoLoading {
+                        Text("Loading video…")
+                            .font(.callout)
+                            .padding(.horizontal, 10).padding(.vertical, 5)
+                            .modifier(PlayerGlass())
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .allowsHitTesting(false)
+                    } else {
+                        Spacer(minLength: 0)
                         transport(compact: compact)
                             .padding(.horizontal, compact ? 8 : 12).padding(.bottom, compact ? 8 : 11)
                             .offset(y: Motion.moves && !visible ? 9 : 0)
@@ -148,6 +155,7 @@ struct VideoChrome: View {
                                 if selected {
                                     Capsule().fill(.white)
                                         .matchedGeometryEffect(id: "speed", in: speedSelection)
+                                        .allowsHitTesting(false)
                                 }
                             }
                     }
@@ -158,6 +166,8 @@ struct VideoChrome: View {
             }
             .padding(3)
             .background(.white.opacity(0.1), in: .capsule)
+            .disabled(!c.canChangeSpeed)
+            .opacity(c.canChangeSpeed ? 1 : 0.5)
             .animation(Motion.moves ? Motion.pop : nil, value: c.video.rate)
             if c.video.duration != nil {
                 HStack(spacing: 8) {

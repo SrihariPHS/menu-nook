@@ -15,7 +15,7 @@ final class IslandShelf: NSObject {
     private var stopped = false
     private var activityItem: NSStatusItem?
     private var redraw: DispatchSourceTimer?
-    private var activityOcclusion: NSObjectProtocol?
+    private weak var activityWindow: NSWindow?
     private var integratedTimerWasVisible = false
     private var videoPaused: Bool?
 
@@ -25,13 +25,21 @@ final class IslandShelf: NSObject {
     var activityButton: NSStatusBarButton? { activityItem?.button }
 
     var activityButtonRect: NSRect? {
-        guard let button = activityButton, let window = button.window else { return nil }
-        let rect = window.convertToScreen(button.convert(button.bounds, to: nil))
-        return rect.isEmpty ? nil : rect
+        guard activityItem?.isVisible == true, let button = activityButton, let window = button.window,
+              window.occlusionState.contains(.visible), let screen = window.screen,
+              let rect = button.nookScreenRect else { return nil }
+        let top = screen.frame.maxY
+        let barHeight = max(NSStatusBar.system.thickness, screen.safeAreaInsets.top)
+        let left = screen.nookCutout?.maxX ?? screen.frame.minX
+        guard rect.minX >= left - 1, rect.maxX <= screen.frame.maxX + 1,
+              rect.minY >= top - barHeight - 1, rect.maxY <= top + 1 else { return nil }
+        return rect
     }
 
-    var showsIntegratedTimer: Bool { status.timer != nil && activityVisible }
-    private var activityVisible: Bool { activityButton?.window?.occlusionState.contains(.visible) == true }
+    var showsIntegratedTimer: Bool { menuBarTimer != nil && activityButtonRect != nil }
+    private var menuBarTimer: NookTimer? {
+        MenuBarCountdown.current(Pref.timerMenuBar) == .off ? nil : status.timer
+    }
 
     @Observable final class Status {
         var timer: NookTimer?
@@ -62,7 +70,7 @@ final class IslandShelf: NSObject {
         let (timer, video, paused) = withObservationTracking {
             let timer = (model.tool("timer") as? TimerTool)?.soonest
             let video = Pref.bool(Pref.floatShow) ? (model.tool("float") as? FloatTool)?.activeVideo : nil
-            return (timer, video, timer == nil && hasCameraActivity ? video?.video.paused : nil)
+            return (timer, video, hasCameraActivity ? video?.video.paused : nil)
         } onChange: { [weak self] in
             Task { @MainActor in self?.observe() }
         }
@@ -72,7 +80,7 @@ final class IslandShelf: NSObject {
             status.video = video
             updateActivity()
             updatePanels()
-        } else if paused != videoPaused {
+        } else if menuBarTimer == nil, paused != videoPaused {
             renderActivity()
         }
     }
@@ -101,14 +109,14 @@ final class IslandShelf: NSObject {
     }
 
     private func updateActivity() {
-        let enabled = status.timer == nil || MenuBarCountdown.current(Pref.timerMenuBar) != .off
-        guard hasCameraActivity, enabled, status.timer != nil || status.video != nil else {
+        guard hasCameraActivity, menuBarTimer != nil || status.video != nil else {
             removeActivity()
             syncMainTimer()
             return
         }
+        let width: CGFloat = menuBarTimer != nil && MenuBarCountdown.current(Pref.timerMenuBar) == .ring ? 56 : Self.itemWidth
         if activityItem == nil {
-            let item = NSStatusBar.system.statusItem(withLength: Self.itemWidth)
+            let item = NSStatusBar.system.statusItem(withLength: width)
             activityItem = item
             if let button = item.button {
                 button.target = self
@@ -116,24 +124,43 @@ final class IslandShelf: NSObject {
                 button.sendAction(on: [.leftMouseUp])
                 button.imagePosition = .imageOnly
                 button.setAccessibilityHelp("Open Quick Actions. Option-click to pause or resume.")
-                if let window = button.window {
-                    activityOcclusion = NotificationCenter.default.addObserver(
-                        forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main
-                    ) { [weak self] _ in
-                        MainActor.assumeIsolated { self?.activityVisibilityChanged() }
-                    }
-                }
             }
+        } else if activityItem?.length != width {
+            activityItem?.length = width
         }
+        watchActivityWindow()
         renderActivity()
         syncMainTimer()
+    }
+
+    private static let layoutNotifications: [Notification.Name] = [
+        NSWindow.didChangeOcclusionStateNotification, NSWindow.didMoveNotification,
+        NSWindow.didResizeNotification, NSWindow.didChangeScreenNotification
+    ]
+
+    private func watchActivityWindow() {
+        let window = activityButton?.window
+        guard activityWindow !== window else { return }
+        unwatchActivityWindow()
+        guard let window else { return }
+        activityWindow = window
+        for name in Self.layoutNotifications {
+            NotificationCenter.default.addObserver(self, selector: #selector(activityLayoutChanged(_:)), name: name, object: window)
+        }
+    }
+
+    private func unwatchActivityWindow() {
+        guard let activityWindow else { return }
+        for name in Self.layoutNotifications {
+            NotificationCenter.default.removeObserver(self, name: name, object: activityWindow)
+        }
+        self.activityWindow = nil
     }
 
     private func removeActivity() {
         redraw?.cancel()
         redraw = nil
-        if let activityOcclusion { NotificationCenter.default.removeObserver(activityOcclusion) }
-        activityOcclusion = nil
+        unwatchActivityWindow()
         if let activityItem { NSStatusBar.system.removeStatusItem(activityItem) }
         activityItem = nil
         videoPaused = nil
@@ -147,18 +174,16 @@ final class IslandShelf: NSObject {
         DispatchQueue.main.async { AppModel.shared.status.refresh() }
     }
 
-    private func activityVisibilityChanged() {
+    @objc private func activityLayoutChanged(_ notification: Notification) {
         renderActivity()
         syncMainTimer()
         updatePlaybackWatch()
     }
 
     @objc private func activityClicked(_ sender: NSStatusBarButton) {
-        let event = NSApp.currentEvent
-        let click = event?.type == .leftMouseUp && event?.window === sender.window
-        if click, let event {
+        if let event = NSApp.currentEvent, event.type == .leftMouseUp,
+           let point = sender.nookMousePoint(for: event) {
             guard !event.modifierFlags.contains(.command) else { return }
-            let point = sender.convert(event.locationInWindow, from: nil)
             if event.modifierFlags.contains(.option) || point.x >= sender.bounds.maxX - Self.transportWidth {
                 _ = toggleActivityPlayback()
                 return
@@ -168,7 +193,7 @@ final class IslandShelf: NSObject {
     }
 
     private func toggleActivityPlayback() -> Bool {
-        if let displayed = status.timer {
+        if let displayed = menuBarTimer {
             guard let timers = AppModel.shared.tool("timer") as? TimerTool,
                   let timer = timers.soonest, timer.id == displayed.id else { return false }
             if timer.state == .paused { timers.resume(timer.id) } else { timers.pause(timer.id) }
@@ -184,15 +209,14 @@ final class IslandShelf: NSObject {
         redraw?.cancel()
         redraw = nil
         guard let button = activityButton else { return }
-        let timer = status.timer
+        let timer = menuBarTimer
         let date = Date.now
         let left = timer?.remaining(at: date) ?? 0
         let mode = MenuBarCountdown.current(Pref.timerMenuBar)
         let ringOnly = timer != nil && mode == .ring
-        let useMinutes = mode == .minutes || (left > 60 && ProcessInfo.processInfo.isLowPowerModeEnabled)
+        let useMinutes = mode == .minutes
         let title = timer == nil ? "Float" : ringOnly ? "" : useMinutes ? Fmt.minutes(left) : Fmt.clock(left)
-        let width: CGFloat = ringOnly ? 56 : Self.itemWidth
-        if activityItem?.length != width { activityItem?.length = width }
+        let width = activityItem?.length ?? Self.itemWidth
         let subject = timer == nil ? "Float video" : "Timer"
         videoPaused = timer == nil ? status.video?.video.paused : nil
         let paused = timer.map { $0.state == .paused } ?? videoPaused ?? false
@@ -210,7 +234,7 @@ final class IslandShelf: NSObject {
             button.toolTip = "Open Quick Actions · " + action
         }
 
-        guard let timer, timer.state == .running, left > 0, activityVisible else { return }
+        guard let timer, timer.state == .running, left > 0, activityButtonRect != nil else { return }
         let interval: TimeInterval = useMinutes ? 60 : 1
         let textDelay = left - (ceil(left / interval) - 1) * interval
         let ringDelay = steps > 0 ? max(1, timer.duration / steps) : left
@@ -296,8 +320,9 @@ final class IslandShelf: NSObject {
     }
 
     private func updatePlaybackWatch() {
-        let visible = activityVisible || panels.contains(where: \.isVisible)
-        let player = status.timer == nil && visible ? status.video : nil
+        let showsVideo = (menuBarTimer == nil && activityButtonRect != nil)
+            || (status.timer == nil && panels.contains(where: \.isVisible))
+        let player = showsVideo ? status.video : nil
         guard watching !== player else { return }
         watching?.watchFromIsland(false)
         watching = player

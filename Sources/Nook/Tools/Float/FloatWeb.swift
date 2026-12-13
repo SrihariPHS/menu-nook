@@ -14,6 +14,9 @@ final class FloatWeb: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMess
     /// Subtitle text from the page (YouTube's captions or a <video>'s text tracks).
     var onCue: ((String) -> Void)?
     var onError: ((String?) -> Void)?
+    var onVideoReady: ((Bool) -> Void)?
+    private var pendingNavigation: WKNavigation?
+    private var failedURL: URL?
     private var watching = false
     private var changesOnly = false
     private var mediaSuspended = false
@@ -56,6 +59,14 @@ final class FloatWeb: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMess
         if url.isFileURL { view.loadFileURL(url, allowingReadAccessTo: url) } else { view.load(URLRequest(url: url)) }
     }
 
+    func retry(_ fallback: URL) {
+        if let failedURL {
+            load(failedURL)
+        } else if view.reload() == nil {
+            load(fallback)
+        }
+    }
+
     func tearDown() {
         view.navigationDelegate = nil
         view.uiDelegate = nil
@@ -84,10 +95,13 @@ final class FloatWeb: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMess
         view.evaluateJavaScript("(function(){var v=window.__nookVid?window.__nookVid():document.querySelector('video');if(!v)return;\(body)})()")
     }
 
-    func playPause() { video("if(v.paused){var p=v.play();p&&p.catch&&p.catch(function(){})}else{v.pause()}") }
+    func playPause() { view.evaluateJavaScript("window.__nookTogglePlay?.()") }
     func skip(_ seconds: Double) { video("v.currentTime=Math.max(0,v.currentTime+(\(seconds)))") }
     func seek(to seconds: Double) { video("v.currentTime=\(seconds)") }
-    func setRate(_ rate: Double) { video("v.playbackRate=\(rate)") }
+    func setRate(_ rate: Double) {
+        guard rate.isFinite, rate > 0 else { return }
+        view.evaluateJavaScript("window.__nookSetRate?.(\(rate))")
+    }
     func toggleMute() { video("v.muted=!v.muted") }
     /// Nook's controls are showing: send the play state as it changes (and stop when they hide).
     func watch(_ on: Bool, changesOnly: Bool = false) {
@@ -144,6 +158,8 @@ final class FloatWeb: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMess
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        pendingNavigation = navigation
+        failedURL = nil
         onScrollStop?()
     }
 
@@ -157,7 +173,9 @@ final class FloatWeb: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMess
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        pendingNavigation = nil
         hasDocument = true
+        if video { onVideoReady?(false) }
         onError?(nil)
     }
 
@@ -168,9 +186,15 @@ final class FloatWeb: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMess
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        guard navigation === pendingNavigation else { return }
+        pendingNavigation = nil
         let e = error as NSError
         // A failed app handoff leaves the previous document (and any typed fields) intact.
         if hasDocument, e.domain == NSURLErrorDomain, e.code == NSURLErrorUnsupportedURL { return }
+        if !interrupted(e), let url = e.userInfo[NSURLErrorFailingURLErrorKey] as? URL,
+           ["http", "https", "file"].contains(url.scheme?.lowercased() ?? "") {
+            failedURL = url
+        }
         reportFailure(e)
     }
 
@@ -179,10 +203,9 @@ final class FloatWeb: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMess
     }
 
     private func reportFailure(_ error: NSError) {
-        if error.domain == WKError.errorDomain && error.code == 102 { return } // Frame interrupted by navigation policy
+        guard !interrupted(error) else { return }
         guard error.domain == NSURLErrorDomain else { onError?(error.localizedDescription); return }
         switch error.code {
-        case NSURLErrorCancelled: return
         case NSURLErrorNotConnectedToInternet, NSURLErrorNetworkConnectionLost:
             onError?("Check your internet connection and try again.")
         case NSURLErrorTimedOut:
@@ -196,8 +219,15 @@ final class FloatWeb: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMess
         }
     }
 
+    private func interrupted(_ error: NSError) -> Bool {
+        (error.domain == WKError.errorDomain && error.code == 102) || // Frame interrupted by navigation policy
+            (error.domain == NSURLErrorDomain && error.code == NSURLErrorCancelled)
+    }
+
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        pendingNavigation = nil
         hasDocument = false
+        if video { onVideoReady?(false) }
         onError?("The page stopped responding.")
     }
 
@@ -240,11 +270,18 @@ final class FloatWeb: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMess
             if type == "scrollStopped" { onScrollStop?() }
             return
         }
+        guard pendingNavigation == nil, failedURL == nil else { return }
         switch type {
         case "cue": onCue?(String((body["text"] as? String ?? "").prefix(2048)))
-        case "missing": onError?("No playable video found. Try the full page.")
-        case "mediaError": onError?("This video could not play here.")
-        case "ready": onError?(nil)
+        case "loading":
+            onVideoReady?(false)
+            onError?(nil)
+        case "missing", "mediaError":
+            onVideoReady?(false)
+            onError?(type == "missing" ? "No playable video was found on this page." : "The video couldn’t play in Float.")
+        case "ready":
+            onVideoReady?(true)
+            onError?(nil)
         case "state":
             guard watching else { return }
             let n = { (k: String) -> Double in
@@ -282,21 +319,57 @@ final class FloatWeb: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMess
       function vid(){ var t=document.querySelector('.nook-target'); if(!t) return document.querySelector('video'); return t.tagName==='VIDEO'?t:t.querySelector('video') }
       window.__nookVid = vid;
       var evs=['timeupdate','play','pause','ratechange','volumechange','durationchange','seeked','loadedmetadata'], watched=null, wantsState=false;
-      function post(){ var v=vid(); if(!v) return; var p=document.querySelector('.html5-video-player');
-        window.webkit.messageHandlers.nook.postMessage({type:'state',t:v.currentTime||0,d:isFinite(v.duration)?v.duration:-1,paused:v.paused,rate:v.playbackRate,muted:v.muted,ad:!!(p&&p.classList.contains('ad-showing'))}) }
+      function send(type){ window.webkit.messageHandlers.nook.postMessage({type:type}) }
+      function isAd(){ return !!document.querySelector('.nook-target.ad-showing') }
+      function post(){ var v=vid(); if(!v) return;
+        window.webkit.messageHandlers.nook.postMessage({type:'state',t:v.currentTime||0,d:isFinite(v.duration)?v.duration:-1,paused:v.paused,rate:v.playbackRate,muted:v.muted,ad:isAd()}) }
+      var requestedRate=null;
+      function applyRate(v,rate){
+        try { v.playbackRate=rate; v.defaultPlaybackRate=v.playbackRate } catch(e) {}
+        return v.playbackRate===rate;
+      }
+      window.__nookSetRate=function(rate){
+        var v=vid();
+        if(v && !isAd() && applyRate(v,rate)) requestedRate=rate;
+        if(watched) post();
+      };
       var changesOnly=false;
       window.__nookWatch=function(on,compact){
+        var v=on?vid():null;
+        if(watched===v && wantsState===on && changesOnly===!!compact) return;
         wantsState=on; changesOnly=!!compact;
         if(watched){ evs.forEach(function(e){watched.removeEventListener(e,post)}); watched=null }
-        if(on){ var v=vid(); if(v){ watched=v; (changesOnly?['play','pause']:evs).forEach(function(e){v.addEventListener(e,post)}); post() } }
+        if(v){ watched=v; (changesOnly?['play','pause']:evs).forEach(function(e){v.addEventListener(e,post)}); post() }
       };
       // YouTube ads: press Skip as soon as it appears (a one-second check runs only during an ad).
-      var adTimer=null;
-      function watchAds(){ var p=document.querySelector('.html5-video-player'); if(!p||p.__nookAds) return; p.__nookAds=true;
-        new MutationObserver(function(){ var ad=p.classList.contains('ad-showing');
-          if(ad&&!adTimer){ adTimer=setInterval(function(){ var b=p.querySelector('.ytp-skip-ad-button,.ytp-ad-skip-button,.ytp-ad-skip-button-modern'); if(b) b.click() },1000) }
-          if(!ad&&adTimer){ clearInterval(adTimer); adTimer=null }
-          if(watched) post() }).observe(p,{attributes:true,attributeFilter:['class']}) }
+      var adTimer=null, adObserver=null, adPlayer=null;
+      function watchAds(t){
+        var p=t.matches('.html5-video-player')?t:null;
+        if(p===adPlayer) return;
+        if(adObserver) adObserver.disconnect();
+        clearInterval(adTimer); adTimer=null; adPlayer=p;
+        if(!p) return;
+        var wasAd=false;
+        function changed(){
+          var ad=p.classList.contains('ad-showing');
+          if(ad===wasAd) return;
+          wasAd=ad;
+          if(ad){
+            adTimer=setInterval(function(){
+              if(!p.isConnected){ clearInterval(adTimer); adTimer=null; return }
+              var b=p.querySelector('.ytp-skip-ad-button,.ytp-ad-skip-button,.ytp-ad-skip-button-modern');
+              if(b) b.click();
+            },1000);
+          }else{
+            clearInterval(adTimer); adTimer=null;
+            var v=vid(); if(v && requestedRate!==null) applyRate(v,requestedRate);
+          }
+          if(watched) post();
+        }
+        adObserver=new MutationObserver(changed);
+        adObserver.observe(p,{attributes:true,attributeFilter:['class']});
+        changed();
+      }
       function pick(){
         var p = document.querySelector('.html5-video-player');
         if (p && p.querySelector('video')) return p;
@@ -304,45 +377,71 @@ final class FloatWeb: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMess
         document.querySelectorAll('video').forEach(function(v){var r=v.getBoundingClientRect();var a=r.width*r.height;if(a>area){area=a;best=v}});
         return best;
       }
-      function apply(){
-        var t = pick(); if (!t) return false;
-        document.querySelectorAll('.nook-target').forEach(function(e){if(e!==t)e.classList.remove('nook-target')});
-        t.classList.add('nook-target');
-        for (var a=t.parentElement; a; a=a.parentElement) a.classList.add('nook-up');
-        document.documentElement.classList.add('nook-video');
-        window.dispatchEvent(new Event('resize'));
-        var v = t.tagName==='VIDEO' ? t : t.querySelector('video');
-        watchAds();
-        if (v) {
-          v.controls = false;
-          if(wantsState) window.__nookWatch(true,changesOnly);
-          if(!v.__nookEvents){
-            v.__nookEvents=true;
-            var report=function(){ if(v.videoWidth) window.webkit.messageHandlers.nook.postMessage({type:'size',w:v.videoWidth,h:v.videoHeight}) };
-            v.addEventListener('loadedmetadata', report); report();
-            v.addEventListener('error',function(){
-              if(v===vid()) window.webkit.messageHandlers.nook.postMessage({type:'mediaError'})
-            });
-            var ready=function(){
-              if(v===vid()) window.webkit.messageHandlers.nook.postMessage({type:'ready'})
-            };
-            v.addEventListener('loadeddata',ready);
-            v.addEventListener('playing',ready);
-            if(v.readyState>=2) ready();
-            if (v.paused) { var p=v.play(); if (p&&p.catch) p.catch(function(){}) }
-          }
-        }
-        return true;
+      var target=null, activeVideo=null, readyVideo=null, retry=null, deadline=0;
+      function ready(v){
+        if(v!==vid() || v===readyVideo) return;
+        readyVideo=v;
+        clearTimeout(retry);
+        if(requestedRate!==null && !isAd()) applyRate(v,requestedRate);
+        send('ready');
+        if(watched) post();
       }
-      // One bounded discovery pass per navigation. A slow page may insert its
-      // player later or replace it in place. Recover on media events without
-      // keeping a timer or a document-wide mutation observer running.
-      var retry=null, deadline=0;
+      function awaitVideo(v){
+        clearTimeout(retry);
+        if(v.error){ readyVideo=null; send('mediaError'); return }
+        if(v.readyState>=2){ ready(v); return }
+        retry=setTimeout(function(){
+          if(v!==vid()){ findPlayer(); return }
+          if(v.readyState>=2) ready(v);
+          else send('mediaError');
+        },Math.max(0,deadline-performance.now()));
+      }
+      function play(v,explicit){
+        var p=v.play();
+        if(p&&p.catch) p.catch(function(e){
+          if(!explicit || v!==vid() || !v.paused || e.name==='AbortError') return;
+          clearTimeout(retry); readyVideo=null;
+          send('mediaError');
+        });
+      }
+      window.__nookTogglePlay=function(){
+        var v=vid(); if(!v) return;
+        if(v.paused) play(v,true); else v.pause();
+      };
+      function apply(){
+        var t=pick(); if(!t) return null;
+        if(t!==target){
+          if(target){
+            target.classList.remove('nook-target');
+            document.querySelectorAll('.nook-up').forEach(function(e){e.classList.remove('nook-up')});
+          }
+          target=t;
+          t.classList.add('nook-target');
+          for(var a=t.parentElement; a; a=a.parentElement) a.classList.add('nook-up');
+          document.documentElement.classList.add('nook-video');
+          window.dispatchEvent(new Event('resize'));
+          watchAds(t);
+        }
+        var v=vid();
+        if(!v || v===activeVideo) return v;
+        activeVideo=v; readyVideo=null;
+        send('loading');
+        v.controls=false;
+        if(wantsState) window.__nookWatch(true,changesOnly);
+        reportSize(v);
+        if(v.paused && !v.error) play(v,false);
+        return v;
+      }
+      function reportSize(v){
+        if(v.videoWidth) window.webkit.messageHandlers.nook.postMessage({type:'size',w:v.videoWidth,h:v.videoHeight});
+      }
+      // Search only until there is a player. Then use media events and a single deadline.
       function findPlayer(){
         clearTimeout(retry);
-        if(apply()) return;
+        var v=apply();
+        if(v){ awaitVideo(v); return }
         if(performance.now()>=deadline){
-          window.webkit.messageHandlers.nook.postMessage({type:'missing'});
+          send('missing');
           return;
         }
         retry=setTimeout(findPlayer,250);
@@ -352,13 +451,30 @@ final class FloatWeb: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMess
         findPlayer();
       }
       function mediaArrived(e){
-        if(e.target.tagName!=='VIDEO' || e.target.__nookEvents) return;
-        var current=document.querySelector('.nook-target');
-        if(current && (current.tagName==='VIDEO' || current.querySelector('video')) && !current.contains(e.target)) return;
-        if(apply()) clearTimeout(retry);
+        var v=e.target;
+        if(v.tagName!=='VIDEO') return;
+        if(v!==activeVideo || v!==vid()){
+          if(vid()===activeVideo && activeVideo && !activeVideo.error && v!==vid()) return;
+          if(apply()!==v) return;
+          deadline=performance.now()+10000;
+          awaitVideo(v);
+        }
+        if(e.type==='loadstart'){
+          readyVideo=null;
+          deadline=performance.now()+10000;
+          send('loading');
+          awaitVideo(v);
+        }else if(e.type==='error'){
+          clearTimeout(retry); readyVideo=null;
+          send('mediaError');
+        }else{
+          if(e.type==='loadedmetadata') reportSize(v);
+          if(v.readyState>=2) ready(v);
+        }
       }
-      document.addEventListener('loadedmetadata',mediaArrived,true);
-      document.addEventListener('canplay',mediaArrived,true);
+      ['loadstart','loadedmetadata','loadeddata','canplay','playing','error'].forEach(function(e){
+        document.addEventListener(e,mediaArrived,true);
+      });
       window.addEventListener('yt-navigate-finish',function(){
         clearTimeout(retry);
         retry=setTimeout(discover,300);

@@ -14,14 +14,17 @@ final class StatusItemController: NSObject {
     private var defaultsObserver: NSObjectProtocol?
 
     /// The icon's frame on screen: the folder and book zoom from here.
-    var buttonRect: NSRect? {
-        guard let button = item?.button, let window = button.window else { return nil }
-        let rect = window.convertToScreen(button.convert(button.bounds, to: nil))
-        return rect.isEmpty ? nil : rect
-    }
+    var buttonRect: NSRect? { item?.button?.nookScreenRect }
 
     func containsButton(at point: NSPoint) -> Bool {
+        if let activity = AppModel.shared.notch.islands?.activityButtonRect,
+           let screen = NSScreen.screens.first(where: { $0.frame.intersects(activity) }),
+           Self.contains(point, over: activity, on: screen) { return true }
         guard let rect = buttonRect, let screen = buttonWindow?.screen, rect.intersects(screen.frame) else { return false }
+        return Self.contains(point, over: rect, on: screen)
+    }
+
+    private static func contains(_ point: NSPoint, over rect: NSRect, on screen: NSScreen) -> Bool {
         return point.x >= rect.minX && point.x < rect.maxX && point.y >= rect.minY && point.y <= screen.frame.maxY
     }
     var buttonWindow: NSWindow? { item?.button?.window }
@@ -70,17 +73,18 @@ final class StatusItemController: NSObject {
     @objc private func mainClicked(_ sender: NSStatusBarButton) {
         let model = AppModel.shared
         let event = NSApp.currentEvent
-        let flags = event?.modifierFlags ?? []
+        let mousePress = event.flatMap { sender.nookMousePoint(for: $0) } != nil
+        let flags: NSEvent.ModifierFlags = mousePress ? event?.modifierFlags ?? [] : []
         let bar = model.tool("menubar") as? MenuBarTool
         bar?.hoverEnded()
         model.notch.cancelHover()
-        if event?.type == .rightMouseDown || (event?.type == .leftMouseUp && flags.contains(.control)) {
+        if mousePress, event?.type == .rightMouseDown || flags.contains(.control) {
             model.folder.close()
             model.notch.hide(animated: false)
             if let event { show(menu: mainMenu(), on: item, pressedBy: event) }
             return
         }
-        if flags.contains(.command), event?.type == .leftMouseUp { return }
+        if flags.contains(.command) { return }
 
         switch clickChoice.action(hiding: bar?.sections.isOn == true,
                                   shift: flags.contains(.shift), option: flags.contains(.option)) {
@@ -360,5 +364,27 @@ final class StatusItemController: NSObject {
         }
         img.isTemplate = true
         return img
+    }
+}
+
+extension NSStatusBarButton {
+    var nookScreenRect: NSRect? {
+        guard let window, !bounds.isEmpty else { return nil }
+        return window.convertToScreen(convert(bounds, to: nil))
+    }
+
+    /// Native menu bar events can arrive through the system menu bar process without the
+    /// button's NSWindow. Keep AppKit's full-width window number and fall back to the pointer.
+    func nookMousePoint(for event: NSEvent) -> NSPoint? {
+        guard event.type == .leftMouseUp || event.type == .rightMouseDown, let window else { return nil }
+        if event.window === window || (event.windowNumber != 0 && event.windowNumber == window.windowNumber) {
+            return convert(event.locationInWindow, from: nil)
+        }
+        guard let screen = window.screen, let rect = nookScreenRect else { return nil }
+        let pointer = NSEvent.mouseLocation
+        // The system gives status items the full height of the menu bar for hitting the top edge.
+        guard pointer.x >= rect.minX, pointer.x < rect.maxX,
+              pointer.y >= rect.minY, pointer.y <= screen.frame.maxY else { return nil }
+        return convert(window.convertPoint(fromScreen: pointer), from: nil)
     }
 }

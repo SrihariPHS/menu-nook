@@ -1,7 +1,44 @@
 import AppKit
+import Darwin
 import QuickLookUI
 import SwiftUI
-import UniformTypeIdentifiers
+
+enum FloatFileAccess: Sendable {
+    case available, missing, unreadable, notRegularFile
+
+    @concurrent nonisolated static func check(_ file: URL, requiresRegularFile: Bool = false) async -> Self {
+        let target = requiresRegularFile ? file.resolvingSymlinksInPath() : file
+        do {
+            let info = try target.resourceValues(forKeys: [.isRegularFileKey, .isReadableKey])
+            guard info.isReadable == true else { return .unreadable }
+            guard requiresRegularFile else { return .available }
+            guard info.isRegularFile == true else { return .notRegularFile }
+            let descriptor = Darwin.open(target.path, O_RDONLY | O_NONBLOCK)
+            guard descriptor >= 0 else { return errno == ENOENT || errno == ENOTDIR ? .missing : .unreadable }
+            Darwin.close(descriptor)
+            return .available
+        } catch {
+            let error = error as NSError
+            return error.domain == NSCocoaErrorDomain &&
+                [NSFileNoSuchFileError, NSFileReadNoSuchFileError].contains(error.code) ? .missing : .unreadable
+        }
+    }
+
+    var message: String? {
+        switch self {
+        case .available: nil
+        case .missing: "File moved or missing"
+        case .unreadable: "File can’t be read"
+        case .notRegularFile: "Choose a regular file"
+        }
+    }
+
+    static func showFailure(_ title: String, for file: URL, reason: String) {
+        Alerts.card(.init(symbol: "exclamationmark.circle", tint: .orange, title: title,
+                          subtitle: "\(file.lastPathComponent) · \(reason)",
+                          actions: [.init(id: "ok", title: "OK", prominent: true)])) { _ in }
+    }
+}
 
 /// Explicit, session-only Quick Look windows. Never reopen a document on launch,
 /// execute it, or pass its path to a search engine.
@@ -9,7 +46,7 @@ import UniformTypeIdentifiers
 final class FloatPreviews: NSObject, NSWindowDelegate {
     private(set) var windows: [URL: NSPanel] = [:]
     private(set) var hidden: Set<URL> = []
-    private var pending: Set<URL> = []
+    private var pending: [URL: Task<Void, Never>] = [:]
 
     var visible: Bool { windows.count > hidden.count }
     var files: [URL] { windows.keys.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending } }
@@ -17,27 +54,22 @@ final class FloatPreviews: NSObject, NSWindowDelegate {
     func open(_ file: URL) {
         guard file.isFileURL else { return }
         let url = file.standardizedFileURL
-        if let window = windows[url] {
-            hidden.remove(url)
-            window.makeKeyAndOrderFront(nil)
-            return
-        }
-        guard pending.insert(url).inserted else { return }
+        guard pending[url] == nil else { return }
         let target = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
-        Task {
-            let available = await Task.detached(priority: .userInitiated) {
-                let info = try? url.resourceValues(forKeys: [.isRegularFileKey, .isReadableKey])
-                return info?.isRegularFile == true && info?.isReadable == true
-            }.value
-            guard pending.remove(url) != nil else { return }
-            guard available, let area = (target ?? NSScreen.main)?.visibleFrame else {
-                let alert = NSAlert()
-                alert.messageText = "Can’t preview this file"
-                alert.informativeText = "Choose an accessible file. It may have moved or be unavailable."
-                alert.runModal()
+        pending[url] = Task { [weak self] in
+            let access = await FloatFileAccess.check(url, requiresRegularFile: true)
+            guard !Task.isCancelled, let self else { return }
+            pending[url] = nil
+            if let message = access.message {
+                FloatFileAccess.showFailure("Can’t preview this file", for: url, reason: message)
                 return
             }
-            present(url, in: area)
+            if let window = windows[url] {
+                hidden.remove(url)
+                window.makeKeyAndOrderFront(nil)
+            } else if let area = (target ?? NSScreen.main)?.visibleFrame {
+                present(url, in: area)
+            }
         }
     }
 
@@ -56,7 +88,10 @@ final class FloatPreviews: NSObject, NSWindowDelegate {
         panel.minSize = NSSize(width: 222, height: 144)
         panel.delegate = self
         panel.setFrame(frame, display: false)
-        guard let preview = QLPreviewView(frame: panel.contentLayoutRect, style: .normal) else { return }
+        guard let preview = QLPreviewView(frame: panel.contentLayoutRect, style: .normal) else {
+            FloatFileAccess.showFailure("Can’t preview this file", for: file, reason: "Quick Look is unavailable")
+            return
+        }
         preview.shouldCloseWithWindow = true
         preview.autostarts = false
         panel.contentView = preview
@@ -80,6 +115,7 @@ final class FloatPreviews: NSObject, NSWindowDelegate {
     }
 
     func closeAll() {
+        for task in pending.values { task.cancel() }
         pending.removeAll()
         for window in Array(windows.values) { window.close() }
     }

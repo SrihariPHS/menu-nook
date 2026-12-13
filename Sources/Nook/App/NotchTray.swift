@@ -28,11 +28,16 @@ struct NotchTray: View {
     let tray: NotchController.Tray
     let dropEnabled: Bool
     @State private var selected: URL?
-    @State private var airDropUnavailable = false
+    @State private var fileMessage: String?
+    @State private var fileAction: Task<Void, Never>?
+
+    private var file: URL? {
+        let files = tray.items.files
+        return selected.flatMap { files.contains($0) ? $0 : nil } ?? files.first
+    }
 
     var body: some View {
         let files = tray.items.files
-        let file = selected.flatMap { files.contains($0) ? $0 : nil } ?? files.first
         HStack(spacing: 6) {
             if let file {
                 if files.count > 1 {
@@ -43,9 +48,9 @@ struct NotchTray: View {
                         .resizable().scaledToFit().frame(width: 29, height: 32)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(file.lastPathComponent).font(.system(size: 12.5, weight: .semibold)).truncationMode(.middle)
-                        Text(airDropUnavailable ? "AirDrop unavailable" : index(file, files))
+                        Text(fileMessage ?? index(file, files))
                             .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(airDropUnavailable ? .orange : Color.white.opacity(0.68))
+                            .foregroundStyle(fileMessage == nil ? Color.white.opacity(0.68) : .orange)
                     }
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -58,20 +63,26 @@ struct NotchTray: View {
                 if files.count > 1 { arrow("chevron.right", "Next file", 1) }
                 if Pref.bool(Pref.floatShow) {
                     action("pip.enter", "Float this file") {
-                        (AppModel.shared.tool("float") as? FloatTool)?.floatFile(file)
+                        withFile(file, requiresRegularFile: true) {
+                            (AppModel.shared.tool("float") as? FloatTool)?.floatFile(file)
+                        }
                     }
                 }
                 action("magnifyingglass", "Show in Finder") {
-                    AppModel.shared.notch.hide()
-                    NSWorkspace.shared.activateFileViewerSelecting([file])
+                    withFile(file) {
+                        AppModel.shared.notch.hide()
+                        NSWorkspace.shared.activateFileViewerSelecting([file])
+                    }
                 }
                 action("square.and.arrow.up", "Share via AirDrop") {
-                    guard let service = NSSharingService(named: .sendViaAirDrop), service.canPerform(withItems: [file]) else {
-                        airDropUnavailable = true
-                        return
+                    withFile(file) {
+                        guard let service = NSSharingService(named: .sendViaAirDrop), service.canPerform(withItems: [file]) else {
+                            fileMessage = "AirDrop unavailable"
+                            return
+                        }
+                        AppModel.shared.notch.hide()
+                        service.perform(withItems: [file])
                     }
-                    AppModel.shared.notch.hide()
-                    service.perform(withItems: [file])
                 }
                 action("minus.circle", "Remove from Tray") {
                     withAnimation(Motion.layout) { tray.items.remove(file) }
@@ -91,7 +102,25 @@ struct NotchTray: View {
         .foregroundStyle(.white)
         .buttonStyle(PressableStyle())
         .onChange(of: files.first) { selected = files.first }
-        .onChange(of: file) { airDropUnavailable = false }
+        .onChange(of: file) { resetFileAction() }
+        .onDisappear { resetFileAction() }
+    }
+
+    private func resetFileAction() {
+        fileAction?.cancel()
+        fileAction = nil
+        fileMessage = nil
+    }
+
+    private func withFile(_ url: URL, requiresRegularFile: Bool = false, perform: @escaping () -> Void) {
+        resetFileAction()
+        fileAction = Task {
+            let access = await FloatFileAccess.check(url, requiresRegularFile: requiresRegularFile)
+            guard !Task.isCancelled, file == url else { return }
+            fileAction = nil
+            if let message = access.message { fileMessage = message }
+            else { perform() }
+        }
     }
 
     private func index(_ file: URL, _ files: [URL]) -> String {

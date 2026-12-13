@@ -6,8 +6,10 @@ import UniformTypeIdentifiers
 /// A nonactivating drop card, shared by the menu bar and the top edge of the screen.
 final class FloatDrop: NSView {
     static let types: [NSPasteboard.PasteboardType] = [.fileURL, .URL, .string]
+    private static let concealed = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
 
     static func links(_ board: NSPasteboard) -> [URL] {
+        guard board.types?.contains(concealed) == false else { return [] }
         let urls = board.readObjects(forClasses: [NSURL.self], options: nil) as? [URL] ?? []
         if !urls.isEmpty { return urls.filter { FloatTool.supports($0) } }
         guard let text = board.string(forType: .string), let url = FloatURL.pastedLink(text) else { return [] }
@@ -18,8 +20,7 @@ final class FloatDrop: NSView {
     /// be either a web link or movies. Do not inspect file contents on the main thread.
     static func payload(_ board: NSPasteboard, tray: Bool, float: Bool) -> (urls: [URL], park: Bool) {
         let reject: ([URL], Bool) = ([], false)
-        guard tray || float, let types = board.types,
-              !types.contains(where: { $0.rawValue == "org.nspasteboard.ConcealedType" }) else { return reject }
+        guard tray || float, let types = board.types, !types.contains(concealed) else { return reject }
         let count = board.pasteboardItems?.count ?? 0
         if types.contains(.fileURL) {
             let files = (board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? [])
@@ -41,6 +42,7 @@ final class FloatDrop: NSView {
     private var exitWork: DispatchWorkItem?
     private var shelf: NSPanel?
     private var sequence: Int?
+    private weak var destination: NSWindow?
     private(set) var parking = false
     private var prefsObserver: NSObjectProtocol?
     private var mode = ""
@@ -49,18 +51,15 @@ final class FloatDrop: NSView {
     private var preferIsland = false
     private var activity = true
     private var showFloat = false
-    private var neck: CGFloat = 0
-    private lazy var card: NSHostingView<DropCard> = {
-        let view = NSHostingView(rootView: DropCard())
-        view.sizingOptions = []
-        view.frame = bounds
-        addSubview(view)
-        return view
-    }()
+    private let artwork = NSImageView()
 
     init(tool: FloatTool) {
         self.tool = tool
         super.init(frame: NSRect(x: 0, y: 0, width: 336, height: 96))
+        artwork.frame = bounds
+        artwork.imageScaling = .scaleAxesIndependently
+        artwork.setAccessibilityLabel("Release to Float")
+        addSubview(artwork)
         registerForDraggedTypes(Self.types)
         let center = NotificationCenter.default
         prefsObserver = center.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
@@ -227,11 +226,9 @@ final class FloatDrop: NSView {
         }
         AppModel.shared.notch.hide(animated: false)
         let cutout = screen.nookConnection
-        neck = cutout?.width ?? 0
         let safeTop = cutout?.minY ?? (screen.visibleFrame.maxY - 6)
-        let bottom = safeTop - card.bounds.height
-        let rect = NSRect(x: (cutout?.midX ?? screen.frame.midX) - card.bounds.midX,
-                          y: bottom, width: card.bounds.width, height: card.bounds.height)
+        let rect = NSRect(x: (cutout?.midX ?? screen.frame.midX) - bounds.midX,
+                          y: safeTop - bounds.height, width: bounds.width, height: bounds.height)
         let panel = NSPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.level = .nookShelf
         panel.isOpaque = false
@@ -242,14 +239,12 @@ final class FloatDrop: NSView {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         panel.contentView = self
         shelf = panel
-        // Render before ordering front. During a live system drag the SwiftUI
-        // animation clock can be suspended until the user releases the mouse.
-        var transaction = Transaction()
-        transaction.disablesAnimations = true
-        withTransaction(transaction) {
-            card.rootView = DropCard(neck: neck, visible: true, accepted: true, park: parking)
-        }
-        card.layoutSubtreeIfNeeded()
+        // Display finished artwork directly in AppKit while the drag loop is tracking.
+        let renderer = ImageRenderer(content: DropCard(neck: cutout?.width ?? 0)
+            .frame(width: rect.width, height: rect.height))
+        renderer.scale = screen.backingScaleFactor
+        artwork.image = renderer.nsImage
+        panel.display()
         panel.orderFrontRegardless()
         updateBridge()
     }
@@ -258,20 +253,27 @@ final class FloatDrop: NSView {
         exitWork?.cancel()
         exitWork = nil
         sequence = nil
+        destination = nil
+        if parking { AppModel.shared.notch.state.trayDrop = false }
         parking = false
         guard let shelf else { return }
         self.shelf = nil
         shelf.orderOut(nil)
         shelf.contentView = nil
         updateBridge()
-        card.rootView = DropCard()
+        artwork.image = nil
+    }
+
+    private func isTrayDestination(_ sender: NSDraggingInfo) -> Bool {
+        let notch = AppModel.shared.notch
+        return notch.isOpen && notch.state.page == .tray && notch.owns(sender.draggingDestinationWindow)
     }
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
         exitWork?.cancel()
         exitWork = nil
         let notch = AppModel.shared.notch
-        let tray = notch.isOpen && notch.state.page == .tray && notch.owns(sender.draggingDestinationWindow)
+        let tray = isTrayDestination(sender)
         // AppKit supplies a source object only for in-process drags. The explicitly
         // opened Tray can still receive files from Nook.
         guard enabled, tray || sender.draggingSource == nil else {
@@ -286,17 +288,23 @@ final class FloatDrop: NSView {
         sender.numberOfValidItemsForDrop = accepted ? urls.count : 0
         sequence = accepted ? sender.draggingSequenceNumber : nil
         guard accepted else { dismiss(); return [] }
+        destination = sender.draggingDestinationWindow
         parking = park
         notch.state.trayDrop = park
-        if shelf != nil { card.rootView = DropCard(neck: neck, visible: true, accepted: accepted, park: park) }
         return operation
     }
 
     override func wantsPeriodicDraggingUpdates() -> Bool { false }
 
     override func draggingExited(_ sender: NSDraggingInfo?) {
-        guard sender == nil || sender?.draggingSequenceNumber == sequence else { return }
+        if let sender {
+            guard sender.draggingSequenceNumber == sequence else { return }
+            if let window = sender.draggingDestinationWindow, window !== destination { return }
+        }
         sequence = nil
+        destination = nil
+        if parking { AppModel.shared.notch.state.trayDrop = false }
+        parking = false
         guard shelf != nil else { return }
         // Moving from the camera receiver into the drop card is one continuous drag.
         // Allow the new destination to take over before removing the card.
@@ -311,20 +319,30 @@ final class FloatDrop: NSView {
     }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        guard sequence == sender.draggingSequenceNumber else { return false }
+        guard sequence == sender.draggingSequenceNumber, sender.draggingDestinationWindow === destination else { return false }
         defer { dismiss() }
         guard enabled, let tool, parking || sender.draggingSource == nil,
               !sender.draggingSourceOperationMask.intersection([.copy, .link, .generic]).isEmpty else { return false }
         let notch = AppModel.shared.notch
-        if parking && !(notch.isOpen && notch.state.page == .tray && notch.owns(sender.draggingDestinationWindow)) {
-            return false
-        }
-        let (urls, park) = Self.payload(sender.draggingPasteboard, tray: parking, float: showFloat)
+        let (urls, park) = Self.payload(sender.draggingPasteboard, tray: isTrayDestination(sender), float: showFloat)
         guard !urls.isEmpty, park == parking else { return false }
         if park {
             let screen = sender.draggingDestinationWindow?.screen ?? shelf?.screen ?? notch.screen
             dismiss()
             notch.receiveFiles(urls, on: screen)
+        } else if urls[0].isFileURL {
+            if notch.isOpen { notch.hide() }
+            Task { [weak self, weak tool] in
+                for file in urls {
+                    let access = await FloatFileAccess.check(file, requiresRegularFile: true)
+                    guard let self, enabled, showFloat else { return }
+                    if let reason = access.message {
+                        FloatFileAccess.showFailure("Can’t float this video", for: file, reason: reason)
+                        return
+                    }
+                }
+                tool?.drop(urls)
+            }
         } else {
             tool.drop(urls)
             if notch.isOpen { notch.hide() }
@@ -334,22 +352,15 @@ final class FloatDrop: NSView {
 }
 
 private struct DropCard: View {
-    var neck: CGFloat = 0
-    var visible = false
-    var accepted: Bool?
-    var park = false
+    let neck: CGFloat
 
     var body: some View {
-        let ready = accepted == true
-        NotchDropLabel(accepted: accepted, park: park)
+        NotchDropLabel(accepted: true)
             .padding(.horizontal, 19)
             .padding(.top, neck > 0 ? 10 : 0)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .modifier(NotchSurface(neck: neck, expanded: visible, ready: ready))
+            .modifier(NotchSurface(neck: neck, expanded: true, ready: true))
             .padding(.horizontal, 14).padding(.bottom, 15)
-            .animation(Motion.pop, value: visible)
-            .animation(Motion.tile, value: accepted)
             .environment(\.colorScheme, .dark)
-            .allowsHitTesting(false)
     }
 }
