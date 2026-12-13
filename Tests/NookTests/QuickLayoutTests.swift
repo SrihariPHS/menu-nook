@@ -76,4 +76,71 @@ struct QuickLayoutTests {
         tray.clear()
         #expect(tray.files.isEmpty)
     }
+
+    @Test func trayKeepsSelectionAcrossDropsAndMovesToANeighborAfterRemoval() {
+        let a = URL(fileURLWithPath: "/tmp/Nook/a")
+        let b = URL(fileURLWithPath: "/tmp/Nook/b")
+        let c = URL(fileURLWithPath: "/tmp/Nook/c")
+        var tray = FileTray()
+
+        tray.add([a, b])
+        #expect(tray.selected == a)
+        tray.moveSelection(by: -1)
+        #expect(tray.selected == b)
+        tray.add([c, b])
+        #expect(tray.files == [c, b, a])
+        #expect(tray.selected == b)
+
+        tray.remove(b)
+        #expect(tray.selected == a)
+        tray.remove(a)
+        #expect(tray.selected == c)
+        tray.undoRemoval()
+        #expect(tray.files == [c, a])
+        #expect(tray.selected == a)
+        #expect(!tray.canUndoRemoval)
+    }
+
+    @Test func trayUndoRestoresAnItemInPlaceAfterANewDrop() {
+        let a = URL(fileURLWithPath: "/tmp/Nook/a")
+        let b = URL(fileURLWithPath: "/tmp/Nook/b")
+        let c = URL(fileURLWithPath: "/tmp/Nook/c")
+        let d = URL(fileURLWithPath: "/tmp/Nook/d")
+        var tray = FileTray()
+
+        tray.add([a, b, c])
+        tray.select(b)
+        tray.remove(b)
+        tray.add([d])
+        #expect(tray.selected == c)
+        tray.undoRemoval()
+        #expect(tray.files == [d, a, b, c])
+        #expect(tray.selected == b)
+    }
+
+    @Test func trayUndoClearKeepsNewDropsAndSkipsReferencesAlreadyReadded() {
+        let a = URL(fileURLWithPath: "/tmp/Nook/a")
+        let b = URL(fileURLWithPath: "/tmp/Nook/b")
+        let c = URL(fileURLWithPath: "/tmp/Nook/c")
+        var tray = FileTray()
+
+        tray.add([a, b])
+        tray.select(b)
+        tray.clear()
+        tray.clear()
+        #expect(tray.selected == nil)
+        #expect(tray.canUndoRemoval)
+        tray.add([c, a])
+        tray.undoRemoval()
+        #expect(tray.files == [c, a, b])
+        #expect(tray.selected == b)
+
+        tray.remove(b)
+        tray.add([b])
+        #expect(!tray.canUndoRemoval)
+        let files = tray.files
+        tray.undoRemoval()
+        #expect(tray.files == files)
+    }
+
 }

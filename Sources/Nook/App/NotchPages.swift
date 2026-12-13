@@ -183,111 +183,299 @@ struct NotchDirectory<Cell: View>: View {
 struct NotchTodayHeader: View {
     private var plan: PlanTool? { AppModel.shared.tool("plan") as? PlanTool }
     @AppStorage(Pref.planAgenda) private var agenda = false
+
     var body: some View {
-        let event = agenda ? plan?.links.agenda.first : nil
         let date = Date.now.formatted(.dateTime.weekday(.wide).day().month(.abbreviated))
-        Button {
-            let model = AppModel.shared
-            if let event {
-                model.notch.hide()
+        if let event = agenda ? plan?.links.agenda.first : nil {
+            let time = event.start.formatted(date: .omitted, time: .shortened) + " – " +
+                event.end.formatted(date: .omitted, time: .shortened)
+            headerLink(title: event.title, detail: time, tint: event.color,
+                       destination: "Open in Calendar", icon: "arrow.up.right") {
+                AppModel.shared.notch.hide()
                 PlanLinks.openInCalendar(event)
-            } else if !agenda {
-                model.settings.show("plan")
-            } else {
-                model.folder.openFromNotch(select: "plan")
             }
-        } label: {
-            NotchHeading(icon: "calendar", tint: event?.color ?? .mint, title: event?.title ?? date,
-                         detail: event.map { $0.start.formatted(date: .omitted, time: .shortened) + " – " +
-                            $0.end.formatted(date: .omitted, time: .shortened) } ??
-                            (agenda ? "No more events today" : "Connect Calendar  ›"))
+        } else if agenda {
+            NotchHeading(icon: "calendar", tint: .mint, title: date, detail: "No more events today")
+        } else {
+            headerLink(title: date, detail: "Connect Calendar", tint: .mint,
+                       destination: "Open Plan settings", icon: "chevron.forward") {
+                AppModel.shared.notch.hide()
+                AppModel.shared.settings.show("plan")
+            }
+        }
+    }
+
+    private func headerLink(title: String, detail: String, tint: Color, destination: String,
+                            icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                NotchHeading(icon: "calendar", tint: tint, title: title, detail: detail)
+                Image(systemName: icon)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.72))
+                    .frame(width: 28)
+                    .accessibilityHidden(true)
+            }
         }
         .buttonStyle(PressableStyle())
-        .help(event == nil ? "Calendar and Plan" : "Show event in Calendar")
+        .accessibilityLabel("\(title), \(detail)")
+        .accessibilityHint(destination)
+        .help(destination)
     }
 }
 
 struct NotchToday: View {
     private var model: AppModel { .shared }
+    @AppStorage(Pref.planStartMinutes) private var startMinutes = 25
+    @State private var startedID: UUID?
+    @State private var completedID: UUID?
+
     var body: some View {
         let plan = model.tool("plan") as? PlanTool
-        let next = plan?.upNext ?? plan?.todos.first { !$0.isDone }
-        HStack(spacing: 3) {
-            if let item = next, let plan {
-                HStack(spacing: 4) {
-                    Button { plan.toggleDone(item.id) } label: {
-                        Image(systemName: "circle").font(.system(size: 16)).foregroundStyle(.mint)
-                            .frame(width: 27, height: 40).contentShape(.rect)
-                    }
-                    .accessibilityLabel("Complete \(item.title)")
-                    .help("Mark done")
-                    Button {
-                        plan.tab = .todo
-                        model.notch.activate("plan")
-                    } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Up next").font(.system(size: 10.5, weight: .medium)).foregroundStyle(.mint)
-                            Text(item.title).font(.system(size: 12, weight: .medium)).lineLimit(2)
-                        }.frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-                .buttonStyle(PressableStyle())
-                .frame(minWidth: 80, idealWidth: 145, maxWidth: 145)
+        let pending = plan?.upNext ?? plan?.todos.first { !$0.isDone }
+        let started = startedID.flatMap { plan?.item($0) }
+        let timing = started.flatMap { plan?.timer?.linked(to: $0.id) } != nil
+        let completing = completedID.flatMap { id in
+            plan?.settling.contains(id) == true ? plan?.item(id) : nil
+        }
+
+        VStack(spacing: 4) {
+            if let plan, let item = completing ?? (timing ? started : nil) ?? pending {
+                taskRow(item, plan: plan)
+                    .id(item.id)
+                    .transition(.opacity)
             } else {
-                NotchAction(label: "Plan", icon: "checklist", tint: .mint) { model.notch.activate("plan") }
+                Button { openPlan(.todo) } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "checklist").foregroundStyle(.mint)
+                        Text("No open tasks").foregroundStyle(.white.opacity(0.8))
+                        Spacer(minLength: 4)
+                        Text("Plan")
+                        Image(systemName: "chevron.forward")
+                            .font(.system(size: 9, weight: .semibold))
+                    }
+                    .padding(.horizontal, 9)
+                    .frame(height: 26)
+                }
+                .help("Open Plan tasks")
+                .background(.white.opacity(0.08), in: .rect(cornerRadius: 8))
+                .transition(.opacity)
             }
-            NotchAction(label: "New task", icon: "plus.circle", tint: .mint, hint: "New task  ⌘T") { model.notch.activate("task") }
-            NotchAction(label: "New note", icon: "square.and.pencil", tint: .yellow, hint: "New note  ⌘N") { model.notch.activate("note") }
-            NotchAction(label: "Notes", icon: "note.text", tint: .yellow) {
-                plan?.tab = .note
-                model.notch.activate("plan")
+
+            HStack(spacing: 4) {
+                captureButton("New task", draft: model.notch.state.draftTask, icon: "plus",
+                              tint: .mint, shortcut: "⌘T", destination: "task")
+                captureButton("New note", draft: model.notch.state.draftNote, icon: "square.and.pencil",
+                              tint: .yellow, shortcut: "⌘N", destination: "note")
+                Button { openPlan(.note) } label: {
+                    Label("Notes", systemImage: "note.text")
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.82)
+                        .frame(maxWidth: .infinity, minHeight: 24)
+                        .background(.white.opacity(0.07), in: .rect(cornerRadius: 7))
+                }
+                .help("Open Plan notes")
             }
         }
+        .font(.system(size: 12, weight: .medium))
         .foregroundStyle(.white)
-        .animation(Motion.layout, value: next?.id)
+        .buttonStyle(PressableStyle())
+    }
+
+    private func taskRow(_ item: PlanItem, plan: PlanTool) -> some View {
+        let hasTimer = plan.timer?.linked(to: item.id) != nil
+        return HStack(spacing: 4) {
+            Button {
+                guard plan.item(item.id)?.isDone == false else { return }
+                completedID = item.id
+                plan.toggleDone(item.id)
+                AccessibilityNotification.Announcement("Completed \(item.title)").post()
+            } label: {
+                Image(systemName: item.isDone ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 15, weight: .medium)).foregroundStyle(.mint)
+                    .frame(width: 28, height: 26)
+            }
+            .disabled(item.isDone)
+            .accessibilityLabel(item.isDone ? "Completed \(item.title)" : "Mark \(item.title) done")
+            .help(item.isDone ? "Task completed" : "Mark done")
+
+            Button { openPlan(.todo) } label: {
+                HStack(spacing: 5) {
+                    Text(item.title).lineLimit(1).strikethrough(item.isDone)
+                    Image(systemName: "chevron.forward")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.72))
+                }
+                .frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)
+            }
+            .accessibilityLabel(item.title)
+            .accessibilityHint("Open Plan tasks")
+            .help("\(item.title) · Open Plan tasks")
+
+            if hasTimer {
+                Label("Timer on", systemImage: "timer")
+                    .foregroundStyle(.mint)
+                    .padding(.trailing, 8)
+            } else if !item.isDone, plan.timer != nil {
+                Button {
+                    guard plan.item(item.id)?.isDone == false else { return }
+                    plan.startTimer(item.id)
+                    if plan.timer?.linked(to: item.id) != nil {
+                        startedID = item.id
+                        AccessibilityNotification.Announcement("Timer started for \(item.title)").post()
+                    }
+                } label: {
+                    Label("Start", systemImage: "play.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.mint)
+                        .padding(.horizontal, 8)
+                        .frame(height: 26)
+                        .background(.mint.opacity(0.11), in: .rect(cornerRadius: 7))
+                }
+                .accessibilityLabel("Start a \(max(1, startMinutes))-minute timer for \(item.title)")
+                .help("Start \(max(1, startMinutes)) min")
+            }
+        }
+        .frame(height: 26)
+        .background(.white.opacity(0.08), in: .rect(cornerRadius: 8))
+    }
+
+    private func captureButton(_ label: String, draft: String, icon: String, tint: Color,
+                               shortcut: String, destination: String) -> some View {
+        let title = draft.isEmpty ? label : (destination == "task" ? "Task draft" : "Note draft")
+        return Button { model.notch.activate(destination) } label: {
+            Label(title, systemImage: icon)
+                .lineLimit(1)
+                .minimumScaleFactor(0.82)
+                .foregroundStyle(tint)
+                .frame(maxWidth: .infinity, minHeight: 24)
+                .background(tint.opacity(0.10), in: .rect(cornerRadius: 7))
+        }
+        .help("\(title)  \(shortcut)")
+    }
+
+    private func openPlan(_ kind: PlanItem.Kind) {
+        (model.tool("plan") as? PlanTool)?.tab = kind
+        model.notch.activate("plan")
     }
 }
 
-/// Drafts survive an accidental dismissal but are never persisted until Return.
+/// Task and note drafts are independent and belong to the notch controller.
 struct NotchComposer: View {
     @Bindable var state: NotchController.Presentation
     let note: Bool
+    private let entryID: UUID
     @FocusState private var focused: Bool
+    @State private var saveFailed = false
+
+    init(state: NotchController.Presentation, note: Bool) {
+        self.state = state
+        self.note = note
+        entryID = state.entryID
+    }
+
+    private var isCurrent: Bool { state.open && state.entryID == entryID && state.entry == (note ? .note : .task) }
     private var text: String { note ? state.draftNote : state.draftTask }
+    private var hasText: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private var tint: Color { note ? .yellow : .mint }
+    private var saveLabel: String { note ? "Save note" : "Add task" }
 
     var body: some View {
-        HStack(spacing: 8) {
-            Button { AppModel.shared.notch.back() } label: {
-                Image(systemName: "chevron.backward").frame(width: 26, height: 32)
+        VStack(spacing: 4) {
+            HStack(spacing: 5) {
+                Button {
+                    if isCurrent { AppModel.shared.notch.back() }
+                } label: {
+                    Image(systemName: "chevron.backward")
+                        .frame(width: 26, height: 22)
+                }
+                .accessibilityLabel("Back")
+                .help("Back · Draft kept  Esc")
+
+                modeButton("Task", isNote: false)
+                modeButton("Note", isNote: true)
+
+                Spacer(minLength: 0)
+                if saveFailed {
+                    Text("Couldn’t save. Draft kept.").foregroundStyle(.orange)
+                } else if !note {
+                    Text("Add a time for a reminder").foregroundStyle(.white.opacity(0.72))
+                }
             }
-            .accessibilityLabel("Back to Today")
-            TextField(note ? "Write a note" : "What needs doing?", text: note ? $state.draftNote : $state.draftTask)
-                .textFieldStyle(.plain)
-                .font(.system(size: 13, weight: .medium))
-                .focused($focused)
-                .onSubmit(save)
-                .padding(.horizontal, 12).frame(height: 34)
-                .background(.white.opacity(0.09), in: .capsule)
-                .overlay(Capsule().strokeBorder(tint.opacity(focused ? 0.65 : 0.2)))
-                .onAppear { focused = true }
-            Button(action: save) {
-                Image(systemName: "checkmark").font(.system(size: 14, weight: .bold))
-                    .frame(width: 32, height: 32).foregroundStyle(.black).background(tint.gradient, in: .circle)
+            .font(.system(size: 11, weight: .medium))
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+
+            HStack(spacing: 6) {
+                TextField(note ? "Write a note" : "What needs doing?", text: note ? $state.draftNote : $state.draftTask)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 13, weight: .medium))
+                    .focused($focused)
+                    .onSubmit(save)
+                    .accessibilityLabel(note ? "Note draft" : "Task draft")
+                    .accessibilityHint(note ? "Press Return to save." : "Add a time for a reminder. Press Return to add the task.")
+                    .padding(.horizontal, 9)
+                    .frame(height: 28)
+                    .background(.white.opacity(0.09), in: .rect(cornerRadius: 8))
+                    .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(tint.opacity(focused ? 0.65 : 0.22)) }
+
+                Button(action: save) {
+                    Text(saveLabel)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(hasText ? .black : .white.opacity(0.62))
+                        .lineLimit(1)
+                        .padding(.horizontal, 10)
+                        .frame(height: 28)
+                        .background(hasText ? tint : .white.opacity(0.09), in: .rect(cornerRadius: 8))
+                }
+                .disabled(!hasText)
+                .help("\(saveLabel)  ↩")
             }
-            .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            .accessibilityLabel(note ? "Save note" : "Add task")
         }
         .buttonStyle(PressableStyle())
         .foregroundStyle(.white)
+        .allowsHitTesting(isCurrent)
+        .accessibilityHidden(!isCurrent)
+        .onAppear { if isCurrent { focused = true } }
+        .onChange(of: text) { saveFailed = false }
+    }
+
+    private func modeButton(_ title: String, isNote: Bool) -> some View {
+        let selected = note == isNote
+        let draft = isNote ? state.draftNote : state.draftTask
+        let color: Color = isNote ? .yellow : .mint
+        return Button {
+            guard isCurrent, !selected else { return }
+            AppModel.shared.notch.activate(isNote ? "note" : "task")
+        } label: {
+            HStack(spacing: 4) {
+                Text(title)
+                if !selected && !draft.isEmpty {
+                    Circle().fill(color).frame(width: 4, height: 4)
+                }
+            }
+            .padding(.horizontal, 8)
+            .frame(height: 22)
+            .foregroundStyle(selected ? color : .white.opacity(0.82))
+            .background(color.opacity(selected ? 0.16 : 0.06), in: .rect(cornerRadius: 6))
+        }
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityValue(!selected && !draft.isEmpty ? "Draft kept" : "")
     }
 
     private func save() {
+        guard isCurrent, hasText else { return }
         let model = AppModel.shared
         guard let plan = model.tool("plan") as? PlanTool,
-              plan.add(text, kind: note ? .note : .todo, parse: !note) != nil else { return }
+              plan.add(text, kind: note ? .note : .todo, parse: !note) != nil else {
+            saveFailed = true
+            AccessibilityNotification.Announcement("Couldn’t save. Draft kept.").post()
+            return
+        }
         if note { state.draftNote = "" } else { state.draftTask = "" }
         model.notch.back()
-        model.notch.confirm(note ? "Note saved" : "Task added")
+        let message = note ? "Note saved" : "Task added"
+        model.notch.confirm(message)
+        AccessibilityNotification.Announcement(message).post()
     }
 }

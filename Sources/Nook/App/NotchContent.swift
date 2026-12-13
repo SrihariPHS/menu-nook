@@ -255,7 +255,7 @@ struct NotchContent: View {
                             if NotchController.shortcutIDs.contains(id) {
                                 Menu(home.contains(id) ? "Move on Home" : "Add to Home") {
                                     ForEach(Array(home.prefix(5).enumerated()), id: \.offset) { index, current in
-                                        let name = NotchController.tool(current)?.name ?? "Folder"
+                                        let name = NotchController.shortcutName(current)
                                         Button("\(index + 1) · \(name)") {
                                             arrangement = QuickLayout.replacing(arrangement, available: NotchController.shortcutIDs, at: index, with: id)
                                             model.notch.select(.home, keyboard: true)
@@ -306,6 +306,9 @@ struct NotchContent: View {
     @ViewBuilder private func shortcut(_ id: String, showsDetail: Bool) -> some View {
         if id == "folder" {
             shortcut(id, showsDetail ? "Folder" : "Tools", "square.grid.2x2.fill", .white, showsDetail ? "Open the Nook folder" : "Browse all tools or type to search", showsDetail: showsDetail)
+        } else if let target = NotchController.destination(id) {
+            shortcut(id, target.name, target.icon, id == "note" ? .yellow : target.page.tint,
+                     target.name, showsDetail: showsDetail)
         } else if let item = NotchController.tool(id) {
             let feed = id == "feeds" && primary == "x"
             let label = id == "feeds" ? (feed ? "X" : "Pinterest") : item.name
@@ -549,7 +552,7 @@ struct NotchContent: View {
     }
 }
 
-/// Quick tasks stay under the camera. Both editors use the main tool's validation and state.
+/// Quick timer and Float actions use the same submission paths as the full tools.
 private struct NotchEntry: View {
     let kind: NotchController.Entry
     let narrow: Bool
@@ -559,80 +562,142 @@ private struct NotchEntry: View {
     private var model: AppModel { .shared }
     private var timer: Bool { kind == .timer }
     private var tint: Color { timer ? .orange : .indigo }
+    private var query: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var submitLabel: String { timer ? "Start timer" : "Open in Float" }
 
     var body: some View {
-        HStack(spacing: 5) {
-            Button { model.notch.back() } label: {
-                Image(systemName: "chevron.backward").font(.system(size: 14, weight: .semibold)).frame(width: 26, height: 34)
-            }
-            .help("Back to quick actions (Esc)").accessibilityLabel("Back to quick actions")
-            HStack(spacing: 6) {
-                Image(systemName: timer ? "timer" : "link").foregroundStyle(tint.mix(with: .white, by: 0.28))
-                TextField(timer ? (narrow ? "25m" : "25m or 3:30pm") : "Link or YouTube search",
-                          text: Binding(get: { text }, set: { text = $0; error = nil }))
-                    .textFieldStyle(.plain).font(.system(size: 13, weight: .medium)).focused($focused)
-                    .accessibilityLabel(timer ? "Timer duration or end time" : "Link or YouTube search")
-                    .accessibilityHint(error ?? "Press Return to confirm")
-                    .onSubmit { submit(text) }
-                    .onAppear { focused = true }
-            }
-            .padding(.horizontal, 10).frame(height: 34)
-            .background(.white.opacity(0.09), in: .capsule)
-            .overlay { Capsule().strokeBorder(error == nil ? tint.opacity(focused ? 0.78 : 0.3) : .red) }
-            .overlay(alignment: .bottomLeading) {
-                if let error {
-                    Text(error).font(.system(size: 10)).foregroundStyle(.orange)
-                        .offset(x: 4, y: 13).lineLimit(1).fixedSize()
+        VStack(spacing: 2) {
+            HStack(spacing: 5) {
+                Button { model.notch.back() } label: {
+                    Image(systemName: "chevron.backward").font(.system(size: 14, weight: .semibold))
+                        .frame(width: 26, height: 30)
                 }
-            }
-            if !timer && text.isEmpty && !narrow {
-                Button {
-                    model.notch.hide()
-                    (model.tool("float") as? FloatTool)?.chooseFile()
-                } label: {
-                    Label("Float File…", systemImage: "folder").font(.system(size: 12, weight: .medium))
-                        .padding(.horizontal, 9).frame(height: 32).background(.white.opacity(0.095), in: .capsule)
-                }
-                .help("Play media or preview a document")
-            } else if timer && text.isEmpty {
-                ForEach(narrow ? [25] : [5, 15, 25], id: \.self) { minutes in
-                    Button { submit("\(minutes)m") } label: {
-                        Text("\(minutes)m").font(.system(size: 12, weight: .semibold, design: .rounded))
-                            .foregroundStyle(.orange).frame(width: 38, height: 32)
-                            .background(.orange.opacity(0.13), in: .capsule)
-                    }
-                    .accessibilityLabel("Start a \(minutes) minute timer")
-                }
-            } else {
-                Button { submit(text) } label: {
+                .help("Back to quick actions (Esc)").accessibilityLabel("Back to quick actions")
+                input.layoutPriority(1)
+                Button { submit(query) } label: {
                     Image(systemName: timer ? "play.fill" : "arrow.up.right").font(.system(size: 14, weight: .bold))
-                        .frame(width: 32, height: 32).foregroundStyle(.white).background(tint.gradient, in: .circle)
+                        .frame(width: 30, height: 30)
+                        .foregroundStyle(timer ? .black : .white)
+                        .background(tint.gradient, in: .circle)
                 }
-                .opacity(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.46 : 1)
-                .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .accessibilityLabel(timer ? "Start timer" : "Open in Float")
+                .opacity(query.isEmpty ? 0.46 : 1)
+                .disabled(query.isEmpty)
+                .help(submitLabel + " (Return)").accessibilityLabel(submitLabel)
+                Button {
+                    model.folder.openFromNotch(select: timer ? "timer" : "float", focusInput: true)
+                } label: {
+                    Image(systemName: "ellipsis").font(.system(size: 15, weight: .semibold))
+                        .frame(width: 27, height: 30)
+                }
+                .help("More options in the folder").accessibilityLabel("More options in the folder")
             }
-            Button {
-                model.folder.openFromNotch(select: timer ? "timer" : "float", focusInput: true)
-            } label: {
-                Image(systemName: "ellipsis").font(.system(size: 15, weight: .semibold)).frame(width: 27, height: 34)
+            HStack(spacing: 6) {
+                if !timer && query.isEmpty {
+                    Button(action: openCopiedLink) {
+                        HStack(spacing: 4) {
+                            Image(systemName: "clipboard")
+                            if !narrow || error == nil { Text(narrow ? "Copied Link" : "Open Copied Link").lineLimit(1) }
+                        }
+                        .font(.system(size: 11, weight: .medium))
+                        .padding(.horizontal, 8).frame(height: 26)
+                        .background(.white.opacity(0.095), in: .capsule)
+                    }
+                    .help("Open the web link on the clipboard").accessibilityLabel("Open Copied Link")
+                }
+                if let error {
+                    Text(error).font(.system(size: 11, weight: .medium)).foregroundStyle(.orange)
+                        .lineLimit(2)
+                } else if timer {
+                    if query.isEmpty {
+                        ForEach([5, 15, 25], id: \.self) { minutes in
+                            Button { submit("\(minutes)m") } label: {
+                                Text("\(minutes)m").font(.system(size: 12, weight: .semibold, design: .rounded))
+                                    .foregroundStyle(.orange).frame(width: 36, height: 26)
+                                    .background(.orange.opacity(0.15), in: .capsule)
+                            }
+                            .accessibilityLabel("Start a \(minutes) minute timer")
+                        }
+                    } else {
+                        Text("Add a name after the time").font(.system(size: 11)).foregroundStyle(.secondary)
+                    }
+                }
+                Spacer(minLength: 0)
+                if !timer {
+                    Button {
+                        guard let tool = model.tool("float") as? FloatTool else { return }
+                        model.notch.hide()
+                        tool.chooseFile()
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "folder")
+                            if !narrow { Text("File…") }
+                        }
+                        .font(.system(size: 11, weight: .medium))
+                        .padding(.horizontal, 8).frame(height: 26)
+                        .background(.white.opacity(0.095), in: .capsule)
+                    }
+                    .help("Play media or preview a document").accessibilityLabel("Float File")
+                }
             }
-            .help("More options in the folder").accessibilityLabel("More options in the folder")
+            .frame(height: 26)
+            .padding(.leading, 31)
+            .padding(.trailing, narrow ? 0 : 32)
         }
         .buttonStyle(PressableStyle())
         .foregroundStyle(.white)
-        .animation(Motion.press, value: timer && text.isEmpty)
-        .onChange(of: error) { if error != nil { focused = true } }
+    }
+
+    private var input: some View {
+        HStack(spacing: 6) {
+            if !narrow {
+                Image(systemName: timer ? "timer" : "link")
+                    .foregroundStyle(tint.mix(with: .white, by: 0.28))
+                    .accessibilityHidden(true)
+            }
+            TextField(timer ? (narrow ? "25m" : "25m or 3:30pm") : (narrow ? "Link or search" : "Link or YouTube search"),
+                      text: Binding(get: { text }, set: { text = $0; error = nil }))
+                .textFieldStyle(.plain).font(.system(size: 13, weight: .medium)).focused($focused)
+                .accessibilityLabel(timer ? "Timer duration or end time" : "Link or YouTube search")
+                .accessibilityHint(error ?? "Press Return to confirm")
+                .onSubmit { submit(query) }
+                .onAppear { focused = true }
+        }
+        .padding(.horizontal, 10).frame(height: 30)
+        .background(.white.opacity(0.09), in: .capsule)
+        .overlay { Capsule().strokeBorder(error == nil ? tint.opacity(focused ? 0.78 : 0.3) : .orange) }
+    }
+
+    private func openCopiedLink() {
+        guard let link = FloatTool.clipboardLink() else {
+            showError("Copy a web link first.")
+            return
+        }
+        submit(link)
     }
 
     private func submit(_ query: String) {
-        if timer, let timers = model.tool("timer") as? TimerTool {
-            if timers.submit(query, mode: .once) != nil { error = "Try 25m, 1h30 or 3:30pm"; return }
+        guard !query.isEmpty else { return }
+        if timer {
+            guard let timers = model.tool("timer") as? TimerTool else { return }
+            if let message = timers.submit(query, mode: .once) {
+                showError(message)
+                return
+            }
             model.notch.back()
         } else if let tool = model.tool("float") as? FloatTool {
-            guard tool.submit(query, from: model.notch.anchor) else { error = "Check the link or file"; return }
+            guard tool.submit(query, from: model.notch.anchor) else {
+                let isFile = FloatURL.entry(query)?.isFileURL == true
+                showError(isFile ? "Choose the file with the folder button." : "Enter a web link or YouTube search.")
+                return
+            }
             model.notch.hide()
         }
+    }
+
+    private func showError(_ message: String) {
+        error = message
+        focused = true
+        AccessibilityNotification.Announcement(message).post()
     }
 }
 
@@ -760,6 +825,9 @@ struct NotchSettings: View {
                         get: { slots[i] },
                         set: { arrangement = QuickLayout.replacing(arrangement, available: NotchController.shortcutIDs, at: i, with: $0) })) {
                         Label("Tools", systemImage: "square.grid.2x2.fill").tag("folder")
+                        ForEach(NotchController.destinations) { target in
+                            Label(target.name, systemImage: target.icon).tag(target.id)
+                        }
                         Divider()
                         ForEach(tools, id: \.id) { tool in
                             HStack {
@@ -771,7 +839,7 @@ struct NotchSettings: View {
                 }
                 Button("Restore shortcuts") { arrangement = QuickLayout.defaults }
                     .disabled(arrangement == QuickLayout.defaults)
-                Note("Choose a tool or an app you added to Apps. Choosing an item already on Home swaps its position.")
+                Note("Choose a section, quick action, tool or saved app. Choosing an item already on Home swaps its position.")
                 Note("⌘1–5 switches sections. ⌘L opens Float, ⌘T adds a task and ⌘N writes a note.")
             }
             Section("Access") {

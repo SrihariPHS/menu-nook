@@ -81,7 +81,17 @@ public enum QuickLayout {
 
 /// A temporary shelf of references, never a staging directory or a move destination.
 public struct FileTray: Equatable, Sendable {
+    private struct Removal: Equatable, Sendable {
+        var files: [URL]
+        let next: URL?
+        let selection: URL?
+    }
+
     public private(set) var files: [URL] = []
+    public private(set) var selected: URL?
+    private var removal: Removal?
+    public var canUndoRemoval: Bool { removal != nil }
+
     public init() {}
 
     public mutating func add(_ incoming: [URL]) {
@@ -91,8 +101,49 @@ public struct FileTray: Equatable, Sendable {
             let file = url.standardizedFileURL
             return seen.insert(file).inserted ? file : nil
         }
+        if selected == nil { selected = files.first }
+        // A new drop can restore some or all of the last removal on its own.
+        removal?.files.removeAll { seen.contains($0) }
+        if removal?.files.isEmpty == true { removal = nil }
     }
 
-    public mutating func remove(_ file: URL) { files.removeAll { $0 == file.standardizedFileURL } }
-    public mutating func clear() { files.removeAll() }
+    public mutating func select(_ file: URL) {
+        guard files.contains(file) else { return }
+        selected = file
+    }
+
+    public mutating func moveSelection(by offset: Int) {
+        guard let selected, let index = files.firstIndex(of: selected), files.count > 1 else { return }
+        let next = (index + offset % files.count + files.count) % files.count
+        self.selected = files[next]
+    }
+
+    public mutating func remove(_ file: URL) {
+        let file = file.standardizedFileURL
+        guard let index = files.firstIndex(of: file) else { return }
+        let wasSelected = selected == file
+        files.remove(at: index)
+        let next = files.indices.contains(index) ? files[index] : nil
+        removal = Removal(files: [file], next: next, selection: wasSelected ? file : nil)
+        if wasSelected { selected = next ?? files.last }
+    }
+
+    public mutating func clear() {
+        guard !files.isEmpty else { return }
+        removal = Removal(files: files, next: nil, selection: selected)
+        files.removeAll()
+        selected = nil
+    }
+
+    public mutating func undoRemoval() {
+        guard let removal else { return }
+        let index = removal.next.flatMap { files.firstIndex(of: $0) } ?? files.endIndex
+        files.insert(contentsOf: removal.files, at: index)
+        if let previous = removal.selection, removal.files.contains(previous) {
+            selected = previous
+        } else if selected == nil {
+            selected = files.first
+        }
+        self.removal = nil
+    }
 }

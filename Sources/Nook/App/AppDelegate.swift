@@ -106,7 +106,11 @@ final class AppModel {
             case "close": notch.hide()
             case "toggle": notch.toggle(keyboard: true)
             case "", "show": notch.show(keyboard: true)
-            default: break
+            default:
+                guard NotchController.destination(cmd.action) != nil, cmd.args.isEmpty else { return }
+                folder.close()
+                notch.show(keyboard: true)
+                notch.activate(cmd.action, keyboard: true)
             }
         case "settings": settings.show(cmd.action.isEmpty ? nil : cmd.action)
         case "quit": NSApp.terminate(nil)

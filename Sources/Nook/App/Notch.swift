@@ -182,7 +182,24 @@ final class NotchController {
         return apps.showsTile ? apps.allTiles : []
     }
 
-    static var shortcutIDs: Set<String> { Set(availableTools.map(\.id) + ["folder"]) }
+    /// Destinations that stay inside Quick Actions, even when pinned to Home.
+    struct Shortcut: Identifiable {
+        let id: String
+        let name: String
+        let icon: String
+        let page: Page
+        var entry: Entry? = nil
+    }
+    static let destinations = [
+        Shortcut(id: "today", name: "Today", icon: "calendar", page: .today),
+        Shortcut(id: "media", name: "Media", icon: "play.circle.fill", page: .media),
+        Shortcut(id: "tray", name: "Tray", icon: "tray.fill", page: .tray),
+        Shortcut(id: "task", name: "New task", icon: "plus.circle", page: .today, entry: .task),
+        Shortcut(id: "note", name: "New note", icon: "square.and.pencil", page: .today, entry: .note)
+    ]
+    static func destination(_ id: String) -> Shortcut? { destinations.first { $0.id == id } }
+    static func shortcutName(_ id: String) -> String { destination(id)?.name ?? tool(id)?.name ?? "Folder" }
+    static var shortcutIDs: Set<String> { Set(availableTools.map(\.id) + destinations.map(\.id) + ["folder"]) }
 
     static func tool(_ id: String) -> (any NookTool)? {
         if id.hasPrefix("app.") { return enabledApps.first { $0.id == id } }
@@ -198,14 +215,18 @@ final class NotchController {
         let tools = AppModel.shared.tools
         return QuickLayout.directory(registered: tools.map(\.id),
                                      enabled: Set(tools.filter(\.showsTile).map(\.id)),
-                                     apps: enabledApps.map(\.id))
+                                     apps: enabledApps.map(\.id)) + destinations.map(\.id)
     }
 
     static func directory(matching text: String?) -> [String] {
         let ids = directory
         guard let text, !text.isEmpty else { return ids }
-        let names = Dictionary(uniqueKeysWithValues: ids.map { ($0, tool($0)?.name ?? "Folder") })
-        return QuickLayout.matches(text, ids: ids, names: names)
+        let names = Dictionary(uniqueKeysWithValues: ids.map { ($0, shortcutName($0)) })
+        let results = QuickLayout.matches(text, ids: ids, names: names)
+        // “Task” and “note” are also Plan aliases. Prefer direct capture for an exact request.
+        let key = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard destination(key)?.entry != nil, results.contains(key) else { return results }
+        return [key] + results.filter { $0 != key }
     }
 
     func findTools(_ text: String = "") {
@@ -261,9 +282,12 @@ final class NotchController {
             model.settings.show(id)
             return
         }
+        if let target = Self.destination(id) {
+            if state.page != target.page || state.search != nil { select(target.page, keyboard: keyboard) }
+            if let entry = target.entry { edit(entry, keyboard: keyboard) }
+            return
+        }
         switch id {
-        case "task": edit(.task, keyboard: keyboard)
-        case "note": edit(.note, keyboard: keyboard)
         case "timer": edit(.timer, keyboard: keyboard)
         case "float":
             if NSEvent.modifierFlags.contains(.option), let url = FloatTool.clipboardLink(), tool?.open(url, from: origin) == true {
@@ -331,6 +355,25 @@ final class NotchController {
             else { hide() }
             return true
         }
+        // Nonactivating panels can skip SwiftUI’s shortcut pass. Handle tray edits
+        // before the generic Edit commands, but never take Undo from an editor.
+        if state.page == .tray, state.entry == nil {
+            if flags == .command, event.charactersIgnoringModifiers?.lowercased() == "z" {
+                if !event.isARepeat { tray.items.undoRemoval() }
+                return true
+            }
+            if flags.isEmpty, let file = tray.items.selected {
+                switch event.keyCode {
+                case 51, 117:
+                    if !event.isARepeat { tray.items.remove(file) }
+                    return true
+                case 123, 124:
+                    tray.items.moveSelection(by: event.keyCode == 123 ? -1 : 1)
+                    return true
+                default: break
+                }
+            }
+        }
         if flags == .command, event.charactersIgnoringModifiers?.lowercased() == "l", Pref.bool(Pref.floatShow) {
             edit(.float, keyboard: true)
             return true
@@ -351,8 +394,7 @@ final class NotchController {
                 return true
             }
             if key.lowercased() == "n" || key.lowercased() == "t" {
-                if state.page != .today { select(.today, keyboard: true) }
-                edit(key.lowercased() == "n" ? .note : .task, keyboard: true)
+                activate(key.lowercased() == "n" ? "note" : "task", keyboard: true)
                 return true
             }
         }

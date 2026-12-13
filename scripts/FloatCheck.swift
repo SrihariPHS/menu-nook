@@ -213,6 +213,18 @@ func checkNotchPages(_ model: AppModel, _ screen: NSScreen) async {
     let original = sheet.frame
     func anchored() -> Bool { sheet.frame.maxY == original.maxY && sheet.frame.midX == original.midX }
     check(original.height <= 116, "Idle Home opens as a single row")
+    for target in NotchController.destinations {
+        let row = QuickLayout.replacing(QuickLayout.defaults, available: NotchController.shortcutIDs, at: 1, with: target.id)
+        check(NotchController.homeTools(row)[1] == target.id &&
+              NotchController.directory(matching: target.name).first == target.id, "Pin and find " + target.name)
+        notch.activate(target.id, keyboard: true)
+        await wait(0.25)
+        check(notch.state.page == target.page && notch.state.entry == target.entry && anchored() &&
+              !model.folder.isOpen && (target.entry == nil || sheet.firstResponder is NSTextView),
+              target.name + " opens in place from Home")
+        notch.select(.home, keyboard: true)
+    }
+    await wait(0.32)
     keyPress(sheet, 35, "p")
     await wait(0.36)
     check(notch.state.page == .more && notch.state.search == "p", "Typing from Home starts tool search")
@@ -277,7 +289,16 @@ func checkNotchPages(_ model: AppModel, _ screen: NSScreen) async {
           "An explicit Tray drop accepts a document")
     await wait(2.1)
     check(notch.isOpen && notch.state.page == .tray, "Tray stays open after a drop")
-    check(notch.tray.items.files.map(\.standardizedFileURL) == [file.standardizedFileURL], "Tray keeps the dropped file reference")
+    let parked = notch.tray.items.files.map { $0.resolvingSymlinksInPath().standardizedFileURL }
+    check(parked == [file.resolvingSymlinksInPath().standardizedFileURL], "Tray keeps the dropped file reference")
+    if parked.count == 1 {
+        keyPress(sheet, 51, "\u{7F}")
+        await wait(0.22)
+        check(notch.tray.items.files.isEmpty && notch.tray.items.canUndoRemoval, "Delete removes only the selected tray reference")
+        keyPress(sheet, 6, "z", modifiers: .command)
+        await wait(0.22)
+        check(notch.tray.items.files.count == 1 && !notch.tray.items.canUndoRemoval, "Command-Z restores the removed tray file")
+    }
     check(tool.state.windows.isEmpty, "Explicit Tray drops leave video and web windows closed")
     tool.floatFile(file)
     await eventually { tool.previews.visible }
@@ -405,7 +426,9 @@ func checkQuickActions(_ model: AppModel, _ screen: NSScreen) async {
     click(w, inRow(last))
     await wait(0.38)
     check(notch.state.entry == .timer, "A short press opens timer presets")
-    click(w, inRow(host.bounds.width - grid.inset - 51))
+    // Third preset is on the second line, after the back-button inset and two 36pt chips.
+    let preset = NSPoint(x: grid.inset + 31 + 2 * (36 + 6) + 18, y: grid.top + grid.body / 2 + 16)
+    click(w, host.convert(preset, to: nil))
     await wait(0.4)
     check(timers.soonest?.duration == 1500 && notch.state.entry == nil, "The 25 minute preset starts one timer")
     if let t = timers.soonest { timers.stop(t.id) }

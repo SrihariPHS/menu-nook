@@ -72,6 +72,11 @@ A small folder in your Mac's menu bar. Click it and it opens into tool tiles:
   - Displays without a notch use a floating island. In **Settings → Notch & Island**,
     choose to show it during activity, always or never. You can also choose a floating
     island on a notched display. Titles stay private by default.
+  - Pin **Today**, **Media**, **Tray**, **New task** or **New note** under
+    **Settings → Notch & Island → Home shortcuts**. You can also right-click a result
+    in All Tools and choose **Add to Home**. Type “task” or “note” and press Return
+    to start writing. Switch between Task and Note to keep separate drafts until you quit.
+    In **Today**, click **Start** to time the next task or the circle to mark it done.
   - Use **⌘1–5** to switch between Home, Today, Media, Tray and All Tools. Use the
     arrow keys and Return to choose a tool, and Escape to go back from its detail panel.
   - Start typing on Home or All Tools, or use **⌘F**, to find a tool. Try “phone”,
@@ -96,6 +101,8 @@ A small folder in your Mac's menu bar. Click it and it opens into tool tiles:
     window moves, mixed file selections and ordinary documents leave Float closed.
     Choose **Float File…** to preview a document or open local media. To collect files,
     open **Tray** before dragging them in. The tray keeps references until you quit.
+    Use the arrows or the file count to switch files. Delete removes a reference.
+    **⌘Z** undoes the last removal or clear without changing the original files.
   - As you move a video or page, a corner preview shows where it will land. Hold **⌥ Option**
     to place it freely or **⌘ Command** to snap even with automatic snapping off. Option
     wins if both are held. **Esc** cancels. You can also pick **Move to Corner** under **…**.
@@ -189,6 +196,7 @@ nook book open ~/Books/novel.pdf
 nook plan add call mum tomorrow 4pm
 nook wisdom now
 nook notch
+nook notch tray                 # also today, media, task or note
 nook notch close
 nook feeds x
 nook feeds pinterest
