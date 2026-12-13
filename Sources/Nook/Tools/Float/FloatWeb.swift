@@ -320,18 +320,50 @@ final class FloatWeb: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMess
             v.__nookEvents=true;
             var report=function(){ if(v.videoWidth) window.webkit.messageHandlers.nook.postMessage({type:'size',w:v.videoWidth,h:v.videoHeight}) };
             v.addEventListener('loadedmetadata', report); report();
-            v.addEventListener('error',function(){ window.webkit.messageHandlers.nook.postMessage({type:'mediaError'}) });
-            v.addEventListener('playing',function(){ window.webkit.messageHandlers.nook.postMessage({type:'ready'}) });
+            v.addEventListener('error',function(){
+              if(v===vid()) window.webkit.messageHandlers.nook.postMessage({type:'mediaError'})
+            });
+            var ready=function(){
+              if(v===vid()) window.webkit.messageHandlers.nook.postMessage({type:'ready'})
+            };
+            v.addEventListener('loadeddata',ready);
+            v.addEventListener('playing',ready);
+            if(v.readyState>=2) ready();
             if (v.paused) { var p=v.play(); if (p&&p.catch) p.catch(function(){}) }
           }
         }
         return true;
       }
-      var tries=0;
-      (function wait(){ if (apply()) return;
-        if (++tries > 40) { window.webkit.messageHandlers.nook.postMessage({type:'missing'}); return }
-        setTimeout(wait, 250) })();
-      window.addEventListener('yt-navigate-finish', function(){ setTimeout(apply, 300) });
+      // One bounded discovery pass per navigation. A slow page may insert its
+      // player later or replace it in place. Recover on media events without
+      // keeping a timer or a document-wide mutation observer running.
+      var retry=null, deadline=0;
+      function findPlayer(){
+        clearTimeout(retry);
+        if(apply()) return;
+        if(performance.now()>=deadline){
+          window.webkit.messageHandlers.nook.postMessage({type:'missing'});
+          return;
+        }
+        retry=setTimeout(findPlayer,250);
+      }
+      function discover(){
+        deadline=performance.now()+10000;
+        findPlayer();
+      }
+      function mediaArrived(e){
+        if(e.target.tagName!=='VIDEO' || e.target.__nookEvents) return;
+        var current=document.querySelector('.nook-target');
+        if(current && (current.tagName==='VIDEO' || current.querySelector('video')) && !current.contains(e.target)) return;
+        if(apply()) clearTimeout(retry);
+      }
+      document.addEventListener('loadedmetadata',mediaArrived,true);
+      document.addEventListener('canplay',mediaArrived,true);
+      window.addEventListener('yt-navigate-finish',function(){
+        clearTimeout(retry);
+        retry=setTimeout(discover,300);
+      });
+      discover();
     })();
     """
 
