@@ -33,6 +33,58 @@ struct NotchTray: View {
     @State private var fileAction: Task<Void, Never>?
 
     var body: some View {
+        GeometryReader { geometry in
+            VStack(spacing: 6) {
+                if geometry.size.height >= 140 && !tray.items.files.isEmpty {
+                    fileShelf
+                }
+                selectionBar.frame(maxHeight: .infinity)
+            }
+        }
+        .foregroundStyle(.white)
+        .buttonStyle(PressableStyle())
+        .onChange(of: tray.items.selected) { resetFileAction() }
+        .onChange(of: fileMessage?.text) { _, message in
+            if let message { AccessibilityNotification.Announcement(message).post() }
+        }
+        .onDisappear { resetFileAction() }
+    }
+
+    private var fileShelf: some View {
+        ScrollViewReader { reader in
+            ScrollView(.horizontal) {
+                LazyHStack(spacing: 8) {
+                    ForEach(tray.items.files, id: \.self) { file in
+                        let selected = file == tray.items.selected
+                        Button { tray.items.select(file) } label: {
+                            VStack(spacing: 6) {
+                                Image(nsImage: NSWorkspace.shared.icon(for: UTType(filenameExtension: file.pathExtension) ?? .data))
+                                    .resizable().scaledToFit().frame(width: 34, height: 34)
+                                Text(file.lastPathComponent).lineLimit(1).truncationMode(.middle)
+                                    .font(.system(size: 11, weight: .medium))
+                            }
+                            .padding(.horizontal, 8).frame(width: 112, height: 78)
+                            .background(selected ? Color.cyan.opacity(0.14) : Color.white.opacity(0.06), in: .rect(cornerRadius: 14))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 14)
+                                    .strokeBorder(.cyan.opacity(selected ? 0.55 : 0), lineWidth: 1)
+                            }
+                            .contentShape(.rect)
+                        }
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                        .help(file.path).id(file)
+                        .onDrag { NSItemProvider(object: file as NSURL) }
+                    }
+                }
+            }
+            .frame(height: 88)
+            .onChange(of: tray.items.selected, initial: true) { _, url in
+                if let url { reader.scrollTo(url) }
+            }
+        }
+    }
+
+    private var selectionBar: some View {
         HStack(spacing: 6) {
             if let file = tray.items.selected {
                 fileRow(file)
@@ -45,13 +97,6 @@ struct NotchTray: View {
                 emptyTray
             }
         }
-        .foregroundStyle(.white)
-        .buttonStyle(PressableStyle())
-        .onChange(of: tray.items.selected) { resetFileAction() }
-        .onChange(of: fileMessage?.text) { _, message in
-            if let message { AccessibilityNotification.Announcement(message).post() }
-        }
-        .onDisappear { resetFileAction() }
     }
 
     private func fileRow(_ file: URL) -> some View {

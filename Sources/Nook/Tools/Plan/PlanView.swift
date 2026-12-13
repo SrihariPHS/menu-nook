@@ -173,24 +173,32 @@ struct PlanView: View {
     // MARK: List
 
     private var list: some View {
-        ScrollView {
-            VStack(spacing: 4) {
-                ForEach(rows) { item in
-                    PlanRow(tool: tool, item: item)
-                        .transition(Motion.moves
-                                    ? .asymmetric(insertion: .scale(scale: 0.94, anchor: .top).combined(with: .opacity).combined(with: .offset(y: -6)),
-                                                  removal: .scale(scale: 0.9).combined(with: .opacity))
-                                    : .opacity)
+        ScrollViewReader { reader in
+            ScrollView {
+                VStack(spacing: 4) {
+                    ForEach(rows) { item in
+                        PlanRow(tool: tool, item: item)
+                            .transition(Motion.moves
+                                        ? .asymmetric(insertion: .scale(scale: 0.94, anchor: .top).combined(with: .opacity).combined(with: .offset(y: -6)),
+                                                      removal: .scale(scale: 0.9).combined(with: .opacity))
+                                        : .opacity)
+                    }
+                    if tool.tab == .todo, FinishedTodos.current(Pref.planFinished) == .keep, tool.items.contains(where: { $0.kind == .todo && $0.isDone }) {
+                        Button("Clear finished") { tool.clearFinished() }
+                            .buttonStyle(ChipStyle())
+                            .padding(.top, 4)
+                    }
                 }
-                if tool.tab == .todo, FinishedTodos.current(Pref.planFinished) == .keep, tool.items.contains(where: { $0.kind == .todo && $0.isDone }) {
-                    Button("Clear finished") { tool.clearFinished() }
-                        .buttonStyle(ChipStyle())
-                        .padding(.top, 4)
+                .animation(Motion.layout, value: rows.map(\.id))
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .onAppear {
+                // A task opened from the notch may be several screens down the list.
+                if let id = tool.expanded, rows.contains(where: { $0.id == id }) {
+                    reader.scrollTo(id, anchor: .top)
                 }
             }
-            .animation(Motion.layout, value: rows.map(\.id))
         }
-        .scrollBounceBehavior(.basedOnSize)
         // As tall as its rows, up to 420 pt, then it scrolls.
         .frame(maxHeight: 420)
         .fixedSize(horizontal: false, vertical: true)

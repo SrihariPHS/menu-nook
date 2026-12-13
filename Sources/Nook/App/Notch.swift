@@ -556,7 +556,11 @@ final class NotchController {
         // Size the window once to fit both presentations. SwiftUI animates the silhouette
         // within this canvas while laying out each page at its settled size.
         if frame.height > panel.frame.height { panel.setFrame(frame, display: false) }
-        withAnimation(animation, completionCriteria: .logicallyComplete, change) { [weak self, weak panel] in
+        withAnimation(animation, change)
+        guard frame.height < panel.frame.height else { return }
+        // A replacement page can cancel a SwiftUI completion even when the target height
+        // is unchanged. Trim the AppKit hit area independently once the spring has settled.
+        DispatchQueue.main.asyncAfter(deadline: .now() + Motion.notchSettle) { [weak self, weak panel] in
             guard let self, let panel, self.panel === panel, resizeID == id, state.open else { return }
             if frame != panel.frame { panel.setFrame(frame, display: true) }
         }
@@ -630,6 +634,12 @@ final class NotchController {
             host.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .inVisibleRect, .activeAlways], owner: host, userInfo: nil))
             w.contentView = host
             panel = w
+            if !keyboard && UserDefaults.standard.bool(forKey: "debugFrames") {
+                let animated = Motion.moves
+                FrameProbe.start("notch open", columns: ["top", "width", "progress", "motion"]) { [weak w] in
+                    [Double(w?.frame.maxY ?? 0), Double(w?.frame.width ?? 0), FrameProbe.values["notch"] ?? 0, animated ? 1 : 0]
+                }
+            }
             host.layoutSubtreeIfNeeded()
             w.orderFrontRegardless()
             edge?.updateBridge()
@@ -703,10 +713,24 @@ final class NotchController {
         edge?.updateBridge()
     }
 
+    func trayTarget(_ sender: NSDraggingInfo) -> Bool {
+        guard isOpen, owns(sender.draggingDestinationWindow), state.entry == nil else { return false }
+        if state.page == .tray { return true }
+        guard state.page == .home, let host = panel?.contentView as? NotchHost else { return false }
+        let size = CGSize(width: host.bounds.width, height: state.contentHeight ?? host.bounds.height)
+        let layout = NotchLayout.Content(size: size, compact: host.rootView.compact,
+                                         attached: host.rootView.neck > 0, home: true)
+        var point = host.convert(sender.draggingLocation, from: nil)
+        if !host.isFlipped { point.y = host.bounds.height - point.y }
+        return layout.homeTray?.contains(point) == true
+    }
+
     private final class NotchHost: NSHostingView<NotchContent> {
         private var owner: NotchController { AppModel.shared.notch }
         private var drop: FloatDrop? { (AppModel.shared.tool("float") as? FloatTool)?.edge }
         private var swipe = NotchGesture()
+        private var lastTarget: Bool?
+        private var lastOperation: NSDragOperation = []
 
         override func mouseEntered(with event: NSEvent) {
             if owner.isOpen { owner.pending?.cancel() }
@@ -731,20 +755,30 @@ final class NotchController {
         }
         override func wantsPeriodicDraggingUpdates() -> Bool { false }
         override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+            lastTarget = owner.trayTarget(sender)
             let op = drop?.draggingEntered(sender) ?? []
+            lastOperation = op
             owner.state.acceptsDrop = op.isEmpty ? nil : true
             return op
         }
+        override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+            // Read the pasteboard only when crossing between the Float and Tray targets.
+            if owner.trayTarget(sender) != lastTarget { return draggingEntered(sender) }
+            return lastOperation
+        }
         override func draggingExited(_ sender: NSDraggingInfo?) {
+            lastTarget = nil
             owner.state.acceptsDrop = nil
             drop?.draggingExited(sender)
             owner.left()
         }
         override func draggingEnded(_ sender: NSDraggingInfo) {
+            lastTarget = nil
             owner.state.acceptsDrop = nil
             drop?.draggingEnded(sender)
         }
         override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+            lastTarget = nil
             owner.state.acceptsDrop = nil
             return drop?.performDragOperation(sender) == true
         }

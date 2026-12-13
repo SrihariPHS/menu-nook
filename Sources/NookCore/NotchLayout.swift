@@ -4,7 +4,7 @@ import Foundation
 public enum NotchLayout {
     public static let islandSize = CGSize(width: 126, height: 32)
 
-    public static let width: CGFloat = 552
+    public static let width: CGFloat = 664
     public static let compactWidth: CGFloat = 432
     public static let activityHeight: CGFloat = 28
 
@@ -42,11 +42,12 @@ public enum NotchLayout {
     // Keep the camera and navigation fixed while each section sizes to its controls.
     private static func bands(_ section: String, compact: Bool) -> (header: CGFloat, timeline: CGFloat, body: CGFloat) {
         switch section {
-        case "Home": (0, 0, compact ? 116 : 140)
+        case "Home": (0, 0, compact ? 116 : 246)
         case "Entry": (0, 0, 88)
-        case "Today", "Tray": (52, 14, 80)
+        case "Today": compact ? (52, 14, 80) : (58, 14, 174)
+        case "Tray": compact ? (52, 14, 80) : (58, 14, 154)
         case "Media": (56, 24, 68)
-        default: (44, 12, compact ? 144 : 166)
+        default: (44, 12, compact ? 144 : 216)
         }
     }
 
@@ -65,6 +66,9 @@ public enum NotchLayout {
         public let body: CGFloat
         public let columns: Int
 
+        public let homeTray: CGRect?
+        public let shortcutHeight: CGFloat
+
         public init(size: CGSize, compact: Bool, attached: Bool, home: Bool = false, section: String? = nil) {
             inset = min(compact ? 30 : 36, max(0, size.width - 180) / 3)
             let parts = NotchLayout.bands(section ?? (home ? "Home" : "All Tools"), compact: compact)
@@ -77,8 +81,51 @@ public enum NotchLayout {
             timeline = fits ? parts.timeline : 0
             body = remaining - header - timeline
             let available = max(0, size.width - 2 * inset)
-            columns = max(1, min(3, Int(available / 134)))
+            if home && !compact && available >= 460 && body >= 240 {
+                let x = size.width / 2 + 5
+                homeTray = CGRect(x: x, y: top + tabs + 84 + 10 + 3,
+                                  width: available / 2 - 9, height: 80)
+                shortcutHeight = body - 84 - 86 - 20
+            } else {
+                homeTray = nil
+                shortcutHeight = min(compact ? 44 : 48, max(0, body - (compact ? 72 : 92)))
+            }
+            columns = max(1, min(4, Int(available / 134)))
         }
+    }
+
+    /// A single spring drives the outline and the content in both directions.
+    public struct Expansion {
+        private let progress: CGFloat
+        public let spread: CGFloat
+        public let unfold: CGFloat
+
+        public init(progress: CGFloat) {
+            let p = min(1, max(0, progress))
+            let remaining = 1 - p
+            let remainingSquared = remaining * remaining
+            self.progress = p
+            spread = 1 - remainingSquared * remainingSquared * remaining
+            unfold = p * p * (3 - 2 * p)
+        }
+
+        public func depth(in height: CGFloat, collapsed: CGFloat) -> CGFloat {
+            let start = min(height, collapsed)
+            return start + (height - start) * unfold
+        }
+
+        public func cameraDepth(in height: CGFloat, fromActivity: Bool) -> CGFloat {
+            depth(in: height, collapsed: fromActivity ? NotchLayout.activityHeight : 6)
+        }
+
+        /// The foreground arrives once the panel has spread enough to fit the navigation.
+        public var foregroundOpacity: CGFloat {
+            let p = min(1, max(0, (progress - 0.30) / 0.23))
+            return p * p * (3 - 2 * p)
+        }
+
+        public var foregroundScale: CGFloat { 1 - 0.07 * (1 - unfold) }
+        public var feather: CGFloat { 36 * (1 - unfold) }
     }
 
     /// Both edges of the seam remain fixed through expansion and spring overshoot.
@@ -95,11 +142,8 @@ public enum NotchLayout {
         public let radius: CGFloat
 
         public init(bounds: CGRect, neck: CGFloat, offset: CGFloat, progress: CGFloat, fromActivity: Bool) {
-            let p = min(1, max(0, progress))
-            let travel = p * (1 - p)
-            // The body opens across the menu bar first, then settles down from the same seam.
-            let spread = p + 0.36 * travel
-            let fall = p - 0.23 * travel
+            let expansion = Expansion(progress: progress)
+            let spread = expansion.spread
             let center = min(bounds.maxX, max(bounds.minX, bounds.midX + offset))
             let half = min(max(0, neck / 2), center - bounds.minX, bounds.maxX - center)
             seam = (center - half)...(center + half)
@@ -107,14 +151,15 @@ public enum NotchLayout {
             right = seam.upperBound + (bounds.maxX - seam.upperBound) * spread
             let leftReach = seam.lowerBound - left
             let rightReach = right - seam.upperBound
-            leftShoulder = min(33 * spread, leftReach * 0.54)
-            rightShoulder = min(33 * spread, rightReach * 0.54)
-            let initial = min(bounds.height, fromActivity ? NotchLayout.activityHeight : 6)
-            let depth = initial + (bounds.height - initial) * fall
+            // Longer shoulders carry the early lateral motion out from the camera seam.
+            let shoulderReach = spread * (33 + 36 * (1 - spread))
+            leftShoulder = min(shoulderReach, leftReach * 0.54)
+            rightShoulder = min(shoulderReach, rightReach * 0.54)
+            let depth = expansion.cameraDepth(in: bounds.height, fromActivity: fromActivity)
             shoulder = min(14 * spread, depth * 0.18, min(leftShoulder, rightShoulder) * 0.8)
             bottom = bounds.minY + depth
             let bodyHeight = depth - shoulder
-            radius = min(16 + 18 * fall, bodyHeight * 0.56, (right - left) / 2)
+            radius = min(16 + 18 * expansion.unfold, bodyHeight * 0.56, (right - left) / 2)
             leftCorner = min(25 * spread, leftReach - leftShoulder, bodyHeight - radius)
             rightCorner = min(25 * spread, rightReach - rightShoulder, bodyHeight - radius)
         }

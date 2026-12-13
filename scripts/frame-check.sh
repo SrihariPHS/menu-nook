@@ -17,7 +17,7 @@
 #   reader  what you see dipping once the page is fully shown (flicker), brightening on close, or
 #           the card leaping more than 12% of its size in one 60 Hz frame (reads as choppy)
 #   all     unfilmed: more than 3 dropped frames (stutter)
-# Usage: scripts/frame-check.sh [runs] [-v]   (default 2 runs; -v prints every frame)
+# Usage: scripts/frame-check.sh [runs] [-v|--notch-only]   (default 2 runs; -v prints every frame)
 # Each check's log and contact sheet are saved in a folder printed at the end.
 set -uo pipefail
 runs=${1:-2}
@@ -44,6 +44,14 @@ check() {  # $1 = label the log must start with, $2 = name for the contact sheet
         NR == 1 { if ($0 != "# " want) { print "  no " want " frames (closed early?)"; bad = 1; exit } next }
         NR == 2 { for (i = 1; i <= NF; i++) { col[$i] = i; if ($i ~ /^t[0-9]+$/) tcol[++nt] = i } next }
         { n++; if (t != "" && $1 - t > 25) late++; t = $1 }
+        want == "notch open" {
+            p = $col["progress"]
+            if (n == 1) { top = $col["top"]; width = $col["width"] }
+            if ($col["top"] != top || $col["width"] != width || p < previous - 0.001) bad = 1
+            if (p > 0 && p < 0.99) intermediate++
+            previous = p
+            motion = $col["motion"]
+        }
         want ~ /^folder/ {
             vis = $col["shown"] && $col["folder"] > 0.01
             frame = $col["x"] " " $col["top"] " " $col["w"] " " $col["h"]
@@ -100,6 +108,9 @@ check() {  # $1 = label the log must start with, $2 = name for the contact sheet
         }
         { prev = $4 }
         END {
+            if (want == "notch open" && (previous < 0.99 || (motion && intermediate < 2))) {
+                print "  notch skipped expansion or did not settle"; bad = 1
+            }
             if (want ~ /^(folder )?open$/ && !full) { print "  never fully open"; bad = 1 }
             if (want == "subfolder open" && (first == "" || first > 0.5)) { print "  apps don'"'"'t start on their tile (start at " first ")"; bad = 1 }
             if (want == "subfolder open" && most < 0.99) { print "  never fully open"; bad = 1 }
@@ -130,12 +141,22 @@ step() {  # $1 = nook arguments, $2 = expected label, $3 = name
 
 fail=0
 "$nook" folder close >/dev/null 2>&1
-"$nook" book close >/dev/null 2>&1; sleep 1
-book=$("$nook" book status 2>/dev/null | grep -qv "No book" && echo yes)
+book=""
+if [[ $verbose != --notch-only ]]; then
+    "$nook" book close >/dev/null 2>&1; sleep 1
+    book=$("$nook" book status 2>/dev/null | grep -qv "No book" && echo yes)
+fi
 for i in $(seq "$runs"); do
     filmed=$(( i == 1 ))
     if (( filmed )); then defaults delete app.nook.Nook debugNoFilm 2>/dev/null; else defaults write app.nook.Nook debugNoFilm -bool YES; fi
     echo "run $i$( (( filmed )) && echo ", filmed")"
+    "$nook" notch close >/dev/null; sleep 0.4
+    # Measure geometry only. Do not capture task names or parked filenames.
+    filmed=0
+    step "notch show" "notch open" "notch-open-$i"
+    filmed=$(( i == 1 ))
+    "$nook" notch close >/dev/null; sleep 0.4
+    [[ $verbose == --notch-only ]] && continue
     step "folder" "folder open" "folder-open"
     for p in "${panels[@]}"; do
         step "folder $p" "panel open" "$p-open"

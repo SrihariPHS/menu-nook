@@ -58,6 +58,9 @@ A small folder in your Mac's menu bar. Click it and it opens into tool tiles:
   - Home shows the date, task progress and your focus timer preset. Click the date to
     open Today, or start a focus session directly. During playback or a timer, the
     controls replace the summary and your shortcuts stay in place.
+  - Standard Home also shows your next task and parked files. Turn on **Show the next
+    task’s title on Home** to see and complete that task directly. Today shows three
+    tasks at a time. Scroll for more, or start a timer on any open task.
   - The top strip takes you directly to Home, Today, Media, Tray and All Tools.
     Right-click a tool in All Tools to add it to Home or move it to another slot.
   - Right-click the camera area to open **Settings → Notch & Island**. Choose Instant,
@@ -106,8 +109,9 @@ A small folder in your Mac's menu bar. Click it and it opens into tool tiles:
   - Drop a link or movie onto the camera cutout, island or Nook icon. Timer gestures,
     window moves, mixed file selections and ordinary documents leave Float closed.
     Choose **Float File…** to preview a document or open local media. To collect files,
-    open **Tray** before dragging them in. The tray keeps references until you quit.
-    Use the arrows or the file count to switch files. Delete removes a reference.
+    drop them into the **File tray** area on standard Home or open **Tray** first.
+    The tray keeps references until you quit. Select a file in the strip, use the
+    arrows or click the file count to switch files. Delete removes a reference.
     **⌘Z** undoes the last removal or clear without changing the original files.
   - As you move a video or page, a corner preview shows where it will land. Hold **⌥ Option**
     to place it freely or **⌘ Command** to snap even with automatic snapping off. Option

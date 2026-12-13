@@ -29,7 +29,7 @@ final class FloatDrop: NSView {
         return [url]
     }
 
-    /// Only an explicit Tray visit can park files. Elsewhere the complete drag must
+    /// Only an explicit Tray target can park files. Elsewhere the complete drag must
     /// be either a web link or movies. Do not inspect file contents on the main thread.
     static func payload(_ board: NSPasteboard, tray: Bool, float: Bool) -> (urls: [URL], park: Bool) {
         let reject: ([URL], Bool) = ([], false)
@@ -315,7 +315,7 @@ final class FloatDrop: NSView {
 
     private func isTrayDestination(_ sender: NSDraggingInfo) -> Bool {
         let notch = AppModel.shared.notch
-        return notch.isOpen && notch.state.page == .tray && notch.owns(sender.draggingDestinationWindow)
+        return notch.trayTarget(sender)
     }
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {

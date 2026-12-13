@@ -4,6 +4,7 @@ import SwiftUI
 /// The same controls stay above the content on every page, including while editing.
 struct NotchTabs: View {
     let state: NotchController.Presentation
+    let labeled: Bool
     let fileCount: Int
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -12,7 +13,7 @@ struct NotchTabs: View {
     @State private var hovered: String?
     private var model: AppModel { .shared }
 
-    private static let sectionWidth: CGFloat = 40
+    private static func sectionWidth(_ labeled: Bool) -> CGFloat { labeled ? 90 : 40 }
     private static let sectionSpacing: CGFloat = 3
     private static let utilityWidth: CGFloat = 28
     private static let utilitySpacing: CGFloat = 2
@@ -22,7 +23,7 @@ struct NotchTabs: View {
         guard width > 0, let index = NotchController.Page.allCases.firstIndex(of: page) else { return .top }
         let count = CGFloat(NotchController.Page.allCases.count)
         let available = width - 2 * utilityWidth - utilitySpacing - separate - (count - 1) * sectionSpacing
-        let slot = min(sectionWidth, max(0, available / count))
+        let slot = min(sectionWidth(width >= 530), max(0, available / count))
         let center = CGFloat(index) * (slot + sectionSpacing) + slot / 2
         return UnitPoint(x: min(1, center / width), y: 0)
     }
@@ -37,7 +38,7 @@ struct NotchTabs: View {
                     Button {
                         model.notch.select(page, keyboard: NSApp.currentEvent?.type == .keyDown)
                     } label: {
-                        control(name, icon: icon(for: page), width: Self.sectionWidth, selected: selected, count: count)
+                        control(name, icon: icon(for: page), width: Self.sectionWidth(labeled), selected: selected, count: count)
                     }
                     .background {
                         Color.clear
@@ -100,6 +101,10 @@ struct NotchTabs: View {
         let over = hovered == name
         return HStack(spacing: 3) {
             Image(systemName: icon).font(.system(size: 13, weight: selected ? .semibold : .medium))
+            if width > 40 {
+                Text(name).font(.system(size: 12, weight: selected ? .semibold : .medium))
+                    .lineLimit(1).minimumScaleFactor(0.85)
+            }
             if count > 0 {
                 Text(count > 99 ? "99+" : "\(count)")
                     .font(.system(size: 9, weight: .semibold).monospacedDigit())
@@ -224,7 +229,7 @@ struct NotchDirectory<Cell: View>: View {
 
     // Fit whole rows at rest, keeping the last row clear of the tab divider.
     private var rowHeight: CGFloat {
-        let rows = max(1, min(3, Int((height - 4) / 40)))
+        let rows = max(1, min(columns == 4 ? 4 : 3, Int((height - 4) / 40)))
         return max(36, floor((height - 4) / CGFloat(rows)) - 4)
     }
 
@@ -270,179 +275,308 @@ struct NotchDirectory<Cell: View>: View {
 struct NotchTodayHeader: View {
     private var plan: PlanTool? { AppModel.shared.tool("plan") as? PlanTool }
     @AppStorage(Pref.planAgenda) private var agenda = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let date = Date.now.formatted(.dateTime.weekday(.wide).day().month(.abbreviated))
+        GeometryReader { geometry in
+            let wide = geometry.size.width >= 450
+            HStack(spacing: 12) {
+                if wide {
+                    NotchHeading(icon: "calendar", tint: .mint, title: "Today", detail: date)
+                        .accessibilityAddTraits(.isHeader)
+                }
+                calendar(date, wide: wide)
+                    .frame(maxWidth: wide ? min(geometry.size.width * 0.54, 288) : .infinity)
+            }
+            .frame(maxHeight: .infinity)
+        }
+        .transaction { if reduceMotion { $0.animation = nil } }
+    }
+
+    @ViewBuilder private func calendar(_ date: String, wide: Bool) -> some View {
         if let event = agenda ? plan?.links.agenda.first : nil {
             let time = event.start.formatted(date: .omitted, time: .shortened) + " – " +
                 event.end.formatted(date: .omitted, time: .shortened)
-            headerLink(title: event.title, detail: time, tint: event.color,
+            headerLink(title: event.title, detail: time, tint: event.color, wide: wide,
                        destination: "Open in Calendar", icon: "arrow.up.right") {
                 AppModel.shared.notch.hide()
                 PlanLinks.openInCalendar(event)
             }
+        } else if wide && agenda {
+            Label("No upcoming timed events", systemImage: "calendar.badge.checkmark")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(.white.opacity(0.68))
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding(.trailing, 8)
         } else if agenda {
-            NotchHeading(icon: "calendar", tint: .mint, title: date, detail: "No more events today")
-        } else {
-            headerLink(title: date, detail: "Connect Calendar", tint: .mint,
-                       destination: "Open Plan settings", icon: "chevron.forward") {
-                AppModel.shared.notch.hide()
-                AppModel.shared.settings.show("plan")
+            NotchHeading(icon: "calendar", tint: .mint, title: date, detail: "No upcoming timed events")
+        } else if wide {
+            Button {
+                openCalendarSettings()
+            } label: {
+                Label("Connect Calendar", systemImage: "calendar.badge.plus")
+                    .font(.system(size: 12, weight: .medium))
+                    .padding(.horizontal, 10)
+                    .frame(height: 32)
+                    .background(.white.opacity(0.07), in: .rect(cornerRadius: 9))
             }
+            .buttonStyle(PressableStyle(scale: reduceMotion ? 1 : 0.98))
+            .foregroundStyle(.white.opacity(0.85))
+            .help("Open Plan settings")
+            .frame(maxWidth: .infinity, alignment: .trailing)
+        } else {
+            headerLink(title: date, detail: "Connect Calendar", tint: .mint, wide: false,
+                       destination: "Open Plan settings", icon: "chevron.forward", action: openCalendarSettings)
         }
     }
 
-    private func headerLink(title: String, detail: String, tint: Color, destination: String,
+    private func headerLink(title: String, detail: String, tint: Color, wide: Bool, destination: String,
                             icon: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 8) {
-                NotchHeading(icon: "calendar", tint: tint, title: title, detail: detail)
+                if wide {
+                    Capsule().fill(tint).frame(width: 3, height: 22).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(title).font(.system(size: 13, weight: .semibold))
+                        Text(detail)
+                            .font(.system(size: 11, weight: .medium).monospacedDigit())
+                            .foregroundStyle(.white.opacity(0.72))
+                    }
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    NotchHeading(icon: "calendar", tint: tint, title: title, detail: detail)
+                }
                 Image(systemName: icon)
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.72))
-                    .frame(width: 28)
+                    .frame(width: wide ? 20 : 28)
                     .accessibilityHidden(true)
             }
+            .foregroundStyle(.white)
+            .padding(.horizontal, wide ? 9 : 0)
+            .frame(height: wide ? 42 : nil)
+            .background(.white.opacity(wide ? 0.07 : 0), in: .rect(cornerRadius: 10))
         }
-        .buttonStyle(PressableStyle())
+        .buttonStyle(PressableStyle(scale: reduceMotion ? 1 : 0.98))
         .accessibilityLabel("\(title), \(detail)")
         .accessibilityHint(destination)
         .help(destination)
+    }
+
+    private func openCalendarSettings() {
+        AppModel.shared.notch.hide()
+        AppModel.shared.settings.show("plan")
     }
 }
 
 struct NotchToday: View {
     private var model: AppModel { .shared }
     @AppStorage(Pref.planStartMinutes) private var startMinutes = 25
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var startedID: UUID?
     @State private var completedID: UUID?
 
     var body: some View {
         let plan = model.tool("plan") as? PlanTool
-        let pending = plan?.upNext ?? plan?.todos.first { !$0.isDone }
-        let started = startedID.flatMap { plan?.item($0) }
-        let timing = started.flatMap { plan?.timer?.linked(to: $0.id) } != nil
-        let completing = completedID.flatMap { id in
-            plan?.settling.contains(id) == true ? plan?.item(id) : nil
-        }
-
-        VStack(spacing: 8) {
-            if let plan, let item = completing ?? (timing ? started : nil) ?? pending {
-                taskRow(item, plan: plan)
-                    .id(item.id)
-                    .transition(.opacity)
-            } else {
-                Button { openPlan(.todo) } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "checklist").foregroundStyle(.mint)
-                        Text("No open tasks").foregroundStyle(.white.opacity(0.8))
-                        Spacer(minLength: 4)
-                        Text("Plan")
-                        Image(systemName: "chevron.forward")
-                            .font(.system(size: 9, weight: .semibold))
+        GeometryReader { geometry in
+            let expanded = geometry.size.width >= 450 && geometry.size.height >= 148
+            let rowHeight: CGFloat = expanded ? 42 : 34
+            let toolbarHeight: CGFloat = expanded ? 34 : 32
+            let gap: CGFloat = expanded ? 10 : 8
+            VStack(spacing: gap) {
+                Group {
+                    if let plan {
+                        if expanded {
+                            agenda(plan, rowHeight: rowHeight)
+                        } else if let item = compactTask(plan) {
+                            taskRow(item, plan: plan, height: rowHeight, expanded: false)
+                                .id(item.id)
+                                .transition(.opacity)
+                        } else {
+                            emptyTasks(height: rowHeight)
+                        }
+                    } else {
+                        emptyTasks(height: rowHeight)
                     }
-                    .padding(.horizontal, 9)
-                    .frame(height: 34)
                 }
-                .help("Open Plan tasks")
-                .background(.white.opacity(0.08), in: .rect(cornerRadius: 12))
-                .transition(.opacity)
-            }
-
-            HStack(spacing: 6) {
-                captureButton("New task", draft: model.notch.state.draftTask, icon: "plus",
-                              tint: .mint, shortcut: "⌘T", destination: "task")
-                captureButton("New note", draft: model.notch.state.draftNote, icon: "square.and.pencil",
-                              tint: .yellow, shortcut: "⌘N", destination: "note")
-                Button { openPlan(.note) } label: {
-                    Label("Notes", systemImage: "note.text")
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.82)
-                        .frame(maxWidth: .infinity, minHeight: 32)
-                        .background(.white.opacity(0.07), in: .rect(cornerRadius: 11))
-                }
-                .help("Open Plan notes")
+                .frame(height: expanded ? geometry.size.height - gap - toolbarHeight : rowHeight, alignment: .top)
+                captureControls(height: toolbarHeight)
             }
         }
         .font(.system(size: 12, weight: .medium))
         .foregroundStyle(.white)
-        .buttonStyle(PressableStyle())
+        .buttonStyle(PressableStyle(scale: reduceMotion ? 1 : 0.98))
+        .transaction { if reduceMotion { $0.animation = nil } }
     }
 
-    private func taskRow(_ item: PlanItem, plan: PlanTool) -> some View {
-        let hasTimer = plan.timer?.linked(to: item.id) != nil
-        return HStack(spacing: 6) {
+    @ViewBuilder private func agenda(_ plan: PlanTool, rowHeight: CGFloat) -> some View {
+        let tasks = plan.todos.filter { !$0.isDone || plan.settling.contains($0.id) }
+        if tasks.isEmpty {
+            emptyTasks(height: rowHeight)
+        } else {
+            ScrollView {
+                LazyVStack(spacing: 2) {
+                    ForEach(tasks) { task in
+                        taskRow(task, plan: plan, height: rowHeight, expanded: true)
+                    }
+                }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollIndicators(.visible)
+            .contentMargins(.trailing, 8, for: .scrollContent)
+            .accessibilityLabel("Open tasks")
+        }
+    }
+
+    private func compactTask(_ plan: PlanTool) -> PlanItem? {
+        if let completedID, plan.settling.contains(completedID), let item = plan.item(completedID) { return item }
+        if let startedID, plan.timer?.linked(to: startedID) != nil, let item = plan.item(startedID) { return item }
+        return plan.upNext ?? plan.todos.first { !$0.isDone }
+    }
+
+    private func emptyTasks(height: CGFloat) -> some View {
+        Button { openPlan(.todo) } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "checklist").foregroundStyle(.mint)
+                Text("No open tasks").foregroundStyle(.white.opacity(0.8))
+                Spacer(minLength: 4)
+                Text("Open Plan")
+                Image(systemName: "chevron.forward")
+                    .font(.system(size: 9, weight: .semibold))
+            }
+            .padding(.horizontal, 9)
+            .frame(height: height)
+            .background(.white.opacity(0.07), in: .rect(cornerRadius: 11))
+        }
+        .accessibilityLabel("No open tasks. Open Plan")
+        .help("Open Plan tasks")
+    }
+
+    private func taskRow(_ item: PlanItem, plan: PlanTool, height: CGFloat, expanded: Bool) -> some View {
+        let title = item.title.isEmpty ? "Untitled task" : item.title
+        let reminder = item.remindAt.map { reminderText($0) }
+        let timer = plan.timer?.linked(to: item.id)
+        return HStack(spacing: expanded ? 8 : 6) {
             Button {
                 guard plan.item(item.id)?.isDone == false else { return }
-                completedID = item.id
+                if !expanded { completedID = item.id }
                 plan.toggleDone(item.id)
-                AccessibilityNotification.Announcement("Completed \(item.title)").post()
+                AccessibilityNotification.Announcement("Completed \(title)").post()
             } label: {
                 Image(systemName: item.isDone ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 15, weight: .medium)).foregroundStyle(.mint)
-                    .frame(width: 28, height: 34)
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(item.isDone ? .mint : .white.opacity(0.75))
+                    .frame(width: expanded ? 34 : 28, height: height)
             }
             .disabled(item.isDone)
-            .accessibilityLabel(item.isDone ? "Completed \(item.title)" : "Mark \(item.title) done")
+            .accessibilityLabel(item.isDone ? "Completed \(title)" : "Mark \(title) done")
             .help(item.isDone ? "Task completed" : "Mark done")
 
-            Button { openPlan(.todo) } label: {
-                HStack(spacing: 5) {
-                    Text(item.title).lineLimit(1).strikethrough(item.isDone)
+            Button { openPlan(.todo, itemID: item.id) } label: {
+                HStack(spacing: 7) {
+                    Text(title)
+                        .font(.system(size: expanded ? 13 : 12, weight: .medium))
+                        .strikethrough(item.isDone)
+                        .foregroundStyle(.white.opacity(item.isDone ? 0.64 : 0.96))
+                    if expanded, let reminder, !item.isDone {
+                        Spacer(minLength: 8)
+                        Text(reminder)
+                            .font(.system(size: 11, weight: .medium).monospacedDigit())
+                            .foregroundStyle(.white.opacity(0.71))
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
                     Image(systemName: "chevron.forward")
                         .font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.72))
+                        .foregroundStyle(.white.opacity(0.55))
                 }
-                .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, minHeight: height, alignment: .leading)
             }
-            .accessibilityLabel(item.title)
-            .accessibilityHint("Open Plan tasks")
-            .help("\(item.title) · Open Plan tasks")
+            .accessibilityLabel(title)
+            .accessibilityValue(item.isDone ? "Completed" : reminder.map { "Reminder: \($0)" } ?? "")
+            .accessibilityHint("Open task in Plan")
+            .help(reminder.map { "\(title) · Reminder: \($0)" } ?? title)
 
-            if hasTimer {
-                Label("Timer on", systemImage: "timer")
-                    .foregroundStyle(.mint)
-                    .padding(.trailing, 8)
-            } else if !item.isDone, plan.timer != nil {
-                Button {
-                    guard plan.item(item.id)?.isDone == false else { return }
-                    plan.startTimer(item.id)
-                    if plan.timer?.linked(to: item.id) != nil {
-                        startedID = item.id
-                        AccessibilityNotification.Announcement("Timer started for \(item.title)").post()
+            if plan.timer != nil {
+                ZStack {
+                    if let timer {
+                        let paused = timer.state == .paused
+                        Label(paused ? "Paused" : "Running", systemImage: paused ? "pause.fill" : "timer")
+                            .accessibilityLabel(paused ? "Timer paused for \(title)" : "Timer running for \(title)")
+                    } else if !item.isDone {
+                        Button {
+                            guard plan.item(item.id)?.isDone == false else { return }
+                            plan.startTimer(item.id)
+                            if plan.timer?.linked(to: item.id) != nil {
+                                if !expanded { startedID = item.id }
+                                AccessibilityNotification.Announcement("Timer started for \(title)").post()
+                            }
+                        } label: {
+                            Label("Start", systemImage: "play.fill")
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 30)
+                                .background(.mint.opacity(0.12), in: .rect(cornerRadius: 8))
+                        }
+                        .accessibilityLabel("Start a \(max(1, startMinutes))-minute timer for \(title)")
+                        .help("Start \(max(1, startMinutes)) min")
                     }
-                } label: {
-                    Label("Start", systemImage: "play.fill")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.mint)
-                        .padding(.horizontal, 8)
-                        .frame(height: 34)
-                        .background(.mint.opacity(0.11), in: .rect(cornerRadius: 11))
                 }
-                .accessibilityLabel("Start a \(max(1, startMinutes))-minute timer for \(item.title)")
-                .help("Start \(max(1, startMinutes)) min")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.mint)
+                .lineLimit(1)
+                .frame(width: 76, height: height)
+                .padding(.trailing, 4)
             }
         }
-        .frame(height: 34)
-        .background(.white.opacity(0.08), in: .rect(cornerRadius: 12))
+        .padding(.trailing, plan.timer == nil ? 8 : 0)
+        .frame(height: height)
+        .background(.white.opacity(0.07), in: .rect(cornerRadius: 11))
+    }
+
+    private func reminderText(_ date: Date) -> String {
+        if Calendar.current.isDateInToday(date) { return date.formatted(date: .omitted, time: .shortened) }
+        return date.formatted(date: .abbreviated, time: .shortened)
+    }
+
+    private func captureControls(height: CGFloat) -> some View {
+        HStack(spacing: 6) {
+            captureButton("New task", draft: model.notch.state.draftTask, icon: "plus",
+                          tint: .mint, shortcut: "⌘T", destination: "task", height: height)
+            captureButton("New note", draft: model.notch.state.draftNote, icon: "square.and.pencil",
+                          tint: .yellow, shortcut: "⌘N", destination: "note", height: height)
+            Button { openPlan(.note) } label: {
+                Label("Notes", systemImage: "note.text")
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.82)
+                    .frame(maxWidth: .infinity, minHeight: height)
+                    .background(.white.opacity(0.07), in: .rect(cornerRadius: 11))
+            }
+            .help("Open Plan notes")
+        }
     }
 
     private func captureButton(_ label: String, draft: String, icon: String, tint: Color,
-                               shortcut: String, destination: String) -> some View {
+                               shortcut: String, destination: String, height: CGFloat) -> some View {
         let title = draft.isEmpty ? label : (destination == "task" ? "Task draft" : "Note draft")
         return Button { model.notch.activate(destination) } label: {
             Label(title, systemImage: icon)
                 .lineLimit(1)
                 .minimumScaleFactor(0.82)
                 .foregroundStyle(tint)
-                .frame(maxWidth: .infinity, minHeight: 32)
+                .frame(maxWidth: .infinity, minHeight: height)
                 .background(tint.opacity(0.10), in: .rect(cornerRadius: 11))
         }
         .help("\(title)  \(shortcut)")
     }
 
-    private func openPlan(_ kind: PlanItem.Kind) {
-        (model.tool("plan") as? PlanTool)?.tab = kind
+    private func openPlan(_ kind: PlanItem.Kind, itemID: UUID? = nil) {
+        if let plan = model.tool("plan") as? PlanTool {
+            plan.tab = kind
+            if let itemID { plan.expanded = itemID }
+        }
         model.notch.activate("plan")
     }
 }

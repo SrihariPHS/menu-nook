@@ -22,12 +22,27 @@ struct NotchTests {
                 let idle = NotchLayout.frame(visible: display, cutout: camera, compact: compact, homeActivity: false)
                 let active = NotchLayout.frame(visible: display, cutout: camera, compact: compact, homeActivity: true)
                 #expect(idle.maxY == active.maxY && idle.midX == active.midX)
-                #expect(idle.height == (compact ? 184 : 218) && idle == active)
+                #expect(idle.height == (compact ? 184 : 324) && idle == active)
                 for frame in [idle, active] {
                     let layout = NotchLayout.Content(size: frame.size, compact: compact, attached: camera != nil, home: true)
-                    #expect(layout.tabs == (compact ? 34 : 38) && layout.body == (compact ? 116 : 140))
+                    #expect(layout.tabs == (compact ? 34 : 38) && layout.body == (compact ? 116 : 246))
                     #expect(layout.header == 0)
                 }
+            }
+        }
+    }
+
+    @Test func homeTrayTracksTheVisibleWellOnly() {
+        for width: CGFloat in [432, 520, 664] {
+            for compact in [false, true] {
+                let size = CGSize(width: width, height: NotchLayout.homeHeight(compact: compact, active: false))
+                let home = NotchLayout.Content(size: size, compact: compact, attached: true, home: true)
+                if width == 664 && !compact {
+                    #expect(home.homeTray == CGRect(x: 337, y: 153, width: 287, height: 80))
+                    #expect(home.shortcutHeight == 56)
+                    #expect(home.columns == 4)
+                } else { #expect(home.homeTray == nil) }
+                #expect(NotchLayout.Content(size: size, compact: compact, attached: true).homeTray == nil)
             }
         }
     }
@@ -74,7 +89,7 @@ struct NotchTests {
     @Test func regularAndCompactUseDistinctSizes() {
         let normal = NotchLayout.frame(visible: display, cutout: nil, compact: false)
         let compact = NotchLayout.frame(visible: display, cutout: nil, compact: true)
-        #expect(normal.size == CGSize(width: 552, height: 300))
+        #expect(normal.size == CGSize(width: 664, height: 350))
         #expect(compact.size == CGSize(width: 432, height: 268))
         #expect(normal.maxY == compact.maxY)
     }

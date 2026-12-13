@@ -225,6 +225,13 @@ func checkNotchPages(_ model: AppModel, _ screen: NSScreen) async {
     check(anchored() && sheet.frame == tall && tall.height > original.height && notch.state.page == .more,
           "An interrupted resize cannot trim the reopened tools page")
     notch.select(.home)
+    await wait(0.07)
+    notch.select(.today)
+    await wait(0.48)
+    check(sheet.frame == original && notch.state.page == .today, "A same-height retarget still trims the Tools window")
+    notch.select(.more)
+    await wait(0.36)
+    notch.select(.home)
     await wait(0.62)
     check(sheet.frame == original && host.bounds.size == original.size, "Home releases the old pointer area after a shrink")
     notch.select(.more)
@@ -303,7 +310,19 @@ func checkNotchPages(_ model: AppModel, _ screen: NSScreen) async {
     notch.select(.home)
     await wait(0.37)
     check(host.draggingEntered(drag).isEmpty && !host.performDragOperation(drag),
-          "A document cannot trigger Float or Tray from the Home page")
+          "A document outside the Home tray cannot trigger Float or Tray")
+    let homeLayout = NotchLayout.Content(size: host.bounds.size, compact: false, attached: true, home: true)
+    if let well = homeLayout.homeTray {
+        drag.draggingLocation = host.convert(NSPoint(x: well.midX, y: well.midY), to: nil)
+        check(host.draggingUpdated(drag) == .copy && notch.state.trayDrop, "Entering the Home tray accepts a document")
+        drag.draggingLocation = .zero
+        check(host.draggingUpdated(drag).isEmpty && !notch.state.trayDrop, "Leaving the Home tray cancels parking")
+        drag.draggingLocation = host.convert(NSPoint(x: well.midX, y: well.midY), to: nil)
+        check(host.draggingUpdated(drag) == .copy && host.performDragOperation(drag) && notch.state.page == .tray,
+              "Dropping a document in Home opens the populated tray")
+        notch.tray.items.clear()
+        drag.draggingLocation = .zero
+    } else { check(false, "Expanded Home has a file well") }
     host.draggingExited(drag)
     notch.select(.tray)
     await wait(0.37)
@@ -442,7 +461,7 @@ func checkQuickActions(_ model: AppModel, _ screen: NSScreen) async {
     await wait(0.25)
     let grid = NotchLayout.Content(size: host.bounds.size, compact: false, attached: screen.nookConnection != nil, home: true)
     func inRow(_ x: CGFloat) -> NSPoint {
-        host.convert(NSPoint(x: x, y: grid.top + grid.tabs + 92 + (grid.body - 92) / 2), to: nil)
+        host.convert(NSPoint(x: x, y: grid.top + grid.tabs + grid.body - grid.shortcutHeight / 2), to: nil)
     }
     let step = (host.bounds.width - 2 * grid.inset + 4) / 5
     let last = host.bounds.width - grid.inset - (step - 4) / 2

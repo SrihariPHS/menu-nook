@@ -9,21 +9,31 @@ nonisolated struct NotchSilhouette: Shape {
     var neckOffset: CGFloat = 0
     var height: CGFloat? = nil
 
+    private var expansion: NotchLayout.Expansion { .init(progress: progress) }
+
+    func panelHeight(in height: CGFloat) -> CGFloat {
+        min(height, max(0, self.height ?? height))
+    }
+
+    func revealedDepth(in height: CGFloat) -> CGFloat {
+        let height = panelHeight(in: height)
+        if neck > 0 { return expansion.cameraDepth(in: height, fromActivity: fromIsland) }
+        return expansion.depth(in: height, collapsed: NotchLayout.islandSize.height)
+    }
+
     func path(in bounds: CGRect) -> Path {
         let rect = CGRect(x: bounds.minX, y: bounds.minY, width: bounds.width,
-                          height: min(bounds.height, max(0, height ?? bounds.height)))
+                          height: panelHeight(in: bounds.height))
         guard !rect.isEmpty else { return Path() }
         let p = min(1, max(0, progress))
         if neck <= 0 {
             if fromIsland {
                 let pill = NotchLayout.islandSize
                 let startWidth = min(pill.width, rect.width)
-                let startHeight = min(pill.height, rect.height)
-                let travel = p * (1 - p)
-                let width = startWidth + (rect.width - startWidth) * (p + 0.36 * travel)
-                let height = startHeight + (rect.height - startHeight) * (p - 0.23 * travel)
+                let width = startWidth + (rect.width - startWidth) * expansion.spread
+                let height = revealedDepth(in: bounds.height)
                 let frame = CGRect(x: rect.midX - width / 2, y: rect.minY, width: width, height: height)
-                return Path(roundedRect: frame, cornerRadius: 16 + 16 * p, style: .continuous)
+                return Path(roundedRect: frame, cornerRadius: 16 + 16 * expansion.unfold, style: .continuous)
             }
             let inset = 1 - p
             let floating = rect.insetBy(dx: rect.width * inset * 0.04, dy: rect.height * inset * 0.04)
@@ -107,16 +117,33 @@ struct NotchSurface: ViewModifier {
             let attached = surface.neck > 0
             let shape = NotchSilhouette(neck: surface.neck, progress: p, fromIsland: surface.fromIsland,
                                         neckOffset: surface.neckOffset, height: usesHeight ? height : nil)
-            let reveal = min(1, max(0, (p - 0.68) / 0.32))
-            let foreground = surface.continuous ? reveal * reveal * (3 - 2 * reveal) : p
             let attachedOrIsland = attached || surface.fromIsland
+            let expansion = NotchLayout.Expansion(progress: p)
+            if surface.continuous && FrameProbe.isRecording { FrameProbe.values["notch"] = p }
+            let foreground = attachedOrIsland ? expansion.foregroundOpacity : p
             let shell = attachedOrIsland ? 1 : min(1, p * 2)
             return content
-                .offset(y: moves ? -4 * (1 - p) : 0)
+                .scaleEffect(attachedOrIsland && moves ? expansion.foregroundScale : 1, anchor: .top)
+                .offset(y: !attachedOrIsland && moves ? -4 * (1 - p) : 0)
                 .opacity(foreground)
+                .mask(alignment: .top) {
+                    if attachedOrIsland && expansion.feather > 0 {
+                        GeometryReader { proxy in
+                            let depth = shape.revealedDepth(in: proxy.size.height)
+                            let fadeStart = depth > 0 ? max(0, 1 - expansion.feather / depth) : 0
+                            // Keep text dim as the leading edge passes, then give it full contrast.
+                            LinearGradient(stops: [.init(color: .white, location: fadeStart),
+                                                   .init(color: .clear, location: 1)],
+                                           startPoint: .top, endPoint: .bottom)
+                                .frame(height: depth)
+                        }
+                    } else {
+                        Color.white
+                    }
+                }
                 .background {
                     GeometryReader { proxy in
-                        surface.finish.frame(height: min(proxy.size.height, max(0, shape.height ?? proxy.size.height)))
+                        surface.finish.frame(height: shape.panelHeight(in: proxy.size.height))
                     }
                 }
                 .overlay {
@@ -192,7 +219,7 @@ struct NotchSurface: ViewModifier {
         return GeometryReader { proxy in
             shape.stroke(LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom),
                          lineWidth: continuous ? weight : (ready ? 2.8 : 1.6))
-                .frame(height: min(proxy.size.height, max(0, shape.height ?? proxy.size.height)))
+                .frame(height: shape.panelHeight(in: proxy.size.height))
         }
     }
 }
@@ -250,8 +277,9 @@ struct NotchContent: View {
                                              home: page == .home, section: state.entry == nil ? page.rawValue : "Entry")
             let side = min(12, layout.inset / 2, max(0, (size.width - neck) / 2 - abs(neckOffset)))
             let lowerEdge = min(12, layout.bottom / 2)
+            let workspaceDrag = layout.homeTray != nil && state.entry == nil && state.acceptsDrop == true
             VStack(spacing: 0) {
-                NotchTabs(state: state, fileCount: preview ? 0 : tray.items.files.count)
+                NotchTabs(state: state, labeled: size.width - 2 * layout.inset >= 530, fileCount: preview ? 0 : tray.items.files.count)
                     .frame(height: layout.tabs)
                 ZStack(alignment: .top) {
                     if let entry = state.entry {
@@ -284,9 +312,9 @@ struct NotchContent: View {
             .padding(.horizontal, layout.inset - side)
             .padding(.top, layout.top)
             .padding(.bottom, layout.bottom - lowerEdge)
-            .opacity(state.acceptsDrop == nil ? 1 : 0)
+            .opacity(state.acceptsDrop == nil || workspaceDrag ? 1 : 0)
             .overlay {
-                if let accepted = state.acceptsDrop {
+                if let accepted = state.acceptsDrop, !workspaceDrag {
                     NotchDropLabel(accepted: accepted, park: state.trayDrop).padding(.horizontal, 22)
                 }
             }
@@ -331,7 +359,7 @@ struct NotchContent: View {
         switch page {
         case .home:
             let primaryHeight: CGFloat = compact ? 66 : 84
-            let gap: CGFloat = compact ? 6 : 8
+            let gap: CGFloat = layout.homeTray != nil ? 10 : (compact ? 6 : 8)
             VStack(spacing: gap) {
                 Group {
                     if activeTimer != nil || activeVideo != nil {
@@ -340,11 +368,31 @@ struct NotchContent: View {
                             activityLine.frame(height: compact ? 18 : 22)
                         }
                     } else {
-                        NotchGlance(state: state, compact: compact, preview: preview)
+                        NotchGlance(state: state, compact: compact, preview: preview, hasWorkspace: layout.homeTray != nil)
                     }
                 }
                 .frame(height: primaryHeight)
+                .overlay {
+                    if layout.homeTray != nil && state.acceptsDrop == true && !state.trayDrop {
+                        Label("Open in Float", systemImage: "rectangle.on.rectangle")
+                            .font(.headline).foregroundStyle(.mint)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(.black, in: .rect(cornerRadius: 16))
+                            .allowsHitTesting(false)
+                    }
+                }
 
+                if layout.homeTray != nil {
+                    NotchWorkspace(state: state, preview: preview)
+                        .frame(height: 86)
+                        .overlay(alignment: .trailing) {
+                            if let well = layout.homeTray, state.trayDrop && state.acceptsDrop == true {
+                                RoundedRectangle(cornerRadius: 16).strokeBorder(.cyan, lineWidth: 2)
+                                    .frame(width: well.width, height: well.height)
+                                    .padding(.trailing, 4).allowsHitTesting(false)
+                            }
+                        }
+                }
                 HStack(spacing: 4) {
                     ForEach(home, id: \.self) { id in
                         if id == "folder" && !preview {
@@ -355,7 +403,7 @@ struct NotchContent: View {
                         }
                     }
                 }
-                .frame(height: max(0, layout.body - primaryHeight - gap))
+                .frame(height: layout.shortcutHeight)
             }
         case .more:
             let results = NotchController.directory(matching: state.search)
@@ -439,10 +487,10 @@ struct NotchContent: View {
                     .padding(.horizontal, 7)
                 } else {
                     VStack(spacing: 4) {
-                        glyph(id, icon: icon, size: compact ? 16 : 18, tint: tint)
+                        glyph(id, icon: icon, size: compact ? 16 : 20, tint: tint)
                             .opacity(lit ? 1 : 0.8)
                         Text(name)
-                            .font(.system(size: compact ? 10.5 : 11, weight: .medium))
+                            .font(.system(size: compact ? 10.5 : 12, weight: .medium))
                             .opacity(lit ? 1 : 0.76)
                     }
                 }

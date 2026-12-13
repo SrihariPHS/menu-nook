@@ -105,7 +105,7 @@ final class AppModel {
             switch cmd.action {
             case "close": notch.hide()
             case "toggle": notch.toggle(keyboard: true)
-            case "", "show": notch.show(keyboard: true)
+            case "", "show": notch.show(takeFocus: true)
             default:
                 guard NotchController.destination(cmd.action) != nil, cmd.args.isEmpty else { return }
                 folder.close()

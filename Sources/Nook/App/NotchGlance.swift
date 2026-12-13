@@ -6,6 +6,7 @@ struct NotchGlance: View {
     let state: NotchController.Presentation
     let compact: Bool
     let preview: Bool
+    let hasWorkspace: Bool
 
     @AppStorage(Pref.notchTaskTitle) private var showsTitles = false
     @AppStorage(Pref.planStartMinutes) private var startMinutes = 25
@@ -28,7 +29,7 @@ struct NotchGlance: View {
         let timer = model?.tool("timer") as? TimerTool
         let files = model?.notch.tray.items.files.count ?? 0
         let minutes = preview ? 25 : max(1, startMinutes)
-        let titlesVisible = showsTitles && !redaction.contains(.privacy)
+        let titlesVisible = !hasWorkspace && showsTitles && !redaction.contains(.privacy)
         let today = plan.map { TodaySummary(items: $0.items, date: date, showsTitles: titlesVisible, timer: timer) }
 
         GeometryReader { geometry in
@@ -49,7 +50,7 @@ struct NotchGlance: View {
                 .accessibilityHint("Opens Today")
                 .help("Open Today")
 
-                actions(timer: timer, minutes: minutes, files: files, narrow: narrow)
+                actions(timer: timer, minutes: minutes, files: hasWorkspace ? 0 : files, narrow: narrow)
             }
             .padding(.horizontal, narrow ? 3 : compact ? 6 : 9)
             .padding(.vertical, 3)
