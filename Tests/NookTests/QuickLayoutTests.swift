@@ -49,6 +49,19 @@ struct QuickLayoutTests {
         #expect(QuickLayout.replacing(saved, available: ids, at: 0, with: "float") == "float,folder,feeds,book,timer")
     }
 
+    @Test func toolSearchUsesLabelsAndAliasesWithoutChangingOrder() {
+        let tools = ["timer", "inbox", "minicast", "app.123", "float"]
+        let names = ["app.123": "Café", "timer": "Timer", "inbox": "Inbox"]
+        func find(_ text: String) -> [String] { QuickLayout.matches(text, ids: tools, names: names) }
+        #expect(find("   ") == tools)
+        #expect(find("PHONE tandem") == ["minicast"])
+        #expect(find("mail") == ["inbox"])
+        #expect(find("YouTube") == ["float"])
+        #expect(find("cafe") == ["app.123"])
+        #expect(find("123").isEmpty)
+        #expect(find("x").contains("inbox"))
+    }
+
     @Test func trayRetainsOnlyLocalReferencesAndDeduplicates() throws {
         let a = URL(fileURLWithPath: "/tmp/Nook/reference.pdf")
         let b = URL(fileURLWithPath: "/tmp/Nook/another.pdf")

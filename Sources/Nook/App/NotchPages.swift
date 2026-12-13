@@ -101,11 +101,38 @@ struct NotchAction: View {
     }
 }
 
+struct NotchToolSearch: View {
+    let state: NotchController.Presentation
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.orange)
+            TextField("Find a tool", text: Binding(
+                get: { state.search ?? "" },
+                set: { if state.search != nil { AppModel.shared.notch.findTools($0) } }
+            ))
+            .focused($focused).textFieldStyle(.plain)
+            .accessibilityHint("Use up and down arrows to choose a result. Return opens it.")
+            Button { AppModel.shared.notch.select(.more, keyboard: true) } label: {
+                Image(systemName: "xmark.circle.fill").foregroundStyle(.white.opacity(0.72))
+                    .frame(width: 24, height: 26).contentShape(.rect)
+            }
+            .buttonStyle(PressableStyle()).help("End search  Esc").accessibilityLabel("End search")
+        }
+        .padding(.horizontal, 10).frame(height: 32)
+        .background(.white.opacity(0.08), in: .capsule)
+        .overlay { Capsule().strokeBorder(.orange.opacity(focused ? 0.52 : 0.13)) }
+        .onAppear { focused = true }
+    }
+}
+
 struct NotchDirectory<Cell: View>: View {
     let ids: [String]
     let columns: Int
     let height: CGFloat
     let focused: String?
+    let searching: Bool
     @ViewBuilder let cell: (String) -> Cell
 
     // Fit whole rows at rest, keeping the last row clear of the tab divider.
@@ -127,16 +154,18 @@ struct NotchDirectory<Cell: View>: View {
                         .frame(height: rowHeight)
                         .id(start)
                     }
-                    Button {
-                        AppModel.shared.settings.show("notch")
-                    } label: {
-                        Label("Edit Home shortcuts", systemImage: "slider.horizontal.3")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.88))
-                            .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
-                            .padding(.horizontal, 12)
+                    if !searching {
+                        Button {
+                            AppModel.shared.settings.show("notch")
+                        } label: {
+                            Label("Edit Home shortcuts", systemImage: "slider.horizontal.3")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.88))
+                                .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+                                .padding(.horizontal, 12)
+                        }
+                        .buttonStyle(PressableStyle())
                     }
-                    .buttonStyle(PressableStyle())
                 }
                 .padding(.vertical, 4)
             }

@@ -4,6 +4,8 @@ Install or update: `curl -fsSL https://raw.githubusercontent.com/SrihariPHS/menu
 
 ## Unreleased
 
+- Type in Quick Actions or press ⌘F to search tools and saved app shortcuts. Search understands terms like phone, mail and video.
+
 - Keep the active countdown or playback control in the Mac menu bar beside a physical notch, leaving browser tabs clear.
 - Click Nook and press ⌘V to float a link. Automatic drops accept web links and movies. Use Tray or Float File… for other files.
 - Added Home, Today, Media, Tray and All Tools to Quick Actions, with ⌘1–5 navigation and a return path from tool details.

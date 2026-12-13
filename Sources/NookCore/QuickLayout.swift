@@ -27,6 +27,24 @@ public enum QuickLayout {
             (enabled.contains("apps") ? apps : []) + registered.filter { !enabled.contains($0) }
     }
 
+    /// Keep Home and All Tools in their saved order. Search is transient and local.
+    public static func matches(_ query: String, ids: [String], names: [String: String]) -> [String] {
+        let terms = query.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+        guard !terms.isEmpty else { return ids }
+        let aliases = [
+            "float": "video youtube player link", "feeds": "twitter timeline feed",
+            "inbox": "mail gmail notifications", "timer": "countdown alarm",
+            "plan": "task note reminder calendar", "book": "pdf reader",
+            "awake": "keep awake caffeine sleep", "minicast": "android phone tandem remote",
+            "clipboard": "clipsync copy paste", "menubar": "icons menu bar",
+            "wisdom": "quotes", "mirror": "camera", "saver": "battery"
+        ]
+        return ids.filter { id in
+            let text = [names[id] ?? "", aliases[id] ?? ""].joined(separator: " ")
+            return terms.allSatisfy { text.localizedStandardContains($0) }
+        }
+    }
+
     public static func next(in ids: [String], after current: String?, direction: FolderGrid.Direction, columns: Int) -> String? {
         let index = current.flatMap { ids.firstIndex(of: $0) }
         return FolderGrid.next(from: index, direction: direction, count: ids.count, columns: columns).map { ids[$0] }

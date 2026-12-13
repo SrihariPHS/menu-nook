@@ -64,6 +64,9 @@ A small folder in your Mac's menu bar. Click it and it opens into tool tiles:
     island on a notched display. Titles stay private by default.
   - Use **⌘1–5** to switch between Home, Today, Media, Tray and All Tools. Use the
     arrow keys and Return to choose a tool, and Escape to go back from its detail panel.
+  - Start typing on Home or All Tools, or use **⌘F**, to find a tool. Try “phone”,
+    “mail” or “YouTube”. Use ↑ and ↓ to choose a result, Return to open it and Esc to
+    clear the search. Search stays on this Mac.
   - Click **Timer** for 5, 15 and 25 minute presets, type a duration such as `3m` or an
     end time such as `3:30pm`, or pull down on Timer. Open **Float** or press ⌘L to
     enter a link or a YouTube search. Drop a link or movie to open it directly.

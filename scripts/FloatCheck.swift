@@ -211,6 +211,18 @@ func checkNotchPages(_ model: AppModel, _ screen: NSScreen) async {
     guard let sheet = NSApp.windows.first(where: { $0.isVisible && notch.owns($0) }),
           let host = sheet.contentView else { return check(false, "Notch is visible for navigation") }
     let original = sheet.frame
+    keyPress(sheet, 35, "p")
+    await wait(0.36)
+    check(notch.state.page == .more && notch.state.search == "p", "Typing from Home starts tool search")
+    if let field = sheet.firstResponder as? NSTextView {
+        field.selectAll(nil)
+        field.insertText("phone", replacementRange: NSRange(location: NSNotFound, length: 0))
+        await wait(0.2)
+        check(notch.state.highlighted == "minicast" && sheet.frame == original, "Searching phone finds MiniCast in place")
+        keyPress(sheet, 53, "\u{1B}")
+        await wait(0.25)
+        check(notch.state.search == nil && notch.isOpen, "Escape clears the tool search without closing Quick Actions")
+    } else { check(false, "Search receives keyboard focus") }
     for (i, page) in NotchController.Page.allCases.enumerated() {
         keyPress(sheet, UInt16(18 + i), String(i + 1), modifiers: .command)
         await wait(0.4)

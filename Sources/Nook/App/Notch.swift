@@ -41,6 +41,7 @@ final class NotchController {
         var highlighted: String?
         var hovered: String?
         var trayDrop = false
+        var search: String?
         var draftTask = ""
         var draftNote = ""
         var notice: String?
@@ -171,6 +172,22 @@ final class NotchController {
                                      apps: enabledApps.map(\.id))
     }
 
+    static func directory(matching text: String?) -> [String] {
+        let ids = directory
+        guard let text, !text.isEmpty else { return ids }
+        let names = Dictionary(uniqueKeysWithValues: ids.map { ($0, tool($0)?.name ?? "Folder") })
+        return QuickLayout.matches(text, ids: ids, names: names)
+    }
+
+    func findTools(_ text: String = "") {
+        if state.page != .more || state.entry != nil { select(.more, keyboard: true) }
+        panel?.makeKey()
+        explicitlyOpened = true
+        state.hovered = nil
+        state.search = text
+        state.highlighted = Self.directory(matching: text).first
+    }
+
     func select(_ page: Page, keyboard: Bool = false) {
         pending?.cancel()
         noticeWork?.cancel()
@@ -182,6 +199,7 @@ final class NotchController {
                 page == .home ? Self.homeTools(Pref.string(Pref.quickTools)).first : nil) : nil
             state.hovered = nil
             state.entry = nil
+            state.search = nil
             state.page = page
         }
     }
@@ -258,6 +276,7 @@ final class NotchController {
         noticeWork?.cancel()
         state.notice = nil
         panel?.makeKey()
+        state.search = nil
         if state.entry == entry {
             if let field = panel?.firstResponder as? NSTextView { field.selectAll(nil) }
             else { state.entryID = UUID() }
@@ -274,7 +293,8 @@ final class NotchController {
     private func navigate(_ event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
         if event.keyCode == 53 {
-            if state.entry == nil { hide() } else { back() }
+            if state.search != nil { select(.more, keyboard: true) }
+            else if state.entry == nil { hide() } else { back() }
             return true
         }
         if flags == .command, event.charactersIgnoringModifiers?.lowercased() == "l", Pref.bool(Pref.floatShow) {
@@ -282,6 +302,11 @@ final class NotchController {
             return true
         }
         if flags == .command, let key = event.charactersIgnoringModifiers {
+            if key.lowercased() == "f", state.entry == nil {
+                if state.search == nil { findTools() }
+                else { (panel?.firstResponder as? NSTextView)?.selectAll(nil) }
+                return true
+            }
             if let n = Int(key), (1...Page.allCases.count).contains(n) {
                 select(Page.allCases[n - 1], keyboard: true)
                 return true
@@ -292,9 +317,30 @@ final class NotchController {
                 return true
             }
         }
-        guard flags.isEmpty, state.entry == nil, state.page == .home || state.page == .more else { return false }
+        guard state.entry == nil, state.page == .home || state.page == .more else { return false }
+        if state.search == nil, flags.isSubset(of: [.shift]), let key = event.characters,
+           !key.isEmpty, key.allSatisfy({ $0.isLetter || $0.isNumber }) {
+            findTools(key)
+            return true
+        }
+        guard flags.isEmpty else { return false }
         let home = state.page == .home
-        let tools = home ? Self.homeTools(Pref.string(Pref.quickTools)) : Self.directory
+        let tools = home ? Self.homeTools(Pref.string(Pref.quickTools)) : Self.directory(matching: state.search)
+        if state.search != nil {
+            // Preserve text editing, including composition, caret movement and spaces.
+            if let field = panel?.firstResponder as? NSTextView, field.hasMarkedText() { return false }
+            switch event.keyCode {
+            case 125, 126:
+                state.hovered = nil
+                state.highlighted = QuickLayout.next(in: tools, after: state.highlighted,
+                    direction: event.keyCode == 125 ? .right : .left, columns: 1)
+                return true
+            case 36, 76:
+                if !event.isARepeat, let id = state.highlighted, tools.contains(id) { activate(id, keyboard: true) }
+                return true
+            default: return false
+            }
+        }
         if [36, 49, 76].contains(event.keyCode) {
             guard let id = state.hovered ?? state.highlighted, tools.contains(id) else { return false }
             if !event.isARepeat { activate(id, keyboard: true) }
@@ -336,6 +382,7 @@ final class NotchController {
             state.highlighted = nil
             state.hovered = nil
             state.notice = nil
+            state.search = nil
             state.page = .home
         }
         if panel == nil {
@@ -344,7 +391,7 @@ final class NotchController {
             w.onKey = { [weak self] event in self?.navigate(event) == true }
             w.onEscape = { [weak self] in self?.hide() }
             w.onPaste = { [weak self] in
-                guard let self, state.entry == nil, Pref.bool(Pref.floatShow),
+                guard let self, state.entry == nil, state.search == nil, Pref.bool(Pref.floatShow),
                       let url = FloatTool.clipboardLink(), let float = AppModel.shared.tool("float") as? FloatTool,
                       float.open(url, from: anchor) else { return false }
                 hide()
@@ -420,6 +467,7 @@ final class NotchController {
         state.highlighted = nil
         state.hovered = nil
         state.page = .home
+        state.search = nil
         state.notice = nil
         exitWork = nil
         edge?.updateBridge()

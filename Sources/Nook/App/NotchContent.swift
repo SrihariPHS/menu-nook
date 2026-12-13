@@ -162,8 +162,12 @@ struct NotchContent: View {
                 }
                 .frame(height: layout.body)
                 if layout.tabs > 0 {
-                    NotchTabs(state: state, hasFiles: !preview && !tray.items.files.isEmpty)
-                        .frame(height: layout.tabs)
+                    if layout.header == 0 && state.search != nil {
+                        NotchToolSearch(state: state).frame(height: layout.tabs)
+                    } else {
+                        NotchTabs(state: state, hasFiles: !preview && !tray.items.files.isEmpty)
+                            .frame(height: layout.tabs)
+                    }
                 }
             }
             .padding(.horizontal, layout.inset - side)
@@ -205,8 +209,15 @@ struct NotchContent: View {
             }
             .frame(height: min(layout.body, 76))
         case .more:
-            NotchDirectory(ids: NotchController.directory, columns: layout.columns, height: layout.body, focused: state.highlighted) {
-                shortcut($0, showsDetail: true)
+            let results = NotchController.directory(matching: state.search)
+            if results.isEmpty {
+                Label("No matching tools", systemImage: "magnifyingglass")
+                    .foregroundStyle(.white.opacity(0.78))
+            } else {
+                NotchDirectory(ids: results, columns: layout.columns, height: layout.body, focused: state.highlighted,
+                               searching: state.search != nil) {
+                    shortcut($0, showsDetail: true)
+                }
             }
         case .today, .media, .tray:
             if layout.header > 0 {
@@ -357,8 +368,13 @@ struct NotchContent: View {
             } else if state.entry == nil && page == .tray {
                 NotchTrayHeader(tray: tray)
             } else if state.entry == nil && page == .more {
-                NotchHeading(icon: "square.grid.2x2", tint: .orange, title: "All Tools", detail: "Arrow keys to browse · Return to open")
-                smallButton("slider.horizontal.3", "Edit Home shortcuts") { model.settings.show("notch") }
+                if state.search != nil {
+                    NotchToolSearch(state: state)
+                } else {
+                    NotchHeading(icon: "square.grid.2x2", tint: .orange, title: "All Tools", detail: "Type to search · Return to open")
+                    smallButton("magnifyingglass", "Find a tool  ⌘F") { model.notch.findTools() }
+                    smallButton("slider.horizontal.3", "Edit Home shortcuts") { model.settings.show("notch") }
+                }
             } else if state.entry == nil && page == .media && (source != nil || video == nil) {
                 MusicControls(app: source ?? MusicApp.preferred, titles: titles)
                     .id(source ?? MusicApp.preferred)
