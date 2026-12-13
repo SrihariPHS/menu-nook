@@ -4,8 +4,8 @@ import Foundation
 public enum NotchLayout {
     public static let islandSize = CGSize(width: 126, height: 32)
 
-    public static let width: CGFloat = 500
-    public static let compactWidth: CGFloat = 408
+    public static let width: CGFloat = 552
+    public static let compactWidth: CGFloat = 432
     public static let activityHeight: CGFloat = 28
 
     /// The pointer can stop at maxY, outside CGRect's half-open interval.
@@ -42,17 +42,17 @@ public enum NotchLayout {
     // Keep the camera and navigation fixed while each section sizes to its controls.
     private static func bands(_ section: String, compact: Bool) -> (header: CGFloat, timeline: CGFloat, body: CGFloat) {
         switch section {
-        case "Home": (0, 0, compact ? 108 : 124)
-        case "Entry": (0, 0, 68)
-        case "Today", "Tray": (48, 8, 64)
-        case "Media": (52, 20, 54)
-        default: (36, 6, compact ? 130 : 148)
+        case "Home": (0, 0, compact ? 116 : 140)
+        case "Entry": (0, 0, 88)
+        case "Today", "Tray": (52, 14, 80)
+        case "Media": (56, 24, 68)
+        default: (44, 12, compact ? 144 : 166)
         }
     }
 
     public static func preferredHeight(section: String, compact: Bool) -> CGFloat {
         let parts = bands(section, compact: compact)
-        return (compact ? 54 : 60) + parts.header + parts.timeline + parts.body
+        return (compact ? 68 : 78) + parts.header + parts.timeline + parts.body
     }
 
     public struct Content {
@@ -66,11 +66,11 @@ public enum NotchLayout {
         public let columns: Int
 
         public init(size: CGSize, compact: Bool, attached: Bool, home: Bool = false, section: String? = nil) {
-            inset = min(28, max(0, size.width - 180) / 3)
+            inset = min(compact ? 30 : 36, max(0, size.width - 180) / 3)
             let parts = NotchLayout.bands(section ?? (home ? "Home" : "All Tools"), compact: compact)
-            top = min(size.height * 0.12, attached ? 12 : 10)
-            bottom = min(size.height * 0.14, (compact ? 24 : 30) - top)
-            tabs = min(30, max(0, size.height - top - bottom))
+            top = min(size.height * 0.12, compact ? 16 : 18)
+            bottom = min(size.height * 0.14, compact ? 18 : 22)
+            tabs = min(size.height < 140 ? 30 : (compact ? 34 : 38), max(0, size.height - top - bottom))
             let remaining = max(0, size.height - top - bottom - tabs)
             let fits = remaining >= parts.header + parts.timeline + 44
             header = fits ? parts.header : 0
@@ -87,21 +87,36 @@ public enum NotchLayout {
         public let left: CGFloat
         public let right: CGFloat
         public let shoulder: CGFloat
+        public let leftShoulder: CGFloat
+        public let rightShoulder: CGFloat
+        public let leftCorner: CGFloat
+        public let rightCorner: CGFloat
         public let bottom: CGFloat
         public let radius: CGFloat
 
         public init(bounds: CGRect, neck: CGFloat, offset: CGFloat, progress: CGFloat, fromActivity: Bool) {
             let p = min(1, max(0, progress))
+            let travel = p * (1 - p)
+            // The body opens across the menu bar first, then settles down from the same seam.
+            let spread = p + 0.36 * travel
+            let fall = p - 0.23 * travel
             let center = min(bounds.maxX, max(bounds.minX, bounds.midX + offset))
-            let half = min(neck / 2, center - bounds.minX, bounds.maxX - center)
+            let half = min(max(0, neck / 2), center - bounds.minX, bounds.maxX - center)
             seam = (center - half)...(center + half)
-            left = seam.lowerBound + (bounds.minX - seam.lowerBound) * p
-            right = seam.upperBound + (bounds.maxX - seam.upperBound) * p
-            shoulder = min(12 * p, bounds.height * 0.16,
-                           seam.lowerBound - left, right - seam.upperBound)
+            left = seam.lowerBound + (bounds.minX - seam.lowerBound) * spread
+            right = seam.upperBound + (bounds.maxX - seam.upperBound) * spread
+            let leftReach = seam.lowerBound - left
+            let rightReach = right - seam.upperBound
+            leftShoulder = min(33 * spread, leftReach * 0.54)
+            rightShoulder = min(33 * spread, rightReach * 0.54)
             let initial = min(bounds.height, fromActivity ? NotchLayout.activityHeight : 6)
-            bottom = bounds.minY + initial + (bounds.height - initial) * p
-            radius = min(16 + p * 12, (bottom - bounds.minY - shoulder) / 2, (right - left) / 2)
+            let depth = initial + (bounds.height - initial) * fall
+            shoulder = min(14 * spread, depth * 0.18, min(leftShoulder, rightShoulder) * 0.8)
+            bottom = bounds.minY + depth
+            let bodyHeight = depth - shoulder
+            radius = min(16 + 18 * fall, bodyHeight * 0.56, (right - left) / 2)
+            leftCorner = min(25 * spread, leftReach - leftShoulder, bodyHeight - radius)
+            rightCorner = min(25 * spread, rightReach - rightShoulder, bodyHeight - radius)
         }
     }
 

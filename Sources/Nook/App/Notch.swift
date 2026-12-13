@@ -49,6 +49,8 @@ final class NotchController {
         // Each visit owns its field and focus, even when a previous exit is still animating.
         var entryID = UUID()
         var open = false
+        var expanded = false
+        var contentHeight: CGFloat?
         var acceptsDrop: Bool?
     }
 
@@ -63,7 +65,8 @@ final class NotchController {
     }
 
     private var pending: DispatchWorkItem?
-    private var exitWork: DispatchWorkItem?
+    private var presentationID = 0
+    private var resizeID = 0
     let state = Presentation()
     @Observable final class Tray { var items = FileTray() }
     let tray = Tray()
@@ -175,7 +178,7 @@ final class NotchController {
 
     func endTimerDrag() {
         timerDrag = nil
-        fitContent()
+        updateSection(currentSection, keyboard: false) {}
         after(1.6) { [weak self] in self?.hideIfOutside() }
     }
 
@@ -209,16 +212,28 @@ final class NotchController {
     /// A click takes keyboard ownership of a hover preview. A second click dismisses it.
     func clickLauncher(on screen: NSScreen?) {
         AppModel.shared.folder.close()
-        if isOpen, self.screen == screen, !owns(NSApp.keyWindow) {
-            show(on: screen, keyboard: true)
+        let keyboard = NSApp.currentEvent?.type == .keyDown
+        if isOpen, screen == nil || self.screen == screen {
+            if explicitlyOpened { hide(animated: !keyboard) }
+            else { takeKeyboardOwnership(immediately: keyboard) }
         } else {
-            toggle(on: screen, keyboard: true)
+            show(on: screen, keyboard: keyboard, takeFocus: true)
         }
     }
 
     func toggle(on screen: NSScreen? = nil, keyboard: Bool = false) {
-        if state.open && (screen == nil || self.screen == screen) { hide() }
+        if state.open && (screen == nil || self.screen == screen) { hide(animated: !keyboard) }
         else { show(on: screen, keyboard: keyboard) }
+    }
+
+    private func takeKeyboardOwnership(immediately: Bool = false) {
+        cancelHover()
+        explicitlyOpened = true
+        panel?.makeKey()
+        if immediately { withAnimation(nil) { state.expanded = true } }
+        if state.entry == nil, state.page == .home {
+            state.highlighted = Self.homeTools(Pref.string(Pref.quickTools)).first
+        }
     }
 
     static var availableTools: [any NookTool] {
@@ -278,8 +293,8 @@ final class NotchController {
         return [key] + results.filter { $0 != key }
     }
 
-    func findTools(_ text: String = "") {
-        if state.page != .more || state.entry != nil { select(.more, keyboard: true) }
+    func findTools(_ text: String = "", keyboard: Bool = false) {
+        if state.page != .more || state.entry != nil { select(.more, keyboard: keyboard) }
         panel?.makeKey()
         explicitlyOpened = true
         state.hovered = nil
@@ -288,11 +303,12 @@ final class NotchController {
     }
 
     func select(_ page: Page, keyboard: Bool = false) {
+        let keyboard = keyboard || NSApp.currentEvent?.type == .keyDown
         cancelHover()
         noticeWork?.cancel()
         panel?.makeKey()
         panel?.makeFirstResponder(nil)
-        withAnimation(keyboard ? nil : Motion.layout) {
+        updateSection(page.rawValue, keyboard: keyboard) {
             state.notice = nil
             state.highlighted = keyboard ? (page == .more ? Self.directory.first :
                 page == .home ? Self.homeTools(Pref.string(Pref.quickTools)).first : nil) : nil
@@ -301,7 +317,6 @@ final class NotchController {
             state.search = nil
             state.page = page
         }
-        fitContent()
     }
 
     func confirm(_ message: String) {
@@ -323,6 +338,7 @@ final class NotchController {
     }
 
     func activate(_ id: String, keyboard: Bool = false) {
+        let keyboard = keyboard || NSApp.currentEvent?.type == .keyDown
         let model = AppModel.shared
         let origin = anchor
         let tool = model.tool("float") as? FloatTool
@@ -334,8 +350,7 @@ final class NotchController {
         if let target = Self.destination(id) {
             if let entry = target.entry {
                 // Route directly to the small editor, without growing to Today first.
-                state.page = target.page
-                edit(entry, keyboard: keyboard)
+                edit(entry, page: target.page, keyboard: keyboard)
             } else {
                 select(target.page, keyboard: keyboard)
             }
@@ -356,7 +371,7 @@ final class NotchController {
             hide()
             tool?.toggleFeed(FeedsTool.clickedSite, from: origin)
         case "folder" where state.page == .home:
-            findTools()
+            findTools(keyboard: keyboard)
         case "folder":
             model.folder.openFromNotch()
         case "wisdom" where WisdomClick.current(Pref.wisdomClick) != .card:
@@ -371,24 +386,25 @@ final class NotchController {
         }
     }
 
-    func back() {
+    func back(keyboard: Bool = false) {
+        let keyboard = keyboard || NSApp.currentEvent?.type == .keyDown
         cancelHover()
-        withAnimation(Motion.layout) {
+        panel?.makeFirstResponder(nil)
+        updateSection(state.page.rawValue, keyboard: keyboard) {
             state.highlighted = nil
             state.hovered = nil
             state.entry = nil
         }
-        panel?.makeFirstResponder(nil)
-        fitContent()
     }
 
-    private func edit(_ entry: Entry, keyboard: Bool) {
+    private func edit(_ entry: Entry, page: Page? = nil, keyboard: Bool) {
         cancelHover()
         noticeWork?.cancel()
         state.notice = nil
         panel?.makeKey()
         state.search = nil
         if state.entry == entry {
+            if let page { state.page = page }
             if let field = panel?.firstResponder as? NSTextView { field.selectAll(nil) }
             else { state.entryID = UUID() }
             return
@@ -396,20 +412,20 @@ final class NotchController {
         // End the old field editor before SwiftUI mounts its replacement. Otherwise
         // the departing field can resign after the new one has requested focus.
         if state.entry != nil { panel?.makeFirstResponder(nil) }
-        withAnimation(keyboard ? nil : Motion.layout) {
+        updateSection("Entry", keyboard: keyboard) {
             state.highlighted = nil
             state.hovered = nil
+            if let page { state.page = page }
             state.entryID = UUID()
             state.entry = entry
         }
-        fitContent()
     }
 
     private func navigate(_ event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
         if event.keyCode == 53 {
             if state.search != nil { select(.more, keyboard: true) }
-            else if state.entry != nil { back() }
+            else if state.entry != nil { back(keyboard: true) }
             else if state.page != .home { select(.home, keyboard: true) }
             else { hide() }
             return true
@@ -444,7 +460,7 @@ final class NotchController {
                 return true
             }
             if key.lowercased() == "f", state.entry == nil {
-                if state.search == nil { findTools() }
+                if state.search == nil { findTools(keyboard: true) }
                 else { (panel?.firstResponder as? NSTextView)?.selectAll(nil) }
                 return true
             }
@@ -460,7 +476,7 @@ final class NotchController {
         guard state.entry == nil, state.page == .home || state.page == .more else { return false }
         if state.search == nil, flags.isSubset(of: [.shift]), let key = event.characters,
            !key.isEmpty, key.allSatisfy({ $0.isLetter || $0.isNumber }) {
-            findTools(key)
+            findTools(key, keyboard: true)
             return true
         }
         guard flags.isEmpty else { return false }
@@ -506,32 +522,74 @@ final class NotchController {
 
     private var currentSection: String { state.entry == nil ? state.page.rawValue : "Entry" }
 
-    func fitContent() {
-        guard let panel, let screen = panel.screen, timerDrag == nil else { return }
+    private func updateSection(_ section: String, keyboard: Bool, opening: Bool = false, _ update: () -> Void) {
+        let animation = keyboard ? nil : opening ? Motion.notchOpen : Motion.notchSection
+        guard let panel, let screen = panel.screen, timerDrag == nil else {
+            withAnimation(animation, update)
+            return
+        }
         let compact = Pref.bool(Pref.notchCompact)
-        let desired = NotchLayout.preferredHeight(section: currentSection, compact: compact)
+        let desired = NotchLayout.preferredHeight(section: section, compact: compact)
         var frame = panel.frame
         let top = frame.maxY
         frame.size.height = min(desired, max(0, top - screen.visibleFrame.minY))
         frame.origin.y = top - frame.height
-        if frame != panel.frame { panel.setFrame(frame, display: true) }
+
+        let change = {
+            update()
+            self.state.contentHeight = frame.height
+            if keyboard, self.state.open { self.state.expanded = true }
+        }
+        if keyboard || !Motion.moves {
+            resizeID += 1
+            if frame != panel.frame { panel.setFrame(frame, display: false) }
+            withAnimation(animation, change)
+            return
+        }
+        // A second section of the same height uses the envelope of the resize already in flight.
+        guard frame.height != state.contentHeight || opening && frame != panel.frame else {
+            withAnimation(animation, change)
+            return
+        }
+        resizeID += 1
+        let id = resizeID
+        // Size the window once to fit both presentations. SwiftUI animates the silhouette
+        // within this canvas while laying out each page at its settled size.
+        if frame.height > panel.frame.height { panel.setFrame(frame, display: false) }
+        withAnimation(animation, completionCriteria: .logicallyComplete, change) { [weak self, weak panel] in
+            guard let self, let panel, self.panel === panel, resizeID == id, state.open else { return }
+            if frame != panel.frame { panel.setFrame(frame, display: true) }
+        }
     }
 
-    func show(on screen: NSScreen? = nil, keyboard: Bool = false, atMenuButton: Bool = false) {
+    func show(on screen: NSScreen? = nil, keyboard: Bool = false, atMenuButton: Bool = false, takeFocus: Bool = false) {
         guard let s = screen ?? NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main else { return }
         let compact = Pref.bool(Pref.notchCompact)
         let island = atMenuButton ? nil : islands?.frame(on: s)
         let cutout = island == nil ? s.nookConnection : islands?.connection(on: s)
-        let frame = NotchLayout.frame(visible: s.visibleFrame, cutout: cutout, compact: compact,
-                                      button: island == nil && (atMenuButton || s.nookCutout == nil) ? AppModel.shared.status.buttonRect : nil,
-                                      section: isOpen ? currentSection : Page.home.rawValue)
+        let button = island == nil && (atMenuButton || s.nookCutout == nil) ? AppModel.shared.status.buttonRect : nil
+        func frameForSection(_ section: String) -> NSRect {
+            NotchLayout.frame(visible: s.visibleFrame, cutout: cutout, compact: compact, button: button, section: section)
+        }
+        var frame = frameForSection(isOpen ? currentSection : Page.home.rawValue)
         guard frame.width > 0, frame.height > 0 else { return }
-        if panel?.frame != frame { hide(animated: false) }
-        explicitlyOpened = keyboard
+        if let panel {
+            let host = panel.contentView as? NotchHost
+            if panel.screen != s || panel.frame.minX != frame.minX || panel.frame.maxY != frame.maxY ||
+                panel.frame.width != frame.width || host?.rootView.compact != compact ||
+                host?.rootView.neck != (cutout?.width ?? 0) || host?.rootView.fromIsland != (island != nil) ||
+                host?.rootView.neckOffset != (cutout?.midX ?? frame.midX) - frame.midX {
+                hide(animated: false)
+                frame = frameForSection(Page.home.rawValue)
+            }
+        }
+        let wasOpen = state.open
+        let mounting = panel == nil
+        presentationID += 1
+        let id = presentationID
+        if !wasOpen { explicitlyOpened = false }
         cancelHover()
-        exitWork?.cancel()
-        exitWork = nil
-        if !state.open {
+        if !wasOpen {
             state.entry = nil
             state.highlighted = nil
             state.hovered = nil
@@ -539,7 +597,10 @@ final class NotchController {
             state.search = nil
             state.page = .home
         }
+        state.open = true
         if panel == nil {
+            state.expanded = keyboard
+            state.contentHeight = frame.height
             let w = FloatingPanel()
             w.setFrame(frame, display: false)
             w.onKey = { [weak self] event in self?.navigate(event) == true }
@@ -569,15 +630,12 @@ final class NotchController {
             host.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .inVisibleRect, .activeAlways], owner: host, userInfo: nil))
             w.contentView = host
             panel = w
+            host.layoutSubtreeIfNeeded()
             w.orderFrontRegardless()
             edge?.updateBridge()
-            host.layoutSubtreeIfNeeded()
         }
         panel?.ignoresMouseEvents = false
-        if keyboard {
-            panel?.makeKey()
-            if state.entry == nil && state.page == .home { state.highlighted = Self.homeTools(Pref.string(Pref.quickTools)).first }
-        }
+        if keyboard || takeFocus { takeKeyboardOwnership(immediately: keyboard) }
         if outside == nil {
             outside = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
                 MainActor.assumeIsolated { self?.hideIfOutside(click: true) }
@@ -589,12 +647,23 @@ final class NotchController {
                 return event
             }
         }
-        withAnimation(keyboard ? nil : Motion.spring(0.225, bounce: 0.07)) { state.open = true }
-        // Keyboard and menu invocations may start with the pointer on a different display.
-        if !keyboard { after(6) { [weak self] in self?.hideIfOutside() } }
+        if mounting && !keyboard {
+            // Commit the collapsed view first so an initial pointer open cannot coalesce into
+            // the host's first expanded frame. A later click or close supersedes this work.
+            panel?.displayIfNeeded()
+            DispatchQueue.main.async { [weak self] in
+                guard let self, presentationID == id, state.open, !state.expanded else { return }
+                withAnimation(Motion.notchOpen) { state.expanded = true }
+            }
+        } else if !mounting && (!wasOpen || keyboard || !state.expanded) {
+            updateSection(currentSection, keyboard: keyboard, opening: !wasOpen) { state.expanded = true }
+        }
+        if !explicitlyOpened { after(6) { [weak self] in self?.hideIfOutside() } }
     }
 
     func hide(animated: Bool = true) {
+        presentationID += 1
+        resizeID += 1
         cancelHover()
         if let outside { NSEvent.removeMonitor(outside); self.outside = nil }
         if let inside { NSEvent.removeMonitor(inside); self.inside = nil }
@@ -604,27 +673,33 @@ final class NotchController {
         noticeWork?.cancel()
         state.acceptsDrop = nil
         state.trayDrop = false
-        withAnimation(animated ? Motion.exit : nil) { state.open = false }
+        state.open = false
         panel?.ignoresMouseEvents = true
-        exitWork?.cancel()
         if animated {
-            let work = DispatchWorkItem { [weak self] in self?.unmount() }
-            exitWork = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + (Motion.moves ? 0.22 : 0.14), execute: work)
-        } else { unmount() }
+            let id = presentationID
+            withAnimation(Motion.exit, completionCriteria: .logicallyComplete) {
+                state.expanded = false
+            } completion: { [weak self] in
+                guard let self, presentationID == id, !state.open else { return }
+                unmount()
+            }
+        } else {
+            state.expanded = false
+            unmount()
+        }
     }
 
     private func unmount() {
         panel?.orderOut(nil)
         panel?.contentView = nil
         panel = nil
+        state.contentHeight = nil
         state.entry = nil
         state.highlighted = nil
         state.hovered = nil
         state.page = .home
         state.search = nil
         state.notice = nil
-        exitWork = nil
         edge?.updateBridge()
     }
 

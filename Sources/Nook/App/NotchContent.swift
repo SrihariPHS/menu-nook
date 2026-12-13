@@ -7,22 +7,23 @@ nonisolated struct NotchSilhouette: Shape {
     var progress: CGFloat = 1
     var fromIsland = false
     var neckOffset: CGFloat = 0
-    var animatableData: CGFloat {
-        get { progress }
-        set { progress = newValue }
-    }
+    var height: CGFloat? = nil
 
-    func path(in rect: CGRect) -> Path {
+    func path(in bounds: CGRect) -> Path {
+        let rect = CGRect(x: bounds.minX, y: bounds.minY, width: bounds.width,
+                          height: min(bounds.height, max(0, height ?? bounds.height)))
+        guard !rect.isEmpty else { return Path() }
         let p = min(1, max(0, progress))
         if neck <= 0 {
             if fromIsland {
                 let pill = NotchLayout.islandSize
                 let startWidth = min(pill.width, rect.width)
                 let startHeight = min(pill.height, rect.height)
-                let width = startWidth + (rect.width - startWidth) * p
-                let height = startHeight + (rect.height - startHeight) * p
+                let travel = p * (1 - p)
+                let width = startWidth + (rect.width - startWidth) * (p + 0.36 * travel)
+                let height = startHeight + (rect.height - startHeight) * (p - 0.23 * travel)
                 let frame = CGRect(x: rect.midX - width / 2, y: rect.minY, width: width, height: height)
-                return Path(roundedRect: frame, cornerRadius: 16 + 12 * p, style: .continuous)
+                return Path(roundedRect: frame, cornerRadius: 16 + 16 * p, style: .continuous)
             }
             let inset = 1 - p
             let floating = rect.insetBy(dx: rect.width * inset * 0.04, dy: rect.height * inset * 0.04)
@@ -31,33 +32,39 @@ nonisolated struct NotchSilhouette: Shape {
         let g = NotchLayout.CameraShape(bounds: rect, neck: neck, offset: neckOffset,
                                         progress: p, fromActivity: fromIsland)
         let seamLeft = g.seam.lowerBound, seamRight = g.seam.upperBound
-        let shoulder = g.shoulder, start = rect.minY, y = start + shoulder
+        let start = rect.minY, y = start + g.shoulder
         let left = g.left, right = g.right, bottom = g.bottom, r = g.radius
-        let leftRadius = min(r, max(0, seamLeft - shoulder - left))
-        let rightRadius = min(r, max(0, right - seamRight - shoulder))
-        let k = r * 0.64
+        let leftCorner = g.leftCorner, rightCorner = g.rightCorner
+        let leftShoulder = g.leftShoulder, rightShoulder = g.rightShoulder
+        // Longer handles ease each turn into the adjoining flat edges.
+        let k: CGFloat = 0.72
+        let end = 1 - k
         var path = Path()
         path.move(to: CGPoint(x: seamLeft, y: start))
         path.addLine(to: CGPoint(x: seamRight, y: start))
-        path.addCurve(to: CGPoint(x: seamRight + shoulder, y: y),
-                      control1: CGPoint(x: seamRight, y: y - shoulder * 0.32),
-                      control2: CGPoint(x: seamRight + shoulder * 0.32, y: y))
-        path.addLine(to: CGPoint(x: right - rightRadius, y: y))
-        path.addCurve(to: CGPoint(x: right, y: y + rightRadius),
-                      control1: CGPoint(x: right - rightRadius * 0.36, y: y),
-                      control2: CGPoint(x: right, y: y + rightRadius * 0.36))
+        path.addCurve(to: CGPoint(x: seamRight + rightShoulder, y: y),
+                      control1: CGPoint(x: seamRight, y: start + g.shoulder * k),
+                      control2: CGPoint(x: seamRight + rightShoulder * end, y: y))
+        path.addLine(to: CGPoint(x: right - rightCorner, y: y))
+        path.addCurve(to: CGPoint(x: right, y: y + rightCorner),
+                      control1: CGPoint(x: right - rightCorner * end, y: y),
+                      control2: CGPoint(x: right, y: y + rightCorner * end))
         path.addLine(to: CGPoint(x: right, y: bottom - r))
-        path.addCurve(to: CGPoint(x: right - r, y: bottom), control1: CGPoint(x: right, y: bottom - r + k), control2: CGPoint(x: right - r + k, y: bottom))
+        path.addCurve(to: CGPoint(x: right - r, y: bottom),
+                      control1: CGPoint(x: right, y: bottom - r * end),
+                      control2: CGPoint(x: right - r * end, y: bottom))
         path.addLine(to: CGPoint(x: left + r, y: bottom))
-        path.addCurve(to: CGPoint(x: left, y: bottom - r), control1: CGPoint(x: left + r - k, y: bottom), control2: CGPoint(x: left, y: bottom - r + k))
-        path.addLine(to: CGPoint(x: left, y: y + leftRadius))
-        path.addCurve(to: CGPoint(x: left + leftRadius, y: y),
-                      control1: CGPoint(x: left, y: y + leftRadius * 0.36),
-                      control2: CGPoint(x: left + leftRadius * 0.36, y: y))
-        path.addLine(to: CGPoint(x: seamLeft - shoulder, y: y))
+        path.addCurve(to: CGPoint(x: left, y: bottom - r),
+                      control1: CGPoint(x: left + r * end, y: bottom),
+                      control2: CGPoint(x: left, y: bottom - r * end))
+        path.addLine(to: CGPoint(x: left, y: y + leftCorner))
+        path.addCurve(to: CGPoint(x: left + leftCorner, y: y),
+                      control1: CGPoint(x: left, y: y + leftCorner * end),
+                      control2: CGPoint(x: left + leftCorner * end, y: y))
+        path.addLine(to: CGPoint(x: seamLeft - leftShoulder, y: y))
         path.addCurve(to: CGPoint(x: seamLeft, y: start),
-                      control1: CGPoint(x: seamLeft - shoulder * 0.32, y: y),
-                      control2: CGPoint(x: seamLeft, y: y - shoulder * 0.32))
+                      control1: CGPoint(x: seamLeft - leftShoulder * end, y: y),
+                      control2: CGPoint(x: seamLeft, y: start + g.shoulder * k))
         path.closeSubpath()
         return path
     }
@@ -70,58 +77,123 @@ struct NotchSurface: ViewModifier {
     var fromIsland = false
     var neckOffset: CGFloat = 0
     var continuous = false
+    var height: CGFloat? = nil
     @Environment(\.colorSchemeContrast) private var contrast
 
     func body(content: Content) -> some View {
         let moves = Motion.moves
-        let shape = NotchSilhouette(neck: neck, progress: expanded || !moves ? 1 : 0,
-                                    fromIsland: fromIsland, neckOffset: neckOffset)
-        let active = ready ? Color.mint : Color(red: 0.52, green: 0.62, blue: 1)
-        let rim = contrast == .increased ? 0.62 : 0.22
-        let edge = Color.white.opacity(contrast == .increased ? 0.34 : (ready ? 0.24 : 0.12))
-        content
-            .offset(y: moves && !expanded ? -5 : 0)
-            .opacity(expanded ? 1 : 0)
-            .background {
-                if continuous {
-                    Color.black
-                } else {
-                    ZStack {
-                        LinearGradient(stops: [.init(color: .black, location: 0),
-                                               .init(color: .black, location: 0.12),
-                                               .init(color: Color(white: 0.054), location: 0.6),
-                                               .init(color: Color(white: 0.083), location: 1)],
-                                       startPoint: .top, endPoint: .bottom)
-                        RadialGradient(colors: [active.opacity(ready ? 0.22 : 0.11), .clear],
-                                       center: UnitPoint(x: 0.18, y: 1), startRadius: 0, endRadius: 190)
-                        if neck > 0 {
-                            LinearGradient(stops: [.init(color: .black, location: 0),
-                                                   .init(color: .black, location: 0.11),
-                                                   .init(color: .clear, location: 0.25)],
-                                           startPoint: .top, endPoint: .bottom)
-                        }
+        content.modifier(Reveal(progress: expanded || !moves ? 1 : 0, height: height ?? 0,
+                                usesHeight: height != nil, surface: self, moves: moves))
+            .opacity(moves || expanded ? 1 : 0)
+    }
+
+    private struct Reveal: ViewModifier, Animatable {
+        var progress: CGFloat
+        var height: CGFloat
+        let usesHeight: Bool
+        let surface: NotchSurface
+        let moves: Bool
+
+        var animatableData: AnimatablePair<CGFloat, CGFloat> {
+            get { AnimatablePair(progress, moves ? height : 0) }
+            set {
+                progress = newValue.first
+                if moves { height = newValue.second }
+            }
+        }
+
+        func body(content: Content) -> some View {
+            let p = min(1, max(0, progress))
+            let attached = surface.neck > 0
+            let shape = NotchSilhouette(neck: surface.neck, progress: p, fromIsland: surface.fromIsland,
+                                        neckOffset: surface.neckOffset, height: usesHeight ? height : nil)
+            let reveal = min(1, max(0, (p - 0.68) / 0.32))
+            let foreground = surface.continuous ? reveal * reveal * (3 - 2 * reveal) : p
+            let attachedOrIsland = attached || surface.fromIsland
+            let shell = attachedOrIsland ? 1 : min(1, p * 2)
+            return content
+                .offset(y: moves ? -4 * (1 - p) : 0)
+                .opacity(foreground)
+                .background {
+                    GeometryReader { proxy in
+                        surface.finish.frame(height: min(proxy.size.height, max(0, shape.height ?? proxy.size.height)))
                     }
                 }
+                .overlay {
+                    surface.rim(shape: shape)
+                        .allowsHitTesting(false)
+                }
+                .clipShape(shape)
+                .shadow(color: .black.opacity(surface.continuous ? 0.40 * p : 0.52), radius: 8, y: 4)
+                .offset(y: !attachedOrIsland && moves ? -5 * (1 - p) : 0)
+                .opacity(shell)
+        }
+    }
+
+    private var active: Color { ready ? .mint : Color(red: 0.52, green: 0.62, blue: 1) }
+
+    private var sheen: LinearGradient {
+        LinearGradient(stops: [.init(color: .clear, location: 0),
+                               .init(color: .clear, location: 0.018),
+                               .init(color: .white, location: 0.09),
+                               .init(color: .white, location: 1)],
+                       startPoint: .top, endPoint: .bottom)
+    }
+
+    private var finish: some View {
+        ZStack {
+            if continuous {
+                Color.black
+                ZStack {
+                    RadialGradient(colors: [.white.opacity(0.042), .clear],
+                                   center: UnitPoint(x: 0.17, y: 0.03), startRadius: 0, endRadius: 132)
+                    RadialGradient(colors: [.white.opacity(0.029), .clear],
+                                   center: UnitPoint(x: 0.85, y: 0.04), startRadius: 0, endRadius: 104)
+                    RadialGradient(colors: [.white.opacity(0.044), .clear],
+                                   center: UnitPoint(x: 0.60, y: 1.12), startRadius: 0, endRadius: 125)
+                }
+                .mask { if neck > 0 { sheen } else { Color.white } }
+            } else {
+                LinearGradient(stops: [.init(color: .black, location: 0),
+                                       .init(color: .black, location: 0.12),
+                                       .init(color: Color(white: 0.054), location: 0.6),
+                                       .init(color: Color(white: 0.083), location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+                RadialGradient(colors: [active.opacity(ready ? 0.22 : 0.11), .clear],
+                               center: UnitPoint(x: 0.18, y: 1), startRadius: 0, endRadius: 190)
+                if neck > 0 {
+                    LinearGradient(stops: [.init(color: .black, location: 0),
+                                           .init(color: .black, location: 0.11),
+                                           .init(color: .clear, location: 0.25)],
+                                   startPoint: .top, endPoint: .bottom)
+                }
             }
-            .clipShape(shape)
-            .overlay {
-                let stops: [Gradient.Stop] = continuous ? [
-                    .init(color: neck > 0 ? .clear : edge, location: 0),
-                    .init(color: edge, location: 0.1),
-                    .init(color: edge, location: 1)
-                ] : [
-                    .init(color: neck > 0 ? .clear : .white.opacity(rim), location: 0),
-                    .init(color: neck > 0 ? .clear : .white.opacity(rim * 0.5), location: 0.11),
-                    .init(color: .white.opacity(rim * 0.55), location: 0.26),
-                    .init(color: active.opacity(ready ? 0.78 : 0.27), location: 1)
-                ]
-                shape.stroke(LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom),
-                             lineWidth: continuous ? 0.8 : (ready ? 1.4 : 0.8))
-                .allowsHitTesting(false)
-            }
-            .shadow(color: .black.opacity(0.52), radius: 8, y: 4)
-            .offset(y: neck <= 0 && !fromIsland && moves && !expanded ? -5 : 0)
-            .opacity(expanded || fromIsland && moves ? 1 : 0)
+        }
+    }
+
+    private func rim(shape: NotchSilhouette) -> some View {
+        let increased = contrast == .increased
+        let weight = increased ? 1.9 : 1.4
+        let light = increased ? 0.42 : 0.19
+        let bottom: Color = ready ? active.opacity(increased ? 0.68 : 0.38) : .white.opacity(increased ? 0.30 : 0.12)
+        let stops: [Gradient.Stop] = continuous ? [
+            .init(color: neck > 0 ? .clear : .white.opacity(light), location: 0),
+            .init(color: neck > 0 ? .clear : .white.opacity(light), location: 0.016),
+            .init(color: .white.opacity(light), location: 0.075),
+            .init(color: .white.opacity(light * 0.42), location: 0.37),
+            .init(color: .white.opacity(light * 0.34), location: 0.78),
+            .init(color: bottom, location: 1)
+        ] : [
+            .init(color: neck > 0 ? .clear : .white.opacity(increased ? 0.62 : 0.22), location: 0),
+            .init(color: neck > 0 ? .clear : .white.opacity(increased ? 0.31 : 0.11), location: 0.11),
+            .init(color: .white.opacity(increased ? 0.34 : 0.12), location: 0.26),
+            .init(color: active.opacity(ready ? 0.78 : 0.27), location: 1)
+        ]
+        return GeometryReader { proxy in
+            shape.stroke(LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom),
+                         lineWidth: continuous ? weight : (ready ? 2.8 : 1.6))
+                .frame(height: min(proxy.size.height, max(0, shape.height ?? proxy.size.height)))
+        }
     }
 }
 
@@ -169,11 +241,11 @@ struct NotchContent: View {
     private var tray: NotchController.Tray { model.notch.tray }
     private var page: NotchController.Page { state.page }
     private var model: AppModel { .shared }
-    private var expanded: Bool { state.open }
+    private var expanded: Bool { preview ? state.open : state.expanded }
 
     var body: some View {
         GeometryReader { proxy in
-            let size = proxy.size
+            let size = CGSize(width: proxy.size.width, height: state.contentHeight ?? proxy.size.height)
             let layout = NotchLayout.Content(size: size, compact: compact, attached: neck > 0,
                                              home: page == .home, section: state.entry == nil ? page.rawValue : "Entry")
             let side = min(12, layout.inset / 2, max(0, (size.width - neck) / 2 - abs(neckOffset)))
@@ -218,8 +290,10 @@ struct NotchContent: View {
                     NotchDropLabel(accepted: accepted, park: state.trayDrop).padding(.horizontal, 22)
                 }
             }
+            .frame(maxHeight: .infinity, alignment: .top)
             .modifier(NotchSurface(neck: neck, expanded: expanded, ready: state.acceptsDrop == true,
-                                   fromIsland: fromIsland, neckOffset: neckOffset, continuous: true))
+                                   fromIsland: fromIsland, neckOffset: neckOffset, continuous: true,
+                                   height: size.height - lowerEdge))
             .padding(.horizontal, side)
             .padding(.bottom, lowerEdge)
         }
@@ -256,13 +330,14 @@ struct NotchContent: View {
     @ViewBuilder private func pageBody(layout: NotchLayout.Content) -> some View {
         switch page {
         case .home:
-            let primaryHeight: CGFloat = compact ? 58 : 70
-            VStack(spacing: 6) {
+            let primaryHeight: CGFloat = compact ? 66 : 84
+            let gap: CGFloat = compact ? 6 : 8
+            VStack(spacing: gap) {
                 Group {
                     if activeTimer != nil || activeVideo != nil {
                         VStack(spacing: 2) {
-                            header.frame(height: compact ? 39 : 45)
-                            activityLine.frame(height: compact ? 17 : 20)
+                            header.frame(height: compact ? 44 : 54)
+                            activityLine.frame(height: compact ? 18 : 22)
                         }
                     } else {
                         NotchGlance(state: state, compact: compact, preview: preview)
@@ -280,7 +355,7 @@ struct NotchContent: View {
                         }
                     }
                 }
-                .frame(height: max(0, layout.body - primaryHeight - 6))
+                .frame(height: max(0, layout.body - primaryHeight - gap))
             }
         case .more:
             let results = NotchController.directory(matching: state.search)
@@ -363,11 +438,11 @@ struct NotchContent: View {
                     }
                     .padding(.horizontal, 7)
                 } else {
-                    VStack(spacing: 2) {
-                        glyph(id, icon: icon, size: compact ? 15 : 17, tint: tint)
+                    VStack(spacing: 4) {
+                        glyph(id, icon: icon, size: compact ? 16 : 18, tint: tint)
                             .opacity(lit ? 1 : 0.8)
                         Text(name)
-                            .font(.system(size: 10, weight: .medium))
+                            .font(.system(size: compact ? 10.5 : 11, weight: .medium))
                             .opacity(lit ? 1 : 0.76)
                     }
                 }
@@ -382,11 +457,11 @@ struct NotchContent: View {
                         .fill(tint.opacity(0.13))
                         .overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(tint.opacity(0.35)) }
                 } else if lit {
-                    RoundedRectangle(cornerRadius: 8)
+                    RoundedRectangle(cornerRadius: 13)
                         .fill(tint.opacity(0.09))
                         .overlay {
                             if state.highlighted == id && state.hovered == nil {
-                                RoundedRectangle(cornerRadius: 8).strokeBorder(tint.opacity(0.42))
+                                RoundedRectangle(cornerRadius: 13).strokeBorder(tint.opacity(0.42))
                             }
                         }
                 }
@@ -574,17 +649,17 @@ private struct NotchEntry: View {
     private var submitLabel: String { timer ? "Start timer" : "Open in Float" }
 
     var body: some View {
-        VStack(spacing: 2) {
-            HStack(spacing: 5) {
+        VStack(spacing: 9) {
+            HStack(spacing: 8) {
                 Button { model.notch.back() } label: {
                     Image(systemName: "chevron.backward").font(.system(size: 14, weight: .semibold))
-                        .frame(width: 26, height: 30)
+                        .frame(width: 30, height: 36)
                 }
                 .help("Back to quick actions (Esc)").accessibilityLabel("Back to quick actions")
                 input.layoutPriority(1)
                 Button { submit(query) } label: {
                     Image(systemName: timer ? "play.fill" : "arrow.up.right").font(.system(size: 14, weight: .bold))
-                        .frame(width: 30, height: 30)
+                        .frame(width: 36, height: 36)
                         .foregroundStyle(timer ? .black : .white)
                         .background(tint.gradient, in: .circle)
                 }
@@ -595,7 +670,7 @@ private struct NotchEntry: View {
                     model.folder.openFromNotch(select: timer ? "timer" : "float", focusInput: true)
                 } label: {
                     Image(systemName: "ellipsis").font(.system(size: 15, weight: .semibold))
-                        .frame(width: 27, height: 30)
+                        .frame(width: 30, height: 36)
                 }
                 .help("More options in the folder").accessibilityLabel("More options in the folder")
             }
@@ -607,7 +682,7 @@ private struct NotchEntry: View {
                             if !narrow || error == nil { Text(narrow ? "Copied Link" : "Open Copied Link").lineLimit(1) }
                         }
                         .font(.system(size: 11, weight: .medium))
-                        .padding(.horizontal, 8).frame(height: 26)
+                        .padding(.horizontal, 8).frame(height: 30)
                         .background(.white.opacity(0.095), in: .capsule)
                     }
                     .help("Open the web link on the clipboard").accessibilityLabel("Open Copied Link")
@@ -620,7 +695,7 @@ private struct NotchEntry: View {
                         ForEach([5, 15, 25], id: \.self) { minutes in
                             Button { submit("\(minutes)m") } label: {
                                 Text("\(minutes)m").font(.system(size: 12, weight: .semibold, design: .rounded))
-                                    .foregroundStyle(.orange).frame(width: 36, height: 26)
+                                    .foregroundStyle(.orange).frame(width: 46, height: 30)
                                     .background(.orange.opacity(0.15), in: .capsule)
                             }
                             .accessibilityLabel("Start a \(minutes) minute timer")
@@ -641,15 +716,15 @@ private struct NotchEntry: View {
                             if !narrow { Text("File…") }
                         }
                         .font(.system(size: 11, weight: .medium))
-                        .padding(.horizontal, 8).frame(height: 26)
+                        .padding(.horizontal, 8).frame(height: 30)
                         .background(.white.opacity(0.095), in: .capsule)
                     }
                     .help("Play media or preview a document").accessibilityLabel("Float File")
                 }
             }
-            .frame(height: 26)
-            .padding(.leading, 31)
-            .padding(.trailing, narrow ? 0 : 32)
+            .frame(height: 30)
+            .padding(.leading, 38)
+            .padding(.trailing, narrow ? 0 : 38)
         }
         .buttonStyle(PressableStyle())
         .foregroundStyle(.white)
@@ -664,13 +739,13 @@ private struct NotchEntry: View {
             }
             TextField(timer ? (narrow ? "25m" : "25m or 3:30pm") : (narrow ? "Link or search" : "Link or YouTube search"),
                       text: Binding(get: { text }, set: { text = $0; error = nil }))
-                .textFieldStyle(.plain).font(.system(size: 13, weight: .medium)).focused($focused)
+                .textFieldStyle(.plain).font(.system(size: 14, weight: .medium)).focused($focused)
                 .accessibilityLabel(timer ? "Timer duration or end time" : "Link or YouTube search")
                 .accessibilityHint(error ?? "Press Return to confirm")
                 .onSubmit { submit(query) }
                 .onAppear { focused = true }
         }
-        .padding(.horizontal, 10).frame(height: 30)
+        .padding(.horizontal, 13).frame(height: 36)
         .background(.white.opacity(0.09), in: .capsule)
         .overlay { Capsule().strokeBorder(error == nil ? tint.opacity(focused ? 0.78 : 0.3) : .orange) }
     }
@@ -877,7 +952,7 @@ struct NotchSettings: View {
         let camera: CGFloat = 176
         let menuHeight: CGFloat = 22
         return Button {
-            withAnimation(sample.open ? Motion.exit : Motion.spring(0.3, bounce: 0.06)) {
+            withAnimation(sample.open ? Motion.exit : Motion.notchOpen) {
                 sample.open.toggle()
             }
         } label: {

@@ -213,6 +213,23 @@ func checkNotchPages(_ model: AppModel, _ screen: NSScreen) async {
     let original = sheet.frame
     func anchored() -> Bool { sheet.frame.maxY == original.maxY && sheet.frame.midX == original.midX }
     check(original.height == NotchLayout.homeHeight(compact: false, active: false), "Idle Home fits the glance and shortcuts")
+    // Interrupt an in-flight shrink before AppKit trims its temporary window.
+    notch.select(.more)
+    await wait(0.36)
+    let tall = sheet.frame
+    notch.select(.home)
+    await wait(0.06)
+    check(anchored() && notch.state.contentHeight == original.height, "Shrinking keeps the camera fixed")
+    notch.select(.more)
+    await wait(0.55)
+    check(anchored() && sheet.frame == tall && tall.height > original.height && notch.state.page == .more,
+          "An interrupted resize cannot trim the reopened tools page")
+    notch.select(.home)
+    await wait(0.62)
+    check(sheet.frame == original && host.bounds.size == original.size, "Home releases the old pointer area after a shrink")
+    notch.select(.more)
+    notch.select(.home, keyboard: true)
+    check(sheet.frame == original && notch.state.expanded, "Keyboard navigation settles a pending resize immediately")
     for target in NotchController.destinations {
         let row = QuickLayout.replacing(QuickLayout.defaults, available: NotchController.shortcutIDs, at: 1, with: target.id)
         check(NotchController.homeTools(row)[1] == target.id &&
@@ -425,7 +442,7 @@ func checkQuickActions(_ model: AppModel, _ screen: NSScreen) async {
     await wait(0.25)
     let grid = NotchLayout.Content(size: host.bounds.size, compact: false, attached: screen.nookConnection != nil, home: true)
     func inRow(_ x: CGFloat) -> NSPoint {
-        host.convert(NSPoint(x: x, y: grid.top + grid.tabs + 76 + (grid.body - 76) / 2), to: nil)
+        host.convert(NSPoint(x: x, y: grid.top + grid.tabs + 92 + (grid.body - 92) / 2), to: nil)
     }
     let step = (host.bounds.width - 2 * grid.inset + 4) / 5
     let last = host.bounds.width - grid.inset - (step - 4) / 2
@@ -441,8 +458,8 @@ func checkQuickActions(_ model: AppModel, _ screen: NSScreen) async {
     click(w, inRow(last))
     await wait(0.38)
     check(notch.state.entry == .timer, "A short press opens timer presets")
-    // Third preset is on the second line, after the back-button inset and two 36pt chips.
-    let preset = NSPoint(x: grid.inset + 31 + 2 * (36 + 6) + 18, y: grid.top + grid.tabs + 34 + 16)
+    // Third preset is on the second line, after the back-button inset and two 46pt chips.
+    let preset = NSPoint(x: grid.inset + 38 + 2 * (46 + 6) + 23, y: grid.top + grid.tabs + 66)
     click(w, host.convert(preset, to: nil))
     await wait(0.4)
     check(timers.soonest?.duration == 1500 && notch.state.entry == nil, "The 25 minute preset starts one timer")
@@ -669,7 +686,7 @@ func checkNotchAndDrops() async {
     tap(2)
     await wait(0.32)
     check(abs(video.video.time - before) < 1, "Notch skips backward")
-    click(sheet, host.convert(NSPoint(x: host.bounds.midX, y: layout.top + layout.tabs + 59), to: nil))
+    click(sheet, host.convert(NSPoint(x: host.bounds.midX, y: layout.top + layout.tabs + 70), to: nil))
     await eventually { abs(video.video.time - 15) < 0.4 && video.video.paused }
     check(abs(video.video.time - 15) < 0.4 && video.video.paused, "Quick Actions seeks to the midpoint without resuming")
     let testTimer = timers.add(seconds: 1500, name: "Test timer")

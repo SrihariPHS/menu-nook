@@ -38,6 +38,10 @@ enum Motion {
     /// Panel content resizing (timer list growing).
     static var layout: Animation { spring(0.3, bounce: 0.1) }
 
+    // The camera join stays still while the body opens or changes sections.
+    static var notchOpen: Animation { moves ? .spring(duration: 0.25, bounce: 0) : .easeOut(duration: 0.14) }
+    static var notchSection: Animation { moves ? .spring(duration: 0.24, bounce: 0) : .easeOut(duration: 0.12) }
+
     static var snapDuration: Double { moves ? 0.22 : 0 }
 
     /// Core Animation spring matching `spring(duration:bounce:)`, for AppKit layers.
