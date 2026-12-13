@@ -392,6 +392,7 @@ struct IslandPill: View {
                 .contentShape(.capsule)
             }
             .accessibilityHint("Show Quick Actions")
+            .contextMenu { if !preview { NotchAccessMenu() } }
             .onHover { inside in
                 guard !preview else { return }
                 over = inside

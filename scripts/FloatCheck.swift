@@ -385,7 +385,8 @@ func checkQuickActions(_ model: AppModel, _ screen: NSScreen) async {
         check(timers.soonest?.duration == 180 && notch.state.entry == nil && !model.folder.isOpen, "A typed duration starts without opening the folder")
         if let t = timers.soonest { timers.stop(t.id) }
     }
-    await wait(0.2)
+    await eventually { host.bounds.height == NotchLayout.homeHeight(compact: false, active: false) }
+    await wait(0.25)
     let grid = NotchLayout.Content(size: host.bounds.size, compact: false, attached: screen.nookConnection != nil, home: true)
     func inRow(_ x: CGFloat) -> NSPoint {
         host.convert(NSPoint(x: x, y: grid.top + grid.header + grid.timeline + grid.body / 2), to: nil)
@@ -408,6 +409,8 @@ func checkQuickActions(_ model: AppModel, _ screen: NSScreen) async {
     await wait(0.4)
     check(timers.soonest?.duration == 1500 && notch.state.entry == nil, "The 25 minute preset starts one timer")
     if let t = timers.soonest { timers.stop(t.id) }
+    await eventually { host.bounds.height == NotchLayout.homeHeight(compact: false, active: false) }
+    await wait(0.25)
     for type in [NSEvent.EventType.leftMouseDown, .leftMouseDragged, .leftMouseUp] {
         var point = inRow(last)
         if type != .leftMouseDown { point.y -= 205 }
@@ -608,6 +611,11 @@ func checkNotchAndDrops() async {
     let pill = NotchSilhouette(neck: 0, progress: 0, fromIsland: true).path(in: bounds).boundingRect
     check(pill.size == NotchLayout.islandSize && pill.minY == 0 && pill.midX == bounds.midX, "Expansion starts on the island outline")
     inspectCorners(host, "Notch")
+    // Switch from hover to a persistent panel while sending synthetic clicks.
+    // The physical pointer can be on a different display for the entire sequence.
+    notch.clickLauncher(on: screen)
+    await wait(0.2)
+    check(sheet.isKeyWindow, "Opening playback controls explicitly keeps them focused")
     let layout = NotchLayout.Content(size: host.bounds.size, compact: false, attached: screen.nookConnection != nil, home: true)
     func tap(_ indexFromRight: Int) {
         let x = host.bounds.width - layout.inset - 17 - CGFloat(indexFromRight) * 44
@@ -624,7 +632,7 @@ func checkNotchAndDrops() async {
     await wait(0.32)
     check(abs(video.video.time - before) < 1, "Notch skips backward")
     click(sheet, host.convert(NSPoint(x: host.bounds.midX, y: layout.top + layout.header + layout.timeline / 2), to: nil))
-    await wait(0.32)
+    await eventually { abs(video.video.time - 15) < 0.4 && video.video.paused }
     check(abs(video.video.time - 15) < 0.4 && video.video.paused, "Quick Actions seeks to the midpoint without resuming")
     let testTimer = timers.add(seconds: 1500, name: "Test timer")
     await wait(0.45)
@@ -689,12 +697,16 @@ func checkPlayerOptions(_ c: FloatController) async {
     let previous = panel.frame, minimum = panel.minSize
     panel.minSize = NSSize(width: 230, height: 128)
     c.player?.player.pause()
+    await eventually { c.video.paused }
     for i in [3, 1, 0, 2] {
         let name = FloatTool.cornerNames[i].lowercased()
         let (x, y) = FloatURL.corner(i, size: (237, 133), screen: (safe.minX, safe.minY, safe.width, safe.height), margin: 0)
         panel.setFrame(NSRect(x: x, y: y, width: 237, height: 133), display: true)
+        panel.contentView?.layoutSubtreeIfNeeded()
+        await wait(0.2)
         (panel.contentView as? FloatContainer)?.onHover?(true)
-        await wait(0.3)
+        await wait(0.35)
+        check(c.controlsShown, "Playback controls are visible at " + name)
         click(panel, NSPoint(x: panel.frame.width - 26, y: panel.frame.height - 24))
         await wait(0.48)
         check(c.optionsOpen, "Ellipsis opens at " + name)
@@ -1085,7 +1097,10 @@ Task { @MainActor in
     demo.toggleFromKeyboard()
     await wait(0.12)
     demo.toggleFromKeyboard()
-    await wait(0.75)
+    await eventually {
+        guard let w = demo.reader.pdfView.window else { return false }
+        return demo.reader.isOpen && w.isVisible && w.alphaValue > 0.9
+    }
     let readerWindow = demo.reader.pdfView.window
     check(demo.reader.isOpen && readerWindow?.isVisible == true && (readerWindow?.alphaValue ?? 0) > 0.9,
           "Book shortcut reverses an interrupted close")

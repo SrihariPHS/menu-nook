@@ -325,6 +325,11 @@ final class NotchController {
             return true
         }
         if flags == .command, let key = event.charactersIgnoringModifiers {
+            if key == "," {
+                hide()
+                AppModel.shared.settings.show("notch")
+                return true
+            }
             if key.lowercased() == "f", state.entry == nil {
                 if state.search == nil { findTools() }
                 else { (panel?.firstResponder as? NSTextView)?.selectAll(nil) }

@@ -53,9 +53,17 @@ A small folder in your Mac's menu bar. Click it and it opens into tool tiles:
 - **Menu Bar** groups icons into shown, hidden and always hidden sections. Settings → Menu Bar
   controls whether opening the folder reveals icons, how long to hover and when to hide them
   again. Moving icons and opening another app’s menu require macOS Accessibility access.
-- **Notch & Island** gives you Quick Actions for Folder, Float, X or Pinterest, Book and
-  Timer. Click Nook’s menu bar icon to open Quick Actions. Shift-click opens the full
-  folder. Swap these in Settings → Menu Bar. Saved choices still apply.
+- **Notch & Island** opens a single row of shortcuts when you hover over the camera
+  or island. Move away to dismiss it. Click the camera or island for keyboard control.
+  - **Tools** expands the row into the directory, with Today, Media and Tray along
+    the bottom. Right-click a tool there to add it to Home or move it to another slot.
+  - Right-click the camera area to open **Settings → Notch & Island**. Choose Instant,
+    Quick or Deliberate hover, switch to click only, or hide Nook’s menu bar icon.
+    Right-click **Tools** or the island for Settings, the full folder and Quit.
+    With Quick Actions focused, **⌘,** opens Notch & Island settings.
+    If there’s no camera target or permanent island, Nook restores the icon.
+  - By default clicking the menu bar icon opens Quick Actions and Shift-click opens
+    the full folder. Swap these in Settings → Menu Bar. Saved choices still apply.
   - On a Mac with a camera cutout, the countdown or playback control sits in the menu
     bar beside the camera. macOS chooses the slot. Click the ring or time to expand or click
     the play/pause symbol to control playback or the timer. Option-click also toggles it.
@@ -73,8 +81,8 @@ A small folder in your Mac's menu bar. Click it and it opens into tool tiles:
   - When using a shortcut, move between tools with ← and → and press Return to open.
     Escape goes back or closes the panel. Hover leaves typing focus in the current app.
   - If both a timer and video are active, switch between them using the player or timer
-    symbol. Skip 10 seconds or drag the playback timeline to seek. The shortcuts-only
-    layout hides the activity row.
+    symbol. Skip 10 seconds or drag the playback timeline to seek. Home shrinks back
+    to one row when there’s no active timer or video.
 - **Float** plays YouTube, video links and local media. Paste with ⌘V, choose Open file or
   pick a video on YouTube. Drag the picture to move it. Click or press Space to play or pause.
   J and L jump ten seconds, arrow keys jump five seconds and M toggles mute. Drag the timeline

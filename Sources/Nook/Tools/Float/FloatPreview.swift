@@ -103,20 +103,27 @@ final class FloatPreviews: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         guard let panel = notification.object as? NSPanel,
               let file = windows.first(where: { $0.value === panel })?.key else { return }
+        // A second Open may still be checking the same file when the user presses Esc.
+        pending.removeValue(forKey: file)?.cancel()
         windows[file] = nil
         hidden.remove(file)
     }
 
     func setHidden(_ value: Bool) {
+        if value { cancelPending() }
         for (file, window) in windows {
             if value { hidden.insert(file); window.orderOut(nil) }
             else { hidden.remove(file); window.orderFrontRegardless() }
         }
     }
 
-    func closeAll() {
+    private func cancelPending() {
         for task in pending.values { task.cancel() }
         pending.removeAll()
+    }
+
+    func closeAll() {
+        cancelPending()
         for window in Array(windows.values) { window.close() }
     }
 

@@ -104,8 +104,8 @@ final class AppModel {
         case "notch":
             switch cmd.action {
             case "close": notch.hide()
-            case "toggle": notch.toggle()
-            case "", "show": notch.show()
+            case "toggle": notch.toggle(keyboard: true)
+            case "", "show": notch.show(keyboard: true)
             default: break
             }
         case "settings": settings.show(cmd.action.isEmpty ? nil : cmd.action)

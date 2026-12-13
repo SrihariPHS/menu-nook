@@ -113,6 +113,24 @@ struct NotchSurface: ViewModifier {
     }
 }
 
+/// Keep settings and the full folder reachable in compact mode with the status icon hidden.
+struct NotchAccessMenu: View {
+    private var model: AppModel { .shared }
+
+    var body: some View {
+        Button("Notch & Island Settings…", systemImage: "gearshape") {
+            model.notch.hide()
+            model.settings.show("notch")
+        }
+        Button("Open Folder", systemImage: "folder") {
+            if model.notch.isOpen { model.folder.openFromNotch() }
+            else { model.folder.open() }
+        }
+        Divider()
+        Button("Quit Nook") { NSApp.terminate(nil) }
+    }
+}
+
 struct NotchContent: View {
     let state: NotchController.Presentation
     let neck: CGFloat
@@ -208,7 +226,14 @@ struct NotchContent: View {
         switch page {
         case .home:
             HStack(spacing: 4) {
-                ForEach(home, id: \.self) { id in shortcut(id, showsDetail: false) }
+                ForEach(home, id: \.self) { id in
+                    if id == "folder" && !preview {
+                        shortcut(id, showsDetail: false)
+                            .contextMenu { NotchAccessMenu() }
+                    } else {
+                        shortcut(id, showsDetail: false)
+                    }
+                }
             }
             .frame(height: min(layout.body, 76))
         case .more:
@@ -398,7 +423,6 @@ struct NotchContent: View {
                 } else {
                     NotchHeading(icon: "square.grid.2x2", tint: .orange, title: "All Tools", detail: "Type to search · Return to open")
                     smallButton("magnifyingglass", "Find a tool  ⌘F") { model.notch.findTools() }
-                    smallButton("slider.horizontal.3", "Edit Home shortcuts") { model.settings.show("notch") }
                 }
             } else if state.entry == nil && page == .media && (source != nil || video == nil) {
                 MusicControls(app: source ?? MusicApp.preferred, titles: titles)
@@ -427,7 +451,7 @@ struct NotchContent: View {
                     preferPlayer.toggle()
                 }
             } else if page != .media || state.entry != nil {
-                smallButton("gearshape", "Notch & Island settings") { model.notch.hide(); model.settings.show("notch") }
+                smallButton("gearshape", "Notch & Island settings  ⌘,") { model.notch.hide(); model.settings.show("notch") }
             }
             smallButton("xmark", "Close Quick Actions") { model.notch.hide() }
         }
