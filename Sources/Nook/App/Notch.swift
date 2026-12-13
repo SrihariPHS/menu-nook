@@ -146,6 +146,17 @@ final class NotchController {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
+    func clickTopEdge(on screen: NSScreen?, modifiers: NSEvent.ModifierFlags) {
+        let model = AppModel.shared
+        if modifiers.contains(.option), let bar = model.tool("menubar") as? MenuBarTool, bar.sections.isOn {
+            hide(animated: false)
+            model.folder.close()
+            bar.toggle(all: true, reason: .click)
+        } else {
+            clickLauncher(on: screen)
+        }
+    }
+
     /// A click takes keyboard ownership of a hover preview. A second click dismisses it.
     func clickLauncher(on screen: NSScreen?) {
         AppModel.shared.folder.close()

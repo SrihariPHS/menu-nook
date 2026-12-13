@@ -370,7 +370,7 @@ struct IslandPill: View {
         let cap = NotchSilhouette(neck: 0, progress: 0, fromIsland: true)
         let height = NotchLayout.islandSize.height
         HStack(spacing: 0) {
-            Button { notch.clickLauncher(on: screen) } label: {
+            Button { notch.clickTopEdge(on: screen, modifiers: NSEvent.modifierFlags) } label: {
                 HStack(spacing: 8) {
                     if let acceptsDrop {
                         Image(systemName: acceptsDrop ? (notch.state.trayDrop ? "tray.and.arrow.down" : "pip.enter") : "exclamationmark.circle").foregroundStyle(tint)

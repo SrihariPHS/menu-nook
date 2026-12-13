@@ -751,9 +751,11 @@ final class IconMover {
         guard !cancelled, AXIsProcessTrusted() else { return finish() }
         let sections = tool.sections
         tool.refresh() // true frames first: a divider's own window can't be trusted (see BarScanner)
-        guard let h = sections.hiddenRect, let nook = sections.nookRect, h.width < 60 else { return finish() }
+        let nook = sections.nookRect
+        guard let h = sections.hiddenRect, h.width < 60,
+              nook != nil || AppModel.shared.status.hiddenForNotch else { return finish() }
         if dividerTries < 3 {
-            if h.midX > nook.midX {
+            if let nook, h.midX > nook.midX {
                 dividerTries += 1
                 return drag(from: CGPoint(x: h.midX, y: h.midY), to: CGPoint(x: nook.minX - 3, y: h.midY))
             }
@@ -775,7 +777,7 @@ final class IconMover {
             return next()
         }
         queue[0].tries += 1
-        let x = MenuBarLayout.dropX(for: to, hidden: slot(h), always: sections.alwaysRect.map(slot), nookMinX: nook.minX)
+        let x = MenuBarLayout.dropX(for: to, hidden: slot(h), always: sections.alwaysRect.map(slot), nookMinX: nook.map { Double($0.minX) })
         drag(from: CGPoint(x: f.midX, y: f.midY), to: CGPoint(x: x, y: f.midY))
     }
 

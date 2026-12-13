@@ -61,6 +61,8 @@ A small folder in your Mac's menu bar. Click it and it opens into tool tiles:
     Quick or Deliberate hover, switch to click only, or hide Nook’s menu bar icon.
     Right-click **Tools** or the island for Settings, the full folder and Quit.
     With Quick Actions focused, **⌘,** opens Notch & Island settings.
+    If you use the Menu Bar organizer, Option-click the camera or island to reveal
+    all icons. Option-click again to tuck them away.
     If there’s no camera target or permanent island, Nook restores the icon.
   - By default clicking the menu bar icon opens Quick Actions and Shift-click opens
     the full folder. Swap these in Settings → Menu Bar. Saved choices still apply.

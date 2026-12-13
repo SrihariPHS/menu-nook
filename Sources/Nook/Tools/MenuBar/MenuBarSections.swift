@@ -88,21 +88,31 @@ final class MenuBarSections {
 
     @objc private func clicked() { onClick?(NSEvent.modifierFlags.contains(.option)) }
 
+    /// Hiding the launcher by choice is not menu bar overflow. When the launcher
+    /// returns, attach to its current AppKit window and make room if necessary.
+    func launcherChanged() {
+        nookHidden.map(NotificationCenter.default.removeObserver)
+        nookHidden = nil
+        guard isOn, !AppModel.shared.status.hiddenForNotch else { return }
+        if isTucked && !isPlacedRight { set(.all) }
+        watchNookIcon()
+    }
+
     /// Give the main Nook item its space back if a divider pushes it off the bar.
     private func watchNookIcon() {
-        guard let icon = AppModel.shared.status.buttonWindow else { return }
+        guard !AppModel.shared.status.hiddenForNotch, let icon = AppModel.shared.status.buttonWindow else { return }
         nookHidden = NotificationCenter.default.addObserver(
             forName: NSWindow.didChangeOcclusionStateNotification, object: icon, queue: .main
         ) { [weak self, weak icon] _ in
             MainActor.assumeIsolated {
                 guard let self, let icon, self.isTucked, !icon.occlusionState.contains(.visible) else { return }
                 DispatchQueue.main.async {
-                    guard self.isTucked, !icon.occlusionState.contains(.visible) else { return }
+                    guard !AppModel.shared.status.hiddenForNotch, self.isTucked, !icon.occlusionState.contains(.visible) else { return }
                     if self.spacers.isEmpty { self.set(.all) }
                     else {
                         self.removeSpacers()
                         DispatchQueue.main.async {
-                            if self.isTucked, !icon.occlusionState.contains(.visible) { self.set(.all) }
+                            if !AppModel.shared.status.hiddenForNotch, self.isTucked, !icon.occlusionState.contains(.visible) { self.set(.all) }
                         }
                     }
                 }
@@ -145,7 +155,9 @@ final class MenuBarSections {
     /// laptop screen's room is far less than a divider), which matters: with any spacer, a menu
     /// bar item appearing (the microphone dot) makes macOS 27 hide Nook's own icon.
     private func spacerCount(piece: CGFloat, from item: NSStatusItem) -> Int {
-        guard let nook = AppModel.shared.status.buttonRect,
+        let launcher = AppModel.shared.status
+        let reference = launcher.hiddenForNotch ? item.button?.nookScreenRect : launcher.buttonRect
+        guard let nook = reference,
               let home = NSScreen.screens.first(where: { $0.frame.intersects(nook) }) else { return 0 }
         let fromRight = home.frame.maxX - nook.minX
         let room = NSScreen.screens.map { s in s.frame.maxX - fromRight - (s.auxiliaryTopRightArea?.minX ?? s.frame.minX) }.max() ?? 0
@@ -194,8 +206,10 @@ final class MenuBarSections {
 
     /// Dividers in order, left of Nook's icon: `always` left of `hidden` left of Nook.
     var isPlacedRight: Bool {
-        guard let h = hiddenRect, let nook = nookRect else { return false }
-        guard abs(h.midY - nook.midY) < nook.height / 2, h.midX < nook.minX else { return false }
+        guard let h = hiddenRect else { return false }
+        if !AppModel.shared.status.hiddenForNotch {
+            guard let nook = nookRect, abs(h.midY - nook.midY) < nook.height / 2, h.midX < nook.minX else { return false }
+        }
         if alwaysDivider != nil {
             guard let a = alwaysRect, abs(a.midY - h.midY) < h.height / 2, a.midX < h.minX else { return false }
         }

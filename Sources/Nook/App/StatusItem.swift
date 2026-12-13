@@ -8,6 +8,7 @@ import NookCore
 /// with 10 % leeway so macOS can coalesce the wakeup. Nothing runs when no timer runs.
 final class StatusItemController: NSObject {
     private var item: NSStatusItem?
+    private(set) var hiddenForNotch = false
     private var pinned: [String: NSStatusItem] = [:]
     private var redraw: DispatchSourceTimer?
     private var folderOpen = false
@@ -60,8 +61,14 @@ final class StatusItemController: NSObject {
         let accessible = Pref.string(Pref.notchOpen) != "off" && NSScreen.screens.contains {
             $0.nookCutout != nil || (Pref.string(Pref.island) == "always" && NotchLayout.island(in: $0.visibleFrame) != nil)
         }
-        let visible = !accessible || !Pref.bool(Pref.hideNookIcon)
-        if item.isVisible != visible { item.isVisible = visible }
+        let hidden = accessible && Pref.bool(Pref.hideNookIcon)
+        let changed = hiddenForNotch != hidden
+        hiddenForNotch = hidden
+        if item.isVisible == hidden { item.isVisible = !hidden }
+        if changed, let bar = AppModel.shared.tool("menubar") as? MenuBarTool {
+            bar.sections.launcherChanged()
+            bar.collapse()
+        }
     }
 
     // MARK: Clicks

@@ -122,6 +122,11 @@ struct NotchAccessMenu: View {
             model.notch.hide()
             model.settings.show("notch")
         }
+        if let bar = model.tool("menubar") as? MenuBarTool, bar.sections.isOn {
+            Button("Toggle Hidden Icons", systemImage: "menubar.rectangle") {
+                model.notch.clickTopEdge(on: model.notch.screen, modifiers: .option)
+            }
+        }
         Button("Open Folder", systemImage: "folder") {
             if model.notch.isOpen { model.folder.openFromNotch() }
             else { model.folder.open() }
@@ -713,7 +718,10 @@ struct NotchSettings: View {
                     }.pickerStyle(.segmented)
                 }
                 Toggle("Hide Nook’s menu bar icon", isOn: $hideIcon).disabled(mode == "off")
-                Note("Right-click the camera area to return here. Nook restores the icon if no notch or permanent island is available.")
+                Note("Right-click the camera or Tools for settings. Nook restores the icon if no notch or permanent island is available.")
+                if hideIcons {
+                    Note("Option-click the camera or island to show or hide all menu bar icons.")
+                }
                 Picker("Displays with a notch", selection: $preferIsland) {
                     Text("Integrated").tag(false)
                     Text("Floating island").tag(true)

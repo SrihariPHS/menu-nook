@@ -190,7 +190,7 @@ final class FloatDrop: NSView {
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
         override func mouseDown(with event: NSEvent) {
             guard !(superview is NSStatusBarButton), owner?.mode != "off" else { return }
-            AppModel.shared.notch.clickLauncher(on: window?.screen)
+            AppModel.shared.notch.clickTopEdge(on: window?.screen, modifiers: event.modifierFlags)
         }
 
         // Let the system status button keep its native clicks, tracking and Command-drag.
