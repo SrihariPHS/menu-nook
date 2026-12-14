@@ -18,7 +18,9 @@ struct NotchTrayHeader: View {
                 Image(systemName: "xmark.circle").frame(width: 30, height: 30)
                     .background(.white.opacity(0.09), in: .circle)
             }
-            .buttonStyle(PressableStyle())
+            .buttonStyle(SoftPress(tint: .cyan))
+        .animation(Motion.layout, value: tray.items.selected)
+        .animation(Motion.layout, value: tray.items.files.count)
             .accessibilityLabel("Clear tray")
             .help("Clear all tray references. Original files stay in place.")
         }
@@ -29,6 +31,7 @@ struct NotchTray: View {
     let tray: NotchController.Tray
     let dropEnabled: Bool
     @AppStorage(Pref.floatShow) private var showFloat = true
+    @State private var fanned = false
     @State private var fileMessage: (text: String, failed: Bool)?
     @State private var fileAction: Task<Void, Never>?
 
@@ -45,8 +48,12 @@ struct NotchTray: View {
                 emptyTray
             }
         }
+        .padding(.horizontal, 5)
+        .background(.white.opacity(tray.items.selected == nil ? 0 : 0.075), in: .rect(cornerRadius: 18))
         .foregroundStyle(.white)
-        .buttonStyle(PressableStyle())
+        .buttonStyle(SoftPress(tint: .cyan))
+        .animation(Motion.layout, value: tray.items.selected)
+        .animation(Motion.layout, value: tray.items.files.count)
         .onChange(of: tray.items.selected) { resetFileAction() }
         .onChange(of: fileMessage?.text) { _, message in
             if let message { AccessibilityNotification.Announcement(message).post() }
@@ -62,10 +69,19 @@ struct NotchTray: View {
                     .keyboardShortcut(.leftArrow, modifiers: [])
             }
             HStack(spacing: 7) {
-                Image(nsImage: NSWorkspace.shared.icon(for: UTType(filenameExtension: file.pathExtension) ?? .data))
-                    .resizable().scaledToFit().frame(width: 29, height: 32)
-                    .accessibilityHidden(true)
-                    .onDrag { NSItemProvider(object: file as NSURL) }
+                ZStack {
+                    let stack = [file] + files.filter { $0 != file }.prefix(2)
+                    ForEach(Array(stack.enumerated().reversed()), id: \.element) { index, url in
+                        Image(nsImage: NSWorkspace.shared.icon(for: UTType(filenameExtension: url.pathExtension) ?? .data))
+                            .resizable().scaledToFit().frame(width: 34, height: 40)
+                            .shadow(color: .black.opacity(0.32), radius: 3, y: 2)
+                            .rotationEffect(.degrees(Motion.moves ? Double(index) * (fanned ? 14 : 6) : 0), anchor: .bottom)
+                            .offset(x: CGFloat(index) * (Motion.moves && fanned ? 3 : 1))
+                    }
+                }
+                .frame(width: 44, height: 46).accessibilityHidden(true)
+                .onHover { inside in withAnimation(Motion.tile) { fanned = inside } }
+                .onDrag { NSItemProvider(object: file as NSURL) }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(file.lastPathComponent)
                         .font(.system(size: 12.5, weight: .semibold))
@@ -145,6 +161,16 @@ struct NotchTray: View {
                 withFile(file) {
                     AppModel.shared.notch.hide()
                     NSWorkspace.shared.activateFileViewerSelecting([file])
+                }
+            }
+            if file.pathExtension.lowercased() == "pdf" {
+                Button("Read in Book", systemImage: "book") {
+                    withFile(file, requiresRegularFile: true) {
+                        let model = AppModel.shared
+                        let origin = model.notch.anchor
+                        model.notch.hide()
+                        (model.tool("book") as? BookTool)?.open(url: file, from: origin)
+                    }
                 }
             }
             if showFloat {

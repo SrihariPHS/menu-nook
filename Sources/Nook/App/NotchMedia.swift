@@ -62,8 +62,26 @@ struct MusicControls: View {
     var body: some View {
         HStack(spacing: 7) {
             Button(action: open) {
-                NotchHeading(icon: app.symbol, tint: app.tint, title: (titles ? track : nil) ?? app.rawValue,
-                             detail: error ?? (running ? (titles ? artist : nil) ?? "Playback controls" : "Open " + app.rawValue + "  ›"))
+                HStack(spacing: 11) {
+                    ZStack {
+                        Circle().fill(AngularGradient(colors: [.black, .gray, .black, .black, .gray, .black],
+                                                      center: .center))
+                        ForEach(0..<6) { index in
+                            Circle().stroke(.black.opacity(0.6), lineWidth: 0.8).padding(CGFloat(index * 2 + 1))
+                        }
+                        Circle().fill(app.tint.gradient).padding(13)
+                        Image(systemName: app.symbol).font(.system(size: 10, weight: .bold))
+                    }
+                    .frame(width: 47, height: 47)
+                    .rotationEffect(.degrees(Motion.moves && playing == true ? 30 : 0))
+                    .animation(Motion.pop, value: playing)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text((titles ? track : nil) ?? app.rawValue)
+                            .font(.system(size: 20, weight: .semibold, design: .rounded))
+                        Text(error ?? (running ? (titles ? artist : nil) ?? "Playback controls" : "Open player"))
+                            .font(.system(size: 12)).foregroundStyle(.secondary)
+                    }.lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
             .help("Open " + app.rawValue)
             if running {
@@ -77,7 +95,7 @@ struct MusicControls: View {
             }
         }
         .foregroundStyle(.white)
-        .buttonStyle(PressableStyle())
+        .buttonStyle(SoftPress())
         .onAppear { running = app.process != nil }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didLaunchApplicationNotification)) { _ in
             running = app.process != nil
@@ -138,7 +156,7 @@ struct NotchSources: View {
     var body: some View {
         HStack(spacing: 3) {
             if showFloat {
-                NotchAction(label: video == nil ? "Float" : "Video", icon: "pip", tint: .indigo) {
+                NotchAction(label: video == nil ? "Float" : "Video", icon: "pip", tint: .indigo, selected: video != nil && source == nil) {
                     if video == nil { AppModel.shared.notch.activate("float") }
                     else { withAnimation(Motion.layout) { source = nil } }
                 }
@@ -146,7 +164,7 @@ struct NotchSources: View {
             }
             ForEach(MusicApp.allCases) { app in
                 if app == .music || spotify {
-                    NotchAction(label: app.rawValue, icon: app.symbol, tint: app.tint) {
+                    NotchAction(label: app.rawValue, icon: app.symbol, tint: app.tint, selected: (source ?? (video == nil ? MusicApp.preferred : nil)) == app) {
                         withAnimation(Motion.layout) { source = app }
                     }
                     .accessibilityAddTraits((source ?? (video == nil ? MusicApp.preferred : nil)) == app ? .isSelected : [])

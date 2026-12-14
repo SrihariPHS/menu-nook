@@ -7,6 +7,13 @@ extension NSWindow.Level {
     static let nookShelf = NSWindow.Level(rawValue: NSWindow.Level.popUpMenu.rawValue - 1)
 }
 
+/// A visibleFrame constraint would move the camera wings below the menu bar.
+final class EdgePanel: FloatingPanel {
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        level == .nookShelf ? frameRect : super.constrainFrameRect(frameRect, to: screen)
+    }
+}
+
 extension NSScreen {
     /// The physical gap remains a safe click and drop target in either presentation.
     var nookConnection: NSRect? {
@@ -41,10 +48,14 @@ final class NotchController {
         var page = Page.home
         var highlighted: String?
         var hovered: String?
+        var skyMinutes: Int?
         var trayDrop = false
         var search: String?
         var copiedAnswer: String?
         var answer: String? { search.flatMap(QuickAnswer.result) }
+        var timerInput = ""
+        var focusDraft: Int?
+        var draft: QuickDraft? { search.flatMap(QuickDraft.init) }
         var draftTask = ""
         var draftNote = ""
         var notice: String?
@@ -217,9 +228,12 @@ final class NotchController {
 
     static var directory: [String] {
         let tools = AppModel.shared.tools
-        return QuickLayout.directory(registered: tools.map(\.id),
+        let ordered = QuickLayout.directory(registered: tools.map(\.id),
                                      enabled: Set(tools.filter(\.showsTile).map(\.id)),
-                                     apps: enabledApps.map(\.id)) + destinations.map(\.id)
+                                     apps: enabledApps.map(\.id))
+        let fast = ["timer", "task", "note", "focus", "book", "tray", "media", "today"]
+        let all = ordered + destinations.map(\.id)
+        return fast.filter(all.contains) + all.filter { !fast.contains($0) }
     }
 
     static func directory(matching text: String?) -> [String] {
@@ -249,6 +263,20 @@ final class NotchController {
         state.highlighted = Self.directory(matching: text).first
     }
 
+    func openDraft(_ draft: QuickDraft) {
+        switch draft {
+        case .timer:
+            select(.home)
+            edit(.timer, keyboard: true, timerInput: draft.text)
+        case .task, .note:
+            let note = if case .note = draft { true } else { false }
+            let previous = note ? state.draftNote : state.draftTask
+            let combined = previous.isEmpty ? draft.text : previous + " " + draft.text
+            if note { state.draftNote = combined } else { state.draftTask = combined }
+            activate(note ? "note" : "task", keyboard: true)
+        }
+    }
+
     func copyAnswer() {
         guard let answer = state.answer else { return }
         let board = NSPasteboard.general
@@ -258,7 +286,7 @@ final class NotchController {
         }
     }
 
-    func select(_ page: Page, keyboard: Bool = false, search: String? = nil) {
+    func select(_ page: Page, keyboard: Bool = false, search: String? = nil, minutes: Int? = nil) {
         cancelHover()
         noticeWork?.cancel()
         panel?.makeKey()
@@ -271,9 +299,15 @@ final class NotchController {
             state.entry = nil
             state.copiedAnswer = nil
             state.search = search
+            state.skyMinutes = nil
+            state.focusDraft = minutes
             state.page = page
         }
         fitContent()
+    }
+
+    func prepareFocus(_ minutes: Int) {
+        select(.focus, minutes: minutes)
     }
 
     func confirm(_ message: String) {
@@ -323,7 +357,7 @@ final class NotchController {
             hide()
             tool?.toggleFeed(FeedsTool.clickedSite, from: origin)
         case "folder" where state.page == .home:
-            select(.more, keyboard: keyboard)
+            findTools()
         case "folder":
             model.folder.openFromNotch()
         case "wisdom" where WisdomClick.current(Pref.wisdomClick) != .card:
@@ -348,7 +382,7 @@ final class NotchController {
         panel?.makeFirstResponder(nil)
     }
 
-    private func edit(_ entry: Entry, keyboard: Bool) {
+    private func edit(_ entry: Entry, keyboard: Bool, timerInput: String = "") {
         cancelHover()
         noticeWork?.cancel()
         state.notice = nil
@@ -365,6 +399,8 @@ final class NotchController {
         withAnimation(keyboard ? nil : Motion.layout) {
             state.highlighted = nil
             state.hovered = nil
+            state.timerInput = timerInput
+            state.skyMinutes = nil
             state.entryID = UUID()
             state.entry = entry
         }
@@ -441,6 +477,10 @@ final class NotchController {
                     direction: event.keyCode == 125 ? .right : .left, columns: 1)
                 return true
             case 36, 76:
+                if let draft = state.draft {
+                    if !event.isARepeat { openDraft(draft) }
+                    return true
+                }
                 if state.answer != nil {
                     if !event.isARepeat { copyAnswer() }
                     return true
@@ -463,10 +503,7 @@ final class NotchController {
         case 126 where !home: direction = .up
         default: return false
         }
-        guard let panel else { return false }
-        let layout = NotchLayout.Content(size: panel.frame.size, compact: Pref.bool(Pref.notchCompact),
-                                         attached: panel.screen?.nookConnection != nil)
-        let columns = home ? tools.count : layout.columns
+        let columns = home ? tools.count : 1
         let current = state.hovered ?? state.highlighted
         state.hovered = nil
         state.highlighted = QuickLayout.next(in: tools, after: current, direction: direction, columns: columns)
@@ -514,7 +551,7 @@ final class NotchController {
             state.page = .home
         }
         if panel == nil {
-            let w = FloatingPanel()
+            let w = EdgePanel()
             w.setFrame(frame, display: false)
             w.onKey = { [weak self] event in self?.navigate(event) == true }
             w.onEscape = { [weak self] in self?.hide() }
@@ -533,7 +570,7 @@ final class NotchController {
             w.isOpaque = false
             w.backgroundColor = .clear
             w.title = "Nook Notch"
-            let content = NotchContent(state: state, neck: cutout?.width ?? 0, compact: compact,
+            let content = NotchContent(state: state, neck: cutout?.width ?? 0, cameraHeight: cutout?.height ?? 0, compact: compact,
                                        fromIsland: island != nil, neckOffset: (cutout?.midX ?? frame.midX) - frame.midX)
             let host = NotchHost(rootView: content)
             host.sizingOptions = []
@@ -563,7 +600,7 @@ final class NotchController {
                 return event
             }
         }
-        withAnimation(Motion.spring(0.225, bounce: 0.07)) { state.open = true }
+        withAnimation(Motion.spring(0.38, bounce: 0.04)) { state.open = true }
         // Keyboard and menu invocations may start with the pointer on a different display.
         if !keyboard { after(6) { [weak self] in self?.hideIfOutside() } }
     }
@@ -593,6 +630,7 @@ final class NotchController {
         panel?.contentView = nil
         panel = nil
         state.entry = nil
+        state.skyMinutes = nil
         state.highlighted = nil
         state.hovered = nil
         state.page = .home
@@ -607,8 +645,29 @@ final class NotchController {
         private var drop: FloatDrop? { (AppModel.shared.tool("float") as? FloatTool)?.edge }
 
         private var swipe = NotchSwipe()
+        private var shelfGesture = false
+
+        // A gesture that began on the book belongs to the shelf for its full lifetime.
+        private func turnBook(_ event: NSEvent) -> Bool {
+            guard let book = AppModel.shared.tool("book") as? BookTool,
+                  event.momentumPhase.isEmpty else { return false }
+            if event.phase.contains(.began) {
+                shelfGesture = owner.state.page == .home && owner.state.entry == nil &&
+                    owner.state.hovered == "book" && book.swipesOnTile
+                if shelfGesture { swipe = NotchSwipe() }
+            }
+            guard shelfGesture else { return false }
+            if event.phase.contains(.ended) || event.phase.contains(.cancelled) {
+                shelfGesture = false
+            } else if let step = swipe.consume(x: event.scrollingDeltaX, y: event.scrollingDeltaY),
+                      owner.state.page == .home {
+                book.step(step)
+            }
+            return true
+        }
 
         override func scrollWheel(with event: NSEvent) {
+            if turnBook(event) { return }
             guard Pref.bool(Pref.notchSwipe), event.hasPreciseScrollingDeltas,
                   !event.phase.isEmpty, event.momentumPhase.isEmpty,
                   owner.state.entry == nil, owner.state.search == nil, owner.timerDrag == nil else {

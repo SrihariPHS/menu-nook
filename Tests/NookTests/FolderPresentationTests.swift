@@ -8,7 +8,7 @@ struct FolderPresentationTests {
         let cutout = CGRect(x: -867, y: 1180, width: 174, height: 36)
         let frame = FolderPresentation.frame(size: CGSize(width: 440, height: 300), visible: visible, connection: cutout)
         #expect(frame.midX == cutout.midX)
-        #expect(frame.maxY == cutout.minY)
+        #expect(frame.maxY == cutout.maxY)
     }
 
     @Test func floatingFolderStartsBelowMenuBar() {

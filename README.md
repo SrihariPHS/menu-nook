@@ -53,10 +53,15 @@ A small folder in your Mac's menu bar. Click it and it opens into tool tiles:
 - **Menu Bar** groups icons into shown, hidden and always hidden sections. Settings → Menu Bar
   controls whether opening the folder reveals icons, how long to hover and when to hide them
   again. Moving icons and opening another app’s menu require macOS Accessibility access.
-- **Notch & Island** opens a single row of shortcuts when you hover over the camera
-  or island. Move away to dismiss it. Click the camera or island for keyboard control.
-  - **Tools** expands the row into the directory, with Today, Media, Tray and Focus along
-    the bottom. Right-click a tool there to add it to Home or move it to another slot.
+- **Notch & Island** opens around the camera when you hover. On smaller displays
+  the section buttons move below the camera when there isn't room on both sides.
+  Move away to dismiss it or click for keyboard control.
+  - Drag across the sky to preview a duration and finish time. Release to review
+    in **Focus**, then press **Start**. Drag out vertically to cancel. Click the sky
+    to open Focus directly. Choose a fixed sky in Settings or let it follow the day.
+  - **Tools** opens search with a preview of the selected result. Right-click a
+    result to pin it. Try `timer 12m tea`, `task Check the proofs` or `note Try blue`
+    and press Return to review the draft. Saving or starting is a separate action.
   - Right-click the camera area to open **Settings → Notch & Island**. Choose Instant,
     Quick or Deliberate hover, switch to click only, or hide Nook’s menu bar icon.
     Right-click **Tools** or the island for Settings, the full folder and Quit.
@@ -79,7 +84,7 @@ A small folder in your Mac's menu bar. Click it and it opens into tool tiles:
     In **Today**, click **Start** to time the next task or the circle to mark it done.
   - Choose **Work**, **Watch** or **Read** in Home shortcuts to set all five positions.
   - Use **⌘1–6** to switch between Home, Today, Media, Tray, All Tools and Focus.
-    Swipe horizontally on the trackpad to move one section at a time. Turn this off in Notch & Island.
+    Swipe horizontally on the trackpad to move one section at a time. Over Book, swipe to change books. Turn this off in Notch & Island.
     Use the arrow keys and Return to choose a tool, and Escape to go back from its detail panel.
   - Start typing on Home or All Tools, or use **⌘F**, to find a tool. Try “phone”,
     “mail” or “YouTube”. Use ↑ and ↓ to choose a result, Return to open it and Esc to
@@ -87,7 +92,7 @@ A small folder in your Mac's menu bar. Click it and it opens into tool tiles:
   - Enter a calculation like `(18 + 7) * 4`, `120 * 15%` or a conversion like `5 km to mi`,
     `90 min to h` or `68 F to C`. Click the answer or press Return to copy it.
   - **Focus** (⌘6) starts a 15, 25 or 50 minute session, or a five-minute break.
-    Adjust minutes in Roomy mode. Use the Focus menu to link a Plan task.
+    Drag the ruler to fine-tune the duration from 1 to 120 minutes. Use the Focus menu to link a Plan task.
     When timers are active, choose one to pause, extend, resume or end. The target
     button next to the Home countdown opens these controls too.
   - Click **Timer** for 5, 15 and 25 minute presets, type a duration such as `3m` or an

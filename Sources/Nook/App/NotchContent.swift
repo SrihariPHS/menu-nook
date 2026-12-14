@@ -1,9 +1,10 @@
 import NookCore
 import SwiftUI
 
-/// Only the body expands. The join stays the width of the camera on every frame.
+/// The hardware is the collapsed shape. Its sides open before its lower edge.
 nonisolated struct NotchSilhouette: Shape {
     let neck: CGFloat
+    var cameraHeight: CGFloat = 0
     var progress: CGFloat = 1
     var fromIsland = false
     var neckOffset: CGFloat = 0
@@ -19,8 +20,9 @@ nonisolated struct NotchSilhouette: Shape {
                 let pill = NotchLayout.islandSize
                 let startWidth = min(pill.width, rect.width)
                 let startHeight = min(pill.height, rect.height)
-                let width = startWidth + (rect.width - startWidth) * p
-                let height = startHeight + (rect.height - startHeight) * p
+                let growth = NotchLayout.expansion(p)
+                let width = startWidth + (rect.width - startWidth) * growth.width
+                let height = startHeight + (rect.height - startHeight) * growth.height
                 let frame = CGRect(x: rect.midX - width / 2, y: rect.minY, width: width, height: height)
                 return Path(roundedRect: frame, cornerRadius: 16 + 12 * p, style: .continuous)
             }
@@ -29,35 +31,25 @@ nonisolated struct NotchSilhouette: Shape {
             return Path(roundedRect: floating, cornerRadius: 28, style: .continuous)
         }
         let g = NotchLayout.CameraShape(bounds: rect, neck: neck, offset: neckOffset,
-                                        progress: p, fromActivity: fromIsland)
-        let seamLeft = g.seam.lowerBound, seamRight = g.seam.upperBound
-        let shoulder = g.shoulder, start = rect.minY, y = start + shoulder
-        let left = g.left, right = g.right, bottom = g.bottom, r = g.radius
-        let leftRadius = min(r, max(0, seamLeft - shoulder - left))
-        let rightRadius = min(r, max(0, right - seamRight - shoulder))
-        let k = r * 0.64
+                                        progress: p, cameraHeight: cameraHeight)
+        let top = rect.minY, bottom = g.bottom
+        let corner = min(g.shoulder, max(0, g.seam.lowerBound - g.left), max(0, g.right - g.seam.upperBound))
+        let left = g.left + corner, right = g.right - corner
+        let r = min(g.radius, (right - left) / 2)
         var path = Path()
-        path.move(to: CGPoint(x: seamLeft, y: start))
-        path.addLine(to: CGPoint(x: seamRight, y: start))
-        path.addCurve(to: CGPoint(x: seamRight + shoulder, y: y),
-                      control1: CGPoint(x: seamRight, y: y - shoulder * 0.32),
-                      control2: CGPoint(x: seamRight + shoulder * 0.32, y: y))
-        path.addLine(to: CGPoint(x: right - rightRadius, y: y))
-        path.addCurve(to: CGPoint(x: right, y: y + rightRadius),
-                      control1: CGPoint(x: right - rightRadius * 0.36, y: y),
-                      control2: CGPoint(x: right, y: y + rightRadius * 0.36))
+        path.move(to: CGPoint(x: g.left, y: top))
+        path.addLine(to: CGPoint(x: g.right, y: top))
+        path.addQuadCurve(to: CGPoint(x: right, y: top + corner), control: CGPoint(x: right, y: top))
         path.addLine(to: CGPoint(x: right, y: bottom - r))
-        path.addCurve(to: CGPoint(x: right - r, y: bottom), control1: CGPoint(x: right, y: bottom - r + k), control2: CGPoint(x: right - r + k, y: bottom))
+        path.addCurve(to: CGPoint(x: right - r, y: bottom),
+                      control1: CGPoint(x: right, y: bottom - r * 0.35),
+                      control2: CGPoint(x: right - r * 0.35, y: bottom))
         path.addLine(to: CGPoint(x: left + r, y: bottom))
-        path.addCurve(to: CGPoint(x: left, y: bottom - r), control1: CGPoint(x: left + r - k, y: bottom), control2: CGPoint(x: left, y: bottom - r + k))
-        path.addLine(to: CGPoint(x: left, y: y + leftRadius))
-        path.addCurve(to: CGPoint(x: left + leftRadius, y: y),
-                      control1: CGPoint(x: left, y: y + leftRadius * 0.36),
-                      control2: CGPoint(x: left + leftRadius * 0.36, y: y))
-        path.addLine(to: CGPoint(x: seamLeft - shoulder, y: y))
-        path.addCurve(to: CGPoint(x: seamLeft, y: start),
-                      control1: CGPoint(x: seamLeft - shoulder * 0.32, y: y),
-                      control2: CGPoint(x: seamLeft, y: y - shoulder * 0.32))
+        path.addCurve(to: CGPoint(x: left, y: bottom - r),
+                      control1: CGPoint(x: left + r * 0.35, y: bottom),
+                      control2: CGPoint(x: left, y: bottom - r * 0.35))
+        path.addLine(to: CGPoint(x: left, y: top + corner))
+        path.addQuadCurve(to: CGPoint(x: g.left, y: top), control: CGPoint(x: left, y: top))
         path.closeSubpath()
         return path
     }
@@ -65,37 +57,37 @@ nonisolated struct NotchSilhouette: Shape {
 
 struct NotchSurface: ViewModifier {
     let neck: CGFloat
+    var cameraHeight: CGFloat = 0
     let expanded: Bool
     let ready: Bool
     var accent: Color = .indigo
+    var sky: Sky? = nil
+    var position: Double = 0.63
+    var depth: Double = 0
+    var drift: Double = 0
     var fromIsland = false
     var neckOffset: CGFloat = 0
     @Environment(\.colorSchemeContrast) private var contrast
 
     func body(content: Content) -> some View {
         let moves = Motion.moves
-        let shape = NotchSilhouette(neck: neck, progress: expanded || !moves ? 1 : 0,
+        let shape = NotchSilhouette(neck: neck, cameraHeight: cameraHeight, progress: expanded || !moves ? 1 : 0,
                                     fromIsland: fromIsland, neckOffset: neckOffset)
         let active = ready ? Color.mint : accent
         let rim = contrast == .increased ? 0.62 : 0.22
         content
-            .offset(y: moves && !expanded ? -5 : 0)
+            .scaleEffect(moves && !expanded ? 0.91 : 1, anchor: .top)
+            .blur(radius: moves && !expanded ? 6 : 0)
+            .offset(y: moves && !expanded && neck == 0 ? -5 : 0)
             .opacity(expanded ? 1 : 0)
             .background {
-                ZStack {
-                    LinearGradient(stops: [.init(color: .black, location: 0),
-                                           .init(color: .black, location: 0.12),
-                                           .init(color: Color(white: 0.054), location: 0.6),
-                                           .init(color: Color(white: 0.083), location: 1)],
-                                   startPoint: .top, endPoint: .bottom)
+                if let sky {
+                    HorizonScene(sky: sky, position: position, depth: depth, drift: drift)
+                        .overlay(.black.opacity(0.67 * depth))
+                } else {
+                    LinearGradient(colors: [.black, Color(white: 0.08)], startPoint: .top, endPoint: .bottom)
                     RadialGradient(colors: [active.opacity(ready ? 0.22 : 0.14), .clear],
-                                   center: UnitPoint(x: 0.18, y: 1), startRadius: 0, endRadius: 190)
-                    if neck > 0 {
-                        LinearGradient(stops: [.init(color: .black, location: 0),
-                                               .init(color: .black, location: 0.11),
-                                               .init(color: .clear, location: 0.25)],
-                                       startPoint: .top, endPoint: .bottom)
-                    }
+                                   center: .bottomLeading, startRadius: 0, endRadius: 190)
                 }
             }
             .clipShape(shape)
@@ -107,6 +99,11 @@ struct NotchSurface: ViewModifier {
                     .init(color: active.opacity(ready ? 0.78 : 0.27), location: 1)
                 ], startPoint: .top, endPoint: .bottom), lineWidth: ready ? 1.4 : 0.8)
                 .allowsHitTesting(false)
+            }
+            .overlay {
+                shape.stroke(LinearGradient(colors: [.clear, .white.opacity(0.12), .clear, active.opacity(0.24)],
+                                            startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 2.8)
+                    .blur(radius: 2).clipShape(shape).allowsHitTesting(false)
             }
             .shadow(color: .black.opacity(0.52), radius: 8, y: 4)
             .offset(y: neck <= 0 && !fromIsland && moves && !expanded ? -5 : 0)
@@ -144,6 +141,7 @@ struct NotchAccessMenu: View {
 struct NotchContent: View {
     let state: NotchController.Presentation
     let neck: CGFloat
+    var cameraHeight: CGFloat = 0
     let compact: Bool
     var fromIsland = false
     var neckOffset: CGFloat = 0
@@ -164,62 +162,80 @@ struct NotchContent: View {
     private var model: AppModel { .shared }
     private var expanded: Bool { state.open }
 
+    @AppStorage("notch.sky") private var palette = Sky.automatic.rawValue
+    private var dial: Int? { state.skyMinutes }
+    @State private var drift = 0.0
+    private var sky: Sky { (Sky(rawValue: palette) ?? .automatic).resolved(at: .now) }
+    private var landing: Bool { page == .home && state.entry == nil }
+    private var activeTimer: NookTimer? { preview ? previewTimer : (model.tool("timer") as? TimerTool)?.soonest }
+
     var body: some View {
         GeometryReader { proxy in
             let size = proxy.size
-            let layout = NotchLayout.Content(size: size, compact: compact, attached: neck > 0, home: page == .home)
-            let side = min(12, layout.inset / 2, max(0, (size.width - neck) / 2 - abs(neckOffset)))
-            let lowerEdge = min(12, layout.bottom / 2)
+            let layout = NotchLayout.Content(size: size, compact: compact, attached: neck > 0, cameraHeight: cameraHeight)
+            let side = neck > 0 ? 0 : min(10, layout.inset / 2)
+            let lower = min(10, layout.bottom / 2)
+            let narrow = size.width < 345
+            let inner = size.width - layout.inset * 2
+            let split = !narrow && neck > 0 && (inner - neck) / 2 - abs(neckOffset) >= 81
+            let extra = neck > 0 && !split ? min(layout.body, cameraHeight) : 0
             VStack(spacing: 0) {
-                if layout.header > 0 {
-                    header.frame(height: layout.header)
-                    activityLine.frame(height: layout.timeline)
-                }
+                if extra > 0 { Color.clear.frame(height: extra) }
+                HorizonBar(state: state, sky: sky, files: !preview && !tray.items.files.isEmpty,
+                           gap: split ? neck : 0, offset: neckOffset)
+                    .frame(minWidth: 326)
+                    .scaleEffect(narrow ? max(0.5, (size.width - layout.inset * 2) / 326) : 1)
+                    .frame(width: max(1, size.width - layout.inset * 2), height: layout.tabs)
                 ZStack {
                     if let entry = state.entry {
-                        if entry == .task || entry == .note {
-                            NotchComposer(state: state, note: entry == .note).id(state.entryID).transition(.opacity)
-                        } else {
-                            NotchEntry(kind: entry, narrow: size.width < 350).id(state.entryID).transition(.opacity)
-                        }
+                        VStack(alignment: .leading, spacing: 10) {
+                            if layout.body > 110 {
+                                Text(entry == .timer ? "Set a timer" : entry == .float ? "Float a video" : entry == .task ? "New task" : "New note")
+                                    .font(.system(size: 23, weight: .medium, design: .rounded))
+                            }
+                            if entry == .task || entry == .note {
+                                NotchComposer(state: state, note: entry == .note)
+                            } else {
+                                NotchEntry(kind: entry, narrow: narrow, initial: state.timerInput)
+                            }
+                        }.id(state.entryID).transition(reveal)
                     } else {
-                        pageBody(layout: layout)
-                            .id(page)
-                            .transition(Motion.moves ? .scale(scale: 0.98).combined(with: .opacity) : .opacity)
+                        pageBody(layout: layout).id(page).transition(reveal)
                     }
                 }
-                .frame(height: layout.body)
-                if layout.tabs > 0 {
-                    if layout.header == 0 && state.search != nil {
-                        NotchToolSearch(state: state).frame(height: layout.tabs)
-                    } else {
-                        NotchTabs(state: state, hasFiles: !preview && !tray.items.files.isEmpty)
-                            .frame(height: layout.tabs)
-                    }
-                }
+                .padding(.horizontal, neck > 0 ? 9 : 0)
+                .frame(height: max(0, layout.body - extra))
             }
             .padding(.horizontal, layout.inset - side)
             .padding(.top, layout.top)
-            .padding(.bottom, layout.bottom - lowerEdge)
+            .padding(.bottom, layout.bottom - lower)
+            .foregroundStyle(.white)
             .opacity(state.acceptsDrop == nil ? 1 : 0)
             .overlay {
                 if let accepted = state.acceptsDrop {
                     NotchDropLabel(accepted: accepted, park: state.trayDrop).padding(.horizontal, 22)
                 }
             }
-            .modifier(NotchSurface(neck: neck, expanded: expanded, ready: state.acceptsDrop == true, accent: page.tint,
-                                   fromIsland: fromIsland, neckOffset: neckOffset))
-            .padding(.horizontal, side)
-            .padding(.bottom, lowerEdge)
+            .modifier(NotchSurface(neck: neck, cameraHeight: cameraHeight, expanded: expanded, ready: state.acceptsDrop == true,
+                accent: sky.light, sky: sky, position: dial.map(Horizon.position) ?? 0.64,
+                depth: landing && state.acceptsDrop == nil ? 0 : 1, drift: drift,
+                fromIsland: fromIsland, neckOffset: neckOffset))
+            .padding(.horizontal, side).padding(.bottom, lower)
+            .onContinuousHover { phase in
+                guard Motion.moves, landing, !preview else { return }
+                let next = if case .active(let point) = phase { point.x / max(1, size.width) * 2 - 1 } else { 0.0 }
+                if abs(next - drift) > 0.04 { withAnimation(Motion.layout) { drift = next } }
+            }
         }
         .environment(\.colorScheme, .dark)
         .animation(Motion.press, value: state.acceptsDrop)
-        .onChange(of: !preview && model.notch.hasActivity) {
-            if !preview && page == .home { model.notch.fitContent() }
-        }
         .onChange(of: page) {
             if page == .media { source = floatVideo == nil ? MusicApp.preferred : nil }
         }
+    }
+
+    private var reveal: AnyTransition {
+        Motion.moves ? .offset(y: 8).combined(with: .scale(scale: 0.97)).combined(with: .opacity) : .opacity
     }
 
     private var activityLine: some View {
@@ -235,90 +251,78 @@ struct NotchContent: View {
     @ViewBuilder private func pageBody(layout: NotchLayout.Content) -> some View {
         switch page {
         case .home:
-            HStack(spacing: 8) {
-                ForEach(home, id: \.self) { id in
-                    if id == "folder" && !preview {
-                        shortcut(id, showsDetail: false)
-                            .contextMenu { NotchAccessMenu() }
+            VStack(spacing: 0) {
+                if layout.body > 104 {
+                    if activeTimer != nil || activeVideo != nil {
+                        VStack(spacing: 4) {
+                            header
+                            if activeVideo != nil && prefersVideo { activityLine.frame(height: 14) }
+                        }.frame(maxHeight: .infinity)
                     } else {
-                        shortcut(id, showsDetail: false)
+                        HorizonClock(sky: sky, compact: compact, dial: Binding(get: { state.skyMinutes }, set: { state.skyMinutes = $0 }))
+                    }
+                    quickLine.frame(height: compact ? 24 : 30)
+                }
+                HStack(spacing: 0) {
+                    ForEach(home, id: \.self) { id in
+                        if id == "folder" && !preview {
+                            shortcut(id).contextMenu { NotchAccessMenu() }
+                        } else { shortcut(id) }
                     }
                 }
+                .background {
+                    DockLight(index: highlighted.flatMap { home.firstIndex(of: $0) },
+                              count: home.count, tint: sky.light)
+                        .offset(y: compact ? -5 : -7)
+                }
+                .padding(.horizontal, 4)
+                .frame(height: min(layout.body, compact ? 59 : 71))
+                .background { GlassWell(radius: 25) }
             }
-            .frame(height: min(layout.body, 76))
         case .more:
-            let results = NotchController.directory(matching: state.search)
-            if let answer = state.answer {
-                let copied = state.copiedAnswer == answer
-                Button { model.notch.copyAnswer() } label: {
-                    HStack(spacing: 10) {
-                        Text("=").foregroundStyle(.orange)
-                        Text(answer).monospacedDigit()
-                        Spacer(minLength: 4)
-                        Label(copied ? "Copied" : "Copy  ↩", systemImage: copied ? "checkmark" : "doc.on.doc")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(copied ? .mint : .white)
-                    }
-                    .font(.system(size: 22, weight: .semibold, design: .rounded))
-                    .lineLimit(1).minimumScaleFactor(0.6).foregroundStyle(.white)
-                    .padding(.horizontal, 14).frame(height: min(layout.body, 60))
-                    .background { NookKey(tint: .orange, lit: false, radius: 14) }
-                }
-                .buttonStyle(PressableStyle())
-                .help("Copy result  ↩")
-            } else if results.isEmpty {
-                Label("No matching tools", systemImage: "magnifyingglass")
-                    .foregroundStyle(.white.opacity(0.78))
-            } else {
-                NotchDirectory(ids: results, columns: layout.columns, height: layout.body, focused: state.highlighted,
-                               searching: state.search != nil) {
-                    let id = $0
-                    shortcut(id, showsDetail: true)
-                        .contextMenu {
-                            if NotchController.shortcutIDs.contains(id) {
-                                Menu(home.contains(id) ? "Move on Home" : "Add to Home") {
-                                    ForEach(Array(home.prefix(5).enumerated()), id: \.offset) { index, current in
-                                        let name = NotchController.shortcutName(current)
-                                        Button("\(index + 1) · \(name)") {
-                                            arrangement = QuickLayout.replacing(arrangement, available: NotchController.shortcutIDs, at: index, with: id)
-                                            model.notch.select(.home, keyboard: true)
-                                            state.highlighted = id
-                                        }
-                                        .disabled(current == id)
-                                    }
-                                }
-                            }
-                            if let tool = NotchController.tool(id), !id.hasPrefix("app.") {
-                                Button("\(tool.name) Settings…") {
-                                    model.notch.hide()
-                                    model.settings.show(id)
-                                }
-                            }
-                        }
-                }
-            }
+            CommandDrawer(state: state, sky: sky, height: layout.body)
         case .focus:
             if let tool = model.tool("timer") as? TimerTool {
-                NotchFocus(tool: tool, compact: layout.body < 104)
+                NotchFocus(tool: tool, compact: compact || layout.body < 145, sky: sky)
             }
         case .today, .media, .tray:
-            if layout.header > 0 {
-                sectionBody.frame(height: min(layout.body, 76))
-            } else {
-                ScrollView {
-                    VStack(spacing: 4) {
-                        if page != .media { sectionBody.frame(height: 54) }
-                        header.frame(height: 46)
-                        if page == .media {
-                            activityLine.frame(height: 16)
-                            sectionBody.frame(height: 54)
-                        }
-                    }
-                }
-                .defaultScrollAnchor(.top)
-                .scrollIndicators(.visible)
+            ViewThatFits(in: .vertical) {
+                section
+                ScrollView { section }
             }
         }
+    }
+
+    private var section: some View {
+        VStack(spacing: compact ? 6 : 12) {
+            header.frame(height: 46)
+            if page == .media, activeVideo != nil { activityLine.frame(height: 12) }
+            sectionBody.frame(height: compact ? 78 : 98)
+        }
+    }
+
+    private var quickLine: some View {
+        HStack(spacing: 6) {
+            if let plan = model.tool("plan") as? PlanTool, !preview,
+               let task = plan.upNext ?? plan.todos.first(where: { !$0.isDone }) {
+                Button { model.notch.select(.today) } label: {
+                    Label(titles ? task.title : "Next task", systemImage: "circle.dotted")
+                }.help("Open Today")
+                Button {
+                    plan.startTimer(task.id)
+                    model.notch.select(.focus)
+                } label: { Image(systemName: "play.fill").frame(width: 24, height: 22) }
+                .accessibilityLabel("Start task timer").help("Start task timer")
+            } else {
+                Button { model.notch.activate("task") } label: { Label("New task", systemImage: "plus") }
+            }
+            Spacer(minLength: 4)
+            Button { model.notch.activate("note") } label: {
+                Label(state.draftNote.isEmpty ? "Quick note" : "Resume note", systemImage: "square.and.pencil")
+            }
+        }
+        .lineLimit(1).font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.88))
+        .buttonStyle(SoftPress()).padding(.horizontal, 5)
     }
 
     @ViewBuilder private var sectionBody: some View {
@@ -330,80 +334,60 @@ struct NotchContent: View {
         }
     }
 
-    @ViewBuilder private func shortcut(_ id: String, showsDetail: Bool) -> some View {
-        if id == "folder" {
-            shortcut(id, showsDetail ? "Folder" : "Tools", "square.grid.2x2.fill", .white, showsDetail ? "Open the Nook folder" : "Browse all tools or type to search", showsDetail: showsDetail)
+    @ViewBuilder private func shortcut(_ id: String) -> some View {
+        if id == "book", let book = model.tool(id) as? BookTool, let record = book.state.current {
+            shortcut(id, book.dotsShown || (titles && highlighted == id) ? record.title : book.name,
+                     book.symbol, book.tint, "Open Book · Swipe sideways to switch books")
+                .id(record.id)
+                .transition(Motion.moves ? .push(from: book.direction > 0 ? .trailing : .leading) : .opacity)
+                .clipped()
+        } else if id == "folder" {
+            shortcut(id, "Tools", "command", .white, "Search tools, calculate or pin a shortcut")
         } else if let target = NotchController.destination(id) {
             shortcut(id, target.name, target.icon, id == "note" ? .yellow : target.page.tint,
-                     target.name, showsDetail: showsDetail)
+                     target.name)
         } else if let item = NotchController.tool(id) {
             let feed = id == "feeds" && primary == "x"
             let label = id == "feeds" ? (feed ? "X" : "Pinterest") : item.name
             shortcut(id, label, feed ? nil : item.symbol, item.tint,
-                     item.showsTile ? item.tileHint : "Set up \(item.name)",
-                     showsDetail: showsDetail, setup: !item.showsTile)
+                     item.showsTile ? item.tileHint : "Set up \(item.name)")
         }
     }
 
-    private func shortcut(_ id: String, _ name: String, _ icon: String?, _ color: Color, _ help: String,
-                          showsDetail: Bool, setup: Bool = false) -> some View {
+    private func shortcut(_ id: String, _ name: String, _ icon: String?, _ color: Color, _ help: String) -> some View {
         let lit = highlighted == id
         let tint = color.mix(with: .white, by: 0.24)
         return Button { model.notch.activate(id) } label: {
-            Group {
-                if showsDetail {
-                    HStack(spacing: 7) {
-                        glyph(id, icon: icon, size: 19, tint: tint).frame(width: 28)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(name).font(.system(size: 12.5, weight: .semibold))
-                            if setup {
-                                Text("Set up").font(.system(size: 11)).foregroundStyle(.white.opacity(0.68))
-                            }
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.horizontal, 7)
-                } else {
-                    VStack(spacing: 5) {
-                        glyph(id, icon: icon, size: 22, tint: tint)
-                            .scaleEffect(lit && Motion.moves ? 1.06 : 1)
-                        Text(name).font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                    }
-                }
+            VStack(spacing: compact ? 2 : 4) {
+                let side: CGFloat = compact ? 32 : 39
+                let diameter = lit && Motion.moves ? side * 1.16 : side
+                let hue = lit ? sky.light : tint
+                glyph(id, icon: icon, size: compact ? 15 : 17, tint: .white)
+                    .frame(width: diameter, height: diameter)
+                    .shadow(color: .black.opacity(0.42), radius: 1, y: 1)
+                    .background { GlassLens(tint: hue, lit: lit, reflection: Motion.moves ? drift : 0) }
+                    .frame(width: side, height: side, alignment: .bottom)
+                    .offset(y: lit && Motion.moves ? -2 : 0)
+                Text(name).font(.system(size: 10.5, weight: .medium)).truncationMode(.tail)
             }
-            .lineLimit(1)
-            .minimumScaleFactor(0.74)
-            .foregroundStyle(.white.opacity(lit ? 1 : 0.9))
+            .lineLimit(1).minimumScaleFactor(0.7)
+            .foregroundStyle(lit ? sky.light : .white.opacity(0.86))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background {
-                if !showsDetail {
-                    GeometryReader { bounds in
-                        NookKey(tint: id == "folder" ? .blue : color, lit: lit,
-                                radius: min(bounds.size.width, bounds.size.height) * 0.3)
-                    }
-                } else if lit {
-                    RoundedRectangle(cornerRadius: 13)
-                        .fill(tint.opacity(0.13))
-                        .overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(tint.opacity(0.35)) }
-                }
-            }
             .contentShape(.rect)
         }
         .buttonStyle(PressableStyle(scale: 0.93))
         .overlay(alignment: .topTrailing) {
-            if !showsDetail, !preview, let badge = NotchController.tool(id)?.badge {
+            if !preview, let badge = NotchController.tool(id)?.badge {
                 Text(badge).font(.system(size: 10, weight: .bold, design: .rounded))
                     .monospacedDigit().foregroundStyle(.black).padding(.horizontal, 4)
                     .frame(minWidth: 15, minHeight: 15)
-                    .background(tint, in: .capsule).padding(4)
+                    .background(tint, in: .capsule).padding(.top, 3).padding(.trailing, 3)
                     .allowsHitTesting(false)
             }
         }
-        .offset(y: Motion.moves && lit && !showsDetail ? -2 : 0)
-        .scaleEffect(Motion.moves && lit && !showsDetail ? 1.045 : 1)
         .animation(Motion.tile, value: lit)
         .overlay {
-            if id == "timer", !showsDetail, !preview, let timer = model.tool(id) as? TimerTool {
+            if id == "timer", !preview, let timer = model.tool(id) as? TimerTool {
                 TileCatcher(id: id, onPress: { pullingTimer = $0 }, onClick: { _ in model.notch.activate(id) },
                             menu: { nil }, drag: { model.notch.startTimerDrag(timer, from: $0) },
                             acceptsDrop: { _ in false }, drop: { _ in }, receivesDrops: false,
@@ -434,7 +418,7 @@ struct NotchContent: View {
             }
         }
         .foregroundStyle(tint.gradient)
-        .shadow(color: tint.opacity(0.30), radius: 7, y: 1)
+        .shadow(color: tint.opacity(0.15), radius: 4, y: 1)
         .frame(height: size + 3)
         .accessibilityHidden(true)
     }
@@ -461,24 +445,10 @@ struct NotchContent: View {
             if let notice = state.notice {
                 Image(systemName: "checkmark.circle.fill").font(.title2).foregroundStyle(.mint)
                 headline(notice, detail: page == .tray ? "Originals stay in place" : "Saved in Plan")
-            } else if state.entry == .task || state.entry == .note {
-                let note = state.entry == .note
-                NotchHeading(icon: note ? "note.text" : "checklist", tint: note ? .yellow : .mint,
-                             title: note ? "New note" : "New task", detail: "Press Return to save in Plan")
-            } else if state.entry == nil && page == .focus {
-                NotchHeading(icon: "scope", tint: .orange, title: "Focus",
-                             detail: timerTool?.soonest == nil ? "Choose a session or take five" : "Manage active timers")
             } else if state.entry == nil && page == .today {
                 NotchTodayHeader()
             } else if state.entry == nil && page == .tray {
                 NotchTrayHeader(tray: tray)
-            } else if state.entry == nil && page == .more {
-                if state.search != nil {
-                    NotchToolSearch(state: state)
-                } else {
-                    NotchHeading(icon: "square.grid.2x2", tint: .orange, title: "All Tools", detail: "Type to search · Return to open")
-                    smallButton("magnifyingglass", "Find a tool  ⌘F") { model.notch.findTools() }
-                }
             } else if state.entry == nil && page == .media && (source != nil || video == nil) {
                 MusicControls(app: source ?? MusicApp.preferred, titles: titles)
                     .id(source ?? MusicApp.preferred)
@@ -486,50 +456,16 @@ struct NotchContent: View {
                 timerStatus(timer, tool: timerTool)
             } else if let video {
                 videoStatus(video).id(video.state.id)
-            } else {
-                Group {
-                    if let id = state.entry.map({ $0 == .timer ? "timer" : "float" }) ?? highlighted, let tool = NotchController.tool(id) {
-                        tool.glyph(size: 19).foregroundStyle(tool.tint.mix(with: .white, by: 0.32).gradient)
-                    } else {
-                        Image(systemName: "folder.fill").font(.system(size: 19, weight: .medium)).foregroundStyle(.white.gradient)
-                    }
-                }
-                    .id(highlighted)
-                    .transition(.opacity)
-                    .frame(width: 37, height: 37)
-                    .shadow(color: .white.opacity(0.19), radius: 8)
-                    .accessibilityHidden(true)
-                idleHeadline
             }
             if timer != nil && video != nil {
                 smallButton(preferPlayer ? "timer" : "pip", preferPlayer ? "Show timer" : "Show playback") {
                     preferPlayer.toggle()
                 }
-            } else if page != .media || state.entry != nil {
-                smallButton("gearshape", "Notch & Island settings  ⌘,") { model.notch.hide(); model.settings.show("notch") }
             }
-            smallButton("xmark", "Close Quick Actions") { model.notch.hide() }
         }
         .animation(Motion.layout, value: preferPlayer)
         .animation(Motion.layout, value: timer?.id)
         .animation(Motion.layout, value: video?.state.id)
-    }
-
-    private var idleHeadline: some View {
-        let active = state.entry.map { $0 == .timer ? "timer" : "float" } ?? highlighted
-        let tool = active.flatMap { NotchController.tool($0) }
-        let key = tool.flatMap { Shortcut(stored: Pref.string($0.shortcutKey)) }
-        let name = active == "folder" ? "Tools" : active.flatMap(NotchController.destination)?.name ?? tool?.name ?? "Nook"
-        let detail = switch active {
-        case "folder": "Type to search · Arrow keys to browse"
-        case "float": state.entry == nil ? "⌥-click to float a copied link" : "Press Return to open"
-        case "feeds": "⌥-click for " + (primary == "x" ? "Pinterest" : "X")
-        case "book": "Open your current book"
-        case "timer": state.entry == nil ? "Pull down to set the time" : "Choose a preset or type a time"
-        default: tool != nil ? "Open " + name : (edgeDrop ? "Paste a link with ⌘V or drop a video" : "Your quick actions")
-        }
-        return headline(name + (key.map { "  " + $0.label } ?? ""), detail: detail)
-            .contentTransition(.opacity)
     }
 
     private func headline(_ title: String, detail: String) -> some View {
@@ -589,7 +525,7 @@ struct NotchContent: View {
             Button { model.notch.hide(); controller.bringForward() } label: {
                 headline(title, detail: time).monospacedDigit()
             }
-            .buttonStyle(PressableStyle())
+            .buttonStyle(SoftPress())
             .onAppear { controller.watchFromNotch(true) }
             .onDisappear { controller.watchFromNotch(false) }
             .help("Bring the video forward")
@@ -604,7 +540,12 @@ struct NotchContent: View {
 private struct NotchEntry: View {
     let kind: NotchController.Entry
     let narrow: Bool
-    @State private var text = ""
+    init(kind: NotchController.Entry, narrow: Bool, initial: String) {
+        self.kind = kind
+        self.narrow = narrow
+        _text = State(initialValue: initial)
+    }
+    @State private var text: String
     @State private var error: String?
     @FocusState private var focused: Bool
     private var model: AppModel { .shared }
@@ -691,7 +632,7 @@ private struct NotchEntry: View {
             .padding(.leading, 31)
             .padding(.trailing, narrow ? 0 : 32)
         }
-        .buttonStyle(PressableStyle())
+        .buttonStyle(SoftPress())
         .foregroundStyle(.white)
     }
 
@@ -708,7 +649,11 @@ private struct NotchEntry: View {
                 .accessibilityLabel(timer ? "Timer duration or end time" : "Link or YouTube search")
                 .accessibilityHint(error ?? "Press Return to confirm")
                 .onSubmit { submit(query) }
-                .onAppear { focused = true }
+                .task {
+                    await Task.yield()
+                    guard !Task.isCancelled, model.notch.state.open, model.notch.state.entry == kind else { return }
+                    focused = true
+                }
         }
         .padding(.horizontal, 10).frame(height: 30)
         .background(.white.opacity(0.09), in: .capsule)
@@ -778,6 +723,7 @@ struct NotchDropLabel: View {
 }
 
 struct NotchSettings: View {
+    @AppStorage("notch.sky") private var palette = Sky.automatic.rawValue
     @AppStorage(Pref.notchHoverDelay) private var hoverDelay = 0.11
     @AppStorage(Pref.hideNookIcon) private var hideIcon = false
     @AppStorage(Pref.notchOpen) private var mode = "hover"
@@ -866,11 +812,15 @@ struct NotchSettings: View {
                 } else if island != "never" {
                     Note("Click the island to expand. During a timer or video, use the button on the right to pause or resume.")
                 }
+                Picker("Landscape", selection: $palette) {
+                    ForEach(Sky.allCases) { Text($0.rawValue).tag($0.rawValue) }
+                }
+                Note("Daylight follows local time. Drag across the sky on Home to choose a Focus duration.")
                 Picker("Layout", selection: $compact) {
                     Text("Roomy").tag(false)
                     Text("Compact").tag(true)
                 }.pickerStyle(.segmented)
-                if !compact { Toggle("Show timer, video and track titles", isOn: $titles) }
+                Toggle("Show task, timer, video and track titles", isOn: $titles)
                 Toggle("Swipe horizontally to switch sections", isOn: $swipe)
                 Toggle("Accept video and link drops", isOn: $drop)
                 if drop { Note("Only links and videos trigger Float. Open Tray to park other files, then choose Float to preview one.") }
@@ -935,7 +885,7 @@ struct NotchSettings: View {
         let size = CGSize(width: compact ? NotchLayout.compactWidth : NotchLayout.width,
                           height: NotchLayout.homeHeight(compact: compact, active: floating || activity))
         let camera: CGFloat = 176
-        let menuHeight: CGFloat = 22
+        let menuHeight: CGFloat = floating ? 22 : 0
         return Button {
             withAnimation(sample.open ? Motion.exit : Motion.spring(0.3, bounce: 0.06)) {
                 sample.open.toggle()
@@ -952,9 +902,13 @@ struct NotchSettings: View {
                     }
                 }
                 ZStack(alignment: .top) {
-                    NotchContent(state: sample, neck: floating ? 0 : camera, compact: compact,
+                    NotchContent(state: sample, neck: floating ? 0 : camera, cameraHeight: floating ? 0 : 32, compact: compact,
                                  fromIsland: floating, preview: true, previewTimer: floating || activity ? example.timer : nil)
                         .frame(maxWidth: size.width)
+                    if !floating {
+                        UnevenRoundedRectangle(bottomLeadingRadius: 9, bottomTrailingRadius: 9)
+                            .fill(.black).frame(width: camera, height: 32)
+                    }
                     if floating && !sample.open, let screen = NSScreen.main {
                         IslandPill(status: example, screen: screen, preview: true)
                             .transition(.opacity)
@@ -963,7 +917,7 @@ struct NotchSettings: View {
                         Label("Click to expand", systemImage: "cursorarrow.click")
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(.white.opacity(0.9))
-                            .padding(.top, floating ? 52 : 28)
+                            .padding(.top, 52)
                     }
                 }
                 .frame(height: size.height)

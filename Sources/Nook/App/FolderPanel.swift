@@ -109,6 +109,7 @@ final class FolderModel {
     var anchorX: CGFloat = 0.5
     var fromNotch = false
     var notchNeck: CGFloat = 0
+    var cameraHeight: CGFloat = 0
     /// Pages (Settings → General → Pages): the one showing, how many, and how far a two-finger
     /// swipe has dragged it (points, follows the fingers).
     var page = 0
@@ -230,6 +231,7 @@ final class FolderController {
         wantsOpen = true
         model.fromNotch = fromNotch
         model.notchNeck = notchConnection?.width ?? 0
+        model.cameraHeight = notchConnection?.height ?? 0
         let panel = self.panel ?? makePanel()
         panel.level = fromNotch ? .nookShelf : .statusBar
         if fromNotch { AppModel.shared.notch.islands?.cover(on: currentNotchScreen) }
@@ -332,7 +334,7 @@ final class FolderController {
     }
 
     private func makePanel() -> FloatingPanel {
-        let p = FloatingPanel()
+        let p = EdgePanel()
         p.onEscape = { [weak self] in self?.escape() }
         p.onClose = { [weak self] in self?.close() }
         p.onKey = { [weak self] event in self?.navigate(event) == true }
@@ -459,6 +461,7 @@ final class FolderController {
             guard let screen = currentNotchScreen else { return close() }
             notchConnection = screen.nookConnection
             model.notchNeck = notchConnection?.width ?? 0
+            model.cameraHeight = notchConnection?.height ?? 0
         }
         reach = .zero
         position(panel)
@@ -620,6 +623,8 @@ final class FolderController {
 // MARK: - Views
 
 struct FolderView: View {
+    @AppStorage("notch.sky") private var palette = Sky.automatic.rawValue
+    private var sky: Sky { (Sky(rawValue: palette) ?? .automatic).resolved(at: .now) }
     let model: FolderModel
     var onSize: (CGSize) -> Void
 
@@ -694,7 +699,7 @@ struct FolderView: View {
                         Label("Quick Actions", systemImage: "chevron.left")
                             .font(.system(size: 12, weight: .semibold))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(SoftPress())
                     .padding(.bottom, 8)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -759,13 +764,23 @@ struct FolderView: View {
         Group {
             if notch {
                 body
-                    .modifier(NotchSurface(neck: model.notchNeck, expanded: model.isOpen, ready: false,
-                                           fromIsland: model.notchNeck > 0))
+                    .padding(.top, model.cameraHeight)
+                    .modifier(NotchSurface(neck: model.notchNeck, cameraHeight: model.cameraHeight, expanded: model.isOpen, ready: false,
+                                           accent: sky.light, sky: sky, depth: 0.85, fromIsland: model.notchNeck > 0))
                     .padding(.horizontal, 14)
                     .padding(.bottom, 14)
                     .environment(\.colorScheme, .dark)
             } else {
-                body.modifier(OpenEffect(progress: model.isOpen ? 1 : 0, from: model.opensWithPanel ? 1 : 0.92,
+                body
+                    .background {
+                        HorizonScene(sky: sky, position: 0.64, depth: 0.62, drift: 0)
+                            .overlay(.black.opacity(0.54))
+                            .clipShape(.rect(cornerRadius: 30))
+                            .overlay { RoundedRectangle(cornerRadius: 30).strokeBorder(.white.opacity(0.16)) }
+                            .padding(6)
+                    }
+                    .environment(\.colorScheme, .dark)
+                    .modifier(OpenEffect(progress: model.isOpen ? 1 : 0, from: model.opensWithPanel ? 1 : 0.92,
                                          anchor: UnitPoint(x: model.anchorX, y: 0), key: "folder", fade: model.opensWithPanel ? 0.48 : 1))
             }
         }

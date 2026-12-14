@@ -16,17 +16,17 @@ struct NotchTests {
         #expect(!NotchLayout.hoverHit(.zero, in: nil))
     }
 
-    @Test func homeGrowsOnlyForActivityAndKeepsTheCameraJoin() {
+    @Test func homePreservesItsFrameAcrossActivityAndNavigation() {
         for compact in [true, false] {
             for camera in [nil, NotchLayout.cutout(screen: display, left: left, right: right, top: 32)] {
                 let idle = NotchLayout.frame(visible: display, cutout: camera, compact: compact, homeActivity: false)
                 let active = NotchLayout.frame(visible: display, cutout: camera, compact: compact, homeActivity: true)
                 #expect(idle.maxY == active.maxY && idle.midX == active.midX)
-                #expect(idle.height <= 116 && idle.height < active.height)
+                #expect(idle == active)
                 for frame in [idle, active] {
-                    let layout = NotchLayout.Content(size: frame.size, compact: compact, attached: camera != nil, home: true)
-                    #expect(layout.tabs == 0 && layout.body >= 56)
-                    #expect((layout.header > 0) == (frame == active))
+                    let layout = NotchLayout.Content(size: frame.size, compact: compact, attached: camera != nil)
+                    #expect(layout.tabs >= 32 && layout.body >= 120)
+                    #expect(layout.top + layout.bottom + layout.tabs + layout.body == frame.height)
                 }
             }
         }
@@ -44,7 +44,7 @@ struct NotchTests {
     @Test func opensBelowCameraOrMenubarOnTheIntendedScreen() {
         let gap = NotchLayout.cutout(screen: display, left: left, right: right, top: 32)
         let full = NotchLayout.frame(visible: display, cutout: gap, compact: false)
-        #expect(full.maxY == 994)
+        #expect(full.maxY == 1026)
         #expect(full.midX == -735)
         #expect(display.contains(full))
         let compact = NotchLayout.frame(visible: display, cutout: gap, compact: true)
@@ -60,8 +60,8 @@ struct NotchTests {
     @Test func regularAndCompactUseDistinctSizes() {
         let normal = NotchLayout.frame(visible: display, cutout: nil, compact: false)
         let compact = NotchLayout.frame(visible: display, cutout: nil, compact: true)
-        #expect(normal.size == CGSize(width: 500, height: 286))
-        #expect(compact.size == CGSize(width: 408, height: 128))
+        #expect(normal.size == CGSize(width: 500, height: 258))
+        #expect(compact.size == CGSize(width: 408, height: 212))
         #expect(normal.maxY == compact.maxY)
     }
 
@@ -69,13 +69,11 @@ struct NotchTests {
         let camera = CGRect(x: 40, y: 138, width: 172, height: 32)
         let visible = CGRect(x: 0, y: 20, width: 250, height: 118)
         let frame = NotchLayout.frame(visible: visible, cutout: camera, compact: false)
-        #expect(frame == visible)
-        #expect(frame.maxY == camera.minY)
+        #expect(frame.minY == visible.minY && frame.width == visible.width)
+        #expect(frame.maxY == camera.maxY)
         let layout = NotchLayout.Content(size: frame.size, compact: false, attached: true)
-        #expect(layout.header == 0)
-        #expect(layout.tabs == 36)
+        #expect(layout.tabs == 34)
         #expect(layout.body >= 44)
-        #expect(layout.columns == 1)
         #expect(NotchLayout.join(visible: visible, camera: camera, floating: true) == nil)
         #expect(NotchLayout.join(visible: visible, camera: camera, floating: false) == camera)
     }
@@ -84,13 +82,13 @@ struct NotchTests {
         for progress: CGFloat in [-0.1, 0, 0.25, 0.8, 1, 1.07] {
             let geometry = NotchLayout.CameraShape(
                 bounds: CGRect(x: 0, y: 0, width: 476, height: 274),
-                neck: 179, offset: 17, progress: progress, fromActivity: true
+                neck: 179, offset: 17, progress: progress, cameraHeight: 32
             )
             #expect(geometry.seam == 165.5...344.5)
             #expect(geometry.left <= geometry.seam.lowerBound)
             #expect(geometry.right >= geometry.seam.upperBound)
             #expect(geometry.bottom <= 274)
-            if progress <= 0 { #expect(geometry.bottom == NotchLayout.activityHeight) }
+            if progress <= 0 { #expect(geometry.bottom == 32) }
         }
     }
 
@@ -128,10 +126,25 @@ struct NotchTests {
         #expect(NotchLayout.island(in: CGRect(x: 20, y: 300, width: 800, height: 90)) == nil)
     }
 
+    @Test func wingsLeadTheBodyAndKeepTheCameraClear() {
+        for i in 0...100 {
+            let p = CGFloat(i) / 100
+            let growth = NotchLayout.expansion(p)
+            #expect(growth.width >= growth.height)
+            let shape = NotchLayout.CameraShape(bounds: CGRect(x: 0, y: 0, width: 480, height: 248),
+                neck: 180, offset: 0, progress: p, cameraHeight: 38)
+            #expect(abs(shape.left + shape.right - 480) < 0.01)
+            #expect(shape.bottom >= 38)
+            if i == 50 {
+                #expect(growth.width == 0.75 && growth.height == 0.25)
+            }
+        }
+    }
+
     @Test func cameraWinsOverAnOffCentreMenuIcon() {
         let gap = NotchLayout.cutout(screen: display, left: left, right: right, top: 32)!
         let panel = NotchLayout.frame(visible: display, cutout: gap, compact: false,
                                       button: CGRect(x: -140, y: 994, width: 40, height: 32))
-        #expect(panel.midX == gap.midX && panel.maxY == gap.minY)
+        #expect(panel.midX == gap.midX && panel.maxY == gap.maxY)
     }
 }

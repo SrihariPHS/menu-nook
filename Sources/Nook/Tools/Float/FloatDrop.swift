@@ -57,6 +57,7 @@ final class FloatDrop: NSView {
         self.tool = tool
         super.init(frame: NSRect(x: 0, y: 0, width: 336, height: 96))
         artwork.frame = bounds
+        artwork.autoresizingMask = [.width, .height]
         artwork.imageScaling = .scaleAxesIndependently
         artwork.setAccessibilityLabel("Release to Float")
         addSubview(artwork)
@@ -243,11 +244,13 @@ final class FloatDrop: NSView {
         }
         AppModel.shared.notch.hide(animated: false)
         let cutout = screen.nookConnection
-        let safeTop = cutout?.minY ?? (screen.visibleFrame.maxY - 6)
-        let rect = NSRect(x: (cutout?.midX ?? screen.frame.midX) - bounds.midX,
-                          y: safeTop - bounds.height, width: bounds.width, height: bounds.height)
-        let panel = NSPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        let safeTop = cutout?.maxY ?? (screen.visibleFrame.maxY - 6)
+        let cardHeight = 96 + (cutout?.height ?? 0)
+        let rect = NSRect(x: (cutout?.midX ?? screen.frame.midX) - 168,
+                          y: safeTop - cardHeight, width: 336, height: cardHeight)
+        let panel = EdgePanel()
         panel.level = .nookShelf
+        panel.setFrame(rect, display: false)
         panel.isOpaque = false
         panel.hidesOnDeactivate = false
         panel.backgroundColor = .clear
@@ -257,7 +260,7 @@ final class FloatDrop: NSView {
         panel.contentView = self
         shelf = panel
         // Display finished artwork directly in AppKit while the drag loop is tracking.
-        let renderer = ImageRenderer(content: DropCard(neck: cutout?.width ?? 0)
+        let renderer = ImageRenderer(content: DropCard(cameraHeight: cutout?.height ?? 0, neck: cutout?.width ?? 0)
             .frame(width: rect.width, height: rect.height))
         renderer.scale = screen.backingScaleFactor
         artwork.image = renderer.nsImage
@@ -369,6 +372,7 @@ final class FloatDrop: NSView {
 }
 
 private struct DropCard: View {
+    var cameraHeight: CGFloat = 0
     let neck: CGFloat
 
     var body: some View {
@@ -376,7 +380,8 @@ private struct DropCard: View {
             .padding(.horizontal, 19)
             .padding(.top, neck > 0 ? 10 : 0)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .modifier(NotchSurface(neck: neck, expanded: true, ready: true))
+            .padding(.top, cameraHeight)
+            .modifier(NotchSurface(neck: neck, cameraHeight: cameraHeight, expanded: true, ready: true))
             .padding(.horizontal, 14).padding(.bottom, 15)
             .environment(\.colorScheme, .dark)
     }

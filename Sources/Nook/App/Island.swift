@@ -354,6 +354,8 @@ final class IslandShelf: NSObject {
 }
 
 struct IslandPill: View {
+    @AppStorage("notch.sky") private var palette = Sky.automatic.rawValue
+    private var sky: Sky { (Sky(rawValue: palette) ?? .automatic).resolved(at: .now) }
     let status: IslandShelf.Status
     let screen: NSScreen
     var acceptsDrop: Bool?
@@ -363,7 +365,7 @@ struct IslandPill: View {
     private var notch: NotchController { AppModel.shared.notch }
     private var tint: Color {
         if let acceptsDrop { return acceptsDrop ? .mint : .orange }
-        return status.timer == nil ? .init(red: 0.58, green: 0.69, blue: 1) : .orange
+        return status.timer == nil ? sky.light : .orange
     }
 
     var body: some View {
@@ -378,12 +380,16 @@ struct IslandPill: View {
                     } else if let timer = status.timer {
                         timerLine(timer)
                     } else {
-                        Image(systemName: status.video == nil ? "square.grid.2x2.fill" : "pip")
-                            .foregroundStyle(tint.gradient)
-                            .shadow(color: tint.opacity(0.38), radius: 5)
-                        Text(status.video == nil ? "Nook" : "Float")
                         if status.video == nil {
-                            Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary)
+                            Image(systemName: "sun.horizon.fill")
+                                .foregroundStyle(tint).font(.system(size: 14, weight: .medium))
+                                .offset(y: Motion.moves && over ? -1 : 0)
+                            Text("Nook").tracking(0.25)
+                            Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
+                                .opacity(over ? 1 : 0.6).offset(y: Motion.moves && over ? 2 : 0)
+                        } else {
+                            Image(systemName: "pip").foregroundStyle(tint)
+                            Text("Float")
                         }
                     }
                 }
@@ -424,7 +430,9 @@ struct IslandPill: View {
         .frame(width: NotchLayout.islandSize.width, height: height)
         .background {
             ZStack {
-                LinearGradient(colors: [.black, Color(white: 0.07)], startPoint: .top, endPoint: .bottom)
+                LinearGradient(colors: [.black, sky.sky.opacity(over ? 0.58 : 0.32), .black],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                    .background(.black)
                 RadialGradient(colors: [tint.opacity(over ? 0.32 : 0.18), .clear],
                                center: UnitPoint(x: 0.14, y: 1), startRadius: 1, endRadius: 52)
             }.clipShape(cap)

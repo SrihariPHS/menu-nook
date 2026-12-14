@@ -11,7 +11,7 @@ extension View {
     }
 }
 
-/// The bevel follows each key independently, leaving the desktop visible in the gaps.
+/// A light well behind the glyph leaves the landscape continuous between shortcuts.
 struct NookKey: View {
     let tint: Color
     let lit: Bool
@@ -19,23 +19,16 @@ struct NookKey: View {
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
-        let key = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        let base = Color(white: 0.087)
-        key.fill(LinearGradient(
-            colors: [base.mix(with: tint, by: lit ? 0.38 : 0.22),
-                     base.mix(with: tint, by: lit ? 0.22 : 0.095)],
-            startPoint: .topLeading, endPoint: .bottomTrailing))
-            .overlay {
-                key.strokeBorder(LinearGradient(
-                    colors: [.white.opacity(lit ? 0.62 : 0.23), tint.opacity(lit ? 0.72 : 0.13),
-                             .white.opacity(lit ? 0.32 : 0.06)],
-                    startPoint: .top, endPoint: .bottom), lineWidth: lit ? 1.25 : 0.75)
+        ZStack {
+            let key = RoundedRectangle(cornerRadius: radius, style: .continuous)
+            if lit || contrast == .increased {
+                key.fill(tint.opacity(lit ? 0.23 : 0.11))
+                    .overlay(key.strokeBorder(tint.opacity(0.76), lineWidth: 1.25))
             }
-            .overlay {
-                if contrast == .increased { key.strokeBorder(.white.opacity(lit ? 1 : 0.55), lineWidth: lit ? 2 : 1) }
-            }
-            .shadow(color: .black.opacity(0.32), radius: 2, y: 2)
-            .allowsHitTesting(false)
+            GlassLens(tint: tint, lit: lit)
+                .frame(width: radius * 1.82, height: radius * 1.82)
+                .offset(y: -radius * 0.4)
+        }.allowsHitTesting(false)
     }
 }
 
