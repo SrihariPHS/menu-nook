@@ -67,6 +67,7 @@ struct NotchSurface: ViewModifier {
     let neck: CGFloat
     let expanded: Bool
     let ready: Bool
+    var accent: Color = .indigo
     var fromIsland = false
     var neckOffset: CGFloat = 0
     @Environment(\.colorSchemeContrast) private var contrast
@@ -75,7 +76,7 @@ struct NotchSurface: ViewModifier {
         let moves = Motion.moves
         let shape = NotchSilhouette(neck: neck, progress: expanded || !moves ? 1 : 0,
                                     fromIsland: fromIsland, neckOffset: neckOffset)
-        let active = ready ? Color.mint : Color(red: 0.52, green: 0.62, blue: 1)
+        let active = ready ? Color.mint : accent
         let rim = contrast == .increased ? 0.62 : 0.22
         content
             .offset(y: moves && !expanded ? -5 : 0)
@@ -87,7 +88,7 @@ struct NotchSurface: ViewModifier {
                                            .init(color: Color(white: 0.054), location: 0.6),
                                            .init(color: Color(white: 0.083), location: 1)],
                                    startPoint: .top, endPoint: .bottom)
-                    RadialGradient(colors: [active.opacity(ready ? 0.22 : 0.11), .clear],
+                    RadialGradient(colors: [active.opacity(ready ? 0.22 : 0.14), .clear],
                                    center: UnitPoint(x: 0.18, y: 1), startRadius: 0, endRadius: 190)
                     if neck > 0 {
                         LinearGradient(stops: [.init(color: .black, location: 0),
@@ -126,6 +127,10 @@ struct NotchAccessMenu: View {
             Button("Toggle Hidden Icons", systemImage: "menubar.rectangle") {
                 model.notch.clickTopEdge(on: model.notch.screen, modifiers: .option)
             }
+        }
+        Button("Focus", systemImage: "scope") {
+            model.notch.show(keyboard: true)
+            model.notch.select(.focus)
         }
         Button("Open Folder", systemImage: "folder") {
             if model.notch.isOpen { model.folder.openFromNotch() }
@@ -202,7 +207,7 @@ struct NotchContent: View {
                     NotchDropLabel(accepted: accepted, park: state.trayDrop).padding(.horizontal, 22)
                 }
             }
-            .modifier(NotchSurface(neck: neck, expanded: expanded, ready: state.acceptsDrop == true,
+            .modifier(NotchSurface(neck: neck, expanded: expanded, ready: state.acceptsDrop == true, accent: page.tint,
                                    fromIsland: fromIsland, neckOffset: neckOffset))
             .padding(.horizontal, side)
             .padding(.bottom, lowerEdge)
@@ -230,7 +235,7 @@ struct NotchContent: View {
     @ViewBuilder private func pageBody(layout: NotchLayout.Content) -> some View {
         switch page {
         case .home:
-            HStack(spacing: 4) {
+            HStack(spacing: 8) {
                 ForEach(home, id: \.self) { id in
                     if id == "folder" && !preview {
                         shortcut(id, showsDetail: false)
@@ -243,7 +248,25 @@ struct NotchContent: View {
             .frame(height: min(layout.body, 76))
         case .more:
             let results = NotchController.directory(matching: state.search)
-            if results.isEmpty {
+            if let answer = state.answer {
+                let copied = state.copiedAnswer == answer
+                Button { model.notch.copyAnswer() } label: {
+                    HStack(spacing: 10) {
+                        Text("=").foregroundStyle(.orange)
+                        Text(answer).monospacedDigit()
+                        Spacer(minLength: 4)
+                        Label(copied ? "Copied" : "Copy  ↩", systemImage: copied ? "checkmark" : "doc.on.doc")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(copied ? .mint : .white)
+                    }
+                    .font(.system(size: 22, weight: .semibold, design: .rounded))
+                    .lineLimit(1).minimumScaleFactor(0.6).foregroundStyle(.white)
+                    .padding(.horizontal, 14).frame(height: min(layout.body, 60))
+                    .background { NookKey(tint: .orange, lit: false, radius: 14) }
+                }
+                .buttonStyle(PressableStyle())
+                .help("Copy result  ↩")
+            } else if results.isEmpty {
                 Label("No matching tools", systemImage: "magnifyingglass")
                     .foregroundStyle(.white.opacity(0.78))
             } else {
@@ -273,6 +296,10 @@ struct NotchContent: View {
                             }
                         }
                 }
+            }
+        case .focus:
+            if let tool = model.tool("timer") as? TimerTool {
+                NotchFocus(tool: tool, compact: layout.body < 104)
             }
         case .today, .media, .tray:
             if layout.header > 0 {
@@ -337,10 +364,10 @@ struct NotchContent: View {
                     }
                     .padding(.horizontal, 7)
                 } else {
-                    VStack(spacing: 7) {
-                        glyph(id, icon: icon, size: 23, tint: tint)
+                    VStack(spacing: 5) {
+                        glyph(id, icon: icon, size: 22, tint: tint)
                             .scaleEffect(lit && Motion.moves ? 1.06 : 1)
-                        Text(name).font(.system(size: 12, weight: .medium))
+                        Text(name).font(.system(size: 11.5, weight: .semibold, design: .rounded))
                     }
                 }
             }
@@ -349,7 +376,12 @@ struct NotchContent: View {
             .foregroundStyle(.white.opacity(lit ? 1 : 0.9))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background {
-                if lit {
+                if !showsDetail {
+                    GeometryReader { bounds in
+                        NookKey(tint: id == "folder" ? .blue : color, lit: lit,
+                                radius: min(bounds.size.width, bounds.size.height) * 0.3)
+                    }
+                } else if lit {
                     RoundedRectangle(cornerRadius: 13)
                         .fill(tint.opacity(0.13))
                         .overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(tint.opacity(0.35)) }
@@ -357,7 +389,19 @@ struct NotchContent: View {
             }
             .contentShape(.rect)
         }
-        .buttonStyle(PressableStyle(scale: 0.95))
+        .buttonStyle(PressableStyle(scale: 0.93))
+        .overlay(alignment: .topTrailing) {
+            if !showsDetail, !preview, let badge = NotchController.tool(id)?.badge {
+                Text(badge).font(.system(size: 10, weight: .bold, design: .rounded))
+                    .monospacedDigit().foregroundStyle(.black).padding(.horizontal, 4)
+                    .frame(minWidth: 15, minHeight: 15)
+                    .background(tint, in: .capsule).padding(4)
+                    .allowsHitTesting(false)
+            }
+        }
+        .offset(y: Motion.moves && lit && !showsDetail ? -2 : 0)
+        .scaleEffect(Motion.moves && lit && !showsDetail ? 1.045 : 1)
+        .animation(Motion.tile, value: lit)
         .overlay {
             if id == "timer", !showsDetail, !preview, let timer = model.tool(id) as? TimerTool {
                 TileCatcher(id: id, onPress: { pullingTimer = $0 }, onClick: { _ in model.notch.activate(id) },
@@ -421,6 +465,9 @@ struct NotchContent: View {
                 let note = state.entry == .note
                 NotchHeading(icon: note ? "note.text" : "checklist", tint: note ? .yellow : .mint,
                              title: note ? "New note" : "New task", detail: "Press Return to save in Plan")
+            } else if state.entry == nil && page == .focus {
+                NotchHeading(icon: "scope", tint: .orange, title: "Focus",
+                             detail: timerTool?.soonest == nil ? "Choose a session or take five" : "Manage active timers")
             } else if state.entry == nil && page == .today {
                 NotchTodayHeader()
             } else if state.entry == nil && page == .tray {
@@ -472,7 +519,7 @@ struct NotchContent: View {
         let active = state.entry.map { $0 == .timer ? "timer" : "float" } ?? highlighted
         let tool = active.flatMap { NotchController.tool($0) }
         let key = tool.flatMap { Shortcut(stored: Pref.string($0.shortcutKey)) }
-        let name = active == "folder" ? "Tools" : tool?.name ?? "Nook"
+        let name = active == "folder" ? "Tools" : active.flatMap(NotchController.destination)?.name ?? tool?.name ?? "Nook"
         let detail = switch active {
         case "folder": "Type to search · Arrow keys to browse"
         case "float": state.entry == nil ? "⌥-click to float a copied link" : "Press Return to open"
@@ -527,6 +574,7 @@ struct NotchContent: View {
                         .monospacedDigit()
                 }
             }
+            smallButton("scope", "Manage timers in Focus  ⌘6") { model.notch.select(.focus) }
             smallButton(paused ? "play.fill" : "pause.fill", paused ? "Resume timer" : "Pause timer") {
                 if paused { tool.resume(timer.id) } else { tool.pause(timer.id) }
             }
@@ -737,6 +785,7 @@ struct NotchSettings: View {
     @AppStorage(Pref.preferIsland) private var preferIsland = false
     @AppStorage(Pref.notchActivity) private var activity = true
     @AppStorage(Pref.quickTools) private var arrangement = QuickLayout.defaults
+    @AppStorage(Pref.notchSwipe) private var swipe = true
     @AppStorage(Pref.notchCompact) private var compact = false
     @AppStorage(Pref.notchTitles) private var titles = false
     @AppStorage(Pref.menuBarClick) private var action = NookClick.quick.rawValue
@@ -744,6 +793,14 @@ struct NotchSettings: View {
     @AppStorage("float.edgeDrop") private var drop = true
     @State private var rectangular = NSScreen.main?.nookCutout == nil
     private var floating: Bool { rectangular || preferIsland }
+    @State private var previousLayout: String?
+
+    private func applyLayout(_ layout: String) {
+        guard arrangement != layout else { return }
+        previousLayout = arrangement
+        arrangement = layout
+    }
+
     @State private var sample: NotchController.Presentation = {
         let presentation = NotchController.Presentation()
         presentation.open = true
@@ -814,6 +871,7 @@ struct NotchSettings: View {
                     Text("Compact").tag(true)
                 }.pickerStyle(.segmented)
                 if !compact { Toggle("Show timer, video and track titles", isOn: $titles) }
+                Toggle("Swipe horizontally to switch sections", isOn: $swipe)
                 Toggle("Accept video and link drops", isOn: $drop)
                 if drop { Note("Only links and videos trigger Float. Open Tray to park other files, then choose Float to preview one.") }
             }
@@ -837,10 +895,23 @@ struct NotchSettings: View {
                         }
                     }
                 }
-                Button("Restore shortcuts") { arrangement = QuickLayout.defaults }
-                    .disabled(arrangement == QuickLayout.defaults)
+                HStack {
+                    Menu("Apply a layout") {
+                        Button("Work") { applyLayout("folder,focus,task,note,today") }
+                        Button("Watch") { applyLayout("folder,media,float,tray,timer") }
+                        Button("Read") { applyLayout("folder,book,note,wisdom,focus") }
+                    }
+                    if let previousLayout {
+                        Button("Undo layout") {
+                            arrangement = previousLayout
+                            self.previousLayout = nil
+                        }
+                    }
+                    Button("Restore shortcuts") { applyLayout(QuickLayout.defaults) }
+                        .disabled(arrangement == QuickLayout.defaults)
+                }
                 Note("Choose a section, quick action, tool or saved app. Choosing an item already on Home swaps its position.")
-                Note("⌘1–5 switches sections. ⌘L opens Float, ⌘T adds a task and ⌘N writes a note.")
+                Note("⌘1–6 switches sections. ⌘6 opens Focus. ⌘L opens Float, ⌘T adds a task and ⌘N writes a note.")
             }
             Section("Access") {
                 if hideIcons {

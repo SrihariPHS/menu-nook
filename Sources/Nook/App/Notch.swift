@@ -23,7 +23,7 @@ extension NSScreen {
 final class NotchController {
     enum Entry: String { case timer, float, task, note }
     enum Page: String, CaseIterable, Identifiable {
-        case home = "Home", today = "Today", media = "Media", tray = "Tray", more = "All Tools"
+        case home = "Home", today = "Today", media = "Media", tray = "Tray", more = "All Tools", focus = "Focus"
         var id: Self { self }
         var tint: Color {
             switch self {
@@ -32,6 +32,7 @@ final class NotchController {
             case .media: .pink
             case .tray: .cyan
             case .more: .orange
+            case .focus: .orange
             }
         }
     }
@@ -42,6 +43,8 @@ final class NotchController {
         var hovered: String?
         var trayDrop = false
         var search: String?
+        var copiedAnswer: String?
+        var answer: String? { search.flatMap(QuickAnswer.result) }
         var draftTask = ""
         var draftNote = ""
         var notice: String?
@@ -191,6 +194,7 @@ final class NotchController {
         var entry: Entry? = nil
     }
     static let destinations = [
+        Shortcut(id: "focus", name: "Focus", icon: "scope", page: .focus),
         Shortcut(id: "today", name: "Today", icon: "calendar", page: .today),
         Shortcut(id: "media", name: "Media", icon: "play.circle.fill", page: .media),
         Shortcut(id: "tray", name: "Tray", icon: "tray.fill", page: .tray),
@@ -230,26 +234,43 @@ final class NotchController {
     }
 
     func findTools(_ text: String = "") {
-        if state.page != .more || state.entry != nil { select(.more, keyboard: true) }
+        // Commit the search field and the page in one transaction. An intermediate
+        // directory can otherwise mount without its editor when the frame stays the same.
+        if state.page != .more || state.entry != nil {
+            select(.more, keyboard: true, search: text)
+            explicitlyOpened = true
+            return
+        }
         panel?.makeKey()
         explicitlyOpened = true
         state.hovered = nil
+        state.copiedAnswer = nil
         state.search = text
         state.highlighted = Self.directory(matching: text).first
     }
 
-    func select(_ page: Page, keyboard: Bool = false) {
+    func copyAnswer() {
+        guard let answer = state.answer else { return }
+        let board = NSPasteboard.general
+        board.clearContents()
+        if board.setString(answer, forType: .string) {
+            withAnimation(Motion.tick) { state.copiedAnswer = answer }
+        }
+    }
+
+    func select(_ page: Page, keyboard: Bool = false, search: String? = nil) {
         cancelHover()
         noticeWork?.cancel()
         panel?.makeKey()
         panel?.makeFirstResponder(nil)
         withAnimation(keyboard ? nil : Motion.layout) {
             state.notice = nil
-            state.highlighted = keyboard ? (page == .more ? Self.directory.first :
+            state.highlighted = keyboard ? (page == .more ? Self.directory(matching: search).first :
                 page == .home ? Self.homeTools(Pref.string(Pref.quickTools)).first : nil) : nil
             state.hovered = nil
             state.entry = nil
-            state.search = nil
+            state.copiedAnswer = nil
+            state.search = search
             state.page = page
         }
         fitContent()
@@ -420,6 +441,10 @@ final class NotchController {
                     direction: event.keyCode == 125 ? .right : .left, columns: 1)
                 return true
             case 36, 76:
+                if state.answer != nil {
+                    if !event.isARepeat { copyAnswer() }
+                    return true
+                }
                 if !event.isARepeat, let id = state.highlighted, tools.contains(id) { activate(id, keyboard: true) }
                 return true
             default: return false
@@ -580,6 +605,25 @@ final class NotchController {
     private final class NotchHost: NSHostingView<NotchContent> {
         private var owner: NotchController { AppModel.shared.notch }
         private var drop: FloatDrop? { (AppModel.shared.tool("float") as? FloatTool)?.edge }
+
+        private var swipe = NotchSwipe()
+
+        override func scrollWheel(with event: NSEvent) {
+            guard Pref.bool(Pref.notchSwipe), event.hasPreciseScrollingDeltas,
+                  !event.phase.isEmpty, event.momentumPhase.isEmpty,
+                  owner.state.entry == nil, owner.state.search == nil, owner.timerDrag == nil else {
+                super.scrollWheel(with: event)
+                return
+            }
+            if event.phase.contains(.began) { swipe = NotchSwipe() }
+            if let delta = swipe.consume(x: event.scrollingDeltaX, y: event.scrollingDeltaY),
+               let index = Page.allCases.firstIndex(of: owner.state.page),
+               Page.allCases.indices.contains(index + delta) {
+                owner.select(Page.allCases[index + delta])
+            } else {
+                super.scrollWheel(with: event)
+            }
+        }
 
         override func mouseEntered(with event: NSEvent) {
             if owner.isOpen { owner.pending?.cancel() }

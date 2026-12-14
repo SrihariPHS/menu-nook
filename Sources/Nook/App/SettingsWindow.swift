@@ -321,7 +321,7 @@ private struct AppearancePreview: View {
                                 .foregroundStyle(Color.primary)
                         }
                         .frame(width: side, height: side)
-                        .nookTile(tint: tint, selected: selected == i)
+                        .nookTile(tint: tint, selected: selected == i, radius: side * 0.3)
                     }
                     .accessibilityLabel("Preview " + name)
                     .accessibilityAddTraits(selected == i ? .isSelected : [])
@@ -331,7 +331,7 @@ private struct AppearancePreview: View {
                 }
             }
         }
-        .nookTray(side: side)
+        .environment(\.colorScheme, .dark)
         .frame(maxWidth: .infinity, minHeight: 122)
         .background {
             RadialGradient(colors: [(Accent(rawValue: accent) ?? .blue).color.opacity(0.34), .clear],

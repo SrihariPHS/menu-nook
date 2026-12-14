@@ -103,3 +103,22 @@ public enum NotchLayout {
         return CGRect(x: x, y: top - height, width: width, height: height)
     }
 }
+
+/// Consume a single trackpad gesture. Lock out vertical lists early and ignore overshoot.
+public struct NotchSwipe {
+    private var horizontal: CGFloat = 0
+    private var vertical: CGFloat = 0
+    private var resolved = false
+
+    public init() {}
+
+    public mutating func consume(x: CGFloat, y: CGFloat) -> Int? {
+        guard !resolved else { return nil }
+        horizontal += x
+        vertical += abs(y)
+        if vertical > 9 && vertical >= abs(horizontal) { resolved = true }
+        guard !resolved, abs(horizontal) >= 36, abs(horizontal) > 2 * vertical else { return nil }
+        resolved = true
+        return horizontal < 0 ? 1 : -1
+    }
+}

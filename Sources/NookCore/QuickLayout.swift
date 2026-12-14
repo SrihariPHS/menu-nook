@@ -37,7 +37,7 @@ public enum QuickLayout {
             "plan": "task note reminder calendar", "book": "pdf reader",
             "awake": "keep awake caffeine sleep", "minicast": "android phone tandem remote",
             "clipboard": "clipsync copy paste", "menubar": "icons menu bar",
-            "wisdom": "quotes", "mirror": "camera", "saver": "battery"
+            "focus": "pomodoro break session", "wisdom": "quotes", "mirror": "camera", "saver": "battery"
         ]
         let results = ids.filter { id in
             let text = [names[id] ?? "", aliases[id] ?? ""].joined(separator: " ")

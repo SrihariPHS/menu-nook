@@ -732,7 +732,7 @@ struct FolderView: View {
                         }
                     }
                 }
-                .nookTray(side: side, hasSharedSurface: notch)
+                .environment(\.colorScheme, .dark)
                 .onGeometryChange(for: CGFloat.self, of: \.size.height) { tilesHeight = $0 }
                 // Sharing a layer, a panel arriving and one leaving never push each other about.
                 ZStack(alignment: .top) {
@@ -1037,13 +1037,13 @@ struct TileView: View {
                     .background(item.tint, in: .capsule)
                     .foregroundStyle(.white)
                     .padding(5)
-                    .transition(.scale(scale: 0.6).combined(with: .opacity))
+                    .transition(Motion.moves ? .scale(scale: 0.6).combined(with: .opacity) : .opacity)
             }
         }
-        .nookTile(tint: item.tint, selected: selected)
-        .background {
+        .nookTile(tint: item.tint, selected: selected, radius: side * 0.3)
+        .overlay {
             if lit {
-                let shape = RoundedRectangle(cornerRadius: side * 0.29, style: .continuous)
+                let shape = RoundedRectangle(cornerRadius: side * 0.3, style: .continuous)
                 shape.fill(item.tint.opacity(0.15))
                     .overlay(shape.strokeBorder(focused ? Color.accentColor : .white.opacity(0.15), lineWidth: focused ? 2 : 0.8))
                     .transition(.opacity)

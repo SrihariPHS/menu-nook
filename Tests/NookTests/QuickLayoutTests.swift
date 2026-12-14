@@ -144,3 +144,21 @@ struct QuickLayoutTests {
     }
 
 }
+
+struct NotchSwipeTests {
+    @Test func onePagePerGesture() {
+        var swipe = NotchSwipe()
+        #expect(swipe.consume(x: -23, y: 2) == nil)
+        #expect(swipe.consume(x: -20, y: 1) == 1)
+        #expect(swipe.consume(x: -100, y: 0) == nil)
+        #expect(swipe.consume(x: 160, y: 0) == nil)
+        swipe = NotchSwipe()
+        #expect(swipe.consume(x: 40, y: 4) == -1)
+    }
+
+    @Test func verticalScrollNeverChangesPages() {
+        var swipe = NotchSwipe()
+        #expect(swipe.consume(x: 5, y: 12) == nil)
+        #expect(swipe.consume(x: 70, y: 1) == nil)
+    }
+}

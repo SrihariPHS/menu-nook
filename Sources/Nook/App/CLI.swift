@@ -12,12 +12,21 @@ enum CLI {
             return 0
         }
         switch cmd.tool {
+        case "calc":
+            let input = ([cmd.action] + cmd.args).joined(separator: " ")
+            guard let answer = QuickAnswer.result(input) else {
+                return fail("Try nook calc '120 * 15%' or nook calc '5 km to mi'.")
+            }
+            if cmd.json, let data = try? JSONEncoder().encode(["answer": answer]) {
+                print(String(decoding: data, as: UTF8.self))
+            } else { print(answer) }
+            return 0
         case "folder":
             let done = ["": "Opened the Nook folder.", "close": "Closed the Nook folder."][cmd.action] ?? "Clicked the \(cmd.action) tile."
             return forward(cmd, done)
         case "notch":
             guard cmd.args.isEmpty, ["", "show", "toggle", "close"].contains(cmd.action) || NotchController.destination(cmd.action) != nil else {
-                return fail("Usage: nook notch [show|toggle|close|today|media|tray|task|note]")
+                return fail("Usage: nook notch [show|toggle|close|today|media|tray|task|note|focus]")
             }
             return forward(cmd, "Updated Quick Actions.")
         case "settings": return forward(cmd, "Opened Nook settings.")
@@ -75,8 +84,9 @@ enum CLI {
         Usage:
         \(tools)
           nook folder [close|<tool>]                open or close the folder, or click a tile
+          nook calc '5 km to mi' [--json]          calculate locally or convert units
           nook notch [show|toggle|close]             open Quick Actions at the top of the display
-          nook notch today|media|tray|task|note      go straight to a section or draft
+          nook notch today|media|tray|task|note|focus      go straight to a section or draft
           nook settings [general|appearance|notch|<tool>|shortcuts|agents|advanced]
           nook tour                                 show the welcome tour again
           nook update                               install the newest release from GitHub

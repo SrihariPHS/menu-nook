@@ -5,27 +5,37 @@ extension View {
         modifier(SurfaceModifier(radius: radius))
     }
 
-    func nookTile(tint: Color, selected: Bool) -> some View {
-        foregroundStyle(tint.mix(with: .white, by: 0.23).gradient)
-            .overlay(alignment: .bottom) {
-                if selected {
-                    Capsule().fill(tint.mix(with: .white, by: 0.27))
-                        .frame(width: 15, height: 3).padding(.bottom, 3)
-                        .transition(.opacity)
-                }
-            }
+    func nookTile(tint: Color, selected: Bool, radius: CGFloat = 22) -> some View {
+        foregroundStyle(tint.mix(with: .white, by: 0.22).gradient)
+            .background { NookKey(tint: tint, lit: selected, radius: radius) }
     }
+}
 
-    /// One lens behind the group keeps colour in the symbols, independent of the desktop.
-    func nookTray(side: CGFloat, hasSharedSurface: Bool = false) -> some View {
-        background {
-            if !hasSharedSurface {
-                Color.clear.modifier(SurfaceModifier(radius: side * 0.3 + 9, tray: true))
-                    .padding(-8)
-                    .allowsHitTesting(false)
+/// The bevel follows each key independently, leaving the desktop visible in the gaps.
+struct NookKey: View {
+    let tint: Color
+    let lit: Bool
+    let radius: CGFloat
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        let key = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let base = Color(white: 0.087)
+        key.fill(LinearGradient(
+            colors: [base.mix(with: tint, by: lit ? 0.38 : 0.22),
+                     base.mix(with: tint, by: lit ? 0.22 : 0.095)],
+            startPoint: .topLeading, endPoint: .bottomTrailing))
+            .overlay {
+                key.strokeBorder(LinearGradient(
+                    colors: [.white.opacity(lit ? 0.62 : 0.23), tint.opacity(lit ? 0.72 : 0.13),
+                             .white.opacity(lit ? 0.32 : 0.06)],
+                    startPoint: .top, endPoint: .bottom), lineWidth: lit ? 1.25 : 0.75)
             }
-        }
-        .environment(\.colorScheme, .dark)
+            .overlay {
+                if contrast == .increased { key.strokeBorder(.white.opacity(lit ? 1 : 0.55), lineWidth: lit ? 2 : 1) }
+            }
+            .shadow(color: .black.opacity(0.32), radius: 2, y: 2)
+            .allowsHitTesting(false)
     }
 }
 
@@ -35,7 +45,6 @@ private struct SurfaceModifier: ViewModifier {
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceTransparency) private var solid
     var radius: CGFloat
-    var tray = false
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
@@ -53,14 +62,8 @@ private struct SurfaceModifier: ViewModifier {
                     .background {
                         // Rasterize just the static tint. Leave the glass, symbols and text live
                         // so a spring never repaints the full radial gradient on the CPU.
-                        ZStack {
-                            LinearGradient(colors: [base.opacity(density + 0.13), base.opacity(density)],
-                                           startPoint: .top, endPoint: .bottom)
-                            if tray {
-                                RadialGradient(colors: [.indigo.opacity(look == .animated ? 0.17 : 0.09), .clear],
-                                               center: .bottomLeading, startRadius: 0, endRadius: 245)
-                            }
-                        }
+                        LinearGradient(colors: [base.opacity(density + 0.13), base.opacity(density)],
+                                       startPoint: .top, endPoint: .bottom)
                         .drawingGroup()
                     }
                     .glassEffect(.regular, in: shape)

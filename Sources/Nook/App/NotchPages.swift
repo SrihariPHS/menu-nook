@@ -1,10 +1,11 @@
 import NookCore
 import SwiftUI
 
-/// The five destinations share one baseline and a selection indicator.
+/// The destinations share one baseline and a selection indicator.
 struct NotchTabs: View {
     let state: NotchController.Presentation
     let hasFiles: Bool
+    @Namespace private var tabMotion
     @State private var hover: NotchController.Page?
 
     var body: some View {
@@ -25,10 +26,12 @@ struct NotchTabs: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .overlay(alignment: .bottom) {
                             if active {
-                                Capsule().fill(tint).frame(width: 16, height: 2)
-                                    .shadow(color: tint.opacity(0.55), radius: 4)
+                                let marker = Capsule().fill(tint).frame(width: 18, height: 2.5)
+                                    .shadow(color: tint.opacity(0.65), radius: 4)
                                     .padding(.bottom, 1)
-                                    .transition(.opacity)
+                                if Motion.moves {
+                                    marker.matchedGeometryEffect(id: "selection", in: tabMotion)
+                                } else { marker.transition(.opacity) }
                             }
                         }
                         .contentShape(.rect)
@@ -108,12 +111,12 @@ struct NotchToolSearch: View {
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").foregroundStyle(.orange)
-            TextField("Find a tool", text: Binding(
+            TextField("Tools, 8 × 12, 5 km to mi", text: Binding(
                 get: { state.search ?? "" },
                 set: { if state.search != nil { AppModel.shared.notch.findTools($0) } }
             ))
             .focused($focused).textFieldStyle(.plain)
-            .accessibilityHint("Use up and down arrows to choose a result. Return opens it.")
+            .accessibilityHint("Use arrows to choose a tool. Return opens it or copies a calculation.")
             Button { AppModel.shared.notch.select(.more, keyboard: true) } label: {
                 Image(systemName: "xmark.circle.fill").foregroundStyle(.white.opacity(0.72))
                     .frame(width: 24, height: 26).contentShape(.rect)
