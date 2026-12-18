@@ -35,8 +35,8 @@ mkdir -p "$sheets"
 defaults write app.nook.Nook debugFrames -bool YES
 trap 'defaults delete app.nook.Nook debugFrames 2>/dev/null; defaults delete app.nook.Nook debugNoFilm 2>/dev/null' EXIT
 # Frames only tick, and animations only run, while the display is lit: keep it awake meanwhile.
-caffeinate -u -w $$ &
-sleep 0.5
+caffeinate -u -t 5 & caffeinate -d -w $$ &
+sleep 2
 
 check() {  # $1 = label the log must start with, $2 = name for the contact sheet
     [[ $verbose == -v ]] && cat "$log"

@@ -5,6 +5,7 @@
 # display asleep: macOS stops updating where covered windows are solid while it is on.
 #   scripts/notch-check.sh                  everything, about a minute after the build
 #   PARTS="swipes menu" scripts/notch-check.sh
+#   CONFIG=release PARTS=cost scripts/notch-check.sh    CPU as the app you install would use it
 #   OUT=/tmp/pages PARTS=draw scripts/notch-check.sh    draws each page to a file
 set -euo pipefail
 root=${0:A:h}/..; root=${root:A}; w=$root/.build/notch-check; mkdir -p $w/runs
@@ -41,10 +42,10 @@ s=s.replace("func arrows(_ action: (@MainActor (UInt16) -> Void)?) {","func arro
 p='Sources/Nook/Notch/NotchStage.swift'; s=open(p).read()
 s=s.replace("    // MARK: Pages\n","    var qaShown: Hosted<PageRoot>? { shown }\n    var qaParts: [(String, NSView)] { [(\"glass\", glass), (\"shade\", shade), (\"pages\", pages), (\"lead\", lead), (\"tail\", tail), (\"dock\", dock), (\"c0\", corners[0]), (\"c1\", corners[1])] }\n    var qaFloor: CGRect { floor.path?.boundingBox ?? .zero }\n    var qaPath: CGPath? { (mask.presentation() ?? mask).path }\n    // MARK: Pages\n",1); open(p,'w').write(s)
 P
-swift build --product Nook > build.log 2>&1 || { grep error: build.log | sort -u | head -30; exit 1; }
+swift build -c ${CONFIG:-debug} --product Nook > build.log 2>&1 || { grep error: build.log | sort -u | head -30; exit 1; }
 mkdir -p $A/Contents/MacOS
 print '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>NotchCheck</string><key>CFBundleIdentifier</key><string>app.nook.NotchCheck</string><key>CFBundleName</key><string>NotchCheck</string><key>CFBundlePackageType</key><string>APPL</string><key>LSUIElement</key><true/></dict></plist>' > $A/Contents/Info.plist
-cp .build/debug/Nook $A/Contents/MacOS/NotchCheck; codesign --force --sign - $A 2>/dev/null
+cp .build/${CONFIG:-debug}/Nook $A/Contents/MacOS/NotchCheck; codesign --force --sign - $A 2>/dev/null
 fi; cd $w
 # Stands in for another app's menu.
 print 'import AppKit

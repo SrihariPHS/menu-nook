@@ -149,6 +149,8 @@ final class FrameProbe: NSObject {
     /// Animated values views report while a probe runs (SwiftUI interpolates them per frame).
     static var values: [String: Double] = [:]
     static var isRecording: Bool { active != nil }
+    /// While frames are logged, the folder and its cards open as they do on a Mac with no notch, so they can be measured.
+    static var isOn: Bool { UserDefaults.standard.bool(forKey: "debugFrames") }
 
     private var link: CADisplayLink?
     private let start = CACurrentMediaTime()
@@ -162,7 +164,7 @@ final class FrameProbe: NSObject {
     /// With `film`, also snapshots that window 30 times a second: what it drew (its layers; Liquid
     /// Glass blur doesn't show) and, as columns, where the drawn content sits on screen.
     static func start(_ label: String, columns: [String], film: NSWindow? = nil, sample: @escaping () -> [Double]) {
-        guard UserDefaults.standard.bool(forKey: "debugFrames") else { return }
+        guard isOn else { return }
         active?.stop()
         values = [:]
         let probe = FrameProbe(label, columns: columns + (film == nil ? [] : ["shot", "ctop", "cbottom", "cleft", "cright", "edge"]), sample: sample)
@@ -248,7 +250,7 @@ final class FrameProbe: NSObject {
     /// on: `open -g "nook://debug/shot?arg=<dir>"`). Draws layers, so Liquid Glass comes out blank:
     /// use the Animated look.
     static func shoot(to dir: URL) {
-        guard UserDefaults.standard.bool(forKey: "debugFrames") else { return }
+        guard isOn else { return }
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         for (i, window) in NSApp.windows.enumerated() where window.isVisible && window.alphaValue > 0 {
             guard let layer = window.contentView?.layer else { continue }

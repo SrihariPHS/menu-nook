@@ -208,7 +208,7 @@ final class FolderController {
     /// Every shortcut, command and menu item comes through here.
     func open(select: String? = nil, focusInput: Bool = false, inFolder: Bool = false) {
         let notch = AppModel.shared.notch
-        let wanted = notch.isOpen || AppModel.shared.status.hiddenForNotch || (select != nil && !inFolder && !isOpen && notch.leads)
+        let wanted = notch.isOpen || (AppModel.shared.status.hiddenForNotch && !FrameProbe.isOn) || (select != nil && !inFolder && !isOpen && notch.leads)
         if !holdOpen, wanted, select.map({ NotchController.place($0) != nil }) ?? true {
             closePanel()
             if let select { notch.select(select, focusInput: focusInput, keyboard: focusInput) } else { notch.show(takeFocus: true) }

@@ -141,7 +141,7 @@ final class NotchController: NSObject {
     var isOpen: Bool { state.open }
     /// Tools open here rather than in the old folder whenever there is a notch, or an island, to open.
     var leads: Bool {
-        guard Pref.string(Pref.notchOpen) != "off" else { return false }
+        guard Pref.string(Pref.notchOpen) != "off", !FrameProbe.isOn else { return false }
         return state.open || NSScreen.screens.contains { $0.nookCutout != nil } || Pref.string(Pref.island) != "never"
     }
     var screen: NSScreen? { panel?.isVisible == true ? panel?.screen : nil }
