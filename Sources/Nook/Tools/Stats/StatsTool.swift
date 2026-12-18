@@ -402,7 +402,6 @@ private struct StatsSettingsPage: View {
     var body: some View {
         Form {
             Section {
-                Toggle("Show Stats in the folder", isOn: $show)
                 ChoicePicker("Update", key: Pref.statsInterval, StatsInterval.self, segmented: false)
                 ChoicePicker("Temperatures in", key: Pref.statsUnit, TempUnit.self)
             } footer: {

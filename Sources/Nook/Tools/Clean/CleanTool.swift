@@ -121,10 +121,8 @@ private struct CleanPanel: View {
 }
 
 private struct CleanSettings: View {
-    @AppStorage(Pref.cleanShow) private var show = true
     var body: some View {
         Form {
-            Toggle("Show Clean", isOn: $show)
             Note("Locks the keyboard for a minute so you can wipe it. Click Unlock to end early; closing the notch ends it too. Holding keys back needs Accessibility access.")
         }
     }

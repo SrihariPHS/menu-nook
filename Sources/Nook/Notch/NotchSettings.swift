@@ -26,13 +26,8 @@ struct NotchSettings: View {
     @AppStorage(Pref.weather) private var weather = false
 
     var body: some View {
-        Section("The notch") {
-            LabeledContent("Tiles, tools, look and opening") { Button("Set Up in the Notch…") { AppModel.shared.notch.select("look") } }
-            Picker("Open from the top", selection: $mode) {
-                Text("Pointing or a click").tag("hover")
-                Text("Only a click").tag("click")
-                Text("Off").tag("off")
-            }
+        Section("What it does") {
+            Choose("Open from the top", selection: $mode, options: [("hover", "Pointing or a click"), ("click", "Only a click"), ("off", "Off")])
             LabeledContent("Weather") {
                 HStack {
                     if let place = WeatherStore.shared.place, weather { Text(place.name).foregroundStyle(.secondary) }
@@ -46,23 +41,14 @@ struct NotchSettings: View {
             Note("With the notch only, Nook’s icon, pinned tools and the Stats readout leave the menu bar. The icon comes back if no display can show the notch.")
             if hideIcons { Note("Option-click the camera to show or hide your other menu bar icons.") }
         }
-        Section("Around the camera") {
-            Toggle("Show timers, music, charging and more while the notch is closed", isOn: $activity)
-            if activity { LabeledContent("What shows, and how") { Button("Choose in the Notch…") { AppModel.shared.notch.settings(.closed) } } }
+        Section("Beside the camera") {
             Toggle("Show volume and brightness changes", isOn: $levels)
             Note("macOS keeps showing its own indicator as well. Nook listens for changes, so nothing runs in between.")
         }
         .disabled(mode == "off")
         Section("Displays") {
-            Picker("With a notch", selection: $preferIsland) {
-                Text("Part of the camera").tag(false)
-                Text("Floating island").tag(true)
-            }.pickerStyle(.segmented)
-            Picker(preferIsland ? "Floating island" : "Without a notch", selection: $island) {
-                Text("During activity").tag("activity")
-                Text("Always").tag("always")
-                Text("Never").tag("never")
-            }
+            Choose("With a notch", selection: $preferIsland, options: [(false, "Part of the camera"), (true, "Floating island")])
+            Choose(preferIsland ? "Show the island" : "Without a notch, show an island", selection: $island, options: [("activity", "During activity"), ("always", "Always"), ("never", "Never")])
         }
         .disabled(mode == "off")
     }

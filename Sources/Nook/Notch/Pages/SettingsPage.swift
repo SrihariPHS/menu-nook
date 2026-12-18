@@ -49,15 +49,17 @@ final class LookUndo {
 /// The notch, set up in the notch: drag what it holds, and see every change as you make it.
 struct SettingsPage: View {
     let state: NotchController.State
-    static let width: CGFloat = 632, tall: CGFloat = 336
+    /// In the settings window, which has the rest below it.
+    var inWindow = false
+    static let width: CGFloat = 632, tall: CGFloat = 344
 
     enum Part: String, CaseIterable {
         case home = "Home", tools = "Tools", closed = "When closed", look = "Look", opening = "Opening"
         var keys: [String] {
             switch self {
-            case .home: [Pref.notchHome, Pref.notchHomeSizes, Pref.notchHomeHeight]
+            case .home: [Pref.notchGrid, Pref.notchRows, Pref.notchHome, Pref.notchHomeSizes, Pref.notchHomeHeight]
             case .tools: Strip.keys + [Pref.notchStripSize]
-            case .closed: [Pref.notchActivity, Pref.liveKinds, Pref.liveShape, Pref.liveDial, Pref.liveMorph, Pref.liveSize, Pref.liveColour, Pref.liveSide, Pref.notchPlace, Pref.liveTimers, Pref.livePicks, Pref.liveCharge, Pref.liveWords, Pref.liveLead, Pref.notchLevels]
+            case .closed: [Pref.notchActivity, Pref.liveKinds, Pref.liveShape, Pref.liveDial, Pref.liveMorph, Pref.liveSize, Pref.liveColour, Pref.liveSide, Pref.liveSides, Pref.notchPlace, Pref.liveTimers, Pref.livePicks, Pref.liveCharge, Pref.liveWords, Pref.liveLead, Pref.notchLevels]
             case .look: [Pref.notchNumbers, Pref.notchCalendar, Pref.notchWeight, Pref.notchGlass, Pref.notchTiles, Pref.notchCorners, Pref.notchLooks]
             case .opening: [Pref.notchOpen, Pref.notchStart, Pref.notchOpening, Pref.notchOpenSpeed, Pref.notchCloseSpeed, Pref.notchHoverDelay, Pref.notchLeaveDelay, Pref.notchSwipeClose]
             }
@@ -85,7 +87,7 @@ struct SettingsPage: View {
                 HoodButton(title: "Reset", symbol: "arrow.counterclockwise", label: true, action: reset)
                 Spacer(minLength: 0)
                 if part == .opening { HoodButton(title: "Try it", symbol: "play.fill", filled: true, label: true) { AppModel.shared.notch.rehearse() }.transition(.blurFade) }
-                HoodButton(title: "More settings…", symbol: "macwindow", label: true) { AppModel.shared.settings.show() }
+                if !inWindow { HoodButton(title: "More settings…", symbol: "macwindow", label: true) { AppModel.shared.settings.show() } }
             }
         }
         .frame(width: Self.width)
@@ -94,10 +96,15 @@ struct SettingsPage: View {
         .onChange(of: state.part, initial: true) { _, asked in if let asked { part = asked; state.part = nil } }
         .onChange(of: state.about) { _, about in if about != nil { part = .tools } }
         .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).receive(on: RunLoop.main)) { _ in undo.changed() }
-        .pageKeys("look", move: { by in
+        .modifier(LookKeys(on: !inWindow) { by in
             let all = Part.allCases, i = all.firstIndex(of: part ?? .home)! + by
             if all.indices.contains(i) { withAnimation(Motion.page) { part = all[i] } }
         })
+    }
+
+    private struct LookKeys: ViewModifier {
+        let on: Bool, move: @MainActor (Int) -> Void
+        func body(content: Content) -> some View { if on { content.pageKeys("look", move: move) } else { content } }
     }
 
     private func reset() {
@@ -160,86 +167,112 @@ private struct Hint: View {
 
 // MARK: Home
 
-/// Home itself, smaller: drag its tiles about, pull their right edges, drop in the ones below.
-private struct ArrangeHome: View {
+/// Home itself, smaller: drag its tiles anywhere, pull their edges or corner, add the ones below.
+struct ArrangeHome: View {
     let state: NotchController.State
-    @AppStorage(Pref.notchHome) private var saved = HomeTile.standard
-    @AppStorage(Pref.notchHomeSizes) private var sizes = ""
-    @AppStorage(Pref.notchHomeHeight) private var height = 184.0
+    @AppStorage(Pref.notchGrid) private var saved = ""
+    @AppStorage(Pref.notchRows) private var tall = 0.0
     @State private var board = Arranging()
-    @State private var from: (width: Double, zoom: CGFloat)?
-    private static let stage: CGFloat = 198
+    @State private var from: (tile: HomeGrid.Tile, zoom: CGFloat)?
+    @State private var picked: String?
+    private static let stage: CGFloat = 192
 
-    private var tiles: [HomeTile] { let t = HomeTile.shown(saved); return t.isEmpty ? [.sky] : t }
-    private var spare: [HomeTile] { HomeTile.allCases.filter { !tiles.contains($0) } }
+    private var tiles: [HomeGrid.Tile] { HomeBoard.tiles }
+    private var rows: Int { HomeBoard.rows }
+    private var spare: [HomeTile] { let there = Set(tiles.map(\.id)); return HomeTile.allCases.filter { !there.contains($0.rawValue) } }
+    private func zoom(_ size: CGSize) -> CGFloat { min(0.8, (SettingsPage.width - 28) / size.width, (Self.stage - 20) / size.height) }
 
     var body: some View {
-        let _ = state.arranged
-        let total = HomeBoard.total(tiles, sizes: sizes, height: height)
-        let zoom = min(0.78, (SettingsPage.width - 28) / total, (Self.stage - 20) / height)
+        let _ = (state.arranged, saved, tall)
+        let tiles = tiles, size = HomeBoard.size(tiles, rows: rows), zoom = zoom(size)
         VStack(alignment: .leading, spacing: 8) {
-            HomeBoard(state: state, tiles: tiles, room: zoom * total)
+            HomeBoard(tiles: tiles, rows: rows, room: zoom * size.width)
                 .environment(\.previewing, true)
                 .frame(width: SettingsPage.width, height: Self.stage)
                 .background(.white.opacity(0.05), in: .rect(cornerRadius: 20, style: .continuous))
-            Row("Height", "\(Int(height.rounded()))") { LineSlider(name: "Height of Home", value: $height, range: 170...260, detents: 18) }
-            HStack {
-                Hint(spare.isEmpty ? "Drag to rearrange. Pull a tile’s right edge to resize it." : "Drag to rearrange, pull an edge to resize, or add one of these:")
-                Spacer()
+            sizes.frame(width: SettingsPage.width, height: 35)
+            Row("Home’s height", "\(rows)") {
+                LineSlider(name: "Height of Home", value: Binding(get: { Double(rows) }, set: { tall = $0 }), range: Double(HomeGrid.rows.lowerBound)...Double(HomeGrid.rows.upperBound), detents: HomeGrid.rows.count - 1)
             }
             Wrap { ForEach(spare) { Chip(label: $0.label, symbol: $0.symbol).modifier(Arrangeable(id: $0.rawValue, removable: false)).transition(.blurFade) } }
                 .frame(width: SettingsPage.width, height: 66, alignment: .topLeading)
         }
         .animation(Motion.layout, value: saved)
-        .animation(board.pulling == nil ? Motion.layout : nil, value: sizes)
+        .animation(Motion.layout, value: tall)
         .arranges(board, moved: move, pulled: pull) { id in if let tile = HomeTile(rawValue: id) { Chip(label: tile.label, symbol: tile.symbol).background(.black.opacity(0.7), in: .capsule) } }
         .onAppear {
-            board.tap = { id in if let tile = HomeTile(rawValue: id), !tiles.contains(tile) { add(tile, at: tiles.count) } }
+            board.resizesBothWays = true
+            board.tap = { id in
+                if HomeBoard.tiles.contains(where: { $0.id == id }) { withAnimation(Motion.page) { picked = id } } else if let tile = HomeTile(rawValue: id) { turnOn(tile); save(HomeGrid.add(tile.usual, to: HomeBoard.tiles, rows: HomeBoard.rows)); picked = id }
+            }
             board.remove = { id in remove(id) }
             board.name = { HomeTile(rawValue: $0)?.label ?? $0 }
-            board.nudge = { id, by in if let i = tiles.firstIndex(where: { $0.rawValue == id }) { save(Arrange.put(id, at: i + by, in: tiles.map(\.rawValue))) } }
-            board.resizable = { id in tiles.contains { $0.rawValue == id } }
+            board.nudge = { id, by in
+                let now = HomeBoard.tiles
+                if let i = now.firstIndex(where: { $0.id == id }), now.indices.contains(i + by) { var new = now; new.swapAt(i, i + by); save(new) }
+            }
+            board.resizable = { id in HomeBoard.tiles.contains { $0.id == id } }
         }
         .onChange(of: zoom, initial: true) { board.zoom = zoom }
+    }
+
+    /// The tile you clicked, in sizes ready to use.
+    @ViewBuilder private var sizes: some View {
+        if let picked, let tile = HomeTile(rawValue: picked), let now = tiles.first(where: { $0.id == picked }) {
+            HStack(spacing: 12) {
+                Text(tile.label).font(.system(size: 12.5, weight: .semibold)).lineLimit(1).frame(width: 98, alignment: .leading)
+                LensPicker(options: TileSizing.allCases.map { ($0, $0.rawValue) }, selection: Binding(get: { TileSizing.allCases.first { $0.size(of: tile) == (now.wide, now.tall) } }, set: { if let s = $0?.size(of: tile) { set(picked, s.wide, s.tall) } }))
+                Text("\(now.wide) × \(now.tall)").font(.system(size: 12, weight: .semibold)).monospacedDigit().foregroundStyle(.white.opacity(0.78)).frame(width: 42, alignment: .trailing).contentTransition(.numericText())
+            }
+            .transition(.blurFade)
+        } else {
+            Hint("Drag a tile to move it. Pull its edges or corner to make it any size, or click it for ready-made sizes.").frame(maxWidth: .infinity, alignment: .leading).transition(.blurFade)
+        }
     }
 
     private func move(_ id: String, _ p: CGPoint) {
         guard let tile = HomeTile(rawValue: id) else { return }
         guard p.y < Self.stage + 6 else { return remove(id) }
-        let others = tiles.filter { $0 != tile }
-        let frames = others.compactMap { t in board.frame(t.rawValue).map { (rect: $0, small: !t.tall) } }
-        guard frames.count == others.count else { return }
-        add(tile, at: Arrange.slot(p, inColumns: frames, stacks: !tile.tall))
+        let now = tiles, here = now.first { $0.id == id }
+        let size = HomeBoard.size(now, rows: rows), zoom = zoom(size), square = CGFloat(HomeGrid.step) * zoom
+        let held = here ?? tile.usual
+        // From the row of spares it comes in by its middle.
+        let grip = here == nil ? CGSize(width: HomeGrid.length(held.wide) * zoom / 2, height: HomeGrid.length(min(rows, held.tall)) * zoom / 2) : board.grip
+        let x = (SettingsPage.width - size.width * zoom) / 2, y = (Self.stage - size.height * zoom) / 2
+        if here == nil { turnOn(tile) }
+        save(HomeGrid.put(held, column: (p.x - grip.width - x) / square, row: (p.y - grip.height - y) / square, in: now, rows: rows))
+        if picked != id { withAnimation(Motion.page) { picked = id } }
     }
 
-    private func add(_ tile: HomeTile, at slot: Int) {
-        if let tool = tile.tool, !Strip.isOn(tool) { Strip.set(tool, true) }
-        save(Arrange.put(tile.rawValue, at: slot, in: tiles.map(\.rawValue)))
+    private func pull(_ id: String, _ travel: CGSize, _ starts: Bool) {
+        if starts { from = tiles.first { $0.id == id }.map { ($0, board.zoom) }; withAnimation(Motion.page) { picked = id } }
+        guard let from, let edge = board.edge else { return }
+        let square = CGFloat(HomeGrid.step) * from.zoom
+        // The board is centred, so a point of travel sideways is up to two of width.
+        let wide = edge == .foot ? from.tile.wide : from.tile.wide + Int((travel.width * 1.6 / square).rounded())
+        let tall = edge == .side ? from.tile.tall : from.tile.tall + Int((travel.height / square).rounded())
+        set(id, wide, tall)
     }
-    private func remove(_ id: String) { if tiles.count > 1 { save(tiles.map(\.rawValue).filter { $0 != id }) } }
-    private func save(_ ids: [String]) {
-        let new = ids.joined(separator: ",")
-        guard new != saved else { return }
+
+    private func set(_ id: String, _ wide: Int, _ tall: Int) {
+        var new = tiles
+        guard let i = new.firstIndex(where: { $0.id == id }) else { return }
+        new[i].wide = min(HomeGrid.widest, max(HomeGrid.least, wide))
+        new[i].tall = min(rows, max(HomeGrid.least, tall))
+        new[i].row = min(rows - new[i].tall, new[i].row)
+        save(new)
+    }
+    private func turnOn(_ tile: HomeTile) { if let tool = tile.tool, !Strip.isOn(tool) { Strip.set(tool, true) } }
+    private func remove(_ id: String) {
+        let now = tiles
+        if now.count > 1 { save(now.filter { $0.id != id }) }
+        if picked == id { picked = nil }
+    }
+    private func save(_ new: [HomeGrid.Tile]) {
+        let words = HomeGrid.text(new)
+        guard words != HomeGrid.text(tiles) else { return }
         Haptic.tick(major: false)
-        withAnimation(Motion.layout) { saved = new }
-    }
-
-    /// The board is centred, so a point of travel is two of width.
-    private func pull(_ id: String, _ travel: CGFloat, _ starts: Bool) {
-        guard let tile = HomeTile(rawValue: id) else { return }
-        let columns = HomeGrid.columns(tiles.map(\.item), height: height), column = columns.first { $0.contains { $0.id == id } } ?? [tile.item]
-        if starts { from = (HomeBoard.width(column, Arrange.sizes(sizes)), board.zoom) }
-        guard let from else { return }
-        let range = tile.widths, asked = min(range.upperBound, max(range.lowerBound, from.width + 2 * travel / from.zoom))
-        // Its usual width holds on a little.
-        let new = abs(asked - tile.width) < 7 ? tile.width : (asked / 2).rounded() * 2
-        var all = Arrange.sizes(sizes)
-        let old = all[id] ?? tile.width
-        guard new != old else { return }
-        if new == tile.width || new == range.lowerBound || new == range.upperBound { Haptic.tick(major: true) }
-        // A column is one width, so the tiles that share it go along.
-        for item in column { all[item.id] = new == tile.width ? nil : new }
-        sizes = Arrange.text(all)
+        withAnimation(Motion.layout) { saved = words }
     }
 }
 
@@ -314,6 +347,7 @@ private struct ArrangeTools: View {
                 HoodRecorder(key: Strip.shortcut(picked)).id(picked)
                 Hint(Strip.shortcutDoes(picked).prefix(1).capitalized + Strip.shortcutDoes(picked).dropFirst())
                 Spacer(minLength: 0)
+                ForEach(LiveKind.of(picked).prefix(2)) { LiveChip(kind: $0) }
                 if AppModel.shared.tool(picked) != nil {
                     HoodButton(title: "Options…", symbol: "slider.horizontal.3", label: true) { AppModel.shared.settings.show(picked) }
                 }
@@ -337,6 +371,18 @@ private struct ArrangeTools: View {
         guard slot != was else { return }
         Haptic.tick(major: false)
         withAnimation(Motion.layout) { Strip.put(id, at: slot); Strip.set(id, true); picked = id }
+    }
+}
+
+/// Turns one of a tool's dots on or off without leaving the tool.
+private struct LiveChip: View {
+    let kind: LiveKind
+    @AppStorage(Pref.liveKinds) private var kinds = LiveKind.standard
+    @AppStorage(Pref.notchActivity) private var active = true
+    var body: some View {
+        let on = active && LiveKind.list(kinds).contains(kind)
+        HoodButton(title: kind.label, symbol: on ? "eye.fill" : "eye.slash", filled: on, label: true) { withAnimation(Motion.hover) { LiveCenter.set(kind, !on) } }
+            .help(on ? "Shows beside the camera. Click to hide it." : "Hidden. Click to show it beside the camera.").accessibilityValue(on ? "Shown beside the camera" : "Hidden")
     }
 }
 
@@ -411,7 +457,7 @@ private struct ClosedSettings: View {
     private var style: some View {
         VStack(spacing: 4) {
             Row("Show them as") { Pick(Pref.liveShape, LiveShape.self) }
-            Row("Where") { if shape == LiveShape.notch.rawValue { Pick(Pref.notchPlace, ActivityPlace.self) } else { Pick(Pref.liveSide, LiveSide.self) } }
+            Row("Where") { if shape == LiveShape.notch.rawValue { Pick(Pref.notchPlace, ActivityPlace.self) } else { SidePick() } }
             Row("Timers show") { Pick(Pref.liveDial, LiveDial.self) }
             Row("They appear") { Pick(Pref.liveMorph, LiveMorph.self) }
             Row("Size", "\(Int((size * 100).rounded()))%") {
@@ -440,6 +486,7 @@ private struct ClosedSettings: View {
                 case .files: Hint("Shows while there are files in the tray.")
                 case .copied: Hint("Says “Copied” for a moment after something joins the clipboard history.")
                 case .awake: Hint("Shows while Awake is keeping this Mac from sleeping.")
+                case .question: Hint("A speaking question you haven’t answered waits here for an hour.")
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading).id(picked).transition(.blurFade)
@@ -458,6 +505,15 @@ private struct ClosedSettings: View {
         guard words != saved else { return }
         Haptic.tick(major: false)
         withAnimation(Motion.layout) { saved = words }
+    }
+}
+
+/// Moves them all, including any dragged to a side of their own.
+private struct SidePick: View {
+    @AppStorage(Pref.liveSide) private var side = LiveSide.right.rawValue
+    @AppStorage(Pref.liveSides) private var own = ""
+    var body: some View {
+        LensPicker(options: LiveSide.allCases.map { ($0.rawValue, $0.label) }, selection: Binding(get: { own.isEmpty ? side : nil }, set: { if let new = $0 { own = ""; side = new } }))
     }
 }
 
@@ -489,6 +545,7 @@ private struct LivePreview: View {
             case .sharing: [LiveItem(id: "sharing", kind: kind, title: "Sharing the clipboard", text: "Sharing", symbol: kind.symbol)]
             case .files: [LiveItem(id: "files", kind: kind, title: "3 files", text: "3 files", symbol: kind.symbol)]
             case .copied: [LiveItem(id: "copied", kind: kind, title: "Copied", text: "Copied", symbol: kind.symbol)]
+            case .question: [LiveItem(id: "question", kind: kind, title: "A question", text: "Question", symbol: kind.symbol)]
             case .awake: [LiveItem(id: "awake", kind: kind, title: "Awake", text: "2h", symbol: "cup.and.heat.waves.fill")]
             }
         }

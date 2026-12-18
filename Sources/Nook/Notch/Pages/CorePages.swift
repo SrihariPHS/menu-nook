@@ -1,7 +1,7 @@
 import NookCore
 import SwiftUI
 
-// Timer, Plan and Speak, laid out for the notch. They drive the same tools as the old folder.
+// Timer and Plan, laid out for the notch. They drive the same tools as the old folder.
 
 /// What a page shows first takes the typing, when the notch was opened for typing.
 private struct TakesTyping: ViewModifier {
@@ -276,63 +276,56 @@ struct PlanPage: View {
     }
 }
 
-// MARK: Speak
+// MARK: Alerts
 
-/// A question, already asked. Answer it, or turn it over for another.
-struct SpeakPage: View {
-    let tool: SpeakTool
-    @State private var prompt: SpeakPrompt?
-    @AppStorage(Pref.speakSchedule) private var on = true
-    @AppStorage(Pref.speakEvery) private var every = 60
+/// A timer that finished or a reminder that is due, with what you can do about it.
+struct AlertPage: View {
+    private var notch: NotchController { AppModel.shared.notch }
+    @State private var last: NotchController.Ringing.Item?
 
     var body: some View {
-        VStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 0) {
-                if let prompt {
-                    VStack(alignment: .leading, spacing: 7) {
-                        Text(prompt.topic.label).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.white.opacity(0.78))
-                        Text(prompt.text).titled(22).fixedSize(horizontal: false, vertical: true)
+        let waiting = notch.ringing.items
+        ZStack {
+            if let item = waiting.first ?? last {
+                let card = item.card
+                HStack(spacing: 14) {
+                    Image(systemName: card.symbol).font(.system(size: 25, weight: .semibold)).foregroundStyle(card.tint)
+                        .frame(width: 46, height: 46).background(.white.opacity(0.1), in: .circle)
+                        .symbolEffect(.bounce, value: item.id)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(card.title).font(.system(size: 17, weight: .semibold)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                        Text(card.subtitle + (waiting.count > 1 ? ", \(waiting.count - 1) more after this" : ""))
+                            .font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.78)).lineLimit(3).fixedSize(horizontal: false, vertical: true)
                     }
-                    .id(prompt.id).transition(.blurFade)
+                    .frame(minWidth: 120, maxWidth: 270, alignment: .leading)
+                    HStack(spacing: 7) {
+                        ForEach(card.actions) { action in
+                            HoodButton(title: action.title, symbol: Self.symbol(action), filled: action.prominent, label: true) { notch.answer(action.id) }
+                        }
+                    }
+                    .fixedSize().frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                Spacer(minLength: 16)
-                HStack(spacing: 8) {
-                    HoodButton(title: "Answer", symbol: "mic.fill", filled: true, label: true) { if let prompt { tool.ask(prompt, focus: true) } }
-                    HoodButton(title: "Another question", symbol: "arrow.trianglehead.clockwise", label: true) { withAnimation(Motion.page) { prompt = tool.question(not: prompt) } }
-                    Spacer()
-                    HoodButton(title: on ? "Asks every \(Fmt.short(Double(every) * 60))" : "Reminders off", symbol: on ? "bell.fill" : "bell.slash", label: true) { tool.setSchedule(!on) }
-                }
-            }
-            .padding(16).frame(maxWidth: .infinity, minHeight: 148, alignment: .leading).well(radius: 22)
-            let past = Array(tool.state.history.prefix(4))
-            if !past.isEmpty {
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10) {
-                    ForEach(past) { PastAnswer(answer: $0, tool: tool) }
-                }
+                .id(item.id).transition(.blurFade)
+                .onAppear { last = item }
             }
         }
-        .frame(width: 580)
-        .onAppear { if prompt == nil { prompt = tool.question() } }
-        .pageKeys("speak", move: { _ in withAnimation(Motion.page) { prompt = tool.question(not: prompt) } },
-                  enter: { if let prompt { tool.ask(prompt, focus: true) }; return prompt != nil })
-    }
-}
-
-private struct PastAnswer: View {
-    let answer: SpeakAnswer
-    let tool: SpeakTool
-    @State private var over = false
-    var body: some View {
-        Button { tool.review(answer) } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(answer.question).font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.78)).lineLimit(1)
-                Text(answer.polished ?? answer.answer).font(.system(size: 13, weight: .semibold)).lineLimit(2).multilineTextAlignment(.leading)
-                Spacer(minLength: 0)
-            }
-            .padding(13).frame(maxWidth: .infinity, alignment: .leading).frame(height: 78).well(radius: 18, lit: over)
-        }
-        .buttonStyle(SoftPress(scale: 0.97))
-        .notchHover { over = $0 }
+        .frame(minWidth: 540).fixedSize(horizontal: true, vertical: false)
         .privacySensitive()
+        .pageKeys("alert", move: { _ in }, enter: {
+            // Return may have been on its way to whatever you were typing when this arrived.
+            guard let item = notch.ringing.items.first, item.at < .now - 1, let main = item.card.actions.first(where: \.prominent) else { return false }
+            notch.answer(main.id)
+            return true
+        })
+    }
+
+    private static func symbol(_ action: Alerts.Action) -> String {
+        switch action.id {
+        case "snooze", "later": "clock"
+        case "restart": "arrow.counterclockwise"
+        case "start": "play.fill"
+        case "open": "arrow.up.right"
+        default: action.prominent ? "checkmark" : "xmark"
+        }
     }
 }

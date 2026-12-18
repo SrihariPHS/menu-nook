@@ -78,8 +78,7 @@ struct MenuBarSettingsPage: View {
                     if hover || hoverEmpty {
                         LabeledContent("Hover for") {
                             HStack {
-                                Slider(value: $hoverDelay, in: 0.1...2, step: 0.1).frame(maxWidth: 160)
-                                    .accessibilityLabel("Hover delay")
+                                LineSlider(name: "Hover delay", value: $hoverDelay, range: 0.1...2, detents: 19).frame(width: 190)
                                 Text(String(format: "%.1f s", hoverDelay)).monospacedDigit().frame(width: 44, alignment: .trailing)
                             }
                         }
@@ -94,11 +93,9 @@ struct MenuBarSettingsPage: View {
                 }
 
                 Section("Hide them again") {
-                    Picker("Hide again", selection: $rehide) {
-                        ForEach(RehideMode.allCases) { Text($0.label).tag($0.rawValue) }
-                    }
+                    ChoicePicker("Hide again", key: Pref.menuBarRehide, RehideMode.self)
                     if rehide == RehideMode.timed.rawValue {
-                        Stepper("After \(Int(rehideAfter)) seconds", value: $rehideAfter, in: 2...60, step: 1)
+                        Nudge("After \(Int(rehideAfter)) seconds", value: $rehideAfter, in: 2...60, step: 1)
                     }
                     if rehide != RehideMode.manual.rawValue {
                         Note("Icons stay visible while you use the menu bar or have a menu open.")
@@ -135,7 +132,7 @@ private struct MenuBarPin: View {
             withAnimation(Motion.pop) { pinned.toggle() }
         } label: {
             HStack(spacing: 6) {
-                Image(systemName: tool.symbol).foregroundStyle(tool.tint)
+                Image(systemName: tool.symbol)
                 Text(tool.name).font(.callout.weight(.medium)).lineLimit(1)
                 Spacer(minLength: 0)
                 Image(systemName: pinned ? "pin.fill" : "plus")
@@ -145,7 +142,7 @@ private struct MenuBarPin: View {
             }
             .padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 34)
             .contentShape(.capsule)
-            .glassEffect(.regular.tint(pinned ? tool.tint.opacity(0.28) : .clear).interactive(), in: .capsule)
+            .background(.white.opacity(pinned ? 0.24 : 0.1), in: .capsule)
         }
         .buttonStyle(PressableStyle(scale: 0.96))
         .accessibilityLabel(tool.name)
@@ -164,13 +161,9 @@ private struct ItemRow: View {
         let placed = tool.wanted[item.key] ?? tool.section(of: item)
         let current: BarSection = placed == .alwaysHidden && !always ? .hidden : placed
         LabeledContent {
-            Picker("", selection: Binding(get: { current }, set: { tool.place(item.key, in: $0) })) {
-                ForEach(BarSection.allCases.filter { $0 != .alwaysHidden || always }, id: \.self) { Text($0.label).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .accessibilityLabel(item.name + " position")
-            .frame(width: always ? 260 : 170)
+            LensPicker(options: BarSection.allCases.filter { $0 != .alwaysHidden || always }.map { ($0, $0.label) }, selection: Binding(get: { current }, set: { if let s = $0 { tool.place(item.key, in: s) } }))
+                .accessibilityLabel(item.name + " position")
+                .frame(width: always ? 270 : 180)
         } label: {
             HStack(spacing: 8) {
                 Group {

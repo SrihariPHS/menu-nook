@@ -203,11 +203,13 @@ final class FolderController {
         model.selected = model.selected == id ? nil : id
     }
 
-    /// Where a tool opens: in the notch when that's your launcher or it's already open, otherwise
-    /// in the folder. Every shortcut, command and menu item comes through here.
-    func open(select: String? = nil, focusInput: Bool = false) {
+    /// Where a tool opens: in the notch wherever there is one. The folder opens only when its own icon
+    /// is clicked, for tools chosen from it (`inFolder`), and on a Mac whose notch is turned off.
+    /// Every shortcut, command and menu item comes through here.
+    func open(select: String? = nil, focusInput: Bool = false, inFolder: Bool = false) {
         let notch = AppModel.shared.notch
-        if !holdOpen, notch.isOpen || AppModel.shared.status.hiddenForNotch, select.map({ NotchController.place($0) != nil }) ?? true {
+        let wanted = notch.isOpen || AppModel.shared.status.hiddenForNotch || (select != nil && !inFolder && !isOpen && notch.leads)
+        if !holdOpen, wanted, select.map({ NotchController.place($0) != nil }) ?? true {
             closePanel()
             if let select { notch.select(select, focusInput: focusInput, keyboard: focusInput) } else { notch.show(takeFocus: true) }
             return

@@ -62,9 +62,10 @@ Open Nook from the camera notch, or a floating island on displays without one.
   - **While it's closed**, timers, a video, what's playing, the battery when you plug in, a to-do
     that's nearly due and words you're remembering drip out beside the camera. Show them as dots, as
     pills or as part of the notch, to the right, to the left or below. Point at one for the rest of it
-    and a button; right-click to hide it. Choose one timer, all of them, or only the ones you pick.
+    and a button. Drag one along the row, to the other side, or away to hide it (and Undo). Each tool's
+    settings have its switch. Choose one timer, all of them, or only the ones you pick.
   - **The gear** sets the notch up in the notch. Drag Home's tiles and the strip's tools into place,
-    pull a tile's edge to resize it, drag one off to remove it, give any tool a shortcut, choose or save
+    pull a tile's edges or corner to make it any size, drag one off to remove it, give any tool a shortcut, choose or save
     a look, and set how it opens. **Undo** (⌘Z) takes back any of it. Drag a lower corner to resize the notch.
   - Displays without a notch use a floating island. Option-click the camera to show or hide your
     other menu bar icons, and turn off **Use the notch only** to bring back the menu bar icon.
@@ -98,16 +99,17 @@ Open Nook from the camera notch, or a floating island on displays without one.
   - Give any tool a shortcut in the notch's settings, or in Settings → Shortcuts. A shortcut in use is flagged.
   - Use Settings → Quick View to exclude words, phrases, @accounts or reposts on X. Toggle the
     filter from the page menu. Filtering changes the local display and depends on X’s page layout.
-- **Inbox** reads up to eight recent Apple Mail headers when you choose Check Mail. Select
-  Stream alerts to look for English live announcements among up to 40 recent subjects instead.
-  This needs Automation permission. No message bodies are requested. Previews clear on close.
+- **Inbox** reads the eight newest Apple Mail headers, or the eight newest unread ones, when you choose
+  Check Mail. Select Going live to look for English live announcements among up to 40 recent subjects.
+  This needs Automation permission. No message bodies are requested. Previews clear after ten minutes.
   Gmail accounts configured in Mail work here too. Web shortcuts open Gmail, X notifications,
   YouTube subscriptions and Twitch live. Sign-in may require your browser.
 - **Awake** keeps the Mac awake for a chosen duration, until a time, or while a rule matches.
   The panel shows the active reason, end time and any low-battery limit.
   Closed-lid operation is optional. Review the system-wide permission in Settings → Awake before
   setting it up. Regular sessions work without installing the closed-lid helper.
-- **Clipboard → ClipSync** pairs two Macs. With clipboard history enabled, choose Create code
+- **Clipboard → ClipSync** pairs two Macs, once you turn on **Share what I copy with another Mac** in
+  Clipboard's settings. Choose Create code
   in Nook on one Mac and Join on the other. Nook uses the code to encrypt the connection.
   While paired, new text and image copies overwrite the other clipboard and can enter its local
   history. Existing history, files and copies marked as concealed or transient stay out of sync.
@@ -128,7 +130,8 @@ Open Nook from the camera notch, or a floating island on displays without one.
 
 Two-finger swipe between pages of tiles if you turn Pages on, and a short welcome in the notch on first launch.
 
-Settings → Advanced shows background activity and controls for energy use and Apple Intelligence.
+Settings (⌘,) has four tabs, Notch, Tools, Shortcuts and General, and a search for all of it.
+General → Energy shows background activity and controls for energy use and Apple Intelligence.
 
 <p align="center">
   <img src="docs/images/menubar.jpg" width="48%" alt="The Menu Bar folder open, with Tucking on">
@@ -181,6 +184,7 @@ nook weather list               # the week ahead; --json for everything
 nook notch close
 nook feeds instagram            # or whatsapp, youtube, x, pinterest, tiktok, reddit…
 nook live timers all            # what shows by the camera; also list, show, hide, shape, side, dial, morph
+nook live side left video       # just the one; or "side left" for all of them
 nook notch settings             # arrange, resize and restyle the notch
 nook inbox open
 nook float video ~/Movies/talk.mp4

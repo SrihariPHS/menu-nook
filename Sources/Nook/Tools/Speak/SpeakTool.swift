@@ -14,6 +14,14 @@ final class SpeakTool: NookTool {
     var hasPanel: Bool { true }
 
     private(set) var state = SpeakState()
+    /// A question that arrived and hasn't been answered: it waits as a dot by the camera for an hour.
+    private(set) var waiting: (prompt: SpeakPrompt, until: Date)?
+    func answerWaiting() { if let waiting { ask(waiting.prompt, focus: true) } }
+    func skipWaiting(later: Bool = false) {
+        if later { snooze() }
+        withAnimation(Motion.page) { waiting = nil }
+        if AppModel.shared.notch.state.page == "ask" { AppModel.shared.notch.hide() }
+    }
 
     @ObservationIgnored private let store = JSONStore<SpeakState>.appSupport("speak")
     @ObservationIgnored let card = SpeakCardController()
@@ -73,14 +81,32 @@ final class SpeakTool: NookTool {
     }
 
     func ask(_ prompt: SpeakPrompt, focus: Bool) {
-        guard !card.isShowing else { return }
+        let notch = AppModel.shared.notch
+        // Halfway through one already: that one comes back.
+        guard !card.isShowing else { if focus, notch.leads { notch.select(id) }; return }
         state.asked[prompt.id] = .now
         saveSoon()
+        if notch.leads {
+            waiting = nil
+            if focus {
+                card.begin(SpeakSession(prompt: prompt, phase: .asking), tool: self)
+                notch.select(id)
+            } else {
+                waiting = (prompt, .now + 3600)
+                notch.showWhisper("ask", stays: false)
+            }
+            return
+        }
         card.show(SpeakSession(prompt: prompt, phase: focus ? .asking : .pill), tool: self)
         if focus { card.prewarm() }
     }
 
     func review(_ a: SpeakAnswer) {
+        let notch = AppModel.shared.notch
+        if notch.leads {
+            card.begin(SpeakSession(review: a), tool: self)
+            return notch.select(id)
+        }
         AppModel.shared.folder.close()
         card.show(SpeakSession(review: a), tool: self)
     }
@@ -291,9 +317,7 @@ struct SpeakSettingsPage: View {
         Form {
             Section {
                 Toggle("Ask me questions through the day", isOn: Binding(get: { on }, set: { tool.setSchedule($0) }))
-                Picker("Every", selection: Binding(get: { every }, set: { every = $0; tool.syncSchedule() })) {
-                    ForEach([30, 45, 60, 90, 120, 180], id: \.self) { Text(Fmt.short(Double($0) * 60)).tag($0) }
-                }
+                Choose("Every", selection: Binding(get: { every }, set: { every = $0; tool.syncSchedule() }), menu: true, options: [30, 45, 60, 90, 120, 180].map { ($0, Fmt.short(Double($0) * 60)) })
                 LabeledContent("Between") {
                     HStack {
                         DatePicker("", selection: minutes($from), displayedComponents: .hourAndMinute).labelsHidden()
@@ -321,9 +345,6 @@ struct SpeakSettingsPage: View {
                 Toggle("Show phrases that fit the question", isOn: $hints)
             } header: {
                 Text("Coaching")
-            }
-            Section("Shortcut") {
-                LabeledContent("Ask me a question") { ShortcutRecorder(key: Pref.shortcutSpeak) }
             }
         }
     }

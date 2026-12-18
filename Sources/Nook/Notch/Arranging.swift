@@ -16,35 +16,47 @@ final class Arranging {
     @ObservationIgnored var name: ((String) -> String)?
     @ObservationIgnored var nudge: ((String, Int) -> Void)?
     var resizable: ((String) -> Bool)?
+    /// Its bottom edge and corner too.
+    var resizesBothWays = false
+    /// Where in the thing it was taken hold of.
+    @ObservationIgnored private(set) var grip = CGSize.zero
     /// How small the things are drawn, so their handles stay the size of a fingertip.
     var zoom: CGFloat = 1
-    private static let edge = "edge:"
-    /// The thing whose right edge is in hand.
-    var pulling: String? { held.flatMap { $0.hasPrefix(Self.edge) ? String($0.dropFirst(Self.edge.count)) : nil } }
+    enum Edge { case side, foot, corner }
+    /// Which edge is in hand, when it is one and not the whole thing.
+    private(set) var edge: Edge?
+    /// The thing whose edge is in hand.
+    var pulling: String? { edge == nil ? nil : held }
 
     func frame(_ id: String) -> CGRect? { places[id]?.rect }
-    private func under(_ p: CGPoint) -> String? {
+    private func under(_ p: CGPoint) -> (String, Edge?)? {
         guard let (id, place) = places.first(where: { $0.value.rect.insetBy(dx: -2, dy: -2).contains(p) }) else { return nil }
-        return resizable?(id) == true && p.x > place.rect.maxX - 12 ? Self.edge + id : id
+        guard resizable?(id) == true else { return (id, nil) }
+        let r = place.rect, side = p.x > r.maxX - min(12, r.width * 0.3), foot = resizesBothWays && p.y > r.maxY - min(12, r.height * 0.3)
+        let corner = resizesBothWays && p.x > r.maxX - 18 && p.y > r.maxY - 18 && min(r.width, r.height) > 44
+        return (id, corner || side && foot ? .corner : side ? .side : foot ? .foot : nil)
     }
 
-    fileprivate func drag(_ v: DragGesture.Value, moved: (String, CGPoint) -> Void, pulled: (String, CGFloat, Bool) -> Void) {
+    fileprivate func drag(_ v: DragGesture.Value, moved: (String, CGPoint) -> Void, pulled: (String, CGSize, Bool) -> Void) {
         let starts = held == nil
         if starts {
             guard !refused else { return }
-            guard let id = under(v.startLocation) else { refused = true; return }
+            guard let (id, edge) = under(v.startLocation) else { refused = true; return }
+            let r = places[id]?.rect ?? .zero
+            grip = CGSize(width: v.startLocation.x - r.minX, height: v.startLocation.y - r.minY)
+            self.edge = edge
             Haptic.tick(major: true)
             (at, acted) = (v.location, v.startLocation)
             withAnimation(Motion.hover) { held = id }
         }
         at = v.location
-        if let pulling { return pulled(pulling, v.translation.width, starts) }
+        if let pulling { return pulled(pulling, v.translation, starts) }
         // Things shift as it passes them; a little travel between moves keeps them from flickering.
         guard let held, hypot(at.x - acted.x, at.y - acted.y) > 5 else { return }
         acted = at
         moved(held, at)
     }
-    fileprivate func drop() { refused = false; if held != nil { withAnimation(Motion.rebound) { held = nil } } }
+    fileprivate func drop() { refused = false; if held != nil { withAnimation(Motion.rebound) { held = nil; edge = nil } } }
 }
 
 /// One of the things that can be moved.
@@ -63,12 +75,25 @@ struct Arrangeable: ViewModifier {
                 .overlay {
                     Color.clear.contentShape(.rect).onTapGesture { board.tap?(id) }
                 }
-                .opacity(board.held == id ? 0.22 : 1)
+                .opacity(board.held == id && board.edge == nil ? 0.22 : 1)
                 .overlay(alignment: .trailing) {
-                    if board.resizable?(id) == true {
+                    if board.resizable?(id) == true, !board.resizesBothWays || over || board.pulling == id {
                         Capsule().fill(.white.opacity(over || board.pulling == id ? 0.95 : 0.5)).frame(width: 4 / board.zoom, height: 30 / board.zoom)
                             .frame(width: 12 / board.zoom).frame(maxHeight: .infinity).contentShape(.rect)
                             .pointerStyle(.frameResize(position: .trailing)).help("Drag to change its width")
+                    }
+                }
+                .overlay(alignment: .bottom) {
+                    if board.resizesBothWays, over || board.pulling == id {
+                        Capsule().fill(.white.opacity(0.95)).frame(width: 30 / board.zoom, height: 4 / board.zoom)
+                            .frame(height: 12 / board.zoom).contentShape(.rect)
+                            .pointerStyle(.frameResize(position: .bottom)).help("Drag to change its height")
+                    }
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    if board.resizesBothWays, over || board.pulling == id {
+                        Circle().fill(.white).frame(width: 9 / board.zoom, height: 9 / board.zoom).padding(3 / board.zoom).contentShape(.rect)
+                            .pointerStyle(.frameResize(position: .bottomTrailing)).help("Drag to change its size")
                     }
                 }
                 .overlay(alignment: .topLeading) {
@@ -101,7 +126,7 @@ extension View {
     /// Makes this the place things are moved about in. The drag belongs to the whole place, so it
     /// carries on when what you hold changes row.
     func arranges<Ghost: View>(_ board: Arranging, moved: @escaping (String, CGPoint) -> Void,
-                               pulled: @escaping (String, CGFloat, Bool) -> Void = { _, _, _ in }, @ViewBuilder ghost: @escaping (String) -> Ghost) -> some View {
+                               pulled: @escaping (String, CGSize, Bool) -> Void = { _, _, _ in }, @ViewBuilder ghost: @escaping (String) -> Ghost) -> some View {
         environment(board)
             .contentShape(.rect)
             // Alongside, so a slider in the same place still has its own drag.
@@ -109,12 +134,21 @@ extension View {
                 .onChanged { board.drag($0, moved: moved, pulled: pulled) }
                 .onEnded { _ in if board.held != nil { Haptic.tick(major: false) }; board.drop() })
             .overlay(alignment: .topLeading) {
-                if let id = board.held, board.pulling == nil {
-                    ghost(id).fixedSize().scaleEffect(Motion.moves ? 1.12 : 1).position(board.at).allowsHitTesting(false).transition(.blurFade)
-                }
+                // On its own, so following the pointer redraws this and nothing else.
+                InHand(board: board, ghost: ghost)
             }
             .coordinateSpace(.named(Arranging.space))
             .onDisappear { board.drop() }
+    }
+}
+
+private struct InHand<Ghost: View>: View {
+    let board: Arranging
+    let ghost: (String) -> Ghost
+    var body: some View {
+        if let id = board.held, board.pulling == nil {
+            ghost(id).fixedSize().scaleEffect(Motion.moves ? 1.12 : 1).position(board.at).allowsHitTesting(false).transition(.blurFade)
+        }
     }
 }
 

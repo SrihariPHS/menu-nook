@@ -115,16 +115,10 @@ struct AwakeSettingsPage: View {
     var body: some View {
         Form {
             Section {
-                Toggle("Show the Awake tile in the folder", isOn: $show)
                 Toggle("Own icon in the menu bar (click to start or stop)", isOn: $pinned)
-                Picker("Default session length", selection: $defaultLength) {
-                    ForEach(AwakeTool.lengths, id: \.0) { label, minutes in
-                        Text(label).tag(String(minutes ?? 0))
-                    }
-                }
+                Choose("Default session length", selection: $defaultLength, menu: true, options: AwakeTool.lengths.map { (String($0.1 ?? 0), $0.0) })
                 Toggle("Keep the screen on too", isOn: $screen)
                 Note("Off: the screen can dim and sleep, but the Mac keeps running (downloads, music, servers).")
-                LabeledContent("Shortcut") { ShortcutRecorder(key: Pref.shortcutAwake) }
             }
 
             Section("Lid closed") {
@@ -137,9 +131,7 @@ struct AwakeSettingsPage: View {
                 }
                 Toggle("Stay awake with the lid closed", isOn: $lid).disabled(!tool.lidHelperInstalled)
                 Toggle("Only while charging", isOn: $lidOnlyCharging).disabled(!lid)
-                Picker("Stop when the battery reaches", selection: $lidFloor) {
-                    ForEach(["10", "15", "20", "25", "30", "40", "50"], id: \.self) { Text("\($0)%").tag($0) }
-                }
+                Choose("Stop when the battery reaches", selection: $lidFloor, menu: true, options: ["10", "15", "20", "25", "30", "40", "50"].map { ($0, "\($0)%") })
                 .disabled(!lid)
                 Note("Set Up asks for administrator approval. It lets your Mac account turn system sleep on and off with pmset without another password prompt. Nook restores sleep when the session ends or you quit. If Nook crashes, reopen it to restore the setting. Keep the Mac ventilated.")
                 if tool.lidHelperInstalled {
@@ -157,10 +149,7 @@ struct AwakeSettingsPage: View {
             }
 
             Section("Battery") {
-                Picker("Stop everything at", selection: $batteryFloor) {
-                    Text("Never").tag("0")
-                    ForEach(["5", "10", "15", "20", "30"], id: \.self) { Text("\($0)%").tag($0) }
-                }
+                Choose("Stop everything at", selection: $batteryFloor, menu: true, options: [("0", "Never")] + ["5", "10", "15", "20", "30"].map { ($0, "\($0)%") })
                 Note("On battery only. Nook listens for battery changes from macOS; it never checks on a timer.")
             }
         }

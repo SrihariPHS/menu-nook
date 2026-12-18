@@ -24,7 +24,9 @@ nonisolated enum Pref {
     static let notchGlass = "notch.glass"                    // Double 0…1: how clear the glass is
     static let notchHome = "notch.homeTiles"                 // comma-separated HomeTiles, in order
     static let notchHomeSizes = "notch.homeSizes"            // "sky:200,timer:310": widths you changed
-    static let notchHomeHeight = "notch.homeHeight"          // Double 170…260
+    static let notchHomeHeight = "notch.homeHeight"          // Double 170…260; these three are how Home was kept before notchGrid
+    static let notchGrid = "notch.homeGrid"                  // "sky:0.6.6,timer:0.9.6": row, width and height in squares (HomeGrid)
+    static let notchRows = "notch.homeRows"                  // Double 2…9: how tall Home is, in squares
     static let notchStrip = "notch.strip"                    // comma-separated tools, in your order
     static let notchStripHidden = "notch.stripHidden"        // tools without a switch of their own that you took off
     static let notchStripSize = "notch.stripSize"            // Double 28…46: how big its icons are
@@ -50,6 +52,7 @@ nonisolated enum Pref {
     static let liveMorph = "live.morph"                      // LiveMorph: how they come and go
     static let liveSize = "live.size"                        // Double 0.7…1.2
     static let liveColour = "live.colour"                    // Bool: orange timers and a green battery, or all white
+    static let liveSides = "live.sides"                      // "video:left,timer:below": kinds dragged somewhere of their own
     static let liveSide = "live.side"                        // LiveSide: right, left or below
     static let liveTimers = "live.timers"                    // LiveTimers: next, all or chosen
     static let livePicks = "live.timerPicks"                 // comma-separated timer ids, for chosen
@@ -245,6 +248,8 @@ nonisolated enum Pref {
     /// need another app, and what you had arranged moves to where arranging now lives.
     private static func carryOver() {
         let d = UserDefaults.standard
+        // Scrolling used to copy without being asked to. It still does for anyone who was used to it.
+        if d.bool(forKey: onboarded), d.object(forKey: clipboardFlip) == nil { d.set(true, forKey: clipboardFlip) }
         guard !d.bool(forKey: carried) else { return }
         d.set(true, forKey: carried)
         guard d.bool(forKey: onboarded) else { return }
@@ -284,7 +289,7 @@ nonisolated enum Pref {
             clipboardWatch: ClipboardWatch.often.rawValue,
             clipboardKeep: ClipboardKeep.medium.rawValue,
             clipboardAfter: ClipboardAfter.close.rawValue,
-            clipboardFlip: true,
+            clipboardFlip: false,
             statsShow: false,
             statsBar: false,
             statsInterval: StatsInterval.normal.rawValue,
@@ -316,7 +321,7 @@ nonisolated enum Pref {
             inboxShow: true,
             notchOpen: "hover", notchOpening: "pour", notchNumbers: "plain", notchCalendar: "wide", notchWeight: "medium", notchScale: 1.0, notchGlass: 0.7, island: "always", preferIsland: false, notchActivity: true,
             notchHoverDelay: 0.08, notchLeaveDelay: 0.12, notchOpenSpeed: 1.0, notchCloseSpeed: 1.0, notchSwipeClose: false, hideNookIcon: true, shortcutNotch: "",
-            notchHome: HomeTile.standard, notchHomeSizes: "", notchHomeHeight: 184.0, notchStrip: "", notchStripHidden: "", notchStripSize: 34.0,
+            notchHome: HomeTile.standard, notchHomeSizes: "", notchHomeHeight: 184.0, notchGrid: "", notchRows: 0.0, notchStrip: "", notchStripHidden: "", notchStripSize: 34.0,
             notchTiles: 0.10, notchCorners: 1.0, notchStart: NotchStart.home.rawValue, feedSites: FeedSite.first.map(\.rawValue).joined(separator: ","),
             liveKinds: LiveKind.standard, liveShape: LiveShape.dot.rawValue, liveDial: LiveDial.both.rawValue, liveMorph: LiveMorph.drip.rawValue, liveSize: 1.0, liveColour: true, liveSide: LiveSide.right.rawValue, liveTimers: LiveTimers.next.rawValue,
             livePicks: "", liveCharge: LiveCharge.moment.rawValue, liveWords: LiveWords.due.rawValue, liveLead: LiveLead.half.rawValue,

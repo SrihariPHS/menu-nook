@@ -1,8 +1,9 @@
 import AppKit
 import SwiftUI
 
-/// The in-app parts of an alert that any tool can use: a glow around the screen edge and a
-/// centred card with buttons. Both exist only while showing.
+/// The in-app parts of an alert that any tool can use: a glow around the screen edge, and a card
+/// with buttons. The card comes down from the notch, or sits mid-screen on a Mac without one.
+/// Both exist only while showing.
 enum Alerts {
     struct Action: Identifiable {
         let id: String
@@ -46,8 +47,11 @@ enum Alerts {
 
     // MARK: Card
 
-    /// One card at a time; a new one replaces the old. `act` gets the chosen action's id.
+    /// `act` gets the chosen action's id. In the notch they wait their turn; on the old card a new
+    /// one replaces the last.
     static func card(_ card: Card, act: @escaping (String) -> Void) {
+        let notch = AppModel.shared.notch
+        if notch.leads { return notch.alert(card, act: act) }
         cardPanel?.orderOut(nil)
         let panel = FloatingPanel()
         panel.level = .modalPanel

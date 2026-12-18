@@ -11,6 +11,7 @@ struct ClipboardPage: View {
     @State private var selected: UUID?
     /// Chosen with the arrows, so the list follows; under the pointer it must not.
     @State private var keyed = false
+    @AppStorage(Pref.clipSyncControls) private var offered = false
     @State private var sync = false
     @AppStorage(Pref.clipboardKeep) private var keep = ClipboardKeep.medium.rawValue
     @FocusState private var focused: Bool
@@ -39,12 +40,12 @@ struct ClipboardPage: View {
             HStack(spacing: 8) {
                 WellField(prompt: "Search what you copied", symbol: "magnifyingglass", text: $query, focus: $focused) { if let current { copy(current) } }
                     .onKeyPress(.downArrow) { move(1, clips) }.onKeyPress(.upArrow) { move(-1, clips) }
-                HoodButton(title: ClipSession.shared.connected ? "ClipSync is on" : "ClipSync", symbol: ClipSession.shared.connected ? "checkmark.arrow.trianglehead.counterclockwise" : "arrow.trianglehead.2.clockwise") { withAnimation(Motion.page) { sync.toggle() } }
+                if offered { HoodButton(title: ClipSession.shared.connected ? "ClipSync is on" : "ClipSync", symbol: ClipSession.shared.connected ? "checkmark.arrow.trianglehead.counterclockwise" : "arrow.trianglehead.2.clockwise") { withAnimation(Motion.page) { sync.toggle() } } }
                 if tool.history.clips.contains(where: { !$0.pinned }) {
                     HoodButton(title: "Clear all but pinned", symbol: "trash") { tool.clear() }
                 }
             }
-            if sync {
+            if sync, offered {
                 SyncControls().padding(14).frame(maxWidth: .infinity, alignment: .leading).well(radius: 18).transition(.blurFade)
             }
             HStack(spacing: 8) {

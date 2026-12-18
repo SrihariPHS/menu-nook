@@ -2,89 +2,102 @@ import AppKit
 import NookCore
 import SwiftUI
 
-/// Home: whatever you put there, in your order and sizes.
+/// Home: whatever you put there, wherever and at whatever size you like.
 struct HomePage: View {
     let state: NotchController.State
-    @AppStorage(Pref.notchHome) private var tiles = HomeTile.standard
+    @AppStorage(Pref.notchGrid) private var saved = ""
+    @AppStorage(Pref.notchRows) private var rows = 0.0
 
     var body: some View {
-        let shown = HomeTile.shown(tiles)
-        HomeBoard(state: state, tiles: shown.isEmpty ? [.sky] : shown, room: HomeBoard.room(state))
+        let _ = (saved, rows)
+        HomeBoard(tiles: HomeBoard.tiles, rows: HomeBoard.rows, room: HomeBoard.room(state))
     }
 }
 
 /// The tiles laid out, for Home and for arranging it. It shrinks to fit rather than run off.
 struct HomeBoard: View {
-    let state: NotchController.State
-    let tiles: [HomeTile]
+    let tiles: [HomeGrid.Tile]
+    let rows: Int
     let room: CGFloat
-    @AppStorage(Pref.notchHomeSizes) private var sizes = ""
-    @AppStorage(Pref.notchHomeHeight) private var height = 184.0
     @Environment(\.previewing) private var previewing
 
+    /// What Home holds, leaving out tools that are switched off.
+    static var tiles: [HomeGrid.Tile] {
+        let saved = HomeGrid.tiles(Pref.string(Pref.notchGrid)).filter { HomeTile(rawValue: $0.id)?.available == true }
+        guard saved.isEmpty else { return saved }
+        let before = HomeGrid.carried(HomeTile.shown(Pref.string(Pref.notchHome)).map(\.rawValue), widths: Arrange.sizes(Pref.string(Pref.notchHomeSizes)), rows: rows) { HomeTile(rawValue: $0)?.usual }
+        return before.isEmpty ? [HomeTile.sky.usual] : before
+    }
+    static var rows: Int {
+        let saved = Int(Pref.double(Pref.notchRows))
+        return min(HomeGrid.rows.upperBound, max(HomeGrid.rows.lowerBound, saved > 0 ? saved : HomeGrid.steps(Pref.double(Pref.notchHomeHeight))))
+    }
     static func room(_ state: NotchController.State) -> CGFloat {
         (min(NotchController.canvas.width, AppModel.shared.notch.screen?.frame.width ?? 1440) - 110) / state.scale
     }
-    static func total(_ tiles: [HomeTile], sizes: String, height: Double) -> Double {
-        let saved = Arrange.sizes(sizes)
-        return HomeGrid.columns(tiles.map(\.item), height: height).reduce(-HomeGrid.gap) { $0 + HomeGrid.gap + width($1, saved) }
-    }
-    static func scale(_ tiles: [HomeTile], sizes: String, height: Double, room: CGFloat) -> CGFloat {
-        min(1, room / max(1, total(tiles, sizes: sizes, height: height)))
-    }
-    /// A column is as wide as whichever of its tiles was made widest.
-    static func width(_ column: [HomeGrid.Item], _ saved: [String: Double]) -> Double {
-        let asked = column.compactMap { item in saved[item.id].map { v in HomeTile(rawValue: item.id).map { min($0.widths.upperBound, max($0.widths.lowerBound, v)) } ?? v } }
-        return asked.max() ?? HomeTile(rawValue: column[0].id)?.width ?? 200
+    static func size(_ tiles: [HomeGrid.Tile], rows: Int) -> CGSize {
+        // As tall as its tiles, so a Home of small ones is a small Home.
+        let places = HomeGrid.place(tiles, rows: rows)
+        return CGSize(width: HomeGrid.length(max(1, places.map { $0.column + $0.tile.wide }.max() ?? 1)), height: HomeGrid.length(max(1, places.map { $0.tile.row + $0.tile.tall }.max() ?? 1)))
     }
 
     var body: some View {
-        let columns = HomeGrid.columns(tiles.map(\.item), height: height), saved = Arrange.sizes(sizes)
-        HStack(spacing: HomeGrid.gap) {
-            ForEach(Array(columns.enumerated()), id: \.element.first?.id) { i, column in
-                let heights = HomeGrid.heights(column, height: height)
-                VStack(spacing: HomeGrid.gap) {
-                    ForEach(Array(column.enumerated()), id: \.element.id) { j, item in
-                        if let tile = HomeTile(rawValue: item.id) {
-                            HomeTileView(tile: tile, tiles: tiles).frame(height: heights[j]).modifier(Arrangeable(id: tile.rawValue, on: previewing, removable: tiles.count > 1))
-                        }
-                    }
+        let places = HomeGrid.place(tiles, rows: rows), size = Self.size(tiles, rows: rows)
+        Spots(rects: places.map(HomeGrid.rect), size: size) {
+            ForEach(Array(places.enumerated()), id: \.element.tile.id) { i, place in
+                if let tile = HomeTile(rawValue: place.tile.id) {
+                    HomeTileView(tile: tile, tiles: tiles, size: HomeGrid.rect(place).size)
+                        .modifier(Arrangeable(id: tile.rawValue, on: previewing, removable: tiles.count > 1))
+                        .arrive(min(i, 4))
                 }
-                .frame(width: Self.width(column, saved)).arrive(min(i, 4))
             }
         }
-        .frame(height: height)
-        .modifier(Scaled(scale: Self.scale(tiles, sizes: sizes, height: height, room: room)))
+        .frame(width: size.width, height: size.height)
+        .modifier(Scaled(scale: min(1, room / size.width)))
+    }
+}
+
+/// Puts each view in its own rectangle.
+private struct Spots: Layout {
+    let rects: [CGRect]
+    let size: CGSize
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { size }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (view, r) in zip(subviews, rects) { view.place(at: CGPoint(x: bounds.minX + r.minX, y: bounds.minY + r.minY), proposal: .init(r.size)) }
     }
 }
 
 private struct HomeTileView: View {
     let tile: HomeTile
-    let tiles: [HomeTile]
+    let tiles: [HomeGrid.Tile]
+    let size: CGSize
     @AppStorage(Pref.weather) private var weather = false
 
     var body: some View {
         let model = AppModel.shared
         switch tile {
-        case .sky: SkyZone(weather: weather)
+        case .sky: SkyZone(weather: weather, size: size)
         case .timer: if let tool = model.tool("timer") as? TimerTool {
-            TimerZone(tool: tool).padding(.horizontal, 14).padding(.vertical, 12).frame(maxWidth: .infinity, maxHeight: .infinity).well(radius: 22)
+            if size.width >= 200, size.height >= 150 { TimerZone(tool: tool).padding(.horizontal, 14).padding(.vertical, 12).frame(maxWidth: .infinity, maxHeight: .infinity).well(radius: 22) }
+            else { TimerTile(tool: tool, size: size) }
         }
-        case .book: if let tool = model.tool("book") as? BookTool { BookZone(tool: tool) }
+        case .book: if let tool = model.tool("book") as? BookTool { BookZone(tool: tool, size: size) }
         case .next:
             HStack(spacing: 10) {
-                NextZone()
+                NextZone(size: size)
                 // Kept files wait beside the to-do when the tray has no tile of its own.
-                if !tiles.contains(.tray), !model.notch.tray.items.files.isEmpty { TrayZone(tray: model.notch.tray, small: true).frame(width: 60).transition(.blurFade) }
+                if size.width > 200, !tiles.contains(where: { $0.id == "tray" }), !model.notch.tray.items.files.isEmpty { TrayZone(tray: model.notch.tray, small: true).frame(width: 60).transition(.blurFade) }
             }
-        case .clipboard: if let tool = model.tool("clipboard") as? ClipboardTool { ClipZone(tool: tool) }
-        case .tray: TrayZone(tray: model.notch.tray)
-        case .week: WeekTile(weather: weather)
-        case .music: MusicTile()
-        case .sites: SitesTile()
-        case .awake: if let tool = model.tool("awake") as? AwakeTool { AwakeTile(tool: tool) }
-        case .stats: if let tool = model.tool("stats") as? StatsTool { StatsTile(tool: tool) }
-        case .wisdom: if let tool = model.tool("wisdom") as? WisdomTool { WisdomTile(tool: tool) }
+        case .clipboard: if let tool = model.tool("clipboard") as? ClipboardTool {
+            if size.height >= 80, size.width >= 80 { ClipZone(tool: tool) } else { ClipTile(tool: tool, size: size) }
+        }
+        case .tray: TrayZone(tray: model.notch.tray, small: size.width < 130, tall: size.height >= 110 && size.width < 190)
+        case .week: WeekTile(weather: weather, size: size)
+        case .music: MusicTile(size: size)
+        case .sites: SitesTile(size: size)
+        case .awake: if let tool = model.tool("awake") as? AwakeTool { AwakeTile(tool: tool, size: size) }
+        case .stats: if let tool = model.tool("stats") as? StatsTool { StatsTile(tool: tool, size: size) }
+        case .wisdom: if let tool = model.tool("wisdom") as? WisdomTool { WisdomTile(tool: tool, size: size) }
         }
     }
 }
@@ -93,36 +106,58 @@ private struct HomeTileView: View {
 
 private struct SkyZone: View {
     let weather: Bool
+    let size: CGSize
     private var store: WeatherStore { .shared }
 
     var body: some View {
+        let report = weather ? store.report : nil, tall = size.height >= 140, wide = size.width >= 140
         Button { AppModel.shared.notch.select("sky") } label: {
             SkyView(scene: store.scene, moves: Motion.moves)
-                .overlay(alignment: .topLeading) {
-                    if weather, let r = store.report {
-                        VStack(alignment: .leading, spacing: -1) {
-                            Text(WeatherStore.degrees(r.temperature))
-                                .lettered(36).contentTransition(.numericText())
-                            Text(SkyScene.words(r.code)).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.88))
+                .overlay(alignment: tall ? .topLeading : .trailing) {
+                    if let r = report, tall || size.width >= 190 {
+                        VStack(alignment: tall ? .leading : .trailing, spacing: -1) {
+                            Text(WeatherStore.degrees(r.temperature)).lettered(tall ? (wide ? 36 : 26) : 24).contentTransition(.numericText())
+                            if tall || size.height >= 80 { Text(SkyScene.words(r.code)).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.88)).lineLimit(1).minimumScaleFactor(0.8) }
                         }
-                        .padding(13)
+                        .padding(tall ? 13 : 12)
                         .transition(.blurFade)
                     }
                 }
-                .overlay(alignment: .bottomLeading) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(Date.now, format: .dateTime.day()).lettered(50, key: Pref.notchCalendar).frame(height: 46)
-                        Text(Date.now, format: .dateTime.weekday(.wide)).font(.system(size: 14, weight: .semibold))
-                        Text(Date.now, format: .dateTime.month(.wide)).font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.84))
+                .overlay(alignment: tall ? .bottomLeading : wide ? .leading : .center) {
+                    if tall {
+                        VStack(alignment: .leading, spacing: 0) {
+                            day(wide ? 50 : 36)
+                            Text(Date.now, format: .dateTime.weekday(wide ? .wide : .abbreviated)).font(.system(size: 14, weight: .semibold))
+                            Text(Date.now, format: .dateTime.month(wide ? .wide : .abbreviated)).font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.84))
+                        }
+                        .padding(wide ? 13 : 10)
+                    } else if wide {
+                        HStack(spacing: 9) {
+                            day(size.height >= 80 ? 40 : 30)
+                            VStack(alignment: .leading, spacing: 0) {
+                                Text(Date.now, format: .dateTime.weekday(size.width >= 260 ? .wide : .abbreviated)).font(.system(size: 13, weight: .semibold))
+                                Text(Date.now, format: .dateTime.month(.abbreviated)).font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.84))
+                            }
+                        }
+                        .padding(12)
+                    } else {
+                        // Small: the weather if there is any, under the day's number.
+                        VStack(spacing: 0) {
+                            day(size.height >= 80 ? 32 : 23)
+                            if size.height >= 80 || report == nil { Text(Date.now, format: .dateTime.weekday(.abbreviated)).font(.system(size: 10.5, weight: .semibold)) }
+                            else if let r = report { Text(WeatherStore.degrees(r.temperature)).font(.system(size: 11, weight: .semibold)) }
+                        }
                     }
-                    .padding(13)
                 }
-                .rounded(22)
+                .rounded(min(22, size.height * 0.32))
         }
         .buttonStyle(SoftPress(scale: 0.97))
         .accessibilityElement(children: .combine)
         .accessibilityHint("Opens the weather")
         .help(weather ? "Weather" : "Add your city’s weather")
+    }
+    private func day(_ points: CGFloat) -> some View {
+        Text(Date.now, format: .dateTime.day()).lettered(points, key: Pref.notchCalendar).frame(height: points * 0.92)
     }
 }
 
@@ -358,19 +393,20 @@ struct SkyPage: View {
 /// The book you're in, in words. Two fingers sideways slide to the next one; click to read on.
 private struct BookZone: View {
     let tool: BookTool
+    let size: CGSize
     @State private var over = false
     @State private var pressed = false
 
     var body: some View {
-        BookCarousel(tool: tool, feather: 0) { record in BookWords(record: record).padding(14) }
+        BookCarousel(tool: tool, feather: 0) { record in BookWords(record: record, size: size).padding(size.height < 80 || size.width < 80 ? 9 : 14) }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay {
                 TileCatcher(id: "book", onPress: { pressed = $0 }, onClick: { _ in AppModel.shared.notch.activate("book") },
                             menu: { tool.menu() }, drag: { _ in nil }, acceptsDrop: { _ in false }, drop: { _ in }, receivesDrops: false,
                             dragFromPoint: { ShelfDrag(tool, start: $0) })
             }
-            .rounded(22)
-            .well(radius: 22, lit: over)
+            .rounded(min(22, size.height * 0.32))
+            .well(radius: min(22, size.height * 0.32), lit: over)
             .scaleEffect(pressed && Motion.moves ? 0.97 : 1)
             .notchHover { over = $0 }
             .animation(pressed ? Motion.press : Motion.rebound, value: pressed)
@@ -386,18 +422,44 @@ private struct BookZone: View {
 struct BookWords: View {
     let record: BookRecord?
     var label = "Reading"
+    var size = CGSize(width: 200, height: 184)
     @State private var arrived = false
 
+    private var percent: String { "\(Int(((record?.progress ?? 0) * 100).rounded()))%" }
+
     var body: some View {
+        Group {
+            if size.width < 80 {
+                VStack(spacing: 1) {
+                    Image(systemName: record == nil ? "plus" : "book.closed.fill").font(.system(size: 15, weight: .medium))
+                    if record != nil { Text(percent).font(.system(size: 11, weight: .semibold)).monospacedDigit() }
+                }
+                .frame(maxWidth: .infinity)
+            } else if size.height < 130 {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 8) {
+                        Text(record?.title ?? "Add a PDF").font(.system(size: 13, weight: .semibold)).lineLimit(size.height < 80 ? 1 : 2).privacySensitive()
+                        Spacer(minLength: 0)
+                        if record != nil { Text(percent).font(.system(size: 13, weight: .semibold)).monospacedDigit().fixedSize() }
+                    }
+                    if let record { LevelLines(value: arrived ? record.progress : 0).frame(height: size.height < 80 ? 12 : 22) }
+                }
+            } else { whole }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .onAppear { arrived = true }
+    }
+
+    private var whole: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(record == nil ? "Book" : label).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.78))
-            Text(record?.title ?? "Add a PDF").titled(17).lineLimit(3).minimumScaleFactor(0.75)
+            Text(record?.title ?? "Add a PDF").titled(size.width < 130 ? 14 : 17).lineLimit(3).minimumScaleFactor(0.75)
                 .padding(.top, 4).privacySensitive()
             Spacer(minLength: 6)
             if let record {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text("\(Int((record.progress * 100).rounded()))%").lettered(32).monospacedDigit().fixedSize().contentTransition(.numericText())
-                    if let left = record.timeLeft {
+                    Text(percent).lettered(size.width < 130 ? 25 : 32).monospacedDigit().fixedSize().contentTransition(.numericText())
+                    if size.width >= 130, let left = record.timeLeft {
                         Text("\(Fmt.short(left)) left").font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.78)).lineLimit(1).minimumScaleFactor(0.8)
                     }
                 }
@@ -408,82 +470,97 @@ struct BookWords: View {
                 Image(systemName: "plus").font(.system(size: 22, weight: .medium))
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .onAppear { arrived = true }
     }
 }
 
 // MARK: Next
 
-/// One thing to do, with its circle to tick. Nothing to do is a place to write.
+/// What to do next, with a circle to tick. Given the height, as many as fit.
 private struct NextZone: View {
+    let size: CGSize
     @State private var over = false
     private var plan: PlanTool? { AppModel.shared.tool("plan") as? PlanTool }
 
     var body: some View {
-        let item = plan.flatMap { p in p.upNext ?? p.todos.first { !$0.isDone || p.settling.contains($0.id) } }
-        let event = plan?.links.agenda.first
-        let open = plan?.todos.filter { !$0.isDone }.count ?? 0
-        VStack(alignment: .leading, spacing: 5) {
-            HStack {
-                Text(open == 0 ? "To-dos" : "Next to-do").font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.78))
-                Spacer()
-                if open > 1 { Text("\(open)").font(.system(size: 11, weight: .bold)).foregroundStyle(.white.opacity(0.78)).contentTransition(.numericText()) }
-            }
-            if let item, let plan {
-                HStack(alignment: .top, spacing: 8) {
-                    Button { plan.toggleDone(item.id); Haptic.tick(major: true) } label: {
-                        Image(systemName: item.isDone ? "checkmark.circle.fill" : "circle")
-                            .font(.system(size: 17, weight: .medium))
-                            .contentTransition(Motion.moves ? .symbolEffect(.replace) : .opacity)
-                    }
-                    .buttonStyle(SoftPress(scale: 0.8)).accessibilityLabel("Mark \(item.title) done")
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(item.title).font(.system(size: 13, weight: .semibold)).lineLimit(2).strikethrough(item.isDone).privacySensitive()
-                        if let at = item.remindAt { Text(PlanTool.when(at)).font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.78)) }
-                    }
+        let all = plan?.todos.filter { !$0.isDone || plan?.settling.contains($0.id) == true } ?? []
+        let first = plan?.upNext ?? all.first, items = [first].compactMap { $0 } + all.filter { $0.id != first?.id }
+        let event = plan?.links.agenda.first, open = plan?.todos.filter { !$0.isDone }.count ?? 0
+        let small = size.width < 110, low = size.height < 80
+        Group {
+            if small, low {
+                VStack(spacing: 1) {
+                    Image(systemName: "checklist").font(.system(size: 15, weight: .medium))
+                    Text("\(open)").font(.system(size: 11, weight: .semibold)).monospacedDigit().contentTransition(.numericText())
                 }
-                .id(item.id)
-                .transition(.blurFade)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                Text("No to-dos").font(.system(size: 13, weight: .semibold))
-                Text("Start typing to add one").font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.78))
-            }
-            Spacer(minLength: 0)
-            if let event {
-                HStack(spacing: 5) {
-                    Capsule().fill(event.color).frame(width: 3, height: 13)
-                    Text(event.start, format: .dateTime.hour().minute()).monospacedDigit()
-                    Text(event.title).foregroundStyle(.white.opacity(0.78))
+                VStack(alignment: .leading, spacing: 5) {
+                    if !low {
+                        HStack {
+                            Text(open == 0 ? "To-dos" : size.height >= 140 ? "To-dos" : "Next to-do").font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.78)).lineLimit(1)
+                            Spacer(minLength: 0)
+                            if open > 1 { Text("\(open)").font(.system(size: 11, weight: .bold)).foregroundStyle(.white.opacity(0.78)).contentTransition(.numericText()) }
+                        }
+                    }
+                    if items.isEmpty {
+                        Text("No to-dos").font(.system(size: 13, weight: .semibold))
+                        if !low { Text("Start typing to add one").font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.78)) }
+                    } else if let plan {
+                        ForEach(items.prefix(max(1, Int((size.height - 44 - (event == nil ? 0 : 20)) / 38)))) { item in row(item, plan, low: low, small: small).transition(.blurFade) }
+                    }
+                    if !low { Spacer(minLength: 0) }
+                    if let event, size.height >= 110, !small {
+                        HStack(spacing: 5) {
+                            Capsule().fill(event.color).frame(width: 3, height: 13)
+                            Text(event.start, format: .dateTime.hour().minute()).monospacedDigit()
+                            Text(event.title).foregroundStyle(.white.opacity(0.78))
+                        }
+                        .font(.system(size: 11, weight: .semibold)).lineLimit(1)
+                    }
                 }
-                .font(.system(size: 11, weight: .semibold)).lineLimit(1)
+                .padding(.horizontal, small ? 9 : 12).padding(.vertical, low ? 0 : 10)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: low ? .leading : .topLeading)
             }
         }
-        .padding(.horizontal, 12).padding(.vertical, 10)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .contentShape(.rect)
         .onTapGesture { AppModel.shared.notch.select("plan") }
-        .well(radius: 18, lit: over)
+        .well(radius: min(18, size.height * 0.3), lit: over)
         .notchHover { over = $0 }
-        .animation(Motion.page, value: item?.id)
+        .animation(Motion.page, value: first?.id)
         .accessibilityElement(children: .contain)
         .accessibilityAction(named: "Open Plan") { AppModel.shared.notch.select("plan") }
+    }
+
+    private func row(_ item: PlanItem, _ plan: PlanTool, low: Bool, small: Bool) -> some View {
+        HStack(alignment: low ? .center : .top, spacing: 8) {
+            Button { plan.toggleDone(item.id); Haptic.tick(major: true) } label: {
+                Image(systemName: item.isDone ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 17, weight: .medium))
+                    .contentTransition(Motion.moves ? .symbolEffect(.replace) : .opacity)
+            }
+            .buttonStyle(SoftPress(scale: 0.8)).accessibilityLabel("Mark \(item.title) done")
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.title).font(.system(size: small ? 11.5 : 13, weight: .semibold)).lineLimit(low || size.height >= 140 ? 1 : 2).strikethrough(item.isDone).privacySensitive()
+                if let at = item.remindAt, !small { Text(PlanTool.when(at)).font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.78)).lineLimit(1) }
+            }
+        }
+        .id(item.id)
     }
 }
 
 /// Files waiting in the tray, fanned; drag one straight out.
 private struct TrayZone: View {
     let tray: NotchController.Tray
-    var small = false
+    var small = false, tall = false
     @State private var over = false
 
     var body: some View {
         let files = tray.items.files
-        HStack(spacing: 10) {
+        (tall ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))) {
             if files.isEmpty {
                 Image(systemName: "tray.and.arrow.down").font(.system(size: 17, weight: .medium))
                     .frame(width: 38)
-                Text("Drop files here to keep them handy").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.8))
+                if !small || tall { Text(small || tall ? "Drop files here" : "Drop files here to keep them handy").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.8)).multilineTextAlignment(tall ? .center : .leading) }
             } else {
                 ZStack {
                     ForEach(Array(files.prefix(3).enumerated().reversed()), id: \.element) { i, file in
@@ -498,9 +575,9 @@ private struct TrayZone: View {
                     Text(files.count == 1 ? "In the tray" : "and \(files.count - 1) more").font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.78))
                 } }
             }
-            if !small { Spacer(minLength: 0) }
+            if !small, !tall { Spacer(minLength: 0) }
         }
-        .padding(.horizontal, small ? 0 : 11)
+        .padding(.horizontal, small ? 4 : 11)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .contentShape(.rect)
         .onTapGesture { AppModel.shared.notch.select("tray") }

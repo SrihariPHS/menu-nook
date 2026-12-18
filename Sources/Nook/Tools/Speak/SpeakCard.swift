@@ -40,14 +40,33 @@ final class SpeakSession {
     }
 }
 
-/// Shows the card under the menu bar icon. The panel exists only while a question is up.
+/// Runs a question from being asked to its feedback. It is answered on the notch's Speak page; on a
+/// Mac where the notch can't open, a card under the menu bar icon takes its place, in a panel that
+/// exists only while a question is up.
+@Observable
 final class SpeakCardController {
-    private var panel: FloatingPanel?
-    private var task: Task<Void, Never>?
+    @ObservationIgnored private var panel: FloatingPanel?
+    @ObservationIgnored private var task: Task<Void, Never>?
     private(set) var session: SpeakSession?
-    private weak var tool: SpeakTool?
+    @ObservationIgnored private weak var tool: SpeakTool?
 
-    var isShowing: Bool { panel != nil }
+    /// A question is being answered. One opened and left without a word is free to make way.
+    var isShowing: Bool {
+        guard let session else { return false }
+        return panel != nil || !(session.phase == .asking && session.answer.isEmpty)
+    }
+
+    /// Answered on the notch's page, which draws whatever `session` holds. It stays there until it
+    /// is finished or put away, so closing the notch halfway loses nothing.
+    func begin(_ session: SpeakSession, tool: SpeakTool) {
+        panel?.orderOut(nil)
+        panel = nil
+        task?.cancel()
+        coachSession = nil
+        self.tool = tool
+        withAnimation(Motion.page) { self.session = session }
+        if session.phase == .asking { prewarm() }
+    }
 
     func show(_ session: SpeakSession, tool: SpeakTool) {
         if let old = panel { old.orderOut(nil) }
@@ -81,7 +100,7 @@ final class SpeakCardController {
         }
     }
 
-    private var shrinkWork: DispatchWorkItem?
+    @ObservationIgnored private var shrinkWork: DispatchWorkItem?
 
     private func place(_ panel: NSPanel, _ size: CGSize) {
         let screen = NSScreen.main ?? NSScreen.screens[0]
@@ -107,15 +126,16 @@ final class SpeakCardController {
         coachSession?.prewarm()
     }
 
-    private var coachSession: LanguageModelSession?
+    @ObservationIgnored private var coachSession: LanguageModelSession?
 
     func dismiss() {
-        guard let panel, let session else { return }
+        guard let session else { return }
         task?.cancel()
         tool?.saveNow()
+        coachSession = nil
+        guard let panel else { return withAnimation(Motion.page) { self.session = nil } }
         self.panel = nil
         self.session = nil
-        coachSession = nil
         withAnimation(Motion.exit) { session.visible = false }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) { panel.orderOut(nil) }
     }

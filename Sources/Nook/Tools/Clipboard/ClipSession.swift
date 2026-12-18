@@ -330,7 +330,7 @@ struct SyncControls: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Label("ClipSync", systemImage: "arrow.triangle.2.circlepath").font(.headline)
+                Label("Share with another Mac", systemImage: "arrow.triangle.2.circlepath").font(.system(size: 13, weight: .semibold))
                 Spacer()
                 if session.active {
                     Button(session.connected ? "Disconnect" : "Cancel") { session.stop(); code = "" }
@@ -339,10 +339,7 @@ struct SyncControls: View {
             Text(session.status).font(.callout).foregroundStyle(.secondary).lineLimit(2)
             if !session.active {
                 if !history { Note("Turn on clipboard history first to use its copy detection.") }
-                Picker("Pair with", selection: $original) {
-                    Text("Nook").tag(false)
-                    Text("Original ClipSync").tag(true)
-                }.pickerStyle(.segmented).labelsHidden()
+                Choose("Pair with", selection: $original, options: [(false, "Nook"), (true, "Original ClipSync")])
                 Note(original ? "Unencrypted. Use only with your own Mac on a trusted private network, with a sync code set." :
                     "Encrypted between two Macs. Choose Create code on one Mac and Join on the other.")
                 HStack {
@@ -366,11 +363,12 @@ struct SyncControls: View {
                 }
             }
             if !original || session.connected, !session.legacy {
-                Toggle("Reconnect by itself", isOn: Binding(get: { keep }, set: { session.keep($0) })).toggleStyle(.switch).controlSize(.small)
+                Toggle("Reconnect by itself", isOn: Binding(get: { keep }, set: { session.keep($0) }))
                 if keep { Note("The pairing is kept in this Mac’s keychain. Both Macs reconnect after sleep or a restart.") }
             }
             Note("While connected, new text and images replace the clipboard on both Macs. History and files stay local. Sharing pauses on sleep or quit.")
         }
+        .hoodControls()
         .onDisappear { code = "" }
         .animation(Motion.layout, value: session.connected)
     }

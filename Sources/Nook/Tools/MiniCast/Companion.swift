@@ -98,6 +98,7 @@ struct CompanionControls: View {
             }
             if let message { Note(message).fixedSize(horizontal: false, vertical: true) }
         }
+        .padding(.vertical, 10)
         .onAppear { refresh() }
         .onReceive(events.publisher(for: NSWorkspace.didLaunchApplicationNotification), perform: appChanged)
         .onReceive(events.publisher(for: NSWorkspace.didTerminateApplicationNotification), perform: appChanged)
@@ -229,7 +230,6 @@ private struct MiniCastSettings: View {
     @AppStorage(Pref.miniCastShow) private var show = false
     var body: some View {
         Form {
-            Toggle("Show Tandem", isOn: $show)
             Section("Devices and Phone Setup") { CompanionControls(app: .tandem) }
             Section("Legacy MiniCast Viewer") { MiniCastControls() }
             Section("Legacy MiniCast Remote Access") { CompanionControls(app: .miniCast) }

@@ -85,10 +85,12 @@ final class WisdomTool: NookTool {
     func show() {
         harvest { [weak self] in
             guard let self else { return }
-            guard let line = fresh(not: whisper ?? card.line) else { return }
             let notch = AppModel.shared.notch
+            // Asked for with the notch open on something else: its own page has a line ready.
+            if notch.leads, notch.isOpen, notch.state.page != "whisper" { return notch.select(id) }
+            guard let line = fresh(not: whisper ?? card.line) else { return }
             // From the notch when there is one; the card is for a menu bar without it.
-            if Pref.string(Pref.notchOpen) != "off", !notch.isOpen || notch.state.page == "whisper" {
+            if notch.leads {
                 withAnimation(Motion.page) { whisper = line }
                 notch.showWhisper(stays: WisdomStay.current(Pref.wisdomStay) != .fade)
             } else {
@@ -189,7 +191,7 @@ final class WisdomTool: NookTool {
     func menu() -> NSMenu? {
         NSMenu(items: [
             ClosureMenuItem("Show a line now", symbol: "quote.opening") { self.show() },
-            ClosureMenuItem("Open the Wisdom panel", symbol: "rectangle.bottomhalf.filled") { AppModel.shared.folder.open(select: self.id) },
+            ClosureMenuItem("Open Wisdom", symbol: "quote.bubble") { AppModel.shared.folder.open(select: self.id) },
             ClosureMenuItem("Lines through the day", checked: Pref.bool(Pref.wisdomSchedule)) {
                 self.setSchedule(!Pref.bool(Pref.wisdomSchedule))
             },
@@ -415,9 +417,7 @@ struct WisdomSettingsPage: View {
         Form {
             Section {
                 Toggle("Show lines through the day", isOn: Binding(get: { on }, set: { tool.setSchedule($0) }))
-                Picker("Every", selection: Binding(get: { every }, set: { every = $0; tool.syncSchedule() })) {
-                    ForEach([1, 3, 5, 10, 15, 30, 45, 60, 90, 120, 180, 240, 360], id: \.self) { Text(Fmt.short(Double($0) * 60)).tag($0) }
-                }
+                Choose("Every", selection: Binding(get: { every }, set: { every = $0; tool.syncSchedule() }), menu: true, options: [1, 3, 5, 10, 15, 30, 45, 60, 90, 120, 180, 240, 360].map { ($0, Fmt.short(Double($0) * 60)) })
                 ChoicePicker("Clicking the Wisdom tile", key: Pref.wisdomClick, WisdomClick.self, segmented: false)
                 LabeledContent("Between") {
                     HStack {
@@ -446,9 +446,6 @@ struct WisdomSettingsPage: View {
                 Note("Keep puts a line in Plan as a note that comes back on spaced reminders, so it sticks.")
             } header: {
                 Text("Plan")
-            }
-            Section("Shortcut") {
-                LabeledContent("Show a line of wisdom") { ShortcutRecorder(key: Pref.shortcutWisdom) }
             }
         }
     }

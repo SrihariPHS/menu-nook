@@ -262,7 +262,7 @@ struct MiniCastControls: View {
             }
             Note("Use a trusted private network. MiniCast sends video and its token without encryption. Closing the viewer disconnects. Nook never sends input or files.")
         }
-        .textFieldStyle(.roundedBorder)
+        .padding(.vertical, 10)
         .onDisappear { token = "" }
     }
 

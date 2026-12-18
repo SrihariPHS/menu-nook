@@ -54,9 +54,9 @@ struct BookSettingsPage: View {
                 Section("Quick read") {
                     HStack(spacing: 12) {
                         Image(systemName: tool.readerOpen ? "book.fill" : "book.closed.fill")
-                            .font(.title2).foregroundStyle(.indigo)
+                            .font(.title2)
                             .contentTransition(Motion.moves ? .symbolEffect(.replace) : .opacity)
-                            .frame(width: 40, height: 46).background(.indigo.opacity(0.13), in: .rect(cornerRadius: 10))
+                            .frame(width: 40, height: 46).background(.white.opacity(0.1), in: .rect(cornerRadius: 12, style: .continuous))
                         VStack(alignment: .leading, spacing: 3) {
                             Text(tool.state.current?.title ?? "Choose your first PDF").font(.headline).lineLimit(1)
                             if let r = tool.state.current {
@@ -66,11 +66,9 @@ struct BookSettingsPage: View {
                         Spacer(minLength: 4)
                         if tool.state.current != nil {
                             Button(tool.readerOpen ? "Close" : "Try shortcut") { tool.toggleFromKeyboard() }
-                                .buttonStyle(.borderedProminent)
                         }
                         Button(tool.state.current == nil ? "Choose PDF…" : "Open PDF…") { tool.chooseFile() }
                     }.animation(Motion.layout, value: tool.readerOpen)
-                    LabeledContent("Open or close Book") { ShortcutRecorder(key: Pref.shortcutBook) }
                     Toggle("Animate the keyboard shortcut", isOn: $animateShortcut)
                     Note("Press the same shortcut again to put the book away. Use ⌘L to keep it open while switching apps.")
                 }
@@ -90,7 +88,7 @@ struct BookSettingsPage: View {
                 if ghost {
                     LabeledContent("Faded to") {
                         HStack {
-                            Slider(value: $ghostOpacity, in: 0.15...0.8).frame(width: 160)
+                            LineSlider(name: "Faded to", value: $ghostOpacity, range: 0.15...0.8, detents: 13).frame(width: 190)
                             Text("\(Int(ghostOpacity * 100))%").monospacedDigit().foregroundStyle(.secondary).frame(width: 36)
                         }
                     }

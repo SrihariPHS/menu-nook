@@ -157,7 +157,9 @@ final class FloatTool: NookTool {
 
     private func update(_ w: FloatWindowState) {
         guard let i = state.windows.firstIndex(where: { $0.id == w.id }) else { return }
+        let was = state.windows[i].hidden
         state.windows[i] = w
+        if was != w.hidden { releaseLater(w.id) }
         // Login redirects can carry short-lived parameters. Restore only the public entry point.
         if w.site == .x, let path = URL(string: w.url)?.path,
            path.hasPrefix("/i/jf/") || path.hasPrefix("/i/flow/login") || path == "/login" {
@@ -171,12 +173,35 @@ final class FloatTool: NookTool {
     }
 
     private func removed(_ id: UUID) {
+        releases.removeValue(forKey: id)?.cancel()
         controllers[id] = nil
         state.windows.removeAll { $0.id == id }
         save()
     }
 
     func controller(_ id: UUID) -> FloatController? { controllers[id] }
+
+    /// A website put away for a good while gives back its memory, and everything it was doing stops.
+    /// It opens again at the same address. One with something half-written, a call going, or sound
+    /// you kept playing is left alone.
+    @ObservationIgnored private var releases: [UUID: DispatchWorkItem] = [:]
+    private func releaseLater(_ id: UUID) {
+        releases.removeValue(forKey: id)?.cancel()
+        guard let window = state.windows.first(where: { $0.id == id }), window.hidden, window.kind == .web, Pref.bool(Pref.floatPauseHidden) else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            releases[id] = nil
+            Task {
+                guard let c = self.controllers[id], c.state.hidden else { return }
+                if await c.isBusy() { return self.releaseLater(id) }
+                guard c.state.hidden, self.controllers[id] === c else { return }
+                c.release()
+                self.controllers[id] = nil
+            }
+        }
+        releases[id] = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + (ProcessInfo.processInfo.isLowPowerModeEnabled ? 180 : 600), execute: work)
+    }
 
     func setHidden(_ id: UUID, _ hidden: Bool, from origin: NSRect? = nil) {
         if let c = controllers[id] { return c.setHidden(hidden, from: origin) }
@@ -630,14 +655,8 @@ struct FloatSettingsPage: View {
     var body: some View {
         Form {
             Section {
-                Toggle("Show the Float tile in the folder", isOn: $show)
                 Toggle("Accept links and videos on the notch, island and Nook icon", isOn: $edgeDrop)
-                LabeledContent("Show or hide Float") { ShortcutRecorder(key: Pref.shortcutFloat) }
-                Picker("New windows open", selection: $corner) {
-                    ForEach(Array(FloatTool.cornerNames.enumerated()), id: \.offset) { index, name in
-                        Text(name).tag(String(index))
-                    }
-                }
+                Choose("New windows open", selection: $corner, menu: true, options: FloatTool.cornerNames.enumerated().map { (String($0.offset), $0.element) })
                 Toggle("New windows stay on top of other windows", isOn: $pinNew)
                 Toggle("Snap near corners", isOn: $snap)
                 Note("While dragging a video or page, hold ⌥ to move freely or ⌘ to snap to the nearest corner. Press Esc to undo a drag.")
@@ -681,8 +700,8 @@ struct FloatSettingsPage: View {
                         }
                     }
                 }
-                LabeledContent("Size") { Slider(value: $size, in: 11...36, step: 1).frame(width: 200) }
-                LabeledContent("Box behind the words") { Slider(value: $background, in: 0...1).frame(width: 200) }
+                LabeledContent("Size") { LineSlider(name: "Subtitle size", value: $size, range: 11...36, detents: 25).frame(width: 220) }
+                LabeledContent("Box behind the words") { LineSlider(name: "Box behind the words", value: $background, range: 0...1).frame(width: 220) }
                 Toggle("Bold", isOn: $bold)
                 HStack {
                     Spacer()
@@ -690,7 +709,8 @@ struct FloatSettingsPage: View {
                     Spacer()
                 }
                 .padding(.vertical, 14)
-                .background(LinearGradient(colors: [.indigo, .teal, .orange], startPoint: .topLeading, endPoint: .bottomTrailing), in: .rect(cornerRadius: 8))
+                .background(LinearGradient(colors: [.indigo, .teal, .orange], startPoint: .topLeading, endPoint: .bottomTrailing), in: .rect(cornerRadius: 14, style: .continuous))
+                .padding(.vertical, 8)
                 Note("Nook's subtitles come from the video (YouTube's captions, a video's own tracks, or a .srt or .vtt file you drop on the Float tile). On the video, drag them up or down; set to Anywhere, drag them where you like on screen.")
             }
 

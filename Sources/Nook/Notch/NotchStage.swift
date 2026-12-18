@@ -40,6 +40,7 @@ final class NotchHost: NSView {
     private let camera = PullHandle.Handle()
     private let corners: [Hosted<CornerPull>]
     private var made: [String: Hosted<PageRoot>] = [:]
+    private var recent: [String] = []
     private var shown: Hosted<PageRoot>?, shownID = ""
     private var hot: NSTrackingArea?
     private var prefs: NSObjectProtocol?
@@ -84,10 +85,18 @@ final class NotchHost: NSView {
     }
 
     private func make(_ id: String) -> Hosted<PageRoot> {
-        if let page = made[id] { return page }
+        if let page = made[id] { recent.removeAll { $0 == id }; recent.append(id); return page }
         let page = Hosted(PageRoot(state: state, id: id) { [weak self] size in self?.fit(id, size) })
         page.frame = bounds
         made[id] = page
+        // Home and the last few stay built; keeping every page you ever opened costs more than making one.
+        recent.removeAll { $0 == id }
+        recent.append(id)
+        while recent.count > 4, let old = recent.first(where: { $0 != "home" && $0 != shownID && $0 != id }) {
+            recent.removeAll { $0 == old }
+            made[old]?.removeFromSuperview()
+            made[old] = nil
+        }
         return page
     }
 
@@ -102,7 +111,7 @@ final class NotchHost: NSView {
         (shown, shownID) = (page, state.page)
         // Lay it out before anything moves, so the first frame is the finished page.
         page.layoutSubtreeIfNeeded()
-        dockHidden(state.page == "drop" || state.page == "whisper", animated: animated)
+        dockHidden(state.page == "drop" || NotchController.quiet.contains(state.page), animated: animated)
         if let size = page.rootView.measured.size { fit(state.page, size, animated: animated) }
         if let old, old !== page {
             guard animated else { return old.removeFromSuperview() }

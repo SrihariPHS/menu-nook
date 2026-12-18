@@ -86,7 +86,7 @@ final class AppModel {
         UserDefaults.standard.removeObject(forKey: Pref.reopen)
         guard saved.count == 2, let at = Double(saved[1]), Date().timeIntervalSince1970 - at < 30 else { return }
         let selected = saved[0].isEmpty || tool(saved[0]) == nil ? nil : saved[0]
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.folder.open(select: selected) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.folder.open(select: selected, inFolder: true) }
     }
 
     /// `nook://folder[/close|/<tool>]`, `nook://settings`, `nook://quit`, or `nook://<tool>/<action>?arg=…`.
@@ -98,7 +98,7 @@ final class AppModel {
             case "": folder.open()
             case "close": folder.closePanel()
             // Like clicking that tool's tile.
-            default: folder.isOpen ? folder.toggleSelection(cmd.action) : folder.open(select: cmd.action)
+            default: folder.isOpen ? folder.toggleSelection(cmd.action) : folder.open(select: cmd.action, inFolder: true)
             }
         case "notch":
             switch cmd.action {

@@ -106,7 +106,7 @@ struct TrayPage: View {
                     }
                     HoodButton(title: files.count == 1 ? "AirDrop" : "AirDrop all", symbol: "dot.radiowaves.left.and.right", filled: true, label: true) {
                         AppModel.shared.notch.hide()
-                        AirDrop.send(files.filter { FileManager.default.fileExists(atPath: $0.path) })
+                        AirDrop.send(files)
                     }
                 }
             }

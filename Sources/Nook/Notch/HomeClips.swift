@@ -3,15 +3,17 @@ import NookCore
 import SwiftUI
 
 /// What you copied, newest first, on a small wheel. Two fingers up or down roll through it, and
-/// the clip you stop on is copied, ready to paste.
+/// a click copies the one you stopped on (or stopping does, if you chose that in Settings).
 struct ClipZone: View {
     let tool: ClipboardTool
-    @AppStorage(Pref.clipboardFlip) private var flipCopies = true
+    @AppStorage(Pref.clipboardFlip) private var flipCopies = false
     @State private var position: CGFloat = 0
     @State private var target = 0
     /// The clip that is on the clipboard now, as far as this tile knows.
     @State private var onBoard: UUID?
     @State private var copied = false
+    /// What scrolling took off the clipboard, to put back if you didn't mean it.
+    @State private var replaced: UUID?
     @State private var over = false
     @State private var resting: DispatchWorkItem?
     @State private var thanks: DispatchWorkItem?
@@ -23,11 +25,14 @@ struct ClipZone: View {
         let clips = clips
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 5) {
-                Text(copied ? "Copied" : "Clipboard").contentTransition(.opacity)
+                Text(copied ? "Copied" : "Clipboard").lineLimit(1).fixedSize().contentTransition(.opacity)
                 if copied { Image(systemName: "checkmark").font(.system(size: 9.5, weight: .bold)).transition(.blurFade) }
                 Spacer(minLength: 0)
-                if clips.count > 1 {
-                    Text("\(min(target, clips.count - 1) + 1) of \(clips.count)").monospacedDigit().opacity(over || target > 0 ? 1 : 0)
+                if copied, replaced != nil {
+                    Button("Undo") { undo() }.buttonStyle(SoftPress(scale: 0.9)).foregroundStyle(.white).transition(.blurFade)
+                        .help("Put back what was on the clipboard")
+                } else if clips.count > 1, over || target > 0 {
+                    Text("\(min(target, clips.count - 1) + 1) of \(clips.count)").monospacedDigit().lineLimit(1).transition(.opacity)
                 }
             }
             .font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.78))
@@ -102,7 +107,7 @@ struct ClipZone: View {
         let work = DispatchWorkItem {
             roll(to: target)
             guard flipCopies, clips.indices.contains(target), clips[target].id != onBoard else { return }
-            let stay = DispatchWorkItem { copy(target) }
+            let stay = DispatchWorkItem { let was = onBoard; copy(target); replaced = was }
             resting = stay
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: stay)
         }
@@ -114,13 +119,21 @@ struct ClipZone: View {
         guard clips.indices.contains(i) else { return }
         // The list keeps its order, or the row you stopped on would jump away from under you.
         tool.put(clips[i])
+        replaced = nil
         onBoard = clips[i].id
         Haptic.tick(major: true)
         copied = true
         thanks?.cancel()
-        let work = DispatchWorkItem { copied = false }
+        let work = DispatchWorkItem { copied = false; replaced = nil }
         thanks = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.4, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: work)
+    }
+
+    private func undo() {
+        guard let i = clips.firstIndex(where: { $0.id == replaced }) else { return }
+        resting?.cancel()
+        roll(to: i)
+        copy(i)
     }
 }
 
@@ -137,7 +150,7 @@ private struct ClipWheel: View, Animatable {
     var body: some View {
         let centre = Int(position.rounded())
         ZStack(alignment: .top) {
-            ForEach(((centre - 1)...(centre + 3)).filter(clips.indices.contains), id: \.self) { i in
+            ForEach(((centre - 1)...(centre + 9)).filter(clips.indices.contains), id: \.self) { i in
                 let d = CGFloat(i) - position, near = max(0, 1 - abs(d))
                 let clip = clips[i]
                 HStack(spacing: 8) {

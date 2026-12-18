@@ -121,7 +121,7 @@ struct HoodButton: View {
             HStack(spacing: 6) {
                 Image(systemName: symbol).font(.system(size: 12, weight: .semibold))
                     .contentTransition(Motion.moves ? .symbolEffect(.replace) : .opacity)
-                if label { Text(title).font(.system(size: 12, weight: .semibold)) }
+                if label { Text(title).font(.system(size: 12, weight: .semibold)).lineLimit(1) }
             }
             .foregroundStyle(filled ? .black : .white)
             .padding(.horizontal, label ? 12 : 0)

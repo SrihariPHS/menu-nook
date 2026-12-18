@@ -102,14 +102,18 @@ final class SkyMetalView: NSView {
         super.layout()
         // Cloud and glow hold nothing finer than this, and it halves the pixels shaded.
         let scale = min(1.4, window?.backingScaleFactor ?? 2)
+        let size = CGSize(width: max(1, bounds.width * scale), height: max(1, bounds.height * scale))
+        guard metal?.drawableSize != size || metal?.contentsScale != scale else { return }
         metal?.contentsScale = scale
-        metal?.drawableSize = CGSize(width: max(1, bounds.width * scale), height: max(1, bounds.height * scale))
-        wake()
+        metal?.drawableSize = size
+        // Only what the new size needs; it doesn't start the clouds again.
+        link == nil && settled ? draw() : wake(link == nil ? 3.5 : max(0.1, awakeUntil - CACurrentMediaTime()))
     }
 
-    private func wake() {
+    /// The clouds drift as it arrives, then rest: a sky left open costs nothing.
+    private func wake(_ time: Double = 3.5) {
         guard window != nil else { return }
-        awakeUntil = CACurrentMediaTime() + 7
+        awakeUntil = CACurrentMediaTime() + time
         SkyPipeline.ready { [weak self] in self?.run() }
     }
 

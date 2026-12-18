@@ -31,6 +31,8 @@ struct PageRoot: View {
         case "tray": TrayPage(tray: AppModel.shared.notch.tray)
         case "media": MediaPage()
         case "whisper": WhisperPage(state: state)
+        case "ask": AskPage()
+        case "alert": AlertPage()
         default: if let tool = AppModel.shared.tool(id) { tool.notchPage() }
         }
     }

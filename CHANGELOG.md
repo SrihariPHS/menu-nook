@@ -4,6 +4,18 @@ Install or update: `curl -fsSL https://raw.githubusercontent.com/SrihariPHS/menu
 
 ## Unreleased
 
+- Drag anything beside the camera: along the row to reorder it, to the other side or below to keep it there, or away to hide it, with Undo. It swells under the pointer, and opens out with its button and a × to hide it.
+- Each tool's settings say whether it shows beside the camera, and where.
+- Speaking questions are answered in the notch. Half an answer is still there after you close it, and a question you miss waits as a dot for an hour.
+- Timers that finish and reminders that are due come down from the notch, one at a time, and give you your page back. Every shortcut, menu and command opens tools in the notch.
+- Home's tiles can be any size: pull an edge or the corner for small, wide, tall or square ones, or click one for ready-made sizes.
+- A new settings window: Notch, Tools, Shortcuts and General, with search.
+- Less work while you use it: the sky rests once it has settled, pages you leave are let go, websites hidden for ten minutes give back their memory, and clipboard checks all but stop while you're away.
+- Inbox asks Mail for unread messages rather than looking through the newest eight, keeps each list's answer apart, and says whether Mail is busy, not allowed or not set up.
+- Type “whatsapp”, “youtube” or any other site's name in the notch to open it.
+- AirDrop says when a file is missing, and the Mirror can't start after you've left it.
+- Scrolling through clips on Home only looks, on new Macs. Where it copies, there is an Undo.
+- Sharing the clipboard with another Mac is one switch in Clipboard's settings, off until you turn it on.
 - Timers, music, a video, plugging in, to-dos nearly due and words to remember drip out beside the camera while the notch is closed, as dots, pills or part of the notch. Pick which timers show, what their dots say, how they come out, their size and colour.
 - Also beside the camera: your next calendar event, where sound goes when headphones connect, and clipboard sharing while it is on. Files in the tray and what you copy can be added.
 - Two-finger swipes turn pages from the menu bar and over the camera too, the timer dial turns before you have clicked anything, and a long swipe on Book keeps one speed and can pass several books.

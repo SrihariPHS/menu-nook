@@ -25,14 +25,12 @@ struct TimerSettingsPage: View {
                 ChoicePicker("Drag scale", key: Pref.timerScale, DragScaleMode.self)
                 Note(scaleNote)
                 if scale == DragScaleMode.linear.rawValue {
-                    Picker("Full drag equals", selection: $linearMax) {
-                        ForEach([15, 30, 60, 90, 120, 180, 240], id: \.self) { Text(Fmt.short(Double($0) * 60)).tag($0) }
-                    }
+                    Choose("Full drag equals", selection: $linearMax, menu: true, options: [15, 30, 60, 90, 120, 180, 240].map { ($0, Fmt.short(Double($0) * 60)) })
                 }
                 LabeledContent("Drag sensitivity") {
                     HStack {
                         Text("Precise").font(.caption).foregroundStyle(.secondary)
-                        Slider(value: $sensitivity, in: 6...14, step: 1).frame(width: 160)
+                        LineSlider(name: "Drag sensitivity", value: $sensitivity, range: 6...14, detents: 8).frame(width: 190)
                         Text("Roomy").font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -64,15 +62,13 @@ struct TimerSettingsPage: View {
                 }
                 Toggle("Sound", isOn: $sound)
                 if sound {
-                    Picker("Sound", selection: $soundName) {
-                        ForEach(Self.sounds, id: \.self) { Text($0).tag($0) }
-                    }
+                    Choose("Which sound", selection: $soundName, menu: true, options: Self.sounds.map { ($0, $0) })
                     .onChange(of: soundName) { NSSound(named: soundName)?.play() }
                 }
                 Toggle("Screen-edge glow", isOn: $glow)
                 if glow { AccentPicker("Glow colour", key: Pref.timerGlowColor) }
                 Toggle("Big overlay card until dismissed", isOn: $overlay)
-                Stepper("Snooze for \(snooze) min", value: $snooze, in: 1...60)
+                Nudge("Snooze for \(snooze) min", value: $snooze, in: 1...60)
                 Button("Test alert") { (AppModel.shared.tool("timer") as? TimerTool)?.alerts.preview() }
             } header: {
                 Text("When a timer ends")

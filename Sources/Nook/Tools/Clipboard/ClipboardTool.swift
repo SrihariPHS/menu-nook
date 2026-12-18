@@ -59,7 +59,7 @@ final class ClipboardTool: NookTool {
                 MainActor.assumeIsolated { self?.sleeping = true; self?.stopTicking(); ClipSession.shared.stop() }
             },
             ws.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.sleeping = false; self?.resting = false; self?.rearm(); ClipSession.shared.resume() }
+                MainActor.assumeIsolated { self?.sleeping = false; self?.rest(false); ClipSession.shared.resume() }
             },
             NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.rearm() }
@@ -71,6 +71,7 @@ final class ClipboardTool: NookTool {
 
     @ObservationIgnored private var panels = 0
     @ObservationIgnored private var resting = false
+    @ObservationIgnored private var back: Any?
 
     func panelVisible(_ visible: Bool) {
         panels = max(0, panels + (visible ? 1 : -1))
@@ -86,23 +87,32 @@ final class ClipboardTool: NookTool {
         guard wanted != (tick != nil) else { return }
         if !wanted { return stopTicking() }
         let t = DispatchSource.makeTimerSource(queue: .main)
-        let interval: DispatchTimeInterval = panels > 0 ? .milliseconds(100) : resting ? .seconds(5) : .seconds(1)
-        t.schedule(deadline: .now() + interval, repeating: interval, leeway: .milliseconds(panels > 0 ? 15 : resting ? 2500 : 500))
+        // Opening the history looks at once, so while it is up this only has to keep up with you.
+        let low = ProcessInfo.processInfo.isLowPowerModeEnabled
+        let interval: DispatchTimeInterval = panels > 0 ? .milliseconds(350) : resting ? .seconds(15) : .seconds(low ? 2 : 1)
+        t.schedule(deadline: .now() + interval, repeating: interval, leeway: .milliseconds(panels > 0 ? 80 : resting ? 5000 : 500))
         t.setEventHandler { [weak self] in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.check()
-                // Nobody at the keyboard copies nothing: look a fifth as often until they're back.
+                // Nobody at the keyboard copies nothing: hardly look at all until they're back.
                 let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!) > 30
-                if self.panels == 0, idle != self.resting {
-                    self.resting = idle
-                    self.stopTicking()
-                    self.rearm()
-                }
+                if self.panels == 0, idle != self.resting { self.rest(idle) }
             }
         }
         t.resume()
         tick = t
+    }
+
+    /// The first touch of the pointer ends the rest at once, and then nothing is listening.
+    private func rest(_ on: Bool) {
+        resting = on
+        if let back { NSEvent.removeMonitor(back) }
+        back = on ? NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDown, .rightMouseDown, .scrollWheel]) { [weak self] _ in
+            MainActor.assumeIsolated { if self?.resting == true { self?.rest(false) } }
+        } : nil
+        stopTicking()
+        rearm()
     }
 
     private func stopTicking() {
@@ -128,15 +138,27 @@ final class ClipboardTool: NookTool {
             guard !text.isEmpty else { return }
             if !remote { ClipSession.shared.share(text: text) }
             clip = Clip(text: text, app: remote ? "ClipSync" : app?.localizedName, bundle: app?.bundleIdentifier, at: .now)
-        } else if types.contains(.png) || types.contains(.tiff), let image = NSImage(pasteboard: pb),
-                  let tiff = image.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
-            let name = UUID().uuidString + ".png"
-            try? FileManager.default.createDirectory(at: Self.imageFolder, withIntermediateDirectories: true)
-            guard (try? png.write(to: Self.imageFolder.appendingPathComponent(name))) != nil else { return }
-            if !remote { ClipSession.shared.share(png: png) }
-            clip = Clip(image: name, app: remote ? "ClipSync" : app?.localizedName, bundle: app?.bundleIdentifier, at: .now)
+        } else if let raw = pb.data(forType: .png) ?? pb.data(forType: .tiff) {
+            let isPNG = types.contains(.png), name = UUID().uuidString + ".png", file = Self.imageFolder.appendingPathComponent(name)
+            let made = Clip(image: name, app: remote ? "ClipSync" : app?.localizedName, bundle: app?.bundleIdentifier, at: .now)
+            // A big screenshot takes a while to turn into a file, so that happens out of your way.
+            Task {
+                guard let png = await Self.keep(raw, isPNG: isPNG, at: file) else { return }
+                if !remote { ClipSession.shared.share(png: png) }
+                keep(made)
+            }
+            return
         }
-        guard let clip else { return }
+        if let clip { keep(clip) }
+    }
+
+    @concurrent private static func keep(_ raw: Data, isPNG: Bool, at file: URL) async -> Data? {
+        guard let png = isPNG ? raw : NSBitmapImageRep(data: raw)?.representation(using: .png, properties: [:]) else { return nil }
+        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        return (try? png.write(to: file)) == nil ? nil : png
+    }
+
+    private func keep(_ clip: Clip) {
         var next = history
         let dropped = next.add(clip, keep: ClipboardKeep.current(Pref.clipboardKeep).count)
         // Newly captured rows must be immediately clickable at their final position.
@@ -281,12 +303,11 @@ nonisolated enum ClipboardAfter: String, Choice {
 private struct ClipboardSettingsPage: View {
     @AppStorage(Pref.clipSyncControls) private var syncControls = false
     @AppStorage(Pref.clipboardShow) private var show = true
-    @AppStorage(Pref.clipboardFlip) private var flip = true
+    @AppStorage(Pref.clipboardFlip) private var flip = false
 
     var body: some View {
         Form {
             Section {
-                Toggle("Keep a clipboard history", isOn: $show)
                 ChoicePicker("Keep the newest", key: Pref.clipboardKeep, ClipboardKeep.self, segmented: false)
                 Toggle("Scrolling to a clip on Home copies it", isOn: $flip)
                 ChoicePicker("Choosing a clip", key: Pref.clipboardAfter, ClipboardAfter.self, segmented: false)
@@ -296,11 +317,15 @@ private struct ClipboardSettingsPage: View {
             Section {
                 ChoicePicker("Notice copies", key: Pref.clipboardWatch, ClipboardWatch.self, segmented: false)
             } footer: {
-                Note("Every copy: a check every tenth of a second while open, once a second in the background (a single number, paused while the screen sleeps). Only when I switch apps: no background work at all, but several copies in one app keep just the last.")
+                Note("Every copy: one number is read once a second, half as often in Low Power Mode, hardly at all while you’re away, and never while the screen sleeps. Only when I switch apps: no background work at all, but several copies in one app keep just the last.")
             }
             Section("ClipSync") {
-                SyncControls()
-                DisclosureGroup("Standalone app") { CompanionControls(app: .clipSync) }
+                Toggle("Share what I copy with another Mac", isOn: $syncControls)
+                    .onChange(of: syncControls) { _, on in if !on { ClipSession.shared.keep(false); ClipSession.shared.stop() } }
+                if syncControls {
+                    SyncControls().padding(.vertical, 10)
+                    DisclosureGroup("The separate ClipSync app") { CompanionControls(app: .clipSync) }
+                } else { Note("Off until you turn it on. Text and pictures you copy then appear on both Macs, encrypted between them.") }
             }
             Section {
                 Button("Clear history (keeps pinned)") { (AppModel.shared.tool("clipboard") as? ClipboardTool)?.clear() }

@@ -30,15 +30,6 @@ public enum Arrange {
         frames.filter { $0.maxY < p.y || ($0.minY <= p.y && $0.midX < p.x) }.count
     }
 
-    /// Where among columns, some of them stacks, a point falls. `stacks`: it can join a stack.
-    public static func slot(_ p: CGPoint, inColumns frames: [(rect: CGRect, small: Bool)], stacks: Bool) -> Int {
-        frames.filter { f in
-            if f.rect.maxX < p.x { return true }
-            if f.rect.minX > p.x { return false }
-            return stacks && f.small ? f.rect.midY < p.y : f.rect.midX < p.x
-        }.count
-    }
-
     /// Sizes by name, "sky:200,timer:310".
     public static func sizes(_ saved: String) -> [String: Double] {
         Dictionary(list(saved).compactMap { part in
@@ -49,30 +40,5 @@ public enum Arrange {
     }
     public static func text(_ sizes: [String: Double]) -> String {
         sizes.sorted { $0.key < $1.key }.map { "\($0.key):\(Int($0.value.rounded()))" }.joined(separator: ",")
-    }
-}
-
-/// Home's columns. Tall tiles stand alone; small ones next to each other share a column until it
-/// is full.
-public enum HomeGrid {
-    public struct Item: Equatable, Sendable {
-        public var id: String, tall: Bool, least: Double
-        public init(_ id: String, tall: Bool, least: Double = 0) { (self.id, self.tall, self.least) = (id, tall, least) }
-    }
-    public static let gap = 10.0
-
-    public static func columns(_ items: [Item], height: Double) -> [[Item]] {
-        var out: [[Item]] = []
-        for item in items {
-            if !item.tall, let last = out.last, !last[0].tall,
-               last.reduce(item.least) { $0 + $1.least + gap } <= height { out[out.count - 1].append(item) } else { out.append([item]) }
-        }
-        return out
-    }
-
-    /// Each gets what it needs, then they share what is left.
-    public static func heights(_ column: [Item], height: Double) -> [Double] {
-        let spare = height - gap * Double(column.count - 1) - column.reduce(0) { $0 + $1.least }
-        return column.map { $0.least + max(0, spare) / Double(column.count) }
     }
 }

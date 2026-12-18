@@ -139,6 +139,11 @@ final class NotchController: NSObject {
     private var turnedAt: NSPoint?
 
     var isOpen: Bool { state.open }
+    /// Tools open here rather than in the old folder whenever there is a notch, or an island, to open.
+    var leads: Bool {
+        guard Pref.string(Pref.notchOpen) != "off" else { return false }
+        return state.open || NSScreen.screens.contains { $0.nookCutout != nil } || Pref.string(Pref.island) != "never"
+    }
     var screen: NSScreen? { panel?.isVisible == true ? panel?.screen : nil }
     func owns(_ window: NSWindow?) -> Bool { window != nil && window === panel }
     private var edge: FloatDrop? { (AppModel.shared.tool("float") as? FloatTool)?.edge }
@@ -290,7 +295,7 @@ final class NotchController: NSObject {
     /// interrupted. The four arrows alone are borrowed, only while the pointer is in it; the first
     /// one pressed brings the keyboard with it.
     private func armArrows() {
-        let wanted = state.open && panel?.isKeyWindow == false && state.page != "whisper" && NotchLayout.hoverHit(NSEvent.mouseLocation, in: hotRect)
+        let wanted = state.open && panel?.isKeyWindow == false && !Self.quiet.contains(state.page) && NotchLayout.hoverHit(NSEvent.mouseLocation, in: hotRect)
         guard wanted else { return AppModel.shared.hotkeys.arrows(nil) }
         AppModel.shared.hotkeys.arrows { [weak self] code in
             guard let self, state.open else { return }
@@ -301,7 +306,7 @@ final class NotchController: NSObject {
     }
 
     private func hideIfOutside(click: Bool = false) {
-        guard state.open, timerDrag == nil, beforeDrag == nil, click || (!state.pinned && state.line == nil) else { return }
+        guard state.open, state.page != "alert", timerDrag == nil, beforeDrag == nil, click || (!state.pinned && state.line == nil) else { return }
         let p = NSEvent.mouseLocation
         guard !NotchLayout.hoverHit(p, in: hotRect), host?.holds(p) != true, !NotchLayout.hoverHit(p, in: panel?.screen?.nookCutout),
               islands?.activityButtonRect?.contains(p) != true,
@@ -402,6 +407,7 @@ final class NotchController: NSObject {
         let ids = Self.places.map(\.id)
         state.direction = (ids.firstIndex(of: id) ?? 0) >= (ids.firstIndex(of: state.page) ?? 0) ? 1 : -1
         noticeWork?.cancel()
+        if state.page == "alert" { ringing.items = [] }
         withAnimation(keyboard ? .easeOut(duration: 0.1) : Motion.page) {
             state.notice = nil
             state.page = id
@@ -410,7 +416,7 @@ final class NotchController: NSObject {
         host?.turn(animated: !keyboard)
     }
 
-    func settings(_ part: SettingsPage.Part) { state.part = part; select("look") }
+    func settings(_ part: SettingsPage.Part) { state.about = nil; state.part = part; select("look") }
 
     func back() { go(to: state.touring && state.page != "welcome" ? "welcome" : "home") }
 
@@ -457,7 +463,8 @@ final class NotchController: NSObject {
 
     /// Closes and opens again where it was, to show the speeds just chosen.
     func rehearse() {
-        guard state.open else { return }
+        // From the settings window there is nothing to shut first.
+        guard state.open else { return show() }
         let page = state.page, screen = screen
         hide()
         DispatchQueue.main.asyncAfter(deadline: .now() + (host?.settles ?? 0.3) + 0.18) { [weak self] in
@@ -495,24 +502,56 @@ final class NotchController: NSObject {
         after(4) { [weak self] in self?.hideIfOutside() }
     }
 
-    /// A line of wisdom arriving by itself. It never takes the keyboard, and it leaves on its own
-    /// unless the pointer comes to it.
-    func showWhisper(stays: Bool) {
-        if !isOpen { show(page: "whisper") }
-        guard state.page == "whisper" else { return }
+    /// Pages that arrive by themselves.
+    static let quiet: Set = ["whisper", "ask", "alert"]
+
+    @Observable final class Ringing {
+        struct Item: Identifiable { let id = UUID(), at = Date.now; let card: Alerts.Card; let act: (String) -> Void }
+        var items: [Item] = []
+    }
+    let ringing = Ringing()
+    private var beforeAlert: String?
+
+    /// Something is due. It comes down without taking the keyboard and stays until it is answered;
+    /// a second one waits behind the first. With the notch already open, you go back to your page after.
+    func alert(_ card: Alerts.Card, act: @escaping (String) -> Void) {
+        withAnimation(Motion.page) { ringing.items.append(.init(card: card, act: act)) }
+        guard state.page != "alert" || !state.open else { return }
+        if state.open { beforeAlert = Self.quiet.contains(state.page) ? nil : state.page; go(to: "alert") }
+        else { beforeAlert = nil; show(page: "alert") }
+        state.pinned = true
+        cancelHover()
+    }
+    func answer(_ id: String) {
+        guard let item = ringing.items.first else { return }
+        // Answered before it acts: what it does may open a page of its own.
+        if ringing.items.count > 1 { withAnimation(Motion.page) { _ = ringing.items.removeFirst() } }
+        else if let beforeAlert { go(to: beforeAlert); ringing.items = [] }
+        else { hide() }
+        item.act(id)
+    }
+
+    /// A line of wisdom or a question arriving by itself. It never takes the keyboard, it leaves on
+    /// its own unless the pointer comes to it, and it never replaces a page you have open.
+    func showWhisper(_ page: String = "whisper", stays: Bool) {
+        if !isOpen { show(page: page) }
+        guard state.page == page else { return }
         if stays { state.pinned = true; return }
         after(11) { [weak self] in self?.hideIfOutside() }
     }
 
     // MARK: The line
 
+    /// Tools by any name people use, then websites, which open straight away.
     static var lineNames: [(name: String, id: String)] {
         reachable.flatMap { p in [(p.name.lowercased(), p.id)] + (aliases[p.id] ?? []).map { ($0, p.id) } }
+            + (Strip.reachable("feeds") ? FeedSite.allCases.map { ($0.name.lowercased(), site + $0.rawValue) } + [("twitter", site + "x")] : [])
     }
-    private static let aliases = ["feeds": ["twitter", "instagram", "whatsapp", "x", "pinterest"], "inbox": ["mail", "email"], "clipboard": ["copied", "paste"], "book": ["read", "pdf"],
+    private static let site = "site:"
+    private static let aliases = ["feeds": ["websites", "sites"], "inbox": ["mail", "email"], "clipboard": ["copied", "paste"], "book": ["read", "pdf"],
                                   "awake": ["caffeine", "amphetamine"], "minicast": ["phone", "android"], "mirror": ["camera"], "media": ["spotify", "song"],
                                   "wisdom": ["quote"], "plan": ["todos", "tasks", "notes", "today", "calendar"], "clean": ["keyboard"], "stats": ["cpu", "memory"],
-                                  "float": ["video", "youtube"]]
+                                  "float": ["video"]]
 
     func beginLine(_ text: String) {
         guard state.open else { return }
@@ -546,7 +585,11 @@ final class NotchController: NSObject {
             hide()
         case .tool(let id):
             endLine()
-            activate(id)
+            if id.hasPrefix(Self.site), let site = FeedSite(rawValue: String(id.dropFirst(Self.site.count))) {
+                let from = anchor
+                hide()
+                (model.tool("float") as? FloatTool)?.showFeed(site, from: from)
+            } else { activate(id) }
         case .note(let text):
             guard (model.tool("plan") as? PlanTool)?.add(text, kind: .note) != nil else { return }
             endLine()
@@ -572,6 +615,7 @@ final class NotchController: NSObject {
         if field?.hasMarkedText() == true { return false }
         if event.keyCode == 53 {
             if state.line != nil { endLine() }
+            else if Self.quiet.contains(state.page) { hide() }
             else if state.page != "home" { back() }
             else { hide() }
             return true
@@ -613,7 +657,7 @@ final class NotchController: NSObject {
             return true
         }
         // Typing anywhere writes a line. Pages with keys of their own keep them.
-        if flags.isSubset(of: [.shift]), !["clean", "mirror"].contains(state.page), let text = event.characters, let first = text.unicodeScalars.first,
+        if flags.isSubset(of: [.shift]), !["clean", "mirror"].contains(state.page), !Self.quiet.contains(state.page), let text = event.characters, let first = text.unicodeScalars.first,
            CharacterSet.alphanumerics.contains(first) {
             beginLine(text)
             return true
@@ -885,7 +929,7 @@ final class NotchController: NSObject {
     private var menus: [NSObjectProtocol] = []
     private var ownMenu = false
     @objc private func menuOpened() {
-        guard state.open, !ownMenu, Self.menuIsOpen else { return }
+        guard state.open, state.page != "alert", !ownMenu, Self.menuIsOpen else { return }
         hide()
     }
 
@@ -930,6 +974,7 @@ final class NotchController: NSObject {
     /// again, which makes that instant, and then their memory goes back.
     private func shut() {
         panel?.orderOut(nil)
+        ringing.items = []
         host?.rest()
         aim?.cancel()
         state.page = "home"
@@ -939,7 +984,7 @@ final class NotchController: NSObject {
         state.spot = nil
         state.hovered = nil
         bridge()
-        retireLater(45)
+        retireLater(12)
     }
 
     private func unmount() {
@@ -947,7 +992,8 @@ final class NotchController: NSObject {
         panel?.contentView = nil
         panel = nil
         keys = [:]
-        malloc_zone_pressure_relief(nil, 0)
+        // Once the window's own memory has gone back too.
+        DispatchQueue.main.async { DispatchQueue.global(qos: .utility).async { _ = malloc_zone_pressure_relief(nil, 0) } }
     }
 
     // MARK: Drops
@@ -1018,7 +1064,17 @@ final class NotchController: NSObject {
 }
 
 enum AirDrop {
+    /// Sends them all, or says which are missing and lets you decide.
     static func send(_ urls: [URL]) {
+        let here = urls.filter { FileManager.default.fileExists(atPath: $0.path) }, gone = urls.filter { !here.contains($0) }
+        guard let first = gone.first else { return share(urls) }
+        Alerts.card(.init(symbol: "questionmark.folder.fill", tint: .orange, title: gone.count == 1 ? "One file couldn’t be found" : "\(gone.count) files couldn’t be found",
+                          subtitle: (gone.count == 1 ? "“\(first.lastPathComponent)” has" : "“\(first.lastPathComponent)” and \(gone.count - 1) more have") + " been moved, renamed or deleted.",
+                          actions: here.isEmpty ? [.init(id: "cancel", title: "OK", prominent: true)]
+                              : [.init(id: "cancel", title: "Cancel"), .init(id: "send", title: here.count == 1 ? "Send the other one" : "Send the other \(here.count)", prominent: true)])) { if $0 == "send" { share(here) } }
+    }
+
+    private static func share(_ urls: [URL]) {
         guard let service = NSSharingService(named: .sendViaAirDrop), service.canPerform(withItems: urls) else {
             NSSound.beep()
             return

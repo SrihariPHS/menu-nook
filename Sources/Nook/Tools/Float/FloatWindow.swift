@@ -498,7 +498,23 @@ final class FloatController: NSObject, NSWindowDelegate {
         }
     }
 
+    /// Something would be lost by letting the page go.
+    func isBusy() async -> Bool {
+        guard let view = web?.view else { return false }
+        if view.cameraCaptureState != .none || view.microphoneCaptureState != .none { return true }
+        let written = "[...document.querySelectorAll('textarea,input:not([type]),input[type=text],input[type=email],[contenteditable=true],[contenteditable=\"\"]')].some(e=>(e.value??e.innerText??'').trim().length>0&&e.getClientRects().length>0)"
+        return (try? await view.evaluateJavaScript(written)) as? Bool ?? false
+    }
+
+    /// Gives everything back but the window's place in the list.
+    func release() { letGo() }
+
     func close() {
+        letGo()
+        onClose(state.id)
+    }
+
+    private func letGo() {
         flight?.finish()
         flight = nil
         saveFrame()
@@ -517,7 +533,6 @@ final class FloatController: NSObject, NSWindowDelegate {
         bar = nil
         chrome = nil
         subs = nil
-        onClose(state.id)
     }
 
     func bringForward() {

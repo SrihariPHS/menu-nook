@@ -321,7 +321,7 @@ struct TandemPage: View {
                 tile("In a browser", "See your devices on a web page", "safari", url != nil) {
                     if NSWorkspace.shared.open(Companion.tandemHome) { AppModel.shared.notch.hide() } else { problem = "Your browser couldn’t open Tandem." }
                 }
-                tile("Settings", "Set up Tandem and MiniCast", "slider.horizontal.3", true) { AppModel.shared.notch.hide(); AppModel.shared.settings.show("awake") }
+                tile("Settings", "Set up Tandem and MiniCast", "slider.horizontal.3", true) { AppModel.shared.notch.hide(); AppModel.shared.settings.show("minicast") }
             }
         }
         .frame(width: 520)

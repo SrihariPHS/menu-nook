@@ -15,6 +15,8 @@ grep -q 'fileURLWithPath: FileManager.default.currentDirectoryPath' Sources/Nook
 grep -rl 'NSPasteboard.general' Sources/Nook | xargs sed -i '' 's/NSPasteboard.general/qaPasteboard/g'
 grep -rl 'NSEvent.mouseLocation' Sources/Nook | grep -v main.swift | xargs sed -i '' 's/NSEvent.mouseLocation/qaPointer/g'
 sed -i '' 's/NSApp.currentEvent?.type == .scrollWheel/(qaScrolling || NSApp.currentEvent?.type == .scrollWheel)/' Sources/Nook/Notch/Dial.swift
+# Your own clicks must not let go of what the test is holding.
+sed -i '' 's/if let m = NSEvent.addGlobalMonitorForEvents(matching: held/if false, let m = NSEvent.addGlobalMonitorForEvents(matching: held/' Sources/Nook/Notch/LiveHand.swift
 cp $root/scripts/NotchCheckHooks.swift Sources/Nook/QAHooks.swift
 python3 - <<'P'
 import re
@@ -54,7 +56,7 @@ run() { local code r=$(mktemp -d $w/runs/XXXXXX); cd $r; cp -R $A Check.app
   PART=$1 perl -e 'alarm 110; exec @ARGV' $r/Check.app/Contents/MacOS/NotchCheck > log 2>&1 && code=0 || code=$?; print "== $1"; grep -v 'buttons$' log || true; return $code }
 # A few at a time: timings mean little on a busy Mac.
 # The pretend menu closes every open notch, as a real one would, so it runs by itself.
-batches=("arrows swipes acts map" "reach" "motion press" "settings" "live" "menu"); [[ -n ${PARTS:-} ]] && batches=("$PARTS")
+batches=("arrows swipes acts map" "reach routes" "cost" "motion press" "settings" "live" "hand" "menu"); [[ -n ${PARTS:-} ]] && batches=("$PARTS")
 for batch in $batches; do
   pids=(); for p in ${=batch}; do run $p & pids+=($!); done
   for p in $pids; do wait $p || bad=1; done

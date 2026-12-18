@@ -289,8 +289,8 @@ struct HoodRecorder: View {
     var body: some View {
         let recording = recorder.recording, taken = AppModel.shared.hotkeys.unavailable.contains(key)
         HStack(spacing: 6) {
-            HoodButton(title: recording ? "Press the keys" : Shortcut(stored: stored)?.label ?? "Set a shortcut", symbol: recording ? "record.circle" : "command", filled: recording, label: true) {
-                if recording { recorder.stop() } else { AppModel.shared.notch.pin(); recorder.start() }
+            HoodButton(title: recording ? "Press the keys" : Shortcut(stored: stored)?.label ?? "Set a shortcut", symbol: recording ? "record.circle" : stored.isEmpty ? "command" : "keyboard", filled: recording, label: true) {
+                if recording { recorder.stop() } else { if AppModel.shared.notch.isOpen { AppModel.shared.notch.pin() }; recorder.start() }
             }
             if !stored.isEmpty, !recording { HoodButton(title: "Clear the shortcut", symbol: "xmark") { recorder.clear() } }
             if let words = recorder.message ?? (taken && !recording ? "Another app has it" : nil) {

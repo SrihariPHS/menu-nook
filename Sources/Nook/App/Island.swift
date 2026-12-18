@@ -20,7 +20,7 @@ final class IslandShelf: NSObject {
     private var settlingBridge = false
     private var items: [LiveItem] = []
     /// Everything after the first, or all of it when nothing is part of the notch.
-    private(set) lazy var drops = screens.map { LiveShelf(screen: $0) }
+    private(set) lazy var drops = screens.flatMap { screen in LiveSide.allCases.map { LiveShelf(screen: screen, side: $0) } }
 
     private static let itemWidth: CGFloat = 108
     private static let transportWidth: CGFloat = 24
@@ -374,16 +374,18 @@ final class IslandShelf: NSObject {
         updateDrops()
     }
 
-    private func updateDrops() {
+    /// Each kind goes to its own side. What is in someone's hand is laid out where it would land.
+    func updateDrops() {
         guard !stopped else { return }
-        let shape = LiveShape.now
+        let shape = LiveShape.now, own = LiveSide.own(), usual = LiveSide.current(Pref.liveSide), hand = LiveHand.shared
         for shelf in drops {
             let screen = shelf.screen, attached = connection(on: screen) != nil
             let leads = !attached || shape == .notch, rest = leads ? Array(items.dropFirst()) : items
             let wings = attached && shape == .notch && Self.beside && !items.isEmpty
-            guard let edge = attached ? (wings ? cameraFrame(on: screen) : screen.nookConnection) : panelFrame(on: screen) else { shelf.update([], edge: .zero, shape: .dot, side: .right, covered: false); continue }
-            let side = shape == .notch ? .right : LiveSide.current(Pref.liveSide)
-            shelf.update(rest, edge: edge, shape: shape == .notch ? .dot : shape, side: side, covered: covered == screen)
+            guard let edge = attached ? (wings ? cameraFrame(on: screen) : screen.nookConnection) : panelFrame(on: screen) else { shelf.update([], edge: .zero, shape: .dot, covered: false); continue }
+            var mine = rest.filter { $0.id != hand.item?.id && (shape == .notch ? .right : own[$0.kind] ?? usual) == shelf.side }
+            if let held = hand.item, rest.contains(where: { $0.id == held.id }), case .place(let side, let at) = hand.spot, side == shelf.side { mine.insert(held, at: min(at, mine.count)) }
+            shelf.update(mine, edge: edge, shape: shape == .notch ? .dot : shape, covered: covered == screen)
         }
     }
 

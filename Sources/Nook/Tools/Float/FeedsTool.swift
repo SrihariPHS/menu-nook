@@ -209,8 +209,6 @@ private struct FeedSettings: View {
         Form {
             Section {
                 LabeledContent("Choose and arrange sites") { Button("Open Quick View") { AppModel.shared.notch.select("feeds") } }
-                Toggle("Show Quick View", isOn: $show)
-                LabeledContent("Show or hide " + (FeedsTool.sites(saved).first ?? .youtube).name) { ShortcutRecorder(key: Pref.shortcutX) }
                 Note("The shortcut opens the first site in your list. Each site remembers its size and position, and you stay signed in. Sites open only when you do.")
             }
             Section("X account") {

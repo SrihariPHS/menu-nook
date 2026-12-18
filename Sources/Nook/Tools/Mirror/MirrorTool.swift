@@ -356,6 +356,8 @@ private struct MirrorPanel: View {
     @AppStorage(Pref.mirrorFlip) private var flip = false
     @Environment(\.panelMorph) private var morph
     @State private var live = false
+    /// On screen. Permission can be given after you have moved on, and must not start the camera then.
+    @State private var here = false
     @State private var camera: CameraSession?
     @State private var access = AVCaptureDevice.authorizationStatus(for: .video)
     @State private var flash = false
@@ -390,8 +392,9 @@ private struct MirrorPanel: View {
             .opacity(min(1, morph.progress / 0.15))
             .padding(12)
             .animation(Motion.layout, value: width)
-            .onAppear(perform: begin)
+            .onAppear { here = true; begin() }
             .onDisappear {
+                here = false
                 live = false
                 camera = nil
                 tool.closeCamera()
@@ -520,12 +523,12 @@ private struct MirrorPanel: View {
             access = .authorized
             let camera = tool.openCamera()
             self.camera = camera
-            camera.start { ok in withAnimation(Motion.pop) { live = ok } }
+            camera.start { ok in if here { withAnimation(Motion.pop) { live = ok } } }
         case .notDetermined:
             AVCaptureDevice.requestAccess(for: .video) { granted in
                 DispatchQueue.main.async {
                     access = granted ? .authorized : .denied
-                    if granted { begin() }
+                    if granted, here { begin() }
                 }
             }
         case let status:
@@ -541,7 +544,6 @@ private struct MirrorSettingsPage: View {
     var body: some View {
         Form {
             Section {
-                Toggle("Show the Mirror in the folder", isOn: $show)
                 ChoicePicker("Size", key: Pref.mirrorSize, MirrorSize.self)
                 Toggle("Flip it like a real mirror", isOn: $flip)
             } footer: {
