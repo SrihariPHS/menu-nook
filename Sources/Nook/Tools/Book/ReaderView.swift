@@ -18,7 +18,7 @@ struct ReaderView: View {
 
     var body: some View {
         ZStack {
-            PDFHost(view: controller.pdfView)
+            PDFHost(view: controller.desk)
                 .clipShape(.rect(cornerRadius: ReaderController.radius, style: .continuous))
             if model.needsPassword { passwordCard }
         }
@@ -260,7 +260,7 @@ private struct ReaderWindowGrip: NSViewRepresentable {
 }
 
 private struct PDFHost: NSViewRepresentable {
-    let view: PDFView
-    func makeNSView(context: Context) -> PDFView { view }
-    func updateNSView(_ nsView: PDFView, context: Context) {}
+    let view: NSView
+    func makeNSView(context: Context) -> NSView { view }
+    func updateNSView(_ nsView: NSView, context: Context) {}
 }

@@ -71,7 +71,9 @@ final class HoverView: NSView {
 final class ReaderController: NSObject, NSWindowDelegate {
     private unowned let tool: BookTool
     let model = ReaderModel()
-    let pdfView = PDFView()
+    private(set) var pdfView = PDFView()
+    /// What the window shows: the current `pdfView`, which is replaced each time a book is freed.
+    let desk = NSView()
     private var panel: ReaderPanel?
     private var backdrop: NSPanel?
     private var loadedID: UUID?
@@ -96,6 +98,10 @@ final class ReaderController: NSObject, NSWindowDelegate {
         self.tool = tool
         super.init()
         model.locked = tool.state.locked
+        setUpPDFView()
+    }
+
+    private func setUpPDFView() {
         pdfView.autoScales = true
         pdfView.backgroundColor = .clear
         pdfView.displaysPageBreaks = true
@@ -105,6 +111,27 @@ final class ReaderController: NSObject, NSWindowDelegate {
         pdfView.layerUsesCoreImageFilters = true
         NotificationCenter.default.addObserver(self, selector: #selector(pageChanged), name: .PDFViewPageChanged, object: pdfView)
         NotificationCenter.default.addObserver(self, selector: #selector(scaleChanged), name: .PDFViewScaleChanged, object: pdfView)
+        pdfView.frame = desk.bounds
+        pdfView.autoresizingMask = [.width, .height]
+        desk.addSubview(pdfView)
+    }
+
+    /// Frees a closed book. Clearing the document isn't enough: PDFView keeps the last page and
+    /// where you've been, and each of those holds the whole file. So the view goes too.
+    private func unload() {
+        autoreleasepool {
+            NotificationCenter.default.removeObserver(self, name: NSView.boundsDidChangeNotification, object: nil)
+            NotificationCenter.default.removeObserver(self, name: .PDFViewPageChanged, object: pdfView)
+            NotificationCenter.default.removeObserver(self, name: .PDFViewScaleChanged, object: pdfView)
+            if let panel, let first = panel.firstResponder as? NSView, first.isDescendant(of: pdfView) {
+                panel.makeFirstResponder(nil)
+            }
+            pdfView.document = nil
+            pdfView.removeFromSuperview()
+            pdfView = PDFView()
+            setUpPDFView()
+        }
+        loadedID = nil
     }
 
     private var style: ReaderStyle { ReaderStyle.current(Pref.bookStyle) }
@@ -205,14 +232,13 @@ final class ReaderController: NSObject, NSWindowDelegate {
         let inFlight = transition?.current
         transition?.finish()
         hideBackdrop(animated: animated)
-        let unload = DispatchWorkItem { [weak self] in
+        let work = DispatchWorkItem { [weak self] in
             guard let self, visibilityRevision == revision else { return }
-            pdfView.document = nil
-            loadedID = nil
+            self.unload()
         }
-        unloadWork = unload
+        unloadWork = work
         let keep: Double = ReaderMemory.current(Pref.readerMemory) == .keep ? 120 : 1
-        DispatchQueue.main.asyncAfter(deadline: .now() + keep, execute: unload)
+        DispatchQueue.main.asyncAfter(deadline: .now() + keep, execute: work)
 
         // Closing mid-open: the window isn't visible yet, so fly back from where the card is.
         if animated && Motion.moves && (panel.alphaValue > 0 || inFlight != nil) {

@@ -18,6 +18,7 @@
 #           the card leaping more than 12% of its size in one 60 Hz frame (reads as choppy)
 #   all     unfilmed: more than 3 dropped frames (stutter)
 # Usage: scripts/frame-check.sh [runs] [-v|--notch-only]   (default 2 runs; -v prints every frame)
+#        MIRROR=1 also checks the mirror, which turns the camera on for a few seconds
 # Each check's log and contact sheet are saved in a folder printed at the end.
 set -uo pipefail
 runs=${1:-2}
@@ -27,7 +28,8 @@ nook=/Applications/Nook.app/Contents/MacOS/Nook
 dir="$HOME/Library/Application Support/Nook"
 log="$dir/frames.log"
 sheets="${TMPDIR:-/tmp/}nook-frames"
-panels=(timer plan speak wisdom mirror) # tools with a panel under the tiles (the mirror morphs out of its tile)
+panels=(timer plan speak wisdom) # tools with a panel under the tiles
+[[ ${MIRROR:-} ]] && panels+=(mirror) # morphs out of its tile. Turns the camera on, so only when asked for
 subfolders=(menubar)             # folders that zoom open over the tiles
 mkdir -p "$sheets"
 defaults write app.nook.Nook debugFrames -bool YES
