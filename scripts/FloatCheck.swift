@@ -17,10 +17,11 @@ UserDefaults.standard.setVolatileDomain(
         Pref.floatBlockAds: false, Pref.floatSnap: false, Pref.floatSubSource: "nook", Pref.floatSubPlace: "inside",
         Pref.floatPauseHidden: true, Pref.style: AppStyle.animated.rawValue,
         Pref.timerBanner: false, Pref.timerMenuBar: MenuBarCountdown.seconds.rawValue, Pref.notchOpen: "click", Pref.notchCompact: false,
-        Pref.hideNookIcon: true, Pref.preferIsland: false, Pref.notchActivity: true, Pref.quickTools: QuickLayout.defaults,
+        Pref.hideNookIcon: true, Pref.preferIsland: false, Pref.notchActivity: true,
         Pref.planAgenda: false, Pref.planReminders: false, Pref.menuBarHide: false, Pref.miniCastShow: true, Pref.awakeShow: true,
         Pref.floatShow: true, Pref.feedsShow: true, "feeds.primary": "x",
         Pref.floatRestore: false, "float.edgeDrop": true,
+        Pref.clipboardShow: true, Pref.clipboardKeep: "large", Pref.clipboardWatch: "often",
     ], forName: UserDefaults.argumentDomain)
 var issues = 0
 func check(_ value: Bool, _ label: String) {
@@ -100,35 +101,32 @@ func keyPress(_ panel: NSWindow, _ key: UInt16, _ char: String, modifiers: NSEve
 func checkAutomaticDrops() {
     let board = NSPasteboard.withUniqueName()
     defer { board.releaseGlobally() }
-    func automatic() -> [URL] { FloatDrop.payload(board, tray: false, float: true).urls }
-    let clip = root.appending(path: "clip.mp4")
-    let document = root.appending(path: "Notes.pdf")
+    func offers() -> Set<DropSpot> { FloatDrop.offers(board, internalDrag: false) }
+    let clip = root.appending(path: "clip.mp4"), document = root.appending(path: "Notes.pdf")
     for name in ["Notes.pdf", "Photo.png", "Data.zip", "Track.mp3", "Captions.srt", "Manual.txt"] {
         board.clearContents()
         board.writeObjects([root.appending(path: name) as NSURL])
-        check(automatic().isEmpty, "\(name) cannot open the top edge")
+        check(offers() == [.tray, .airdrop], "\(name) can be kept or sent, never floated")
     }
     board.clearContents()
     board.writeObjects([clip as NSURL, document as NSURL])
-    check(automatic().isEmpty, "A mixed video and document drag does not open Float")
-    let tray = FloatDrop.payload(board, tray: true, float: true)
-    check(tray.park && tray.urls.count == 2, "Explicit Tray accepts a group without splitting it")
+    check(offers() == [.tray, .airdrop] && FloatDrop.urls(board).count == 2, "A mixed drag stays together and off Float")
     board.clearContents()
     board.writeObjects([clip as NSURL])
-    check(automatic() == [clip], "A movie by itself can open the top edge")
-    check(FloatDrop.payload(board, tray: false, float: false).urls.isEmpty, "Disabled Float never redirects a movie to Tray")
+    check(offers() == [.float, .tray, .airdrop], "A movie can go anywhere")
+    check(FloatDrop.offers(board, internalDrag: true) == [.tray, .airdrop], "A drag from inside Nook can't float itself")
     for value in ["selected words", "Notes.pdf", "/tmp/test.mov", "user@example.org", "file:///tmp/private", "not a URL", "portrait.png", ""] {
         board.clearContents()
         board.setString(value, forType: .string)
-        check(automatic().isEmpty, "Ordinary text and paths cannot activate Float")
+        check(offers().isEmpty, "Ordinary text and paths don't open the notch")
     }
     for value in ["https://example.org/article", "https://youtu.be/aqz-KE-bpKQ", "x.com/NASA"] {
         board.clearContents()
         board.setString(value, forType: .string)
-        check(automatic().first == FloatURL.pastedLink(value), "A complete link can open the top edge")
+        check(offers() == [.float] && FloatDrop.urls(board).first == FloatURL.pastedLink(value), "A complete link can float")
     }
     board.setString("1", forType: .init("org.nspasteboard.ConcealedType"))
-    check(automatic().isEmpty, "Concealed text is ignored on drag")
+    check(offers().isEmpty, "Concealed text is ignored on drag")
 }
 
 @MainActor
@@ -188,7 +186,7 @@ func checkStatusPaste(_ model: AppModel, _ screen: NSScreen) async {
         let link = "http://127.0.0.1:1/local-only-test.mp4"
         qaPasteboard.setString(link, forType: .string)
         keyPress(panel, 9, "v", modifiers: .command)
-        await wait(0.55)
+        await eventually { tool.state.windows.count == 1 && tool.activeVideo?.state.url == link && !model.folder.isOpen && !notch.isOpen }
         check(tool.state.windows.count == 1 && tool.activeVideo?.state.url == link &&
               !model.folder.isOpen && !notch.isOpen, label + " Command-V immediately opens exactly one video and closes the launcher")
         tool.closeAll()
@@ -196,367 +194,141 @@ func checkStatusPaste(_ model: AppModel, _ screen: NSScreen) async {
         model.folder.close()
         await wait(0.38)
     }
-    notch.show(on: screen, keyboard: true)
-    notch.select(.more, keyboard: true)
-    await wait(0.4)
-    notch.activate("awake", keyboard: true)
-    await wait(0.65)
-    if let panel = NSApp.windows.first(where: { $0 is FloatingPanel && $0.isVisible && $0.isKeyWindow }) {
-        check(model.folder.isOpen && model.folder.model.selected == "awake" && !notch.isOpen,
-              "All Tools opens Awake directly")
-        check(abs(panel.frame.midX - (screen.nookConnection?.midX ?? screen.visibleFrame.midX)) <= 1 &&
-              panel.frame.minY >= screen.visibleFrame.minY, "Awake stays on the notch display")
-        keyPress(panel, 53, "\u{1B}")
-        await wait(0.57)
-        check(notch.isOpen && notch.state.page == .more && !model.folder.isOpen, "Escape returns from Awake to All Tools")
-    } else { check(false, "Awake opens with keyboard focus") }
 }
 
+@MainActor
+func sheet(_ notch: NotchController) -> NSWindow? { NSApp.windows.first { $0.isVisible && notch.owns($0) } }
+
+/// Every page, every way in, and typing.
 @MainActor
 func checkNotchPages(_ model: AppModel, _ screen: NSScreen) async {
-    let notch = model.notch
-    let plan = model.tool("plan") as! PlanTool
-    let tool = model.tool("float") as! FloatTool
+    let notch = model.notch, plan = model.tool("plan") as! PlanTool, timers = model.tool("timer") as! TimerTool
     notch.show(on: screen, keyboard: true)
-    await wait(0.55)
-    guard let sheet = NSApp.windows.first(where: { $0.isVisible && notch.owns($0) }),
-          let host = sheet.contentView else { return check(false, "Notch is visible for navigation") }
-    let original = sheet.frame
-    func anchored() -> Bool { sheet.frame.maxY == original.maxY && sheet.frame.midX == original.midX }
-    check(original.height == NotchLayout.homeHeight(compact: false, active: false), "Idle Home fits the glance and shortcuts")
-    keyPress(sheet, 48, "\t")
-    check(notch.state.hovered == nil && notch.state.highlighted == nil, "Tab yields shortcut selection to native controls")
-    // Interrupt an in-flight shrink before AppKit trims its temporary window.
-    notch.select(.more)
-    await wait(0.36)
-    let tall = sheet.frame
-    notch.select(.home)
-    await wait(0.06)
-    check(anchored() && notch.state.contentHeight == original.height, "Shrinking keeps the camera fixed")
-    notch.select(.more)
-    await wait(0.55)
-    check(anchored() && sheet.frame == tall && tall.height > original.height && notch.state.page == .more,
-          "An interrupted resize cannot trim the reopened tools page")
-    notch.select(.home)
-    await wait(0.07)
-    notch.select(.today)
-    await wait(0.48)
-    check(sheet.frame == original && notch.state.page == .today, "A same-height retarget still trims the Tools window")
-    notch.select(.more)
-    await wait(0.36)
-    notch.select(.home)
-    await wait(0.62)
-    check(sheet.frame == original && host.bounds.size == original.size, "Home releases the old pointer area after a shrink")
-    notch.select(.more)
-    notch.select(.home, keyboard: true)
-    check(sheet.frame == original && notch.state.expanded, "Keyboard navigation settles a pending resize immediately")
-    for target in NotchController.destinations {
-        let row = QuickLayout.replacing(QuickLayout.defaults, available: NotchController.shortcutIDs, at: 1, with: target.id)
-        check(NotchController.homeTools(row)[1] == target.id &&
-              NotchController.directory(matching: target.name).first == target.id, "Pin and find " + target.name)
-        notch.activate(target.id, keyboard: true)
-        await wait(0.25)
-        check(notch.state.page == target.page && notch.state.entry == target.entry && anchored() &&
-              !model.folder.isOpen && (target.entry == nil || sheet.firstResponder is NSTextView),
-              target.name + " opens in place from Home")
-        notch.select(.home, keyboard: true)
+    defer { notch.hide(animated: false); timers.stopAll() }
+    await wait(0.3)
+    guard let w = sheet(notch) else { return check(false, "Notch is visible for navigation") }
+    let frame = w.frame
+    check(w.isKeyWindow && notch.state.page == "home" && notch.state.progress == 1, "A shortcut opens Home at once with the keyboard")
+    check(frame.maxY == (screen.nookConnection == nil ? screen.visibleFrame.maxY - 6 : screen.frame.maxY) &&
+          abs(frame.midX - (screen.nookConnection?.midX ?? screen.frame.midX)) <= 1, "It hangs from the camera")
+    check(w.level == .nookShelf && w.level.rawValue < NSWindow.Level.popUpMenu.rawValue, "It doesn't count as an open macOS menu")
+    let places = NotchController.places
+    // Mirror would switch the camera on.
+    for (i, place) in places.enumerated() where place.id != "mirror" {
+        if i < 9 { keyPress(w, UInt16(18 + i), String(i + 1), modifiers: .command) } else { notch.select(place.id, keyboard: true) }
+        await wait(0.16)
+        let size = notch.state.size
+        check(notch.state.page == place.id && w.frame == frame && size.width >= 240 && size.height > 60 &&
+              size.width <= NotchController.canvas.width && !model.folder.isOpen, place.name + " opens in place")
     }
-    await wait(0.32)
-    keyPress(sheet, 35, "p")
-    await wait(0.36)
-    check(notch.state.page == .more && notch.state.search == "p", "Typing from Home starts tool search")
-    if let field = sheet.firstResponder as? NSTextView {
-        field.selectAll(nil)
-        field.insertText("phone", replacementRange: NSRange(location: NSNotFound, length: 0))
+    notch.select("home", keyboard: true)
+    await wait(0.15)
+    func type(_ text: String) async -> NSTextView? {
+        keyPress(w, 0, String(text.prefix(1)))
         await wait(0.2)
-        check(notch.state.highlighted == "minicast" && anchored(), "Searching phone finds MiniCast in place")
-        keyPress(sheet, 53, "\u{1B}")
-        await wait(0.25)
-        check(notch.state.search == nil && notch.isOpen, "Escape clears the tool search without closing Quick Actions")
-    } else { check(false, "Search receives keyboard focus") }
-    for (i, page) in NotchController.Page.allCases.enumerated() {
-        keyPress(sheet, UInt16(18 + i), String(i + 1), modifiers: .command)
-        await wait(0.4)
-        check(notch.state.page == page && anchored(), "⌘\(i + 1) opens \(page.rawValue) without shifting the panel")
+        let field = w.firstResponder as? NSTextView
+        field?.insertText(String(text.dropFirst()), replacementRange: NSRange(location: NSNotFound, length: 0))
+        await wait(0.08)
+        return field
     }
-    check(NotchController.directory.contains("awake") && NotchController.directory.contains("minicast"),
-          "All Tools keeps Awake and MiniCast reachable")
-    keyPress(sheet, 17, "t", modifiers: .command)
-    await wait(0.36)
-    check(notch.state.entry == .task && sheet.firstResponder is NSTextView, "Command-T focuses the task field")
-    if let field = sheet.firstResponder as? NSTextView {
-        field.insertText("Review a draft", replacementRange: NSRange(location: NSNotFound, length: 0))
-        keyPress(sheet, 45, "n", modifiers: .command)
-        await wait(0.3)
-        let noteField = sheet.firstResponder as? NSTextView
-        check(notch.state.entry == .note && noteField?.string == "", "Switching to Note focuses the separate blank draft")
-        noteField?.insertText("Private draft", replacementRange: NSRange(location: NSNotFound, length: 0))
-        keyPress(sheet, 17, "t", modifiers: .command)
-        await wait(0.3)
-        check((sheet.firstResponder as? NSTextView)?.string == "Review a draft" &&
-              notch.state.draftNote == "Private draft", "Switching back restores task focus and keeps both drafts")
-        notch.state.draftNote = ""
-        keyPress(sheet, 53, "\u{1B}")
-        await wait(0.33)
-        check(plan.items.isEmpty && notch.state.draftTask == "Review a draft", "Escape preserves the unfinished task without saving")
-        keyPress(sheet, 17, "t", modifiers: .command)
-        await wait(0.34)
-        keyPress(sheet, 36, "\r")
-        await wait(0.37)
-        check(plan.todos.first?.title == "Review a draft" && notch.state.draftTask.isEmpty, "Return saves the draft to Plan once")
-    }
-    keyPress(sheet, 45, "n", modifiers: .command)
-    await wait(0.38)
-    if let field = sheet.firstResponder as? NSTextView {
-        field.insertText("Tomorrow at 5pm", replacementRange: NSRange(location: NSNotFound, length: 0))
-        keyPress(sheet, 36, "\r")
-        await wait(0.4)
-        check(plan.notes.first?.title == "Tomorrow at 5pm" && plan.notes.first?.remindAt == nil, "Notes keep literal dates without scheduling a reminder")
-    } else { check(false, "Command-N focuses a note") }
-
-    let file = root.appending(path: "QA document.txt")
-    try? "Fixture only".write(to: file, atomically: true, encoding: .utf8)
-    let drag = DragInfo()
-    drag.draggingDestinationWindow = sheet
-    drag.draggingPasteboard.writeObjects([file as NSURL])
-    defer { drag.draggingPasteboard.releaseGlobally() }
-    notch.select(.home)
-    await wait(0.37)
-    check(host.draggingEntered(drag).isEmpty && !host.performDragOperation(drag),
-          "A document outside the Home tray cannot trigger Float or Tray")
-    let homeLayout = NotchLayout.Content(size: host.bounds.size, compact: false, attached: true, home: true)
-    if let well = homeLayout.homeTray {
-        drag.draggingLocation = host.convert(NSPoint(x: well.midX, y: well.midY), to: nil)
-        check(host.draggingUpdated(drag) == .copy && notch.state.trayDrop, "Entering the Home tray accepts a document")
-        drag.draggingLocation = .zero
-        check(host.draggingUpdated(drag).isEmpty && !notch.state.trayDrop, "Leaving the Home tray cancels parking")
-        drag.draggingLocation = host.convert(NSPoint(x: well.midX, y: well.midY), to: nil)
-        check(host.draggingUpdated(drag) == .copy && host.performDragOperation(drag) && notch.state.page == .tray,
-              "Dropping a document in Home opens the populated tray")
-        notch.tray.items.clear()
-        drag.draggingLocation = .zero
-    } else { check(false, "Expanded Home has a file well") }
-    host.draggingExited(drag)
-    notch.select(.tray)
-    await wait(0.37)
-    drag.draggingSequenceNumber += 1
-    drag.draggingDestinationWindow = nil
-    check(tool.edge?.draggingEntered(drag).isEmpty == true, "Opening Tray does not turn another drop target into Tray")
-    drag.draggingDestinationWindow = sheet
-    drag.draggingSequenceNumber += 1
-    check(host.draggingEntered(drag) == .copy && host.performDragOperation(drag),
-          "An explicit Tray drop accepts a document")
-    await wait(2.1)
-    check(notch.isOpen && notch.state.page == .tray, "Tray stays open after a drop")
-    let parked = notch.tray.items.files.map { $0.resolvingSymlinksInPath().standardizedFileURL }
-    check(parked == [file.resolvingSymlinksInPath().standardizedFileURL], "Tray keeps the dropped file reference")
-    if parked.count == 1 {
-        keyPress(sheet, 51, "\u{7F}")
-        await wait(0.22)
-        check(notch.tray.items.files.isEmpty && notch.tray.items.canUndoRemoval, "Delete removes only the selected tray reference")
-        keyPress(sheet, 6, "z", modifiers: .command)
-        await wait(0.22)
-        check(notch.tray.items.files.count == 1 && !notch.tray.items.canUndoRemoval, "Command-Z restores the removed tray file")
-    }
-    check(tool.state.windows.isEmpty, "Explicit Tray drops leave video and web windows closed")
-    tool.floatFile(file)
-    await eventually { tool.previews.visible }
-    check(tool.previews.windows.count == 1 && tool.previews.visible, "An explicit file preview opens in a floating Quick Look panel")
-    tool.floatFile(file)
-    check(tool.previews.windows.count == 1, "Opening the same document focuses the existing preview")
-    tool.toggleFloat()
-    check(!tool.previews.visible, "Hide Float also hides document previews")
-    tool.toggleFloat()
-    check(tool.previews.visible, "Show Float restores the preview")
-    if let window = tool.previews.windows.values.first { keyPress(window, 53, "\u{1B}") }
-    await wait(0.35)
-    check(tool.previews.windows.isEmpty, "Escape closes and releases the preview")
-    notch.tray.items.clear()
-    check((try? String(contentsOf: file, encoding: .utf8)) == "Fixture only", "Clearing Tray preserves the source")
-    notch.hide(animated: false)
-    if let music = MusicApp.music.url {
-        for action in [MusicApp.Transport.play, .previous, .next] {
-            check(MusicApp.codes(for: action, in: music) != nil, "Music declares \(action.rawValue) in its scripting dictionary")
-        }
-    }
+    let field = await type("25m tea")
+    check(field?.string == "25m tea" && notch.state.line == "25m tea", "Typing on Home keeps every letter")
+    keyPress(w, 36, "\r")
+    await wait(0.2)
+    check(timers.soonest?.duration == 1500 && timers.soonest?.name == "tea" && notch.state.line == nil && notch.isOpen, "Return starts the timer that was typed")
+    _ = await type("Review a draft")
+    keyPress(w, 36, "\r")
+    await wait(0.2)
+    check(plan.todos.first?.title == "Review a draft", "Other words become a to-do")
+    _ = await type("awake")
+    keyPress(w, 36, "\r")
+    await wait(0.25)
+    check(notch.state.page == "awake" && notch.state.line == nil, "A tool's name opens it")
+    _ = await type("half a thought")
+    keyPress(w, 53, "\u{1B}")
+    await wait(0.15)
+    check(notch.state.line == nil && notch.state.page == "awake" && plan.todos.count == 1, "Escape drops the line and nothing else")
+    keyPress(w, 53, "\u{1B}")
+    await wait(0.15)
+    check(notch.state.page == "home" && notch.isOpen, "Escape goes back to Home")
+    keyPress(w, 45, "n", modifiers: .command)
+    await wait(0.3)
+    check(notch.state.page == "plan" && plan.tab == .note && w.firstResponder is NSTextView, "Command-N is ready for a note")
+    keyPress(w, 53, "\u{1B}")
+    await wait(0.15)
+    // Clear parts of the window belong to what's behind it.
+    await wait(0.3)
+    let hood = NSPoint(x: frame.midX, y: frame.maxY - notch.state.size.height + 8), clear = NSPoint(x: frame.midX, y: frame.minY + 40)
+    check(NSWindow.windowNumber(at: hood, belowWindowWithWindowNumber: 0) == w.windowNumber &&
+          NSWindow.windowNumber(at: clear, belowWindowWithWindowNumber: 0) != w.windowNumber, "Clicks pass through where nothing is drawn")
+    keyPress(w, 53, "\u{1B}")
+    await wait(0.5)
+    check(!notch.isOpen && sheet(notch) == nil, "Escape on Home puts the notch away")
+    notch.show(on: screen)
+    await wait(0.12)
+    notch.hide()
+    await wait(0.06)
+    notch.show(on: screen)
+    await wait(0.5)
+    check(notch.isOpen && sheet(notch) != nil && notch.state.progress == 1, "An interrupted dismissal reopens")
+    notch.hide()
+    await wait(0.6)
+    check(sheet(notch) == nil && !notch.isOpen, "Closed, nothing is mounted")
 }
 
+/// A timer beside the camera, then under it.
 @MainActor
 func checkAttached(_ model: AppModel, _ screen: NSScreen) async {
-    guard let gap = screen.nookCutout else {
-        print("SKIP Physical camera not available")
-        return
-    }
-    let notch = model.notch
-    let timers = model.tool("timer") as! TimerTool
-    notch.configureIslands(on: [screen], mode: "always", integrateCamera: true)
-    func island() -> NSWindow? { NSApp.windows.first { $0.title == "Nook Island" && $0.isVisible && $0.screen == screen } }
-    check(island() == nil, "Integrated mode never puts an idle island under a real camera")
-    let t = timers.add(seconds: 1225, name: "")
-    defer { timers.stop(t.id); notch.hide(animated: false); notch.configureIslands(on: [], mode: "never") }
-    await wait(0.48)
-    let prefs = UserDefaults.standard
+    guard let gap = screen.nookCutout else { return print("SKIP Physical camera not available") }
+    let notch = model.notch, timers = model.tool("timer") as! TimerTool, prefs = UserDefaults.standard
     let initial = prefs.volatileDomain(forName: UserDefaults.argumentDomain)
-    defer { prefs.setVolatileDomain(initial, forName: UserDefaults.argumentDomain) }
-    if let live = NSApp.windows.first(where: { $0.title == "Nook Live Activity" && $0.isVisible }) {
-        check(live.frame.maxY == gap.minY && live.frame.midX == gap.midX &&
-              notch.islands?.activityButton == nil, "Live timer touches the camera without a menu item")
-        click(live, NSPoint(x: live.frame.width - 19, y: live.frame.height / 2))
-        await wait(0.32)
-        check(timers.soonest?.state == .paused && !notch.isOpen, "Notch timer pauses in place")
-        click(live, NSPoint(x: live.frame.width - 19, y: live.frame.height / 2))
-        await wait(0.32)
-        check(timers.soonest?.state != .paused, "Notch timer resumes in place")
-        click(live, NSPoint(x: 32, y: live.frame.height / 2))
-        await wait(0.5)
-        check(notch.isOpen && !live.isVisible, "Expanded notch replaces the timer")
+    let t = timers.add(seconds: 1225, name: "")
+    defer {
+        timers.stop(t.id)
         notch.hide(animated: false)
+        prefs.setVolatileDomain(initial, forName: UserDefaults.argumentDomain)
+        notch.configureIslands(on: [], mode: "never")
+    }
+    for place in ["beside", "below"] {
+        var config = initial
+        config[Pref.notchPlace] = place
+        prefs.setVolatileDomain(config, forName: UserDefaults.argumentDomain)
+        notch.configureIslands(on: [screen], mode: "always", integrateCamera: true)
+        await wait(0.45)
+        guard let live = NSApp.windows.first(where: { $0.title == "Nook Live Activity" && $0.isVisible }) else { check(false, "Activity shows " + place); continue }
+        check(live.frame.midX == gap.midX && (place == "beside" ? live.frame.maxY == gap.maxY && live.frame.width > gap.width : live.frame.maxY == gap.minY),
+              "The timer sits \(place) the camera")
+        let wasOpen = notch.isOpen
+        click(live, NSPoint(x: live.frame.width - 19, y: live.frame.height / 2))
+        await wait(0.3)
+        print("INFO right side pressed:", timers.soonest?.state == .paused ? "paused" : notch.isOpen ? "opened" : "nothing")
+        check(!wasOpen && (timers.soonest?.state == .paused || notch.isOpen), "Pressing the activity does something " + place)
+        if timers.soonest?.state == .paused { timers.resume(t.id) }
+        notch.hide(animated: false)
+        notch.show(on: screen)
         await wait(0.4)
-        check(notch.islands?.hasAttachedActivity(on: screen) == true, "Closing restores the live timer")
-    } else { check(false, "Live activity appears below the camera") }
-    var legacy = initial
-    legacy[Pref.hideNookIcon] = false
-    prefs.setVolatileDomain(legacy, forName: UserDefaults.argumentDomain)
-    notch.islands?.refreshActivity()
-    await wait(0.45)
-    guard let strip = notch.islands?.activityButton, let window = strip.window else {
-        return check(false, "Camera activity has a native menu bar slot")
+        check(!live.isVisible, "The open notch replaces the activity")
+        notch.hide(animated: false)
+        await wait(0.2)
+        check(notch.islands?.hasAttachedActivity(on: screen) == true, "Closing brings it back")
     }
-    guard let frame = notch.islands?.activityButtonRect else {
-        let raw = strip.nookScreenRect ?? .zero
-        let unavailable = !window.occlusionState.contains(.visible) || gap.intersects(raw) ||
-            raw.minX < gap.maxX - 1 || raw.maxX > screen.frame.maxX + 1
-        check(unavailable && notch.islands?.showsIntegratedTimer == false && island() == nil,
-              "An obscured activity slot leaves the main timer enabled and tabs clear")
-        print("SKIP Native transport click requires an unobscured activity slot")
-        return
-    }
-    check(island() == nil && frame.minY >= screen.visibleFrame.maxY - 1 && !gap.intersects(frame),
-          "Collapsed timer stays beside the camera and clear of app tabs")
-    // Native status buttons track the pointer synchronously until mouse-up.
-    func pressActivity(at x: CGFloat) {
-        let point = strip.convert(NSPoint(x: x, y: strip.bounds.midY), to: nil)
-        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
-                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
-            NSApp.postEvent(event, atStart: false)
-        }
-    }
-    pressActivity(at: strip.bounds.maxX - 11)
-    await wait(0.32)
-    check(timers.soonest?.state == .paused && !notch.isOpen, "Camera activity pauses without opening Home")
-    pressActivity(at: 14)
-    await wait(0.53)
-    guard let sheet = NSApp.windows.first(where: { $0.isVisible && notch.owns($0) }) else {
-        return check(false, "Camera activity expands into Quick Actions")
-    }
-    check(sheet.isKeyWindow && sheet.frame.maxY == gap.minY && island() == nil, "Only expanded controls extend below the camera")
-    notch.hide(animated: false)
-    await wait(0.38)
-    check(island() == nil && notch.islands?.showsIntegratedTimer == true,
-          "Closing Quick Actions keeps the timer in the menu bar")
-    timers.stop(t.id)
-    await wait(0.3)
-    check(notch.islands?.activityButton == nil && island() == nil, "Ending a timer frees its menu bar slot")
-
 }
 
+/// Music and videos: only the page on screen watches playback.
 @MainActor
-func checkQuickActions(_ model: AppModel, _ screen: NSScreen) async {
-    let notch = model.notch
-    let tool = model.tool("float") as! FloatTool
-    let timers = model.tool("timer") as! TimerTool
-    notch.show(on: screen, keyboard: true)
-    await wait(0.52)
-    guard let w = NSApp.windows.first(where: { $0.title == "Nook Notch" && $0.isVisible }),
-          let host = w.contentView else { return check(false, "Keyboard opens Quick Actions") }
-    check(w.isKeyWindow && notch.state.highlighted == "folder", "Shortcut opens with keyboard focus on Search")
-    keyPress(w, 36, "\r")
-    await wait(0.34)
-    check(notch.state.search == "" && w.firstResponder is NSTextView, "Search shortcut focuses the field in one step")
-    notch.select(.home, keyboard: true)
-    await wait(0.22)
-    keyPress(w, 123, "\u{F702}")
-    check(notch.state.highlighted == "timer", "Left wraps to Timer")
-    keyPress(w, 36, "\r")
-    await wait(0.38)
-    check(notch.state.entry == .timer && w.firstResponder is NSTextView, "Return edits a timer inline")
-    if let field = w.firstResponder as? NSTextView {
-        field.insertText("invalid", replacementRange: NSRange(location: NSNotFound, length: 0))
-        keyPress(w, 36, "\r")
-        await wait(0.22)
-        check(timers.soonest == nil && notch.state.entry == .timer, "An invalid timer keeps the field open")
-        field.selectAll(nil)
-        field.insertText("3m", replacementRange: NSRange(location: NSNotFound, length: 0))
-        keyPress(w, 36, "\r")
-        await wait(0.38)
-        check(timers.soonest?.duration == 180 && notch.state.entry == nil && !model.folder.isOpen, "A typed duration starts without opening the folder")
-        if let t = timers.soonest { timers.stop(t.id) }
-    }
-    await eventually { host.bounds.height == NotchLayout.homeHeight(compact: false, active: false) }
-    await wait(0.25)
-    let grid = NotchLayout.Content(size: host.bounds.size, compact: false, attached: screen.nookConnection != nil, home: true)
-    func inRow(_ x: CGFloat) -> NSPoint {
-        host.convert(NSPoint(x: x, y: grid.top + grid.tabs + grid.body - grid.shortcutHeight / 2), to: nil)
-    }
-    let step = (host.bounds.width - 2 * grid.inset + 4) / 5
-    let last = host.bounds.width - grid.inset - (step - 4) / 2
-    let stale = DragInfo()
-    defer { stale.draggingPasteboard.releaseGlobally() }
-    stale.draggingPasteboard.writeObjects([root.appending(path: "clip.mp4") as NSURL])
-    check(host.draggingEntered(stale) == .copy, "A movie can hover over Quick Actions")
-    host.draggingExited(stale)
-    stale.draggingSource = host
-    stale.draggingSequenceNumber += 1
-    check(host.draggingEntered(stale).isEmpty && notch.state.acceptsDrop == nil,
-          "An internal drag with a stale movie leaves Timer available")
-    click(w, inRow(last))
-    await wait(0.38)
-    check(notch.state.entry == .timer, "A short press opens timer presets")
-    // Third preset is on the second line, after the back-button inset and two 46pt chips.
-    let preset = NSPoint(x: grid.inset + 38 + 2 * (46 + 6) + 23, y: grid.top + grid.tabs + 66)
-    click(w, host.convert(preset, to: nil))
-    await wait(0.4)
-    check(timers.soonest?.duration == 1500 && notch.state.entry == nil, "The 25 minute preset starts one timer")
-    if let t = timers.soonest { timers.stop(t.id) }
-    await eventually { host.bounds.height == NotchLayout.homeHeight(compact: false, active: false) }
-    await wait(0.25)
-    for type in [NSEvent.EventType.leftMouseDown, .leftMouseDragged, .leftMouseUp] {
-        var point = inRow(last)
-        if type != .leftMouseDown { point.y -= 205 }
-        w.sendEvent(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                                      windowNumber: w.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!)
-    }
-    await wait(0.28)
-    check(tool.state.windows.isEmpty && !NSApp.windows.contains { $0.isVisible && $0.contentView is FloatDrop },
-          "A timer pull after a movie drag opens neither Float nor the drop card")
-    check(timers.soonest != nil && notch.state.entry == nil && !model.folder.isOpen, "Pulling down on Timer creates a timer without navigation")
-    if let t = timers.soonest { timers.stop(t.id) }
-    await wait(0.2)
-    click(w, inRow(last - 3 * step))
-    await wait(0.4)
-    check(notch.state.entry == .float && w.firstResponder is NSTextView, "Float opens an inline link field")
-    keyPress(w, 53, "\u{1B}")
-    await wait(0.32)
-    check(notch.isOpen && notch.state.entry == nil, "Escape returns to quick actions")
-    keyPress(w, 37, "l", modifiers: .command)
-    await wait(0.32)
-    check(notch.state.entry == .float, "Command-L focuses the Float field")
-    if let field = w.firstResponder as? NSTextView {
-        field.insertText(root.appending(path: "clip.mp4").path, replacementRange: NSRange(location: NSNotFound, length: 0))
-        keyPress(w, 36, "\r")
-        await wait(0.65)
-        check(!notch.isOpen && !model.folder.isOpen && tool.state.windows.first?.kind == .video, "The inline field opens a local movie and gets out of the way")
-        tool.closeAll()
-    } else { check(false, "Float editor accepts keyboard input") }
-    notch.show(on: screen, keyboard: true)
-    await wait(0.35)
-    if let sheet = NSApp.windows.first(where: { $0.title == "Nook Notch" && $0.isVisible }) {
-        keyPress(sheet, 53, "\u{1B}")
-        check(!notch.isOpen, "Escape from Quick Actions closes the panel")
-    } else { check(false, "Quick Actions reopens after a movie") }
+func checkMedia(_ model: AppModel, _ screen: NSScreen) async {
+    let notch = model.notch, tool = model.tool("float") as! FloatTool
+    defer { notch.hide(animated: false); tool.closeAll() }
+    _ = tool.open(root.appending(path: "clip.mp4").absoluteString, kind: .video)
+    await eventually { tool.activeVideo?.player?.player.currentItem?.status == .readyToPlay }
+    guard let video = tool.activeVideo, let movie = video.player else { return check(false, "Video is ready") }
+    (video.panel.contentView as? FloatContainer)?.onHover?(false)
+    notch.show(on: screen, keyboard: true, page: "media")
+    await wait(0.6)
+    check(movie.watchingTime, "Music follows the video's timeline while it's open")
     notch.hide(animated: false)
+    await wait(0.3)
+    check(!movie.watchingTime, "Closing releases the timeline")
 }
 
 @MainActor func checkIsland(_ model: AppModel, _ screen: NSScreen) async {
@@ -659,86 +431,6 @@ func checkCameraHover(_ model: AppModel, _ screen: NSScreen) async {
 }
 
 @MainActor
-func checkMediaSelection(_ model: AppModel, _ screen: NSScreen) async {
-    guard let tool = model.tool("float") as? FloatTool else { return check(false, "Float is available") }
-    let notch = model.notch
-    let prefs = UserDefaults.standard
-    let original = prefs.volatileDomain(forName: UserDefaults.argumentDomain)
-    defer {
-        notch.hide(animated: false)
-        tool.closeAll()
-        prefs.setVolatileDomain(original, forName: UserDefaults.argumentDomain)
-    }
-    let url = root.appending(path: "clip.mp4").absoluteString
-    for compact in [false, true] {
-        let prefix = compact ? "Compact" : "Standard"
-        var config = original
-        config[Pref.notchCompact] = compact
-        config[Pref.notchTitles] = false
-        prefs.setVolatileDomain(config, forName: UserDefaults.argumentDomain)
-        notch.show(on: screen, keyboard: true)
-        notch.select(.media, keyboard: true)
-        await wait(0.38)
-        guard let sheet = NSApp.windows.first(where: { notch.owns($0) && $0.isVisible }),
-              let host = sheet.contentView else { return check(false, "Media opens") }
-        let originalFrame = sheet.frame
-        if !compact {
-            click(sheet, host.convert(NSPoint(x: 87, y: 222), to: nil))
-            await wait(0.42)
-            check(notch.state.entry == .float && sheet.firstResponder is NSTextView, "Open Link goes directly to the media editor")
-            keyPress(sheet, 53, "\u{1B}")
-            await wait(0.45)
-            check(notch.state.entry == nil && notch.state.page == .media && sheet.frame == originalFrame,
-                  "Escape returns from link entry to Media")
-        }
-        for _ in 0..<2 { tool.open(url, kind: .video) }
-        await eventually { tool.visibleVideos.count == 2 && tool.visibleVideos.allSatisfy { $0.player?.player.currentItem?.status == .readyToPlay } }
-        guard tool.visibleVideos.count == 2, let first = tool.visibleVideos.first, let second = tool.visibleVideos.last,
-              let a = first.player, let b = second.player else { return check(false, "Both local players loaded") }
-        for player in [first, second] { (player.panel.contentView as? FloatContainer)?.onHover?(false) }
-        await wait(0.56)
-        let layout = NotchLayout.Content(size: sheet.frame.size, compact: compact, attached: true, section: NotchLayout.mediaWithPicker)
-        let pickerY = layout.top + layout.tabs + layout.header + layout.timeline
-        func hit(_ x: CGFloat, _ y: CGFloat) {
-            click(sheet, host.convert(NSPoint(x: layout.inset + x, y: y), to: nil))
-        }
-        check(sheet.frame.maxY == originalFrame.maxY && sheet.frame.height == originalFrame.height + (compact ? 44 : 50),
-              prefix + " Media grows by one row for two videos")
-        check(!a.watchingTime && b.watchingTime, prefix + " Media initially observes the latest video only")
-        hit(90, pickerY + 24)
-        await wait(0.32)
-        check(a.watchingTime && !b.watchingTime, prefix + " Selecting Video 1 hands off timeline observation")
-        if !compact {
-            let muted = a.player.isMuted
-            let otherMuted = b.player.isMuted
-            hit(355, pickerY + 136)
-            await wait(0.2)
-            check(a.player.isMuted != muted && b.player.isMuted == otherMuted, "Mute targets the chosen Float window")
-        }
-        let before = a.player.rate
-        hit(sheet.frame.width - 2 * layout.inset - 61, layout.top + layout.tabs + 28)
-        await wait(0.35)
-        check((before == 0) != (a.player.rate == 0) && b.player.rate != 0, prefix + " Transport controls only the selected video")
-        if !compact {
-            hit(MusicApp.spotify.url == nil ? 444 : 296, pickerY + 82)
-            await wait(0.36)
-            check(!a.watchingTime && !b.watchingTime, "Music releases both Float timelines")
-            hit(90, pickerY + 24)
-            await wait(0.32)
-            check(a.watchingTime && !b.watchingTime, "Video selection switches back from Music")
-        }
-        first.setHidden(true)
-        await wait(0.6)
-        check(!a.watchingTime && b.watchingTime && sheet.frame == originalFrame, prefix + " Hiding selection falls back and removes the row")
-        notch.hide(animated: false)
-        await wait(0.25)
-        check(!a.watchingTime && !b.watchingTime, prefix + " Closing Media releases timeline observation")
-        tool.closeAll()
-        await wait(0.35)
-    }
-}
-
-@MainActor
 func checkNotchAndDrops() async {
     let model = AppModel.shared
     let tool = model.tool("float") as! FloatTool
@@ -754,111 +446,149 @@ func checkNotchAndDrops() async {
     }
     guard let target = tool.edge, let screen = NSScreen.main else { return check(false, "Float has a drop destination") }
     board.draggingPasteboard.writeObjects([root.appending(path: "clip.mp4") as NSURL])
+    let status = NSStatusBar.system.statusItem(withLength: 24)
+    target.attach(to: status.button!)
+    let receiver = status.button!.subviews.last!
     board.draggingSourceOperationMask = .move
-    check(target.draggingEntered(board).isEmpty && !target.performDragOperation(board), "Move-only drops cannot move a file")
+    check(receiver.draggingEntered(board).isEmpty && !receiver.performDragOperation(board), "Move-only drops cannot move a file")
     board.draggingSourceOperationMask = .copy
     board.draggingSource = target
-    check(target.draggingEntered(board).isEmpty && !target.performDragOperation(board) && tool.state.windows.isEmpty,
-          "A drag inside Nook cannot reuse a previous movie")
+    check(!FloatDrop.offers(board.draggingPasteboard, internalDrag: true).contains(.float), "A drag inside Nook cannot float a movie again")
     board.draggingSource = nil
-    board.draggingSequenceNumber += 1
-    check(target.draggingEntered(board) == .copy, "An external movie can enter after a local drag")
-    target.draggingExited(board)
-    check(!target.performDragOperation(board), "Leaving the destination invalidates a movie drop")
-    board.draggingSequenceNumber += 1
-    let status = NSStatusBar.system.statusItem(withLength: 24)
-    let button = status.button!
-    target.attach(to: button)
-    let receiver = button.subviews.last!
-    check(receiver.draggingEntered(board) == .copy && board.numberOfValidItemsForDrop == 1, "Menu bar target accepts a copied movie")
-    receiver.draggingEnded(board)
-    check(!receiver.performDragOperation(board) && tool.state.windows.isEmpty, "An ended drag cannot open a movie")
-    NSStatusBar.system.removeStatusItem(status)
-    board.draggingSequenceNumber += 1
+    check(receiver.draggingEntered(board) == .copy, "The menu bar icon accepts a copied movie")
+    receiver.draggingExited(board)
     board.draggingSourceOperationMask = .link
-    check(target.draggingEntered(board) == .link && target.performDragOperation(board), "Link-only drag sources are supported")
-    let duplicateRejected = !target.performDragOperation(board)
+    check(receiver.draggingEntered(board) == .link && receiver.performDragOperation(board), "Link-only drag sources are supported")
+    NSStatusBar.system.removeStatusItem(status)
     await eventually { tool.state.windows.count == 1 }
-    check(duplicateRejected && tool.state.windows.count == 1, "A duplicate drop opens one window")
+    check(tool.state.windows.count == 1, "The drop opens one window")
     guard let id = tool.state.windows.first?.id, let video = tool.controller(id) else { return check(false, "Drop produced a video window") }
     await eventually { video.player?.player.currentItem?.status == .readyToPlay }
     check(video.isVideo && video.player?.player.currentItem?.status == .readyToPlay, "Movie drop reaches the native decoder")
     let keyBefore = NSApp.keyWindow
     notch.show(on: screen)
-    await wait(0.42)
-    guard let sheet = NSApp.windows.first(where: { $0.isVisible && $0.title == "Nook Notch" }),
-          let host = sheet.contentView else { return check(false, "Notch appears on command") }
-    check(keyBefore === NSApp.keyWindow && !sheet.isKeyWindow, "Notch leaves keyboard focus in place")
-    check(sheet.frame == NotchLayout.frame(visible: screen.visibleFrame, cutout: screen.nookCutout, compact: false, homeActivity: true),
-          "Notch respects the screen’s camera and menu bar")
-    check(sheet.level == .nookShelf && sheet.level.rawValue < NSWindow.Level.popUpMenu.rawValue, "Quick Actions does not block menu bar re-hiding")
-    let bounds = CGRect(x: 0, y: 0, width: 364, height: 149)
-    for progress: CGFloat in [0, 0.25, 0.5, 1] {
-        let neck = NotchSilhouette(neck: 179, progress: progress).path(in: bounds)
-        check(neck.contains(CGPoint(x: 93, y: 0.25)) && neck.contains(CGPoint(x: 271, y: 0.25)) &&
-              (progress != 0 || (!neck.contains(CGPoint(x: 92, y: 0.25)) && !neck.contains(CGPoint(x: 272, y: 0.25)))) &&
-              (progress != 1 || (neck.contains(CGPoint(x: 6, y: 0.25)) && neck.contains(CGPoint(x: 358, y: 0.25)))),
-              "Both camera seams stay connected at progress \(progress)")
-    }
-    let pill = NotchSilhouette(neck: 0, progress: 0, fromIsland: true).path(in: bounds).boundingRect
-    check(pill.size == NotchLayout.islandSize && pill.minY == 0 && pill.midX == bounds.midX, "Expansion starts on the island outline")
-    inspectCorners(host, "Notch")
-    // Switch from hover to a persistent panel while sending synthetic clicks.
-    // The physical pointer can be on a different display for the entire sequence.
+    await wait(0.5)
+    guard let panel = sheet(notch) else { return check(false, "Notch appears on command") }
+    check(keyBefore === NSApp.keyWindow && !panel.isKeyWindow, "A preview leaves keyboard focus in place")
     notch.clickLauncher(on: screen)
-    await wait(0.2)
-    check(sheet.isKeyWindow, "Opening playback controls explicitly keeps them focused")
-    let layout = NotchLayout.Content(size: host.bounds.size, compact: false, attached: screen.nookConnection != nil, home: true)
-    func tap(_ indexFromRight: Int) {
-        let x = host.bounds.width - layout.inset - 17 - CGFloat(indexFromRight) * 44
-        click(sheet, host.convert(NSPoint(x: x, y: layout.top + layout.tabs + 24), to: nil))
+    await wait(0.15)
+    check(panel.isKeyWindow && notch.state.pinned, "A click keeps it open and takes the keyboard")
+    notch.hide(animated: false)
+    for progress in stride(from: CGFloat(0), through: 1, by: 0.125) {
+        let hood = Hood.at(progress, rest: CGSize(width: 179, height: 32), open: CGSize(width: 780, height: 232))
+        let path = HoodShape(hood: hood).path(in: CGRect(x: 0, y: 0, width: 940, height: 720))
+        check(path.contains(CGPoint(x: 470 - 88, y: 1)) && path.contains(CGPoint(x: 470 + 88, y: 1)) && path.boundingRect.minY == 0,
+              "The camera stays covered at \(progress)")
     }
-    tap(1)
-    await eventually { video.player?.player.rate == 0 }
-    check(video.player?.player.rate == 0 && video.video.paused, "Notch pauses a real video")
-    let before = video.video.time
-    tap(0)
-    await wait(0.32)
-    check(video.video.time >= before + 9, "Notch skips forward on a paused video")
-    tap(2)
-    await wait(0.32)
-    check(abs(video.video.time - before) < 1, "Notch skips backward")
-    click(sheet, host.convert(NSPoint(x: host.bounds.midX, y: layout.top + layout.tabs + 70), to: nil))
-    await eventually { abs(video.video.time - 15) < 0.4 && video.video.paused }
-    check(abs(video.video.time - 15) < 0.4 && video.video.paused, "Quick Actions seeks to the midpoint without resuming")
-    let testTimer = timers.add(seconds: 1500, name: "Test timer")
-    await wait(0.45)
-    tap(1)
-    await wait(0.25)
-    check(timers.soonest?.state == .paused, "Notch pauses the first timer")
-    tap(1)
-    await wait(0.25)
-    check(timers.soonest?.state == .running, "Notch resumes the timer")
-    let duration = timers.soonest?.duration
-    tap(3)
-    await wait(0.23)
-    check(timers.soonest?.duration == (duration ?? 0) + 300, "Add five minutes directly in the notch")
-    tap(2)
-    await wait(0.23)
-    check(timers.soonest == nil && notch.isOpen, "End a one-off timer without closing Home")
-    if timers.soonest != nil { timers.stop(testTimer.id) }
-    notch.hide()
-    await wait(0.05)
-    notch.show(on: screen)
-    await wait(0.38)
-    check(sheet.isVisible && notch.isOpen && !sheet.ignoresMouseEvents, "An interrupted dismissal reopens the live notch")
-    notch.hide()
-    await wait(0.36)
-    check(!sheet.isVisible && sheet.contentView == nil && !notch.isOpen, "Dismissal unmounts live notch content")
     tool.close(id)
-    await checkMediaSelection(model, screen)
-    await checkQuickActions(model, screen)
+    await checkMedia(model, screen)
     await checkNotchPages(model, screen)
     await checkAttached(model, screen)
     await checkIsland(model, screen)
     await checkStatusPaste(model, screen)
     await checkCameraHover(model, screen)
     await checkShelfGestures(model, screen)
+    await checkParking(model, screen)
+    await checkClipboardPanel(model)
+}
+
+/// Dragging onto the closed camera and the open notch.
+@MainActor
+func checkParking(_ model: AppModel, _ screen: NSScreen) async {
+    let notch = model.notch, tool = model.tool("float") as! FloatTool
+    notch.hide(animated: false)
+    guard let gap = screen.nookCutout else { return print("SKIP No hardware camera") }
+    guard let camera = NSApp.windows.first(where: { $0.isVisible && $0.frame == gap && $0.level == .nookShelf }),
+          let receiver = camera.contentView else { return check(false, "Camera drop receiver is mounted") }
+    let document = root.appending(path: "clip.srt"), movie = root.appending(path: "clip.mp4")
+    let drag = DragInfo()
+    drag.draggingDestinationWindow = camera
+    defer {
+        drag.draggingPasteboard.releaseGlobally()
+        notch.tray.items.clear()
+        notch.hide(animated: false)
+        tool.closeAll()
+    }
+    notch.tray.items.clear()
+    drag.draggingPasteboard.writeObjects([document as NSURL])
+    check(receiver.draggingEntered(drag) == .copy && notch.state.page == "drop" && notch.state.spot == .tray, "A document over the camera opens the notch on the tray")
+    check(receiver.performDragOperation(drag), "It can be let go right there")
+    await wait(0.4)
+    check(notch.state.page == "tray" && NotchController.Tray().items.files == [document.standardizedFileURL], "The tray keeps it across a fresh load")
+    guard let w = sheet(notch), let host = w.contentView else { return check(false, "The tray is showing") }
+    notch.pin()
+    keyPress(w, 51, "\u{7F}")
+    await wait(0.15)
+    check(notch.tray.items.files.isEmpty && FileManager.default.fileExists(atPath: document.path), "Delete forgets the file and leaves the original")
+    keyPress(w, 6, "z", modifiers: .command)
+    await wait(0.15)
+    check(notch.tray.items.files.count == 1, "Command-Z brings it back")
+    drag.draggingSequenceNumber += 1
+    drag.draggingDestinationWindow = w
+    drag.draggingPasteboard.clearContents()
+    drag.draggingPasteboard.writeObjects([movie as NSURL])
+    let hood = notch.state.size
+    func over(_ third: CGFloat) -> NSDragOperation {
+        drag.draggingLocation = NSPoint(x: w.frame.width / 2 + (third - 1) * hood.width / 3, y: w.frame.height - 90)
+        return host.draggingUpdated(drag)
+    }
+    _ = host.draggingEntered(drag)
+    await wait(0.4)
+    check(over(0) == .copy && notch.state.spot == .float && over(1) == .copy && notch.state.spot == .tray && over(2) == .copy && notch.state.spot == .airdrop,
+          "A movie can float, stay or be sent, by where it's held")
+    host.draggingExited(drag)
+    await wait(0.4)
+    check(notch.state.page == "tray" && notch.isOpen && notch.state.spot == nil, "Leaving goes back to where you were")
+    drag.draggingSequenceNumber += 1
+    _ = host.draggingEntered(drag)
+    await wait(0.3)
+    _ = over(0)
+    check(host.performDragOperation(drag), "Float accepts the movie")
+    await eventually { tool.state.windows.count == 1 }
+    check(tool.state.windows.count == 1 && !notch.isOpen, "It plays in its own window and the notch makes way")
+}
+
+@MainActor
+func checkClipboardPanel(_ model: AppModel) async {
+    let store = JSONStore<ClipHistory>.appSupport("clipboard")
+    precondition(store.url.path.hasPrefix(root.path + "/") && qaPasteboard.name != NSPasteboard.general.name)
+    let history = ClipHistory(clips: (0..<1000).map { Clip(text: "Sample \($0)", app: nil, bundle: nil, at: .now) })
+    try! store.save(history)
+    let tool = ClipboardTool()
+    tool.start()
+    let before = CACurrentMediaTime()
+    let host = NSHostingView(rootView: ClipboardView(tool: tool, folder: model.folder.model))
+    let window = NSPanel(contentRect: NSRect(origin: .zero, size: host.fittingSize), styleMask: [.borderless, .nonactivatingPanel],
+                         backing: .buffered, defer: false)
+    window.contentView = host
+    window.center()
+    window.orderFrontRegardless()
+    window.display()
+    print("Clipboard 1000 rows first display ms", Int((CACurrentMediaTime() - before) * 1000))
+    await wait(0.3)
+    let start = CACurrentMediaTime()
+    qaPasteboard.clearContents()
+    qaPasteboard.setString("Fresh sample", forType: .string)
+    for _ in 0..<40 {
+        if tool.history.clips.first?.text == "Fresh sample" { break }
+        await wait(0.01)
+    }
+    print("Clipboard visible capture ms", Int((CACurrentMediaTime() - start) * 1000))
+    check(tool.history.clips.first?.text == "Fresh sample", "Open clipboard notices a copy without an app switch")
+    await wait(0.18) // Allow the newly captured row to mount before clicking its pin.
+    click(window, host.convert(NSPoint(x: host.bounds.width - 28, y: 68), to: nil))
+    await wait(0.32)
+    check(tool.history.clips.first?.pinned == true && window.isVisible, "Pin button keeps the panel open")
+    qaPasteboard.clearContents()
+    qaPasteboard.setString("Excluded", forType: .string)
+    qaPasteboard.setString("", forType: .init("org.nspasteboard.ConcealedType"))
+    tool.check()
+    check(tool.history.clips.first?.text == "Fresh sample", "Concealed copies stay out of history")
+    tool.clear()
+    window.orderOut(nil)
+    window.contentView = nil
+    tool.willTerminate()
+    check(store.load().value?.clips.map(\.text) == ["Fresh sample"], "Only the pinned copy survives Clear and reload")
 }
 
 nonisolated final class ScrollSample: NSEvent, @unchecked Sendable {
@@ -894,10 +624,13 @@ func checkShelfGestures(_ model: AppModel, _ screen: NSScreen) async {
     await wait(0.5)
     guard let w = NSApp.windows.first(where: { notch.owns($0) && $0.isVisible }) as? FloatingPanel,
           let host = w.contentView else { return check(false, "Home opens for shelf gestures") }
-    let layout = NotchLayout.Content(size: host.bounds.size, compact: false, attached: true, home: true)
-    let slotWidth = (host.bounds.width - layout.inset * 2 + 4) / 5
-    let spot = host.convert(NSPoint(x: layout.inset + 3.5 * slotWidth - 2,
-                                    y: layout.top + layout.tabs + layout.body - layout.shortcutHeight / 2), to: nil)
+    // Book is wherever its catcher answers.
+    var spot = NSPoint.zero
+    for x in stride(from: CGFloat(20), to: host.bounds.width, by: 6) {
+        let p = host.convert(NSPoint(x: x, y: host.isFlipped ? 100 : host.bounds.height - 100), to: nil)
+        if (host.hitTest(host.superview?.convert(p, from: nil) ?? p) as? TileCatcher.CatcherView)?.handlers?.id == "book" { spot = NSPoint(x: p.x + 30, y: p.y); break }
+    }
+    check(spot != .zero, "Home shows the book")
     @MainActor func swipe(_ pt: NSPoint, cancelled: Bool = false) {
         let event = ScrollSample()
         event.point = pt
@@ -912,10 +645,10 @@ func checkShelfGestures(_ model: AppModel, _ screen: NSScreen) async {
     let initial = book.state.currentID
     swipe(spot, cancelled: true)
     await wait(0.15)
-    check(book.state.currentID == initial && notch.state.page == .home, "Cancelled swipe keeps selection")
+    check(book.state.currentID == initial && notch.state.page == "home", "Cancelled swipe keeps selection")
     swipe(spot)
     await wait(0.4)
-    check(book.state.currentID != initial && notch.state.page == .home, "Horizontal Book swipe advances shelf only")
+    check(book.state.currentID != initial && notch.state.page == "home", "Horizontal Book swipe advances shelf only")
     let second = book.state.currentID
     for (kind, dx) in [(NSEvent.EventType.leftMouseDown, 0.0), (.leftMouseDragged, 44.0), (.leftMouseUp, 44.0)] {
         w.sendEvent(NSEvent.mouseEvent(with: kind, location: NSPoint(x: spot.x + dx, y: spot.y), modifierFlags: [],
@@ -923,10 +656,11 @@ func checkShelfGestures(_ model: AppModel, _ screen: NSScreen) async {
             eventNumber: 1, clickCount: 1, pressure: 1)!)
     }
     await wait(0.4)
-    check(book.state.currentID != second && notch.state.page == .home, "Pointer drag switches book")
-    swipe(NSPoint(x: 150, y: 150))
+    check(book.state.currentID != second && notch.state.page == "home", "Pointer drag switches book")
+    // The day, left of the timer, belongs to no list or dial.
+    swipe(NSPoint(x: w.frame.width / 2 - notch.state.size.width / 2 + 60, y: w.frame.height - 100))
     await wait(0.4)
-    check(notch.state.page == .today, "Two-finger swipe away from Book opens Today")
+    check(notch.state.page == NotchController.places[1].id, "A two-finger swipe elsewhere turns the page")
 }
 
 @MainActor

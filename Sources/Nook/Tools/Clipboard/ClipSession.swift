@@ -26,6 +26,72 @@ final class ClipSession {
     @ObservationIgnored private var decoder = FrameDecoder()
     @ObservationIgnored private var hash = ""
     @ObservationIgnored private var remote: String?
+    @ObservationIgnored private var key = ""
+    @ObservationIgnored private var hosting = false
+    @ObservationIgnored private var retry: DispatchWorkItem?
+    @ObservationIgnored private var tries = 0
+
+    // MARK: Staying paired (opt-in)
+
+    /// The pairing, kept in the login keychain: the code, which side listens, and the other name.
+    private struct Pairing: Codable { var code: String, hosting: Bool, peer: String }
+    private static let item: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "app.nook.Nook.clipsync",
+                                              kSecAttrAccount as String: "pairing"]
+    private static var pairing: Pairing? {
+        get {
+            var found: CFTypeRef?
+            let query = item.merging([kSecReturnData as String: true]) { a, _ in a }
+            guard SecItemCopyMatching(query as CFDictionary, &found) == errSecSuccess, let data = found as? Data else { return nil }
+            return try? JSONDecoder().decode(Pairing.self, from: data)
+        }
+        set {
+            SecItemDelete(item as CFDictionary)
+            guard let newValue, let data = try? JSONEncoder().encode(newValue) else { return }
+            SecItemAdd(item.merging([kSecValueData as String: data]) { a, _ in a } as CFDictionary, nil)
+        }
+    }
+
+    func forget() {
+        UserDefaults.standard.set(false, forKey: Pref.clipSyncKeep)
+        Self.pairing = nil
+        retry?.cancel()
+    }
+
+    /// Turned on while connected: remember this one. Off: forget it.
+    func keep(_ on: Bool) {
+        guard on else { return forget() }
+        UserDefaults.standard.set(true, forKey: Pref.clipSyncKeep)
+        if connected { Self.pairing = Pairing(code: key, hosting: hosting, peer: peerName) }
+    }
+    private(set) var peerName = ""
+
+    /// Back to the Mac it was paired with: listens, or waits for it to appear nearby. Bonjour
+    /// says when it does, so nothing polls.
+    func resume() {
+        guard !active, Pref.bool(Pref.clipSyncKeep), Pref.bool(Pref.clipboardShow), let saved = Self.pairing else { return }
+        if saved.hosting {
+            guard let service = try? NWListener(using: Self.parameters(saved.code, legacy: false)) else { return }
+            service.service = .init(name: identity.name, type: "_nookclip._tcp")
+            listen(service, code: saved.code)
+            hostCode = ""
+            status = "Waiting for \(saved.peer)"
+        } else {
+            browse(legacy: false)
+            status = "Looking for \(saved.peer)"
+            rejoin = saved
+        }
+    }
+    @ObservationIgnored private var rejoin: Pairing?
+
+    private func dropped(_ reason: String) {
+        stop(reason)
+        guard Pref.bool(Pref.clipSyncKeep), tries < 6 else { return }
+        tries += 1
+        let work = DispatchWorkItem { [weak self] in self?.resume() }
+        retry = work
+        // 4, 8, 16… seconds, then it waits for the next wake.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2 * pow(2, Double(tries)), execute: work)
+    }
     private let identity = PeerIdentity(id: UUID().uuidString, name: Host.current().localizedName ?? "Mac")
 
     static func parameters(_ code: String, legacy: Bool) -> NWParameters {
@@ -56,6 +122,7 @@ final class ClipSession {
         stop()
         active = true
         hostCode = code
+        (key, hosting) = (code, true)
         status = "Waiting for the other Mac"
         listener = service
         service.newConnectionHandler = { [weak self, weak service] link in
@@ -86,6 +153,11 @@ final class ClipSession {
             DispatchQueue.main.async {
                 guard let self, let b, self.browser === b else { return }
                 self.devices = results.map(\.endpoint).sorted { $0.debugDescription < $1.debugDescription }
+                if let saved = self.rejoin {
+                    let there = self.devices.first { if case .service(let name, _, _, _) = $0 { name == saved.peer } else { false } }
+                    if let there { self.join(there, code: saved.code) }
+                    return
+                }
                 self.status = self.devices.isEmpty ? "Looking for nearby Macs…" : "Choose your Mac"
             }
         }
@@ -125,6 +197,7 @@ final class ClipSession {
         browser?.cancel()
         browser = nil
         devices = []
+        (self.key, hosting) = (key, false)
         attach(NWConnection(to: endpoint, using: Self.parameters(key, legacy: legacy)))
     }
 
@@ -135,7 +208,7 @@ final class ClipSession {
         deadline = Task { [weak self, weak link] in
             try? await Task.sleep(for: .seconds(15))
             guard !Task.isCancelled, let self, let link, self.connection === link, !self.connected else { return }
-            self.stop("Pairing timed out. Check the code and network.")
+            self.dropped("Pairing timed out. Check the code and network.")
         }
         link.stateUpdateHandler = { [weak self, weak link] state in
             DispatchQueue.main.async {
@@ -154,9 +227,9 @@ final class ClipSession {
                         self.decoder = FrameDecoder()
                         self.status = "Pairing failed. Try this code again on the other Mac."
                     } else {
-                        self.stop(self.connected ? "Encrypted connection lost." : "Pairing failed. Check the code and try again.")
+                        self.dropped(self.connected ? "Encrypted connection lost." : "Pairing failed. Check the code and try again.")
                     }
-                case .failed, .cancelled: self.stop("Connection ended. Check the code and network.")
+                case .failed, .cancelled: self.dropped("Connection ended. Check the code and network.")
                 default: break
                 }
             }
@@ -167,6 +240,8 @@ final class ClipSession {
     func stop(_ reason: String = "Disconnected") {
         deadline?.cancel()
         deadline = nil
+        retry?.cancel()
+        rejoin = nil
         connection?.cancel()
         connection = nil
         listener?.cancel()
@@ -197,7 +272,7 @@ final class ClipSession {
         link.send(content: data, completion: .contentProcessed { [weak self, weak link] error in
             guard error != nil else { return }
             DispatchQueue.main.async {
-                if let self, let link, self.connection === link { self.stop("Transfer interrupted.") }
+                if let self, let link, self.connection === link { self.dropped("Transfer interrupted.") }
             }
         })
     }
@@ -213,7 +288,7 @@ final class ClipSession {
                         guard self.connection === link else { return }
                     }
                 } catch { self.stop("Invalid ClipSync message."); return }
-                if ended || error != nil { self.stop("The other Mac disconnected.") }
+                if ended || error != nil { self.dropped("The other Mac disconnected.") }
                 else { self.read(link) }
             }
         }
@@ -231,6 +306,9 @@ final class ClipSession {
             remote = envelope.senderID
             status = "Syncing with " + String(envelope.senderName.prefix(48))
             connected = true
+            tries = 0
+            peerName = envelope.senderName
+            if Pref.bool(Pref.clipSyncKeep), !legacy { Self.pairing = Pairing(code: key, hosting: hosting, peer: peerName) }
             onPair?()
             return
         }
@@ -247,6 +325,7 @@ struct SyncControls: View {
     @State private var code = ""
     @State private var original = false
     @AppStorage("clipboard.show") private var history = true
+    @AppStorage(Pref.clipSyncKeep) private var keep = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -286,7 +365,11 @@ struct SyncControls: View {
                     }
                 }
             }
-            Note("While connected, new text and images replace the clipboard on both Macs. History and files stay local. Sharing stops on sleep or quit.")
+            if !original || session.connected, !session.legacy {
+                Toggle("Reconnect by itself", isOn: Binding(get: { keep }, set: { session.keep($0) })).toggleStyle(.switch).controlSize(.small)
+                if keep { Note("The pairing is kept in this Mac’s keychain. Both Macs reconnect after sleep or a restart.") }
+            }
+            Note("While connected, new text and images replace the clipboard on both Macs. History and files stay local. Sharing pauses on sleep or quit.")
         }
         .onDisappear { code = "" }
         .animation(Motion.layout, value: session.connected)

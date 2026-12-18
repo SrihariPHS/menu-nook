@@ -33,17 +33,18 @@ nook plan reminders on            # opt-in: sync with Apple Reminders; also cale
 nook speak now                    # ask a speaking question now; also: every 45m|off, history --json
 nook wisdom now                   # show a line now; also: close, today, every 2h|off, list [books] --json
 nook wisdom add Calm is a choice. -- Me   # keep a line of your own (text, then -- source)
-nook apps add Safari tile         # add any app (name or path); tile = its own tile in the folder
-nook apps icon safari symbol globe  # icon: app | translucent | symbol <sf name> | file <svg/png>
-nook apps list --json             # also: open|remove|tile <name> on|off|rename
 nook menubar list                 # other menu bar apps; also: open <app>, tuck on|off, show|hide
 nook mirror on                    # camera mirror tile (off by default); nook mirror open
 nook mirror photo                 # saves a photo (Pictures › Nook, or Desktop in Settings)
 nook clipboard list --json        # clipboard history (like Maccy); also open|copy <n>|clear|on|off
-nook saver on                     # battery/CPU/memory saver (off by default); also list --json, pause|resume|unload <app>,
-                                  #   pause background, rule <app> leave|hide|pause|quit|unload, resume all, off
 nook stats --json                 # CPU, GPU, memory, disk, network, battery, temperatures (works with Nook closed)
 nook stats on                     # Stats tile (off by default); also open <tab>, bar on|off (menu bar readout), off
+nook notch                        # open the notch; also close, home|sky|look|tray|media|task|note or a tool
+nook say 25m tea                  # anything you could type in the notch: a time, a link, a to-do, a tool
+nook weather set Sydney           # weather on Home (off by default); also open, off
+nook clean                        # lock the keyboard for a minute to wipe it; nook clean off
+nook awake on 2h                  # keep the Mac awake; also off, toggle, status --json
+nook minicast open-tandem         # Tandem (phone and Mac sharing); also devices, tandem-status --json
 nook folder                       # open the folder; nook folder close; nook folder plan clicks a tile
 nook tour                         # the welcome tour
 nook update                       # install the newest version now; nook version
@@ -80,6 +81,7 @@ scripts/frame-check.sh        # frame-by-frame: folder, panels, app folders, car
 ```
 Sources/NookCore/        pure logic, no UI, fully unit-tested (start here for behaviour)
 Sources/Nook/App/        menu bar item, folder panel, settings window, hotkeys, CLI, motion, styles
+Sources/Nook/Notch/      the notch: controller, surface, Home, Look and each tool's page (Pages/)
 Sources/Nook/Tools/      one folder per tool; Registry.swift lists them
 Sources/Nook/Tools/_Template/TemplateTool.swift   copy this to make a new tool
 Tests/NookTests/         Swift Testing suites for NookCore
@@ -125,10 +127,14 @@ dropped on the tile), `perform(_:)` (commands inside the app), `start()`, `willT
 - **Interruptible motion.** Anything can be clicked again mid-animation. Use springs (they
   retarget), never keyframes for repeatable interactions; guard deferred work with the latest
   intent or a token; let overlapping enter/exit views share a ZStack so layout doesn't jump.
+- **In the notch**, `notchPage()` (`Notch/Pages/ToolPages.swift`) picks a tool's page. Build it from
+  `.well()`, `HoodButton`, `LensPicker`, `WellField`, `LevelLines`, `.lettered()` and `.titled()`, in
+  white only: no tints, borders or shadows, and never `glassEffect` inside the notch (glass on glass
+  draws a dark rim). Colour is for meaning, such as the timer's orange.
 - **Surfaces use `.nookSurface()` / `.nookTile()`** so every look in Settings applies to your
   tool for free.
-- **Every choice is a setting.** When two behaviours are both reasonable, build both and add a
-  picker on your Settings page (`ChoicePicker` with a `Choice` enum, keys in `Pref`).
+- **Meaningful choices.** Pick the best behaviour. If neither option clearly wins and both are useful,
+  you can offer both with a sensible default in Settings (`ChoicePicker`, a `Choice` enum and keys in `Pref`).
 - **The CLI is part of the tool.** Every action gets a command; reads support `--json`.
 
 ## Where things are decided

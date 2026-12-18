@@ -1,9 +1,9 @@
 import NookCore
 import SwiftUI
 
-/// The Book tile: the book you're reading. Swipe two fingers across it and the book follows,
-/// tipping like a page; let go past a third (or flick) and the next one on the shelf slides in
-/// from that side with a springy blur-and-scale. Dots show where you are on the shelf.
+/// The Book tile: the book you're reading. Swipe two fingers across it and the shelf follows
+/// them as a clipped strip, the next book already peeking in; let go past a third (or flick) and
+/// it slides home, otherwise it springs back. Dots show where you are on the shelf.
 struct BookTileFace: View {
     let tool: BookTool
     @AppStorage(Pref.bookTileTitle) private var showTitle = true
@@ -11,25 +11,16 @@ struct BookTileFace: View {
     var body: some View {
         GeometryReader { geo in
             let side = geo.size.width
-            let pull = Motion.moves ? tanh(tool.drag / 110) : 0
-            ZStack {
-                face(side)
-                    .id(tool.state.currentID)
-                    .transition(push(side))
-            }
-            .frame(width: side, height: side)
-            // A carousel inside the tile: books slide past its edge, never over the next tile.
-            .clipShape(.rect(cornerRadius: side * 0.3, style: .continuous))
-            // Follows the fingers with resistance, and tips like a page being turned.
-            .offset(x: pull * side * 0.16)
-            .rotation3DEffect(.degrees(pull * 18), axis: (x: 0, y: 1, z: 0), perspective: 0.55)
-            .animation(tool.dragging ? .interactiveSpring(response: 0.18, dampingFraction: 0.86) : Motion.pop, value: tool.drag)
-            .overlay(alignment: .bottom) { dots.padding(.bottom, side * 0.085) }
+            BookCarousel(tool: tool, feather: side * 0.1) { face(side, record: $0) }
+                .frame(width: side, height: side)
+                // Books slide past the tile's own edge, never over the next tile.
+                .clipShape(.rect(cornerRadius: side * 0.3, style: .continuous))
+                .overlay(alignment: .bottom) { dots.padding(.bottom, side * 0.085) }
         }
     }
 
-    private func face(_ side: CGFloat) -> some View {
-        let title = tool.state.current.flatMap { showTitle && tool.shelf.count > 1 ? $0.title : nil } ?? tool.name
+    private func face(_ side: CGFloat, record: BookRecord?) -> some View {
+        let title = record.flatMap { showTitle && tool.shelf.count > 1 ? $0.title : nil } ?? tool.name
         return VStack(spacing: 5) {
             Image(systemName: tool.symbol)
                 .font(.system(size: side * 0.32, weight: .medium))
@@ -41,18 +32,10 @@ struct BookTileFace: View {
                 .foregroundStyle(Color.primary)
                 .lineLimit(1)
                 .truncationMode(.tail)
+                .privacySensitive()
                 .padding(.horizontal, 6)
         }
         .frame(width: side, height: side)
-    }
-
-    /// In from the side the fingers pushed toward, out the other: one book replacing another.
-    private func push(_ side: CGFloat) -> AnyTransition {
-        guard Motion.moves else { return .opacity }
-        let d = CGFloat(tool.direction)
-        return .asymmetric(
-            insertion: .modifier(active: Swap(x: d * side * 0.42, scale: 0.78, blur: 5, opacity: 0), identity: .rest),
-            removal: .modifier(active: Swap(x: -d * side * 0.42, scale: 0.78, blur: 5, opacity: 0), identity: .rest))
     }
 
     @ViewBuilder private var dots: some View {
@@ -68,21 +51,5 @@ struct BookTileFace: View {
             .allowsHitTesting(false)
             .accessibilityHidden(true)
         }
-    }
-}
-
-private struct Swap: ViewModifier {
-    var x: CGFloat
-    var scale: CGFloat
-    var blur: CGFloat
-    var opacity: Double
-    static let rest = Swap(x: 0, scale: 1, blur: 0, opacity: 1)
-
-    func body(content: Content) -> some View {
-        content
-            .scaleEffect(scale)
-            .blur(radius: blur)
-            .offset(x: x)
-            .opacity(opacity)
     }
 }

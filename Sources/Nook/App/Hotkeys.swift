@@ -71,7 +71,7 @@ final class Hotkeys {
         (12, Pref.shortcutNotch, { AppModel.shared.notch.toggle(keyboard: true) }),
         (11, Pref.shortcutInbox, {
             let folder = AppModel.shared.folder
-            if folder.isOpen && folder.model.selected == "inbox" { folder.close() }
+            if AppModel.shared.notch.isOpen && AppModel.shared.notch.state.page == "inbox" || folder.isOpen && folder.model.selected == "inbox" { folder.close() }
             else { folder.open(select: "inbox") }
         }),
     ]

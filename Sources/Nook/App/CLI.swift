@@ -16,10 +16,22 @@ enum CLI {
             let done = ["": "Opened the Nook folder.", "close": "Closed the Nook folder."][cmd.action] ?? "Clicked the \(cmd.action) tile."
             return forward(cmd, done)
         case "notch":
-            guard cmd.args.isEmpty, ["", "show", "toggle", "close"].contains(cmd.action) || NotchController.destination(cmd.action) != nil else {
-                return fail("Usage: nook notch [show|toggle|close|today|media|tray|task|note]")
+            guard cmd.args.isEmpty, ["", "show", "toggle", "close"].contains(cmd.action) || NotchController.commands.contains(cmd.action) || Registry.makeTools().contains(where: { $0.id == cmd.action }) else {
+                return fail("Usage: nook notch [show|toggle|close|home|sky|look|tray|media|task|note|<tool>]")
             }
-            return forward(cmd, "Updated Quick Actions.")
+            return forward(cmd, "Opened in the notch.")
+        case "say":
+            // Rebuilt as one action, since the line is free text and the parser splits words.
+            let line = ([cmd.action] + cmd.args).filter { !$0.isEmpty }.joined(separator: " ")
+            guard QuickCommand.parse(line, tools: [], now: .now) != nil else { return fail("Usage: nook say <25m tea | a link | call mum tomorrow 4pm | a tool’s name>") }
+            return forward(NookCommand(tool: "say", action: "line", args: [line]), "Done.")
+        case "weather":
+            switch cmd.action {
+            case "", "open": return forward(cmd, "Opened the weather.")
+            case "off": return forward(cmd, "Weather is off.")
+            case "set" where !cmd.args.isEmpty: return forward(cmd, "Looking up \(cmd.args.joined(separator: " "))…")
+            default: return fail("Usage: nook weather [open|off|set <city>]")
+            }
         case "settings": return forward(cmd, "Opened Nook settings.")
         case "quit": return forward(cmd, "Quit Nook.")
         case "tour": return forward(cmd, "Starting the tour.")
@@ -29,7 +41,7 @@ enum CLI {
             return 0
         default: break
         }
-        guard let tool = Registry.makeTools().first(where: { $0.id == cmd.tool }) else {
+        guard let tool = Registry.makeTools().first(where: { $0.id == (cmd.tool == "tandem" ? "minicast" : cmd.tool) }) else {
             return fail("Unknown command '\(cmd.tool)'. Run `nook help`.")
         }
         switch tool.cli(cmd) {
@@ -75,8 +87,10 @@ enum CLI {
         Usage:
         \(tools)
           nook folder [close|<tool>]                open or close the folder, or click a tile
-          nook notch [show|toggle|close]             open Quick Actions at the top of the display
-          nook notch today|media|tray|task|note      go straight to a section or draft
+          nook notch [show|toggle|close]            open the notch
+          nook notch home|sky|look|tray|media|task|note|<tool>   open it on a page
+          nook say <anything>                       like typing in the notch: "25m tea", a link, a to-do
+          nook weather [open|off|set <city>]        weather on Home (Open-Meteo, off until you set a city)
           nook settings [general|appearance|notch|<tool>|shortcuts|agents|advanced]
           nook tour                                 show the welcome tour again
           nook update                               install the newest release from GitHub

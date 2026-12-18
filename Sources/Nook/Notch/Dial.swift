@@ -1,0 +1,260 @@
+import AppKit
+import NookCore
+import SwiftUI
+
+/// A ruler of minutes under a lens. Drag or two-finger swipe it sideways and it coasts to a stop
+/// with a tick you feel at each mark; pull down from it and the timer comes away in your hand.
+struct TimerZone: View {
+    let tool: TimerTool
+    /// Always ready to set another, even with one running.
+    var sets = false
+    @State private var position = CGFloat(DialScale.index(of: max(1, Int(((UserDefaults.standard.array(forKey: Pref.timerRecent) as? [Double])?.first { $0 >= 60 } ?? 1500) / 60))))
+    @State private var origin: CGFloat?
+    @State private var pull: PullDragSession?
+    @State private var over = false
+    @State private var lastStop = -1
+
+    private var stop: Int { min(max(Int(position.rounded()), 0), DialScale.minutes.count - 1) }
+    private var minutes: Int { DialScale.minutes[stop] }
+
+    var body: some View {
+        let timer = sets ? nil : tool.soonest
+        ZStack {
+            if let timer { running(timer).transition(.blurFade) } else { setting.transition(.blurFade) }
+        }
+        .animation(Motion.page, value: timer?.id)
+        .notchHover { over = $0 }
+    }
+
+    private var setting: some View {
+        VStack(spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                Text("\(minutes)")
+                    .lettered(48).monospacedDigit()
+                    .contentTransition(Motion.moves ? .numericText(value: Double(minutes)) : .opacity)
+                    .animation(Motion.tick, value: minutes)
+                Text("min").font(.system(size: 15, weight: .medium)).foregroundStyle(.white.opacity(0.78))
+                Spacer(minLength: 4)
+                Button { tool.add(seconds: Double(minutes) * 60) } label: {
+                    Image(systemName: "play.fill").font(.system(size: 15, weight: .bold)).foregroundStyle(.black)
+                        .frame(width: 42, height: 42)
+                        .background(.white.opacity(0.92), in: .circle)
+                        .contentShape(.circle)
+                }
+                .buttonStyle(SoftPress(scale: 0.86))
+                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 13 }
+                .accessibilityLabel("Start \(minutes) minute timer").help("Start  Return")
+            }
+            .padding(.horizontal, 4)
+            Spacer(minLength: 6)
+            DialTicks(position: position, lit: over || origin != nil, held: origin != nil ? 1 : over ? 0.35 : 0)
+                .animation(Motion.rebound, value: origin != nil)
+                .animation(Motion.hover, value: over)
+                .frame(height: 84)
+                .contentShape(.rect)
+                .gesture(drag)
+                .overlay { ScrollCatcher { scrolled($0) } }
+                .accessibilityElement()
+                .accessibilityLabel("Timer length")
+                .accessibilityValue("\(minutes) minutes")
+                .accessibilityAdjustableAction { direction in settle(stop + (direction == .increment ? 1 : -1)) }
+        }
+    }
+
+    private func running(_ timer: NookTimer) -> some View {
+        let paused = timer.state == .paused
+        return CountdownLabel(timer: timer, compact: false, preview: false) { date, label in
+            VStack(spacing: 0) {
+                HStack(alignment: .center, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(label).lettered(42).monospacedDigit()
+                            .contentTransition(Motion.moves ? .numericText(countsDown: true) : .opacity)
+                            .animation(Motion.tick, value: label)
+                            .opacity(paused ? 0.55 : 1)
+                            .lineLimit(1).minimumScaleFactor(0.6)
+                        Text(timer.name.isEmpty ? (paused ? "Paused" : "Running") : timer.name)
+                            .font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.78)).lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                    if timer.owner == nil, !timer.repeats {
+                        Button { tool.extend(timer.id, by: 300) } label: {
+                            Text("+5").font(.system(size: 12, weight: .semibold))
+                                .frame(width: 30, height: 30).background(.white.opacity(0.12), in: .circle)
+                        }
+                        .buttonStyle(SoftPress(scale: 0.86)).accessibilityLabel("Add five minutes").help("Add five minutes")
+                    }
+                    HoodButton(title: paused ? "Resume timer" : "Pause timer", symbol: paused ? "play.fill" : "pause.fill", filled: true) {
+                        paused ? tool.resume(timer.id) : tool.pause(timer.id)
+                    }
+                    HoodButton(title: "End timer", symbol: "stop.fill") { tool.stop(timer.id) }
+                }
+                .padding(.horizontal, 4)
+                Spacer(minLength: 6)
+                // What's left runs down the same ruler it was set on.
+                let left = timer.remaining(at: date) / 60
+                DialTicks(position: DialTicks.position(minutes: left), lit: !paused, countdown: true)
+                    .frame(height: 84)
+            }
+        }
+    }
+
+    private var drag: some Gesture {
+        DragGesture(minimumDistance: 3, coordinateSpace: .global)
+            .onChanged { v in
+                if let pull { pull.update(to: NSEvent.mouseLocation); return }
+                // Mostly downward: take the timer off the dial instead of turning it.
+                if origin == nil, v.translation.height > 8, v.translation.height > abs(v.translation.width) * 1.3 {
+                    let p = NSEvent.mouseLocation
+                    pull = AppModel.shared.notch.startTimerDrag(tool, from: NSRect(x: p.x - 1, y: p.y + v.translation.height, width: 2, height: 2))
+                    return
+                }
+                let from = origin ?? position
+                if origin == nil { origin = from }
+                turn(to: DialScale.rubber(from - v.translation.width / DialTicks.pitch))
+            }
+            .onEnded { v in
+                if let pull { pull.end(); self.pull = nil; AppModel.shared.notch.endTimerDrag(); return }
+                guard origin != nil else { return }
+                origin = nil
+                settle(DialScale.landing(position, velocity: -v.velocity.width / DialTicks.pitch))
+            }
+    }
+
+    private func scrolled(_ e: NSEvent) {
+        if e.phase == .ended || e.phase == .cancelled || e.momentumPhase == .ended || !e.hasPreciseScrollingDeltas {
+            if !e.hasPreciseScrollingDeltas { settle(stop - Int(e.scrollingDeltaY.rounded())) } else if e.momentumPhase == .ended || e.phase == .cancelled { settle(stop) } else { settleSoon() }
+            return
+        }
+        let dx = abs(e.scrollingDeltaX) >= abs(e.scrollingDeltaY) ? e.scrollingDeltaX : 0
+        guard dx != 0 else { return }
+        coast?.cancel()
+        turn(to: DialScale.rubber(position - dx / DialTicks.pitch))
+    }
+
+    @State private var coast: DispatchWorkItem?
+    /// Fingers up. Momentum usually follows; without it the dial still finds a mark.
+    private func settleSoon() {
+        let work = DispatchWorkItem { settle(stop) }
+        coast = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.09, execute: work)
+    }
+
+    private func turn(to p: CGFloat) {
+        position = p
+        if stop != lastStop {
+            if lastStop >= 0 { Haptic.tick(major: DialScale.minutes[stop] % 15 == 0) }
+            lastStop = stop
+        }
+    }
+
+    private func settle(_ i: Int) {
+        let i = min(max(i, 0), DialScale.minutes.count - 1)
+        withAnimation(Motion.spring(0.44, bounce: 0.16)) { position = CGFloat(i) }
+        if i != lastStop { Haptic.tick(major: DialScale.minutes[i] % 15 == 0); lastStop = i }
+    }
+}
+
+enum Haptic {
+    /// Follows Settings → Timer → Haptics.
+    static func tick(major: Bool) {
+        let strength = HapticStrength.current(Pref.timerHaptics)
+        guard strength != .off, major || Pref.bool(Pref.timerHapticEveryStep) else { return }
+        NSHapticFeedbackManager.defaultPerformer.perform(major || strength == .strong ? .levelChange : .alignment, performanceTime: .now)
+    }
+}
+
+/// The ruler. Marks passing under the lens are bent by it: pushed apart, taller and brighter.
+struct DialTicks: View, Animatable {
+    static let pitch: CGFloat = 17
+    var position: CGFloat
+    var lit: Bool
+    var countdown = false
+
+    /// 0 at rest, 1 in your hand: the glass swells to meet you.
+    var held: CGFloat = 0
+
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { .init(position, held) }
+        set { (position, held) = (newValue.first, newValue.second) }
+    }
+
+    /// Minutes to a place between stops, for a countdown that isn't on one.
+    static func position(minutes m: Double) -> CGFloat {
+        let s = DialScale.minutes
+        guard m > 1 else { return CGFloat(m) - 1 }
+        guard let i = s.lastIndex(where: { Double($0) <= m }), i + 1 < s.count else { return CGFloat(s.count - 1) }
+        return CGFloat(i) + CGFloat((m - Double(s[i])) / Double(s[i + 1] - s[i]))
+    }
+
+    private struct Mark { let minutes: Int, swell: CGFloat, major: Bool, edge: CGFloat; let line: DialGlass.Line }
+
+    private func marks(_ width: CGFloat) -> [Mark] {
+        let mid = width / 2, reach = Int(width / Self.pitch / 2) + 3, centre = Int(position.rounded())
+        return ((centre - reach)...(centre + reach)).filter(DialScale.minutes.indices.contains).map { i in
+            let m = DialScale.minutes[i], flat = (CGFloat(i) - position) * Self.pitch
+            // A swell that travels with your hand: the line under it stands tallest, its
+            // neighbours rise towards it and step aside.
+            let swell = exp(-pow(flat / 25, 2)), d = flat + flat * swell * 0.22
+            let major = m == 5 || m % 15 == 0, edge = min(1, max(0, (mid - abs(d)) / 40))
+            let passed = countdown && CGFloat(i) < position + 0.02
+            let warm = Float(max(passed ? 0.85 : 0, min(1, swell * 1.5)))
+            let alpha = (0.32 + (major ? 0.18 : 0) + 0.68 * max(swell, passed ? 0.5 : 0)) * edge * (lit ? 1 : 0.88)
+            let ink = SIMD3<Float>(1, 1, 1) * (1 - warm) + SIMD3<Float>(1, 0.645, 0.30) * warm
+            return Mark(minutes: m, swell: swell, major: major, edge: edge,
+                        line: .init(x: mid + d, width: 3.4 + 1.4 * swell, height: (major ? 18 : 11) * (1 - swell) + 36 * swell, colour: SIMD4(ink, Float(min(1, alpha)))))
+        }
+    }
+
+    var body: some View {
+        GeometryReader { g in
+            let marks = marks(g.size.width)
+            DialGlass(lines: marks.map(\.line), base: 32, pill: CGSize(width: 80 + 8 * held, height: 46 + 4 * held))
+                .frame(height: 66)
+            Canvas { context, _ in
+                for mark in marks where mark.major {
+                    let m = mark.minutes
+                    let text = Text(m >= 60 && m % 60 == 0 ? "\(m / 60)h" : "\(m)").font(.system(size: 11 + mark.swell * 2, weight: .semibold))
+                        .foregroundStyle(.white.opacity(min(1, 0.62 + mark.swell * 0.4) * mark.edge))
+                    context.draw(text, at: CGPoint(x: mark.line.x, y: 75))
+                }
+            }
+        }
+    }
+}
+
+/// A level told in the dial's own lines: full up to where it is, cresting there, low after.
+struct LevelLines: View, Animatable {
+    var value: CGFloat
+    var count = 15
+    var tall: CGFloat = 30
+    var animatableData: CGFloat { get { value } set { value = newValue } }
+
+    var body: some View {
+        Canvas { context, size in
+            let pitch = size.width / CGFloat(count), width = pitch * 0.5, at = value * CGFloat(count) - 0.5
+            for i in 0..<count {
+                let d = CGFloat(i) - at, crest = value <= 0 ? 0 : exp(-d * d / 3.2)
+                let full = min(1, max(0, 0.5 - d)), height = tall * (0.30 + 0.10 * full + 0.60 * crest)
+                context.fill(Path(roundedRect: CGRect(x: (CGFloat(i) + 0.5) * pitch - width / 2, y: (size.height - height) / 2, width: width, height: height), cornerRadius: width / 2),
+                             with: .color(.white.opacity(0.26 + 0.70 * full)))
+            }
+        }
+        .frame(height: tall)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Takes two-finger scrolling for what it covers and lets everything else through.
+struct ScrollCatcher: NSViewRepresentable {
+    let action: @MainActor (NSEvent) -> Void
+    func makeNSView(context: Context) -> Catcher { Catcher() }
+    func updateNSView(_ view: Catcher, context: Context) { view.action = action }
+
+    final class Catcher: NSView {
+        var action: (@MainActor (NSEvent) -> Void)?
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            NSApp.currentEvent?.type == .scrollWheel ? super.hitTest(point) : nil
+        }
+        override func scrollWheel(with event: NSEvent) { action?(event) }
+    }
+}

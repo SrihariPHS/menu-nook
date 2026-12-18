@@ -364,7 +364,9 @@ private struct MirrorPanel: View {
     @State private var savedTick = false
     @State private var shots = 0
 
-    private var width: CGFloat { (MirrorSize(rawValue: sizeRaw) ?? .medium).width }
+    @Environment(\.panelWidth) private var panelWidth
+    /// The notch has room for a proper look at yourself.
+    private var width: CGFloat { panelWidth > 400 ? panelWidth - 24 : (MirrorSize(rawValue: sizeRaw) ?? .medium).width }
     private var height: CGFloat { (width * 0.62).rounded() }
 
     var body: some View {
@@ -457,7 +459,7 @@ private struct MirrorPanel: View {
                 .frame(width: w, height: (w * 0.62).rounded())
                 .clipShape(.rect(cornerRadius: 7, style: .continuous))
                 .overlay { RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(.white.opacity(0.9), lineWidth: 1.5) }
-                .shadow(color: .black.opacity(0.3), radius: 6, y: 2)
+                .shadow(color: .black.opacity(0.2), radius: 2, y: 1)
                 .contentShape(.rect)
                 .onTapGesture { NSWorkspace.shared.open(shot.url) }
                 .onDrag { NSItemProvider(contentsOf: shot.url) ?? NSItemProvider() }

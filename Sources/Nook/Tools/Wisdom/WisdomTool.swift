@@ -85,10 +85,21 @@ final class WisdomTool: NookTool {
     func show() {
         harvest { [weak self] in
             guard let self else { return }
-            guard let line = fresh(not: card.line) else { return }
-            card.show(line, tool: self)
+            guard let line = fresh(not: whisper ?? card.line) else { return }
+            let notch = AppModel.shared.notch
+            // From the notch when there is one; the card is for a menu bar without it.
+            if Pref.string(Pref.notchOpen) != "off", !notch.isOpen || notch.state.page == "whisper" {
+                withAnimation(Motion.page) { whisper = line }
+                notch.showWhisper(stays: WisdomStay.current(Pref.wisdomStay) != .fade)
+            } else {
+                card.show(line, tool: self)
+            }
         }
     }
+
+    /// The line the notch is showing by itself.
+    private(set) var whisper: WisdomLine?
+    func nextWhisper() { whisper = fresh(not: whisper) }
 
     /// Reads one page you've already read (never ahead of your place) in a recent book and keeps
     /// its quotable lines. One page per line shown keeps it cheap; the cache fills over time.
@@ -194,10 +205,12 @@ final class WisdomTool: NookTool {
         switch cmd.action.lowercased() {
         case "fire":
             let from = UserDefaults.standard.integer(forKey: Pref.wisdomFrom), to = UserDefaults.standard.integer(forKey: Pref.wisdomTo)
-            guard Speak.within(.now, from: from, to: to), !card.isShowing else { return }
+            guard Speak.within(.now, from: from, to: to), !card.isShowing, !AppModel.shared.notch.isOpen else { return }
             show()
         case "", "now", "show": show()
-        case "close": card.dismiss()
+        case "close":
+            card.dismiss()
+            if AppModel.shared.notch.state.page == "whisper" { AppModel.shared.notch.hide() }
         case "open": AppModel.shared.folder.open(select: id)
         case "add": add(cmd.args.first ?? "", source: cmd.args.dropFirst().first ?? "")
         case "stopped": UserDefaults.standard.set(false, forKey: Pref.wisdomSchedule)
@@ -328,7 +341,7 @@ struct WisdomPanel: View {
                 .contentTransition(.numericText())
         }
         .padding(14)
-        .frame(width: 372, alignment: .leading)
+        .panelFrame(.leading)
         // A new line every time the panel opens, never the same one twice in a row.
         .onAppear { if line == nil { line = tool.fresh() } }
     }

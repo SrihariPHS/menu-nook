@@ -21,9 +21,7 @@ final class BookTool: NookTool {
     private(set) var drag: CGFloat = 0
     private(set) var dragging = false
     /// Which way the last switch went (+1 on, -1 back): the new book slides in from that side.
-    private(set) var direction = 1
-    /// Where a switch still landing is going, so a quick second swipe steps on from there.
-    @ObservationIgnored private var landing: UUID?
+    private(set) var direction = 0
 
     var badge: String? {
         guard let r = state.current, r.pageCount > 0 else { return nil }
@@ -38,6 +36,8 @@ final class BookTool: NookTool {
     @ObservationIgnored private var checkedFolders: Set<String> = []
     @ObservationIgnored private var waiting = false
     @ObservationIgnored private var held: [NookCommand] = []
+    @ObservationIgnored private var readIntent: UUID?
+    @ObservationIgnored private(set) var pendingShelfReadID: UUID?
 
     // MARK: Lifecycle
 
@@ -88,7 +88,7 @@ final class BookTool: NookTool {
     }
 
     /// The file for a record. Bookmarks follow moves and renames; refresh them when stale.
-    func resolve(_ record: inout BookRecord) -> URL? {
+    func resolve(_ record: inout BookRecord, saveChanges: Bool = true) -> URL? {
         if let data = record.bookmark {
             var stale = false
             if let url = try? URL(resolvingBookmarkData: data, options: [.withoutUI, .withoutMounting], bookmarkDataIsStale: &stale),
@@ -96,7 +96,7 @@ final class BookTool: NookTool {
                 if stale || url.path != record.path {
                     record.bookmark = try? url.bookmarkData()
                     record.path = url.path
-                    commit(record)
+                    if saveChanges { commit(record) }
                 }
                 return url
             }
@@ -113,13 +113,11 @@ final class BookTool: NookTool {
         if let known = state.records.first(where: { $0.path == path }) {
             record = known
         } else {
-            guard let doc = PDFDocument(url: url) else {
+            guard let doc = Self.readDocument(at: url) else {
                 notice("Couldn't open “\(url.lastPathComponent)”. It may be damaged or not a PDF.")
                 return nil
             }
-            let title = BookRecord.title(metadata: doc.documentAttributes?[PDFDocumentAttribute.titleAttribute] as? String,
-                                         fileName: url.deletingPathExtension().lastPathComponent)
-            record = BookRecord(title: title, path: path, bookmark: try? url.bookmarkData(), pageCount: doc.pageCount)
+            record = Self.makeRecord(url: url, document: doc)
         }
         if let page {
             record.pageIndex = min(max(page, 1), max(record.pageCount, 1)) - 1
@@ -135,11 +133,41 @@ final class BookTool: NookTool {
 
     /// Open a PDF, reusing its record (and place) if Nook has seen it before.
     func open(url: URL, from origin: NSRect? = nil, animated: Bool = true) {
-        guard let record = add(url: url) else { return }
-        state.currentID = record.id
-        saveNow()
-        if reader.isOpen { reader.close(animated: false) }
-        reader.open(from: origin, animated: animated)
+        let url = url.standardizedFileURL
+        let intent = beginRead()
+        whenReadable(url.path, whileNeeded: { self.readIntent == intent }) { readable in
+            self.cancelPendingRead()
+            guard readable else { return }
+            guard let doc = Self.readDocument(at: url) else {
+                return self.notice("Couldn't open “\(url.lastPathComponent)”. It may be damaged or not a PDF.")
+            }
+            let record = self.state.records.first { $0.path == url.path } ?? Self.makeRecord(url: url, document: doc)
+            self.activate(record, document: doc, origin: origin, animateReader: animated)
+        }
+    }
+
+    private static func makeRecord(url: URL, document: PDFDocument) -> BookRecord {
+        let title = BookRecord.title(metadata: document.documentAttributes?[PDFDocumentAttribute.titleAttribute] as? String,
+                                     fileName: url.deletingPathExtension().lastPathComponent)
+        return BookRecord(title: title, path: url.standardizedFileURL.path, bookmark: try? url.bookmarkData(),
+                          pageCount: document.pageCount)
+    }
+
+    private static func readDocument(at url: URL) -> PDFDocument? {
+        guard let doc = PDFDocument(url: url), doc.isLocked || (doc.pageCount > 0 && doc.page(at: 0) != nil) else { return nil }
+        return doc
+    }
+
+    private func beginRead(shelfID: UUID? = nil) -> UUID {
+        let intent = UUID()
+        readIntent = intent
+        pendingShelfReadID = shelfID
+        return intent
+    }
+
+    func cancelPendingRead() {
+        readIntent = nil
+        pendingShelfReadID = nil
     }
 
     // MARK: File access
@@ -157,18 +185,19 @@ final class BookTool: NookTool {
     /// Calls `body` on the main thread with whether Nook may read `path`: at once if its folder was
     /// read before, otherwise after a first read on a background thread. A missing file counts as
     /// readable; the caller's own check finds it missing and offers Locate….
-    func whenReadable(_ path: String, _ body: @escaping (Bool) -> Void) {
+    func whenReadable(_ path: String, whileNeeded: @escaping () -> Bool = { true }, _ body: @escaping (Bool) -> Void) {
         let folder = (path as NSString).deletingLastPathComponent
+        guard whileNeeded() else { return }
         guard mustWait(for: path) else { return body(true) }
         Task {
             let error = await Self.tryRead(path)
             let denied = error == EPERM || error == EACCES
+            if !denied { checkedFolders.insert(folder) }
+            guard whileNeeded() else { return }
             if denied {
                 // Not remembered: if they turn it on in System Settings, the next try works.
                 notice("Nook isn't allowed to read the “\((folder as NSString).lastPathComponent)” folder. "
                        + "Turn it on in System Settings → Privacy & Security → Files & Folders.")
-            } else {
-                checkedFolders.insert(folder)
             }
             body(!denied)
         }
@@ -183,6 +212,7 @@ final class BookTool: NookTool {
     }
 
     func remove(_ id: UUID) {
+        if pendingShelfReadID == id { cancelPendingRead() }
         if state.currentID == id, reader.isOpen { reader.close(animated: true) }
         state.unshelve(id)
         state.records.removeAll { $0.id == id }
@@ -202,47 +232,100 @@ final class BookTool: NookTool {
         self.drag = drag
     }
 
-    /// Past a third of the tile, or a quick flick, switches; otherwise it springs back.
+    /// A release commits the selection and clears the drag in the same update.
     func tileSwipeEnded(drag: CGFloat, flick: CGFloat) {
-        dragging = false
         let push = abs(drag) > 36 ? drag : abs(flick) > 4 ? flick : 0
-        // The book follows the fingers: pushing it left brings in the next one from the right.
-        if push != 0 { step(push < 0 ? 1 : -1) }
-        withAnimation(Motion.pop) { self.drag = 0 }
+        withAnimation(Motion.notchSection) {
+            dragging = false
+            self.drag = 0
+            if push != 0 { step(push < 0 ? 1 : -1) }
+        }
     }
 
     /// Moves along the shelf. With the reader open, it switches to that book in place.
     func step(_ by: Int, animated: Bool = true) {
         var from = state
-        from.currentID = landing ?? state.currentID
+        from.currentID = pendingShelfReadID ?? state.currentID
         guard let id = from.stepped(by) else { return }
         if state.shelf == nil { state.shelf = state.shelfIDs }
-        landing = id
         direction = by < 0 ? -1 : 1
-        // Next turn of the run loop, so the book leaving already knows which way to go.
         AppModel.shared.folder.record("book swap")
-        DispatchQueue.main.async { [self] in
-            if landing == id { landing = nil }
-            guard state.shelfIDs.contains(id) else { return }
-            select(id, reading: readerOpen, animated: animated)
-            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
-        }
+        select(id, reading: readerOpen, animated: animated, fromShelf: true)
+        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
     }
 
     /// Select by record ID so bookmarks can resolve PDFs that moved since the last read.
-    private func select(_ id: UUID, reading: Bool, animated: Bool, animateReader: Bool = false) {
-        guard let index = state.records.firstIndex(where: { $0.id == id }) else { return }
-        if state.currentID != id, readerOpen { reader.close(animated: false) }
+    private func select(_ id: UUID, reading: Bool, animated: Bool, animateReader: Bool = false, fromShelf: Bool = false) {
+        guard state.records.contains(where: { $0.id == id }) else { return }
         if reading {
-            state.records[index].lastOpened = .now
-            state.shelve(id)
+            prepareRead(id, animateReader: animateReader, shelfAnimation: animated, fromShelf: fromShelf)
+            return
         }
-        withAnimation(animated ? Motion.pop : nil) { state.currentID = id }
+        cancelPendingRead()
+        withAnimation(animated ? Motion.notchSection : nil) {
+            if !fromShelf { direction = 0 }
+            state.currentID = id
+        }
         saveNow()
-        if reading, !readerOpen { reader.open(from: nil, animated: animateReader) }
     }
 
     func read(_ id: UUID) { select(id, reading: true, animated: false, animateReader: true) }
+
+    func openCurrent(from origin: NSRect?, animated: Bool, keyboard: Bool) {
+        guard let id = state.currentID else { return }
+        prepareRead(id, origin: origin, animateReader: animated, keyboard: keyboard)
+    }
+
+    private func prepareRead(
+        _ id: UUID, origin: NSRect? = nil, animateReader: Bool, keyboard: Bool = false,
+        shelfAnimation: Bool = false, fromShelf: Bool = false
+    ) {
+        guard let target = state.records.first(where: { $0.id == id }) else { return }
+        let intent = beginRead(shelfID: fromShelf ? id : nil)
+        let stillNeeded = { self.readIntent == intent }
+        whenReadable(target.path, whileNeeded: stillNeeded) { readable in
+            guard readable, var record = self.state.records.first(where: { $0.id == id }),
+                  !fromShelf || self.state.shelfIDs.contains(id) else { return self.cancelPendingRead() }
+            let resolved = self.resolve(&record, saveChanges: false)
+            guard let url = resolved ?? self.locate(record) else {
+                if stillNeeded() { self.cancelPendingRead() }
+                return
+            }
+            // Locate… runs a modal loop. A newer switch or close may arrive before it returns.
+            guard stillNeeded() else { return }
+            self.whenReadable(url.path, whileNeeded: stillNeeded) { readable in
+                self.cancelPendingRead()
+                guard readable, var latest = self.state.records.first(where: { $0.id == id }),
+                      !fromShelf || self.state.shelfIDs.contains(id) else { return }
+                latest.path = url.standardizedFileURL.path
+                latest.bookmark = resolved == nil ? try? url.bookmarkData() : record.bookmark
+                guard let doc = self.reader.cachedDocument(for: id, at: url) ?? Self.readDocument(at: url) else {
+                    return self.notice("Couldn't open “\(latest.title)”. The file may be damaged.")
+                }
+                self.activate(latest, document: doc, origin: origin, animateReader: animateReader,
+                              keyboard: keyboard, shelfAnimation: shelfAnimation, fromShelf: fromShelf)
+            }
+        }
+    }
+
+    private func activate(
+        _ record: BookRecord, document: PDFDocument, origin: NSRect?, animateReader: Bool,
+        keyboard: Bool = false, shelfAnimation: Bool = false, fromShelf: Bool = false
+    ) {
+        if reader.isOpen { reader.capture() }
+        var updated = state.records.first { $0.id == record.id } ?? record
+        updated.path = record.path
+        updated.bookmark = record.bookmark
+        updated.lastOpened = .now
+        reader.present(document, record: &updated, from: origin, animated: animateReader, keyboard: keyboard)
+        withAnimation(shelfAnimation ? Motion.notchSection : nil) {
+            if !fromShelf { direction = 0 }
+            state.upsert(updated)
+            state.shelve(updated.id)
+            state.currentID = updated.id
+        }
+        saveNow()
+    }
 
     func moveOnShelf(_ id: UUID, to position: Int) {
         withAnimation(Motion.layout) { state.move(id, to: position) }
@@ -268,22 +351,17 @@ final class BookTool: NookTool {
         }
     }
 
-    func locate(_ record: BookRecord) {
+    private func locate(_ record: BookRecord) -> URL? {
         let alert = NSAlert()
         alert.messageText = "Can't find “\(record.title)”"
         alert.informativeText = "It was at \(record.path). Point Nook to it and your place is kept."
         alert.addButton(withTitle: "Locate…")
         alert.addButton(withTitle: "Cancel")
         NSApp.activate()
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        guard alert.runModal() == .alertFirstButtonReturn else { return nil }
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.pdf]
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        var r = record
-        r.path = url.standardizedFileURL.path
-        r.bookmark = try? url.bookmarkData()
-        commit(r)
-        reader.open(from: nil, animated: true)
+        return panel.runModal() == .OK ? panel.url : nil
     }
 
     func notice(_ message: String) {
@@ -311,18 +389,20 @@ final class BookTool: NookTool {
         let pdfs = urls.filter(isPDF)
         // Open the first URL last so a full shelf keeps the PDF the person is about to read.
         let ordered = openingFirst ? Array(pdfs.reversed()) : pdfs
+        let intent = openingFirst && !ordered.isEmpty ? beginRead() : nil
         Task {
             for (index, url) in ordered.enumerated() {
                 let readable = await withCheckedContinuation { continuation in
                     whenReadable(url.path) { continuation.resume(returning: $0) }
                 }
                 guard readable else { continue }
-                if openingFirst, index == ordered.count - 1 {
+                if let intent, readIntent == intent, index == ordered.count - 1 {
                     open(url: url, from: AppModel.shared.status.buttonRect)
-                } else if let record = add(url: url), !openingFirst, state.currentID == nil {
+                } else if let record = add(url: url), !openingFirst, state.currentID == nil, readIntent == nil {
                     select(record.id, reading: false, animated: false)
                 }
             }
+            if let intent, readIntent == intent { cancelPendingRead() }
         }
     }
 

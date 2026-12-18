@@ -248,7 +248,7 @@ final class MenuBarTool: NookTool {
     /// The folder opened: show hidden icons with it (unless you chose the folder alone).
     func folderOpened() {
         AppModel.shared.status.setFolderOpen(true)
-        if sections.isOn, !AppModel.shared.folder.model.fromNotch,
+        if sections.isOn,
            [.both, .icons].contains(NookClick.current(Pref.menuBarClick)) { show(reason: .folder) }
         else if showsTile, AppModel.shared.folder.model.selected == id { scheduleScan() }
     }
@@ -872,13 +872,11 @@ final class MenuBarItemTile: NookTool {
             : [.separator()]
         var rest: [NSMenuItem] = []
         if let url = item.appURL {
-            let added = AppModel.shared.apps.state.items.contains { $0.path == url.path }
             rest = [
                 ClosureMenuItem("Open \(item.name)", symbol: "arrow.up.forward.app") {
                     AppModel.shared.folder.close()
                     NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
                 },
-                ClosureMenuItem(added ? "In Your Apps" : "Add to Apps", symbol: "square.grid.2x2") { if !added { AppModel.shared.apps.add([url]) } },
                 ClosureMenuItem("Show in Finder", symbol: "folder") { NSWorkspace.shared.activateFileViewerSelecting([url]) },
             ]
         }

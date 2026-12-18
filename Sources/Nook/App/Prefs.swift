@@ -15,15 +15,25 @@ nonisolated enum Pref {
     static let installedAt = "general.installedAt"            // path Nook last ran from (moved: re-point the login item)
 
     static let notchOpen = "notch.open"                     // hover, click or off
+    static let notchOpening = "notch.opening"                // NotchOpening: pour or bloom
+    static let notchNumbers = "notch.numbers"                // Lettering: the notch's numbers and titles
+    static let notchCalendar = "notch.calendar"              // Lettering: the date
+    static let notchWeight = "notch.weight"                  // LetterWeight
+    static let notchScale = "notch.scale"                    // Double 0.85…1.2
+    static let notchGlass = "notch.glass"                    // Double 0…1: how clear the glass is
+    static let notchHidden = "notch.hiddenTiles"             // comma-separated Home tiles left out
     static let notchHoverDelay = "notch.hoverDelay"
     static let hideNookIcon = "notch.hideMenuIcon"
     static let notchCompact = "notch.compact"
     static let island = "notch.island"                        // activity, always or never
     static let preferIsland = "notch.preferIsland"
     static let notchActivity = "notch.activity"
-    static let quickTools = "notch.tools"
-    static let notchTitles = "notch.titles"
-    static let notchTaskTitle = "notch.taskTitle"
+    static let notchPlace = "notch.activityPlace"              // below or beside the camera
+    static let notchLevels = "notch.levels"                  // Bool: volume and brightness by the camera
+    static let weather = "weather.on"                        // Bool: weather for a place you chose
+    static let cleanShow = "clean.show"
+    static let inboxAllowed = "inbox.allowed"                 // Bool: macOS let Nook read Mail before
+    static let clipSyncKeep = "clipboard.syncKeep"            // Bool: reconnect to the paired Mac
     static let shortcutNotch = "shortcut.notch"
 
     // Mirror (camera), off until you turn it on
@@ -42,16 +52,6 @@ nonisolated enum Pref {
     static let clipboardKeep = "clipboard.keep"               // ClipboardKeep
     static let clipboardAfter = "clipboard.after"             // ClipboardAfter
 
-    // Saver (battery, CPU and memory), off until you turn it on
-    static let saverShow = "saver.show"                       // Bool: the tile
-    static let saverOn = "saver.on"                           // Bool: your app rules run
-    static let saverWait = "saver.wait"                       // SaverWait: before pausing or unloading
-    static let saverQuitAfter = "saver.quitAfter"             // SaverQuitAfter
-    static let saverHeavy = "saver.heavy"                     // SaverHeavy: what counts as a heavy page
-    static let saverSkipBusy = "saver.skipBusy"               // Bool: rules skip apps playing sound/video, on a call or downloading
-    static let saverBatteryOnly = "saver.batteryOnly"         // Bool: rules run only on battery
-    static let saverRunaway = "saver.runaway"                 // SaverRunaway: watch for apps stuck using lots of CPU
-    static let saverRunawayLevel = "saver.runawayLevel"       // SaverRunawayLevel
 
     // Stats (system monitor), off until you turn it on
     static let statsShow = "stats.show"                       // Bool: the tile
@@ -247,15 +247,6 @@ nonisolated enum Pref {
             statsBarDisk: false,
             statsBluetooth: false,
             statsPublicIP: false,
-            saverShow: false,
-            saverOn: true,
-            saverWait: SaverWait.medium.rawValue,
-            saverQuitAfter: SaverQuitAfter.medium.rawValue,
-            saverHeavy: SaverHeavy.medium.rawValue,
-            saverSkipBusy: true,
-            saverBatteryOnly: false,
-            saverRunaway: SaverRunaway.off.rawValue,
-            saverRunawayLevel: SaverRunawayLevel.medium.rawValue,
             menuBarHide: false,
             menuBarTile: true,
             menuBarAlways: false,
@@ -272,8 +263,9 @@ nonisolated enum Pref {
             "float.autoVideo": true,
             floatShow: true,
             inboxShow: true,
-            notchOpen: "hover", island: "always", preferIsland: false, notchActivity: true,
-            notchHoverDelay: 0.11, hideNookIcon: true, notchCompact: false, notchTitles: false, notchTaskTitle: false, shortcutNotch: "", quickTools: QuickLayout.defaults,
+            notchOpen: "hover", notchOpening: "pour", notchNumbers: "plain", notchCalendar: "wide", notchWeight: "medium", notchScale: 1.0, notchGlass: 0.7, notchHidden: "", island: "always", preferIsland: false, notchActivity: true,
+            notchHoverDelay: 0.11, hideNookIcon: true, notchCompact: false, shortcutNotch: "",
+            notchPlace: "beside", notchLevels: false, weather: false, cleanShow: true, inboxAllowed: false, clipSyncKeep: false,
             feedsShow: true, "feeds.primary": "x", "float.edgeDrop": true,
             floatCorner: "3",
             floatPinNew: true,

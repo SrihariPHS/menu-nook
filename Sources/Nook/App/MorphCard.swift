@@ -7,7 +7,10 @@ import SwiftUI
 struct MorphCard: ViewModifier {
     @Environment(\.panelMorph) private var morph
     @State private var size = CGSize(width: FolderView.panelWidth, height: 300)
-    var width: CGFloat = FolderView.panelWidth
+    /// Set when the card keeps its own width; otherwise it fills whatever hosts it.
+    var fixed: CGFloat?
+    @Environment(\.panelWidth) private var room
+    private var width: CGFloat { fixed ?? room }
 
     private let moves = Motion.moves
 
@@ -20,7 +23,8 @@ struct MorphCard: ViewModifier {
         content
             .opacity(inside)
             .frame(width: width)
-            .background { Color.clear.nookSurface(radius: 22) }
+            // In the notch the glass is already there.
+            .background { if room <= 400 { Color.clear.nookSurface(radius: 22) } }
             .onGeometryChange(for: CGSize.self, of: \.size) { size = $0 }
             .scaleEffect(moves ? scale : 1)
             .offset(x: moves ? now.midX - final.midX : 0, y: moves ? now.midY - final.midY : 0)
@@ -30,5 +34,5 @@ struct MorphCard: ViewModifier {
 }
 
 extension View {
-    func morphCard(width: CGFloat = FolderView.panelWidth) -> some View { modifier(MorphCard(width: width)) }
+    func morphCard(width: CGFloat? = nil) -> some View { modifier(MorphCard(fixed: width)) }
 }

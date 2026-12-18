@@ -49,12 +49,10 @@ final class AppModel {
         tools = Registry.makeTools()
     }
 
-    func tool(_ id: String) -> (any NookTool)? { tools.first { $0.id == id } ?? apps.tiles.first { $0.id == id } }
+    func tool(_ id: String) -> (any NookTool)? { tools.first { $0.id == id } }
 
-    var apps: AppsTool { tool("apps") as! AppsTool }
-
-    /// What the folder shows, in order: the tools that are on, then apps given their own tile.
-    var folderItems: [any NookTool] { tools.filter(\.showsTile) + apps.tiles }
+    /// What the folder shows, in order: the tools that are on.
+    var folderItems: [any NookTool] { tools.filter(\.showsTile) }
 
     func startIfNeeded() {
         guard !started else { return }
@@ -62,6 +60,7 @@ final class AppModel {
         tools.forEach { $0.start() }
         status.install()
         hotkeys.install()
+        LevelWatch.shared.start()
         updater.start()
         tour.startIfFirstRun()
         reopenIfJustRestarted()
@@ -97,7 +96,7 @@ final class AppModel {
         case "folder":
             switch cmd.action {
             case "": folder.open()
-            case "close": folder.close()
+            case "close": folder.closePanel()
             // Like clicking that tool's tile.
             default: folder.isOpen ? folder.toggleSelection(cmd.action) : folder.open(select: cmd.action)
             }
@@ -107,10 +106,23 @@ final class AppModel {
             case "toggle": notch.toggle(keyboard: true)
             case "", "show": notch.show(takeFocus: true)
             default:
-                guard NotchController.destination(cmd.action) != nil, cmd.args.isEmpty else { return }
-                folder.close()
-                notch.show(keyboard: true)
-                notch.activate(cmd.action, keyboard: true)
+                guard cmd.args.isEmpty else { return }
+                notch.activate(cmd.action)
+            }
+        case "say":
+            notch.show(takeFocus: true)
+            notch.beginLine(cmd.args.joined(separator: " "))
+            notch.commitLine()
+        case "weather":
+            switch cmd.action {
+            case "off": UserDefaults.standard.set(false, forKey: Pref.weather); WeatherStore.shared.choose(nil)
+            case "set":
+                Task {
+                    guard let place = await WeatherStore.search(cmd.args.joined(separator: " "))?.first else { return }
+                    UserDefaults.standard.set(true, forKey: Pref.weather)
+                    WeatherStore.shared.choose(place)
+                }
+            default: notch.select("sky")
             }
         case "settings": settings.show(cmd.action.isEmpty ? nil : cmd.action)
         case "quit": NSApp.terminate(nil)
@@ -123,7 +135,7 @@ final class AppModel {
                 + ((tool("plan") as? PlanTool)?.links.debugLines ?? [])
             try? lines.joined(separator: "\n").write(toFile: cmd.args.first ?? "/tmp/nook-status.txt", atomically: true, encoding: .utf8)
         case "debug" where cmd.action == "shot": FrameProbe.shoot(to: URL(fileURLWithPath: cmd.args.first ?? NSTemporaryDirectory()))
-        default: tool(cmd.tool)?.perform(cmd)
+        default: tool(cmd.tool == "tandem" ? "minicast" : cmd.tool)?.perform(cmd)
         }
     }
 }

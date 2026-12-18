@@ -7,6 +7,8 @@ struct StatsPanel: View {
     @Namespace private var tabs
     @AppStorage(Pref.statsUnit) private var unitRaw = TempUnit.celsius.rawValue
     @State private var direction: CGFloat = 1
+    @Environment(\.panelWidth) private var width
+    private var notch: Bool { width > 400 }
 
     private var s: StatsSnapshot { tool.now }
     private var h: StatsHistory { tool.history }
@@ -48,11 +50,11 @@ struct StatsPanel: View {
                         Image(systemName: t.symbol).font(.system(size: 11, weight: .semibold))
                         if on { Text(t.label).font(.system(size: 11, weight: .semibold, design: .rounded)).fixedSize() }
                     }
-                    .foregroundStyle(on ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
-                    .padding(.horizontal, on ? 9 : 7)
-                    .padding(.vertical, 5)
+                    .foregroundStyle(on ? AnyShapeStyle(ToolInk(.primary, notch: .black)) : AnyShapeStyle(.secondary))
+                    .padding(.horizontal, notch ? 13 : on ? 9 : 7)
+                    .padding(.vertical, notch ? 8 : 5)
                     .background {
-                        if on { Capsule().fill(.background.opacity(0.7)).matchedGeometryEffect(id: "tab", in: tabs) }
+                        if on { Capsule().fill(ToolInk(Color(nsColor: .windowBackgroundColor).opacity(0.7), notch: .white.opacity(0.92))).matchedGeometryEffect(id: "tab", in: tabs) }
                     }
                     .contentShape(.capsule)
                 }
@@ -62,7 +64,7 @@ struct StatsPanel: View {
         }
         .padding(3)
         .frame(maxWidth: .infinity)
-        .background(.quaternary.opacity(0.5), in: .capsule)
+        .background(.primary.opacity(0.085), in: .capsule)
     }
 
     @ViewBuilder private var page: some View {
@@ -107,8 +109,8 @@ struct StatsPanel: View {
                         HStack(spacing: 10) {
                             BatteryGlyph(level: s.battery.percent, charging: s.battery.charging, plugged: s.battery.onAC).frame(width: 34, height: 16)
                             VStack(alignment: .leading, spacing: 1) {
-                                Text(StatsFormat.pct(s.battery.percent)).font(.system(size: 15, weight: .semibold, design: .rounded).monospacedDigit())
-                                Text(batteryState).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
+                                Text(StatsFormat.pct(s.battery.percent)).font(.system(size: notch ? 19 : 15, weight: .semibold, design: notch ? .default : .rounded).monospacedDigit())
+                                Text(batteryState).font(.system(size: notch ? 11.5 : 10)).foregroundStyle(.secondary).lineLimit(1)
                             }
                             Spacer(minLength: 0)
                         }
@@ -119,8 +121,8 @@ struct StatsPanel: View {
                     HStack(spacing: 10) {
                         Image(systemName: "thermometer.medium").font(.system(size: 15)).foregroundStyle(tempColor(s.hottestCPU))
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(s.hottestCPU.map { unit.format($0) } ?? "–").font(.system(size: 15, weight: .semibold, design: .rounded).monospacedDigit())
-                            Text(s.ssdTemp.map { "CPU · SSD \(unit.format($0))" } ?? "CPU").font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
+                            Text(s.hottestCPU.map { unit.format($0) } ?? "–").font(.system(size: notch ? 19 : 15, weight: .semibold, design: notch ? .default : .rounded).monospacedDigit())
+                            Text(s.ssdTemp.map { "CPU · SSD \(unit.format($0))" } ?? "CPU").font(.system(size: notch ? 11.5 : 10)).foregroundStyle(.secondary).lineLimit(1)
                         }
                         Spacer(minLength: 0)
                     }
@@ -145,17 +147,29 @@ struct StatsPanel: View {
 
     private func tileRing(_ title: String, _ v: Double, _ color: Color, sub: String?, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            VStack(spacing: 5) {
+            if notch { tileLines(title, v, sub: sub) } else { VStack(spacing: 5) {
                 Ring(value: v, color: color, size: 52, line: 5)
                 Text(title).font(.system(size: 10.5, weight: .semibold))
                 Text(sub ?? " ").font(.system(size: 9)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 8)
-            .background(.quaternary.opacity(0.35), in: .rect(cornerRadius: 12, style: .continuous))
-            .contentShape(.rect)
+            .background(.primary.opacity(0.059), in: .rect(cornerRadius: 12, style: .continuous))
+            .contentShape(.rect) }
         }
         .buttonStyle(PressableStyle(scale: 0.96))
+    }
+
+    /// The notch's own way of telling a level: the number, and the dial's lines.
+    private func tileLines(_ title: String, _ v: Double, sub: String?) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.78))
+            Text(StatsFormat.pct(v)).lettered(30).monospacedDigit().contentTransition(.numericText(value: v)).padding(.top, 2)
+            LevelLines(value: v, count: 13, tall: 26).padding(.top, 6)
+            Text(sub ?? " ").font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.78)).lineLimit(1).minimumScaleFactor(0.8).padding(.top, 7)
+        }
+        .animation(Motion.page, value: v)
+        .padding(13).frame(maxWidth: .infinity, alignment: .leading).well(radius: 18)
     }
 
     // MARK: CPU
@@ -470,10 +484,10 @@ private struct Ring: View {
     var body: some View {
         VStack(spacing: 4) {
             ZStack {
-                Circle().stroke(.quaternary, lineWidth: line)
+                Circle().stroke(.primary.opacity(0.14), lineWidth: line)
                 Circle()
                     .trim(from: 0, to: min(max(value, 0), 1))
-                    .stroke(color.gradient, style: StrokeStyle(lineWidth: line, lineCap: .round))
+                    .stroke(color, style: StrokeStyle(lineWidth: line, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                 Text(StatsFormat.pct(value))
                     .font(.system(size: size * 0.24, weight: .semibold, design: .rounded).monospacedDigit())
@@ -496,8 +510,8 @@ private struct PressureGauge: View {
         let color: Color = level >= 4 ? .red : level >= 2 ? .orange : .green
         VStack(spacing: 4) {
             ZStack {
-                Circle().trim(from: 0.5, to: 1).stroke(.quaternary, style: StrokeStyle(lineWidth: 5, lineCap: .round))
-                Circle().trim(from: 0.5, to: 0.5 + v / 2).stroke(color.gradient, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                Circle().trim(from: 0.5, to: 1).stroke(.primary.opacity(0.14), style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                Circle().trim(from: 0.5, to: 0.5 + v / 2).stroke(color, style: StrokeStyle(lineWidth: 5, lineCap: .round))
             }
             .frame(width: 50, height: 50)
             .offset(y: 12)
@@ -516,7 +530,7 @@ private struct Header: View {
     var body: some View {
         HStack(spacing: 6) {
             Text(text.uppercased()).font(.system(size: 9, weight: .semibold)).tracking(0.6).foregroundStyle(.tertiary).fixedSize()
-            Rectangle().fill(.quaternary).frame(height: 0.5)
+            Rectangle().fill(.primary.opacity(0.14)).frame(height: 0.5)
         }
         .padding(.top, 2)
     }
@@ -542,11 +556,12 @@ private struct StatRow: View {
 
 private struct Card<Content: View>: View {
     @ViewBuilder var content: Content
+    @Environment(\.panelWidth) private var width
     var body: some View {
         content
-            .padding(10)
+            .padding(width > 400 ? 13 : 10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.quaternary.opacity(0.35), in: .rect(cornerRadius: 12, style: .continuous))
+            .background(.primary.opacity(width > 400 ? 0.10 : 0.059), in: .rect(cornerRadius: width > 400 ? 18 : 12, style: .continuous))
             .contentShape(.rect)
     }
 }
@@ -576,7 +591,7 @@ private struct Spark: View {
                                                  startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)))
             ctx.stroke(line, with: .color(color), lineWidth: 1.3)
         }
-        .background(.quaternary.opacity(0.25), in: .rect(cornerRadius: 8, style: .continuous))
+        .background(.primary.opacity(0.043), in: .rect(cornerRadius: 8, style: .continuous))
         .clipShape(.rect(cornerRadius: 8, style: .continuous))
     }
 }
@@ -607,7 +622,7 @@ private struct DualSpark: View {
             draw(down, .blue, -1)
             ctx.fill(Path(CGRect(x: 0, y: mid - 0.25, width: size.width, height: 0.5)), with: .color(.secondary.opacity(0.4)))
         }
-        .background(.quaternary.opacity(0.25), in: .rect(cornerRadius: 8, style: .continuous))
+        .background(.primary.opacity(0.043), in: .rect(cornerRadius: 8, style: .continuous))
         .clipShape(.rect(cornerRadius: 8, style: .continuous))
     }
 }
@@ -620,8 +635,8 @@ private struct CoreBars: View {
             ForEach(Array(cores.enumerated()), id: \.offset) { i, v in
                 let color: Color = efficiency.contains(i) ? .teal : .indigo
                 ZStack(alignment: .bottom) {
-                    RoundedRectangle(cornerRadius: 2.5).fill(.quaternary.opacity(0.6))
-                    RoundedRectangle(cornerRadius: 2.5).fill(color.gradient).frame(height: Swift.max(2, 26 * v))
+                    RoundedRectangle(cornerRadius: 2.5).fill(.primary.opacity(0.102))
+                    RoundedRectangle(cornerRadius: 2.5).fill(color).frame(height: Swift.max(2, 26 * v))
                 }
                 .frame(height: 26)
                 .animation(Motion.tick, value: v)
@@ -638,11 +653,11 @@ private struct SegmentBar: View {
         GeometryReader { geo in
             HStack(spacing: 1) {
                 ForEach(Array(parts.enumerated()), id: \.offset) { _, p in
-                    Rectangle().fill(p.1.gradient).frame(width: geo.size.width * CGFloat(p.0 / Swift.max(total, 1)))
+                    Rectangle().fill(p.1).frame(width: geo.size.width * CGFloat(p.0 / Swift.max(total, 1)))
                 }
                 Spacer(minLength: 0)
             }
-            .background(.quaternary.opacity(0.6))
+            .background(.primary.opacity(0.102))
             .clipShape(.capsule)
         }
         .animation(Motion.tick, value: parts.map(\.0))
@@ -683,14 +698,13 @@ private struct BatteryGlyph: View {
                 ZStack(alignment: .leading) {
                     RoundedRectangle(cornerRadius: h * 0.28).stroke(.secondary, lineWidth: 1.2)
                     RoundedRectangle(cornerRadius: h * 0.2)
-                        .fill((level < 0.2 && !plugged ? Color.red : charging ? Color.green : Color.primary.opacity(0.75)).gradient)
+                        .fill((level < 0.2 && !plugged ? Color.red : charging ? Color.green : Color.primary.opacity(0.75)))
                         .frame(width: Swift.max(2, (w * 0.9 - 4) * level))
                         .padding(2)
                     if charging || plugged {
                         Image(systemName: charging ? "bolt.fill" : "powerplug.fill")
                             .font(.system(size: h * 0.55, weight: .bold))
                             .foregroundStyle(.white)
-                            .shadow(radius: 1)
                             .frame(maxWidth: .infinity)
                     }
                 }
@@ -738,9 +752,6 @@ private struct ProcessList: View {
                 .contextMenu {
                     if let app, app.activationPolicy == .regular {
                         Button("Quit \(p.name)") { app.terminate() }
-                        if Pref.bool(Pref.saverShow), let saver = AppModel.shared.tool("saver") as? SaverTool {
-                            Button("Pause it (Saver)") { saver.pause(app) }
-                        }
                     } else if kill(p.pid, 0) == 0 {
                         Button("End process \(p.name)") { kill(p.pid, SIGTERM) }
                     } else {

@@ -40,7 +40,7 @@ struct PlanView: View {
             }
         }
         .padding(14)
-        .frame(width: 372)
+        .panelFrame()
         .overlay(alignment: .bottom) { undoPill }
         .animation(Motion.pop, value: parsed)
         .onChange(of: folder.focusRequest, initial: true) { inputFocused = folder.focusRequest > 0 }
@@ -122,8 +122,7 @@ struct PlanView: View {
                     .background {
                         if selected {
                             Capsule()
-                                .fill(.background.opacity(0.85))
-                                .shadow(color: .black.opacity(0.12), radius: 3, y: 1)
+                                .fill(ToolInk(Color(nsColor: .windowBackgroundColor).opacity(0.85), notch: .white.opacity(0.16)))
                                 .matchedGeometryEffect(id: "pill", in: tabs)
                         }
                     }
@@ -133,7 +132,7 @@ struct PlanView: View {
             }
         }
         .padding(3)
-        .background(.quaternary.opacity(0.5), in: .capsule)
+        .background(.primary.opacity(0.085), in: .capsule)
     }
 
     // MARK: Add line
@@ -142,7 +141,7 @@ struct PlanView: View {
         HStack(spacing: 8) {
             Image(systemName: tool.tab == .todo ? "plus.circle.fill" : "square.and.pencil")
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(text.isEmpty ? AnyShapeStyle(.tertiary) : AnyShapeStyle(Color.green))
+                .foregroundStyle(text.isEmpty ? AnyShapeStyle(.tertiary) : AnyShapeStyle(ToolInk(.green)))
                 .contentTransition(.symbolEffect(.replace))
             TextField(tool.tab == .todo ? "Add a to-do… “call mum tomorrow 4pm”" : "Jot a note…", text: $text)
                 .textFieldStyle(.plain)
@@ -152,17 +151,17 @@ struct PlanView: View {
             if let parsed {
                 Label(PlanTool.when(parsed), systemImage: "bell.fill")
                     .font(.system(size: 11, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(ToolInk(.white, notch: .black))
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
-                    .background(Color.green.gradient, in: .capsule)
+                    .background(ToolInk(.green), in: .capsule)
                     .fixedSize()
                     .transition(Motion.moves ? .scale(scale: 0.7, anchor: .trailing).combined(with: .opacity) : .opacity)
             }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
-        .background(.quaternary.opacity(0.6), in: .capsule)
+        .background(.primary.opacity(0.102), in: .capsule)
     }
 
     private func add() {
@@ -232,7 +231,7 @@ struct PlanView: View {
                 Button("Undo") { tool.restoreUndo() }
                     .buttonStyle(.plain)
                     .fontWeight(.semibold)
-                    .foregroundStyle(Color.green)
+                    .foregroundStyle(ToolInk(.green))
             }
             .font(.system(size: 12, weight: .medium))
             .padding(.horizontal, 14)
@@ -257,6 +256,8 @@ private struct Slide: ViewModifier {
 struct PlanRow: View {
     let tool: PlanTool
     let item: PlanItem
+    @Environment(\.panelWidth) private var width
+    private var notch: Bool { width > 400 }
 
     private var expanded: Bool { tool.expanded == item.id }
     private var settling: Bool { tool.settling.contains(item.id) }
@@ -280,9 +281,9 @@ struct PlanRow: View {
                     .transition(Motion.moves ? .opacity.combined(with: .offset(y: -6)) : .opacity)
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .background(.quaternary.opacity(expanded ? 0.65 : 0.3), in: .rect(cornerRadius: 12, style: .continuous))
+        .padding(.horizontal, notch ? 14 : 10)
+        .padding(.vertical, notch ? 12 : 8)
+        .background(.primary.opacity(notch ? (expanded ? 0.14 : 0.10) : (expanded ? 0.65 : 0.3) * 0.17), in: .rect(cornerRadius: notch ? 18 : 12, style: .continuous))
         .opacity(item.kind == .todo && item.isDone && !settling && !expanded ? 0.6 : 1)
         .animation(Motion.pop, value: expanded)
         .contextMenu {
@@ -304,7 +305,7 @@ struct PlanRow: View {
         } else {
             Image(systemName: item.remember != nil ? "brain.head.profile" : (item.pinned ? "pin.fill" : "note.text"))
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(item.pinned || item.remember != nil ? AnyShapeStyle(Color.green) : AnyShapeStyle(.secondary))
+                .foregroundStyle(item.pinned || item.remember != nil ? AnyShapeStyle(ToolInk(.green)) : AnyShapeStyle(.secondary))
                 .frame(width: 20, height: 20)
                 .contentTransition(.symbolEffect(.replace))
         }
@@ -330,10 +331,10 @@ struct PlanRow: View {
                     // ponytail: only the first line's worth is laid out; long notes stay cheap to draw.
                     Text(item.body.prefix(160).replacingOccurrences(of: "\n", with: " "))
                         .lineLimit(1)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(ToolInk(.secondary.opacity(0.6), notch: .white.opacity(0.7)))
                 }
             }
-            .font(.system(size: 11, weight: .medium, design: .rounded))
+            .font(.system(size: notch ? 11.5 : 11, weight: .medium, design: notch ? .default : .rounded))
             .labelStyle(TightLabel())
         }
     }
@@ -360,14 +361,14 @@ struct CheckCircle: View {
         Button(action: toggle) {
             ZStack {
                 Circle()
-                    .strokeBorder(done ? Color.green : Color.secondary.opacity(0.6), lineWidth: 1.6)
+                    .strokeBorder(done ? AnyShapeStyle(ToolInk(.green)) : AnyShapeStyle(Color.secondary.opacity(0.6)), lineWidth: 1.6)
                 Circle()
-                    .fill(Color.green.gradient)
+                    .fill(ToolInk(.green))
                     .scaleEffect(done || !Motion.moves ? 1 : 0.5)
                     .opacity(done ? 1 : 0)
                 CheckShape()
                     .trim(from: 0, to: done ? 1 : 0)
-                    .stroke(.white, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                    .stroke(ToolInk(.white, notch: .black), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
                     .padding(5.5)
                     .animation(Motion.pop.delay(Motion.moves ? 0.06 : 0), value: done)
             }
@@ -395,10 +396,11 @@ private struct StrikeText: View {
     let text: String
     let struck: Bool
     var full = false
+    @Environment(\.panelWidth) private var width
 
     var body: some View {
         Text(text)
-            .font(.system(size: 13, weight: .medium))
+            .font(.system(size: width > 400 ? 14 : 13, weight: width > 400 ? .semibold : .medium))
             .lineLimit(full ? nil : 1)
             .fixedSize(horizontal: false, vertical: true)
             .foregroundStyle(struck ? .secondary : .primary)
@@ -492,7 +494,7 @@ struct PlanDetail: View {
                 HStack(spacing: 8) {
                     Button { tool.toggleStep(item.id, step.id) } label: {
                         Image(systemName: step.done ? "checkmark.circle.fill" : "circle")
-                            .foregroundStyle(step.done ? AnyShapeStyle(Color.green) : AnyShapeStyle(.secondary))
+                            .foregroundStyle(step.done ? AnyShapeStyle(ToolInk(.green)) : AnyShapeStyle(.secondary))
                             .contentTransition(.symbolEffect(.replace))
                     }
                     .buttonStyle(PressableStyle(scale: 0.85))

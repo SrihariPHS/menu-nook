@@ -10,7 +10,7 @@
 #           its tile below the tiles, which stay put)
 #           A morphing panel (the mirror) also fails if it doesn't start as its tile, never grows
 #           all the way, or doesn't shrink back into the tile on close
-#   subfolder (the Apps and Menu Bar folders: their apps burst out of the tile as tiles, and
+#   subfolder (the Menu Bar folder: its apps burst out of the tile as tiles, and
 #           fly back in) the window moving or getting wider (it may only grow downward), the
 #           apps not starting stacked on the tile, or never fully out
 #   card    (a new line swapped into the Wisdom card) filmed: the card's top moving, or clipping
@@ -28,7 +28,7 @@ dir="$HOME/Library/Application Support/Nook"
 log="$dir/frames.log"
 sheets="${TMPDIR:-/tmp/}nook-frames"
 panels=(timer plan speak wisdom mirror) # tools with a panel under the tiles (the mirror morphs out of its tile)
-subfolders=(apps menubar)        # folders that zoom open over the tiles
+subfolders=(menubar)             # folders that zoom open over the tiles
 mkdir -p "$sheets"
 defaults write app.nook.Nook debugFrames -bool YES
 trap 'defaults delete app.nook.Nook debugFrames 2>/dev/null; defaults delete app.nook.Nook debugNoFilm 2>/dev/null' EXIT

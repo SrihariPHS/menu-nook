@@ -18,6 +18,7 @@ final class ReaderModel {
     var findMiss = false
     var goingTo = false
     var needsPassword = false
+    var documentRevision = 0
     /// Brief "Kept as wisdom" confirmation after ⌘K.
     var kept = false
     var passwordFailed = false
@@ -79,12 +80,14 @@ final class ReaderController: NSObject, NSWindowDelegate {
     private var pageStart = Date.now
     /// Time already spent on the current page in earlier sessions (closing isn't turning a page).
     private var pageCarry: TimeInterval = 0
-    private var captureScheduled = false
+    private var captureWork: DispatchWorkItem?
+    private var restoringPosition = false
     private var placing = false
     private var defaultsObserver: NSObjectProtocol?
     private var unloadWork: DispatchWorkItem?
     private var pageSwipe: SectionSwipe?
     private var pagingMomentum = false
+    private var visibilityRevision = 0
     private(set) var isOpen = false
 
     static let radius: CGFloat = 18
@@ -114,22 +117,42 @@ final class ReaderController: NSObject, NSWindowDelegate {
     }
 
     func open(from origin: NSRect?, animated: Bool, keyboard: Bool = false) {
-        guard !isOpen, var record = tool.state.current else { return }
-        // First read from this folder: let macOS ask on a background thread, then come back.
-        if tool.mustWait(for: record.path) {
-            return tool.whenReadable(record.path) { [weak self] readable in
-                if readable { self?.open(from: origin, animated: animated, keyboard: keyboard) }
-            }
-        }
+        guard !isOpen else { return }
+        tool.openCurrent(from: origin, animated: animated, keyboard: keyboard)
+    }
+
+    func cachedDocument(for id: UUID, at url: URL) -> PDFDocument? {
+        guard loadedID == id, let doc = pdfView.document,
+              doc.documentURL?.standardizedFileURL == url.standardizedFileURL else { return nil }
+        return doc
+    }
+
+    /// The requested file has already been opened successfully. Keep the window and its
+    /// geometry fixed when replacing the document in an existing reading session.
+    func present(_ doc: PDFDocument, record: inout BookRecord, from origin: NSRect?, animated: Bool, keyboard: Bool) {
         unloadWork?.cancel()
-        guard let url = tool.resolve(&record) else { return tool.locate(record) }
-        let inFlight = transition?.current
-        if loadedID != record.id || pdfView.document == nil {
-            guard let doc = PDFDocument(url: url) else {
-                return tool.notice("Couldn't open “\(record.title)”. The file may be damaged.")
+        unloadWork = nil
+        if isOpen, let panel {
+            guard pdfView.document !== doc || loadedID != record.id else { return }
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                updateDocument(doc, record: &record)
+                restore(record)
             }
-            load(doc, record: &record)
+            panel.makeFirstResponder(pdfView)
+            // An explicit close and reopen have their own transitions. If a switch comes during
+            // the initial open, show the live replacement as the old opening snapshot comes off.
+            if let transition, !transition.isDone {
+                panel.alphaValue = targetAlpha
+                transition.finish()
+            }
+            return
         }
+
+        visibilityRevision += 1
+        let inFlight = transition?.current
+        if pdfView.document !== doc || loadedID != record.id { updateDocument(doc, record: &record) }
         transition?.finish()
         AppModel.shared.folder.close()
         let panel = self.panel ?? makePanel()
@@ -165,9 +188,13 @@ final class ReaderController: NSObject, NSWindowDelegate {
     }
 
     func close(animated: Bool, keyboard: Bool = false) {
+        tool.cancelPendingRead()
         guard isOpen, let panel else { return }
         capture()
         tool.saveNow()
+        cancelCapture()
+        visibilityRevision += 1
+        let revision = visibilityRevision
         isOpen = false
         tool.readerOpen = false
         model.finding = false
@@ -179,7 +206,7 @@ final class ReaderController: NSObject, NSWindowDelegate {
         transition?.finish()
         hideBackdrop(animated: animated)
         let unload = DispatchWorkItem { [weak self] in
-            guard let self, !isOpen else { return }
+            guard let self, visibilityRevision == revision else { return }
             pdfView.document = nil
             loadedID = nil
         }
@@ -195,14 +222,16 @@ final class ReaderController: NSObject, NSWindowDelegate {
             transition = ZoomTransition(content: content, from: end, to: frame, start: inFlight?.rect, radius: Self.radius,
                                         startOpacity: style == .drawer ? 1 : 0, opening: false, level: .statusBar, keyboard: keyboard) {}
             // Hide the reader only once the card has drawn over it, so no frame shows neither.
-            ZoomTransition.afterDrawn { [weak self] in if self?.isOpen == false { panel.orderOut(nil) } }
+            ZoomTransition.afterDrawn { [weak self] in
+                if self?.visibilityRevision == revision { panel.orderOut(nil) }
+            }
             probeFrames("close", frame: frame)
         } else if animated {
             NSAnimationContext.runAnimationGroup { ctx in
                 ctx.duration = 0.12
                 panel.animator().alphaValue = 0
             } completionHandler: { [weak self] in
-                MainActor.assumeIsolated { if self?.isOpen == false { panel.orderOut(nil) } }
+                MainActor.assumeIsolated { if self?.visibilityRevision == revision { panel.orderOut(nil) } }
             }
         } else {
             panel.orderOut(nil)
@@ -241,21 +270,41 @@ final class ReaderController: NSObject, NSWindowDelegate {
         return p
     }
 
-    private func load(_ doc: PDFDocument, record: inout BookRecord) {
-        pdfView.document = doc
+    private func updateDocument(_ doc: PDFDocument, record: inout BookRecord) {
+        cancelCapture()
+        restoringPosition = true
+        // PDFKit can emit page and scroll notifications while changing documents. They describe
+        // its interim position and must not overwrite the saved place in either book.
+        defer { restoringPosition = false }
+        NotificationCenter.default.removeObserver(self, name: NSView.boundsDidChangeNotification, object: nil)
         loadedID = record.id
+        pdfView.document = doc
+        pdfView.setCurrentSelection(nil, animate: false)
+        pageStart = .now
         pageCarry = 0
-        if !doc.isLocked, record.pageCount != doc.pageCount {
+        pageSwipe = nil
+        pagingMomentum = false
+        keptToken += 1
+        model.kept = false
+        model.finding = false
+        model.findText = ""
+        model.findMiss = false
+        model.goingTo = false
+        if !doc.isLocked {
             record.pageCount = doc.pageCount
-            tool.commit(record)
+            let page = min(max(0, record.pageIndex), max(0, doc.pageCount - 1))
+            if page != record.pageIndex {
+                record.pageIndex = page
+                (record.pointX, record.pointY) = (0, 0)
+            }
         }
         model.needsPassword = doc.isLocked
         model.passwordFailed = false
         model.title = record.title
+        model.documentRevision += 1
         sync(record)
         applyDisplay()
         // Watch scrolling within a page too, so the exact spot (not just the page) is kept.
-        NotificationCenter.default.removeObserver(self, name: NSView.boundsDidChangeNotification, object: nil)
         if let clip = pdfView.documentView?.enclosingScrollView?.contentView {
             clip.postsBoundsChangedNotifications = true
             NotificationCenter.default.addObserver(self, selector: #selector(scrolled), name: NSView.boundsDidChangeNotification,
@@ -265,12 +314,13 @@ final class ReaderController: NSObject, NSWindowDelegate {
 
     func unlock(_ password: String) {
         guard let doc = pdfView.document else { return }
+        restoringPosition = true
+        defer { restoringPosition = false }
         if doc.unlock(withPassword: password) {
-            pdfView.document = doc
-            model.needsPassword = false
             if var r = record {
-                load(doc, record: &r)
+                updateDocument(doc, record: &r)
                 restore(r)
+                tool.commit(r)
             }
             panel?.makeFirstResponder(pdfView)
         } else {
@@ -281,8 +331,10 @@ final class ReaderController: NSObject, NSWindowDelegate {
     // MARK: Place
 
     private func restore(_ r: BookRecord) {
-        guard let doc = pdfView.document, doc.pageCount > 0,
+        guard let doc = pdfView.document, !doc.isLocked, doc.pageCount > 0,
               let page = doc.page(at: min(max(0, r.pageIndex), doc.pageCount - 1)) else { return }
+        restoringPosition = true
+        defer { restoringPosition = false }
         if let s = r.scale {
             pdfView.autoScales = false
             pdfView.scaleFactor = s
@@ -300,9 +352,10 @@ final class ReaderController: NSObject, NSWindowDelegate {
 
     /// Read the exact position from the view and store it (debounced to disk).
     func capture() {
-        guard var r = record, let doc = pdfView.document, !doc.isLocked,
+        guard !restoringPosition, var r = record, let doc = pdfView.document, !doc.isLocked,
               let dest = pdfView.currentDestination, let page = dest.page else { return }
         let index = doc.index(for: page)
+        guard index >= 0, index < doc.pageCount, dest.point.x.isFinite, dest.point.y.isFinite else { return }
         if isOpen {
             let spent = pageCarry + Date.now.timeIntervalSince(pageStart)
             pageStart = .now
@@ -333,13 +386,19 @@ final class ReaderController: NSObject, NSWindowDelegate {
 
     /// At most one capture per second while scrolling.
     @objc private func scrolled() {
-        guard isOpen, !captureScheduled else { return }
-        captureScheduled = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+        guard isOpen, !restoringPosition, captureWork == nil else { return }
+        let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
-            captureScheduled = false
+            captureWork = nil
             capture()
         }
+        captureWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: work)
+    }
+
+    private func cancelCapture() {
+        captureWork?.cancel()
+        captureWork = nil
     }
 
     // MARK: Actions
@@ -491,9 +550,9 @@ final class ReaderController: NSObject, NSWindowDelegate {
 
     private func key(_ e: NSEvent) -> Bool {
         let mods = e.modifierFlags.intersection([.command, .option, .shift, .control])
-        if [UInt16(123), 124].contains(e.keyCode), !model.finding, !model.goingTo, !model.needsPassword {
+        if [UInt16(123), 124].contains(e.keyCode), !model.finding, !model.goingTo {
             let direction = e.keyCode == 123 ? -1 : 1
-            if mods == .option {
+            if mods == .option, !model.needsPassword {
                 turnPage(direction)
                 return true
             }
@@ -566,9 +625,10 @@ final class ReaderController: NSObject, NSWindowDelegate {
         guard now != lastDisplay else { return }
         lastDisplay = now
         applyDisplay()
+        if isOpen { fadeAlpha(to: targetAlpha, duration: 0.15) }
     }
 
-    func applyDisplay() {
+    private func applyDisplay() {
         switch PageLayout.current(Pref.bookLayout) {
         case .continuous:
             pdfView.displayMode = .singlePageContinuous
@@ -583,7 +643,6 @@ final class ReaderController: NSObject, NSWindowDelegate {
         let look = PageLook.current(Pref.bookPageLook)
         pdfView.pageShadowsEnabled = look != .dark
         pdfView.contentFilters = Self.filters(look)
-        if isOpen { fadeAlpha(to: targetAlpha, duration: 0.15) }
     }
 
     /// Dark pages: invert, then rotate hue back so photos and colours stay recognisable.
@@ -694,11 +753,12 @@ final class ReaderController: NSObject, NSWindowDelegate {
 
     private func hideBackdrop(animated: Bool) {
         guard let b = backdrop, b.isVisible else { return }
+        let revision = visibilityRevision
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = animated ? 0.18 : 0
             b.animator().alphaValue = 0
         } completionHandler: { [weak self] in
-            MainActor.assumeIsolated { if self?.isOpen == false { b.orderOut(nil) } }
+            MainActor.assumeIsolated { if self?.visibilityRevision == revision { b.orderOut(nil) } }
         }
     }
 

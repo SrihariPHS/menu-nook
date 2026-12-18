@@ -17,6 +17,7 @@ final class IslandShelf: NSObject {
     private weak var activityWindow: NSWindow?
     private var integratedTimerWasVisible = false
     private var videoPaused: Bool?
+    private var settlingBridge = false
 
     private static let itemWidth: CGFloat = 108
     private static let transportWidth: CGFloat = 24
@@ -97,6 +98,7 @@ final class IslandShelf: NSObject {
 
     func launcherFrame(on screen: NSScreen) -> NSRect? {
         guard var frame = frame(on: screen) else { return nil }
+        if Self.beside, connection(on: screen) != nil { return frame }
         let attached = connection(on: screen) != nil
         if (attached ? menuBarTimer : status.timer) != nil || status.video != nil {
             frame.size.width -= Self.pillTransportWidth + (attached ? Self.cameraTransportInset : Self.pillTransportInset)
@@ -115,7 +117,14 @@ final class IslandShelf: NSObject {
         updatePanels()
     }
 
+    /// Settings → Notch: activity either side of the camera, or in a strip under it.
+    static var beside: Bool { Pref.string(Pref.notchPlace) != "below" }
+    static let wing: CGFloat = 62
+
     private func cameraFrame(on screen: NSScreen) -> NSRect? {
+        if Self.beside, connection(on: screen) != nil, let seam = screen.nookConnection {
+            return seam.insetBy(dx: -Self.wing, dy: 0)
+        }
         guard Pref.bool(Pref.hideNookIcon), connection(on: screen) != nil, let seam = screen.nookConnection,
               seam.width >= NotchLayout.islandSize.width,
               seam.minY - NotchLayout.activityHeight >= screen.visibleFrame.minY else { return nil }
@@ -334,8 +343,8 @@ final class IslandShelf: NSObject {
                     window.contentView = nil
                 }
             } else if !window.isVisible, let screen = window.screen {
-                let cameraWidth = connection(on: screen) == nil ? nil : window.frame.width
-                let host = IslandHost(rootView: IslandPill(status: status, screen: screen, cameraWidth: cameraWidth))
+                let seam = connection(on: screen)
+                let host = IslandHost(rootView: IslandRoot(status: status, screen: screen, camera: seam?.size, beside: Self.beside))
                 host.sizingOptions = []
                 host.frame = NSRect(origin: .zero, size: window.frame.size)
                 host.addTrackingArea(NSTrackingArea(rect: .zero,
@@ -346,7 +355,11 @@ final class IslandShelf: NSObject {
                 window.orderFrontRegardless()
             }
         }
-        (AppModel.shared.tool("float") as? FloatTool)?.edge?.paintConnections()
+        if !settlingBridge {
+            settlingBridge = true
+            (AppModel.shared.tool("float") as? FloatTool)?.edge?.updateBridge()
+            settlingBridge = false
+        }
         updatePlaybackWatch()
     }
 
@@ -372,9 +385,9 @@ final class IslandShelf: NSObject {
         watching?.watchFromIsland(true)
     }
 
-    private final class IslandHost: NSHostingView<IslandPill> {
+    private final class IslandHost: NSHostingView<IslandRoot> {
         private var notch: NotchController { AppModel.shared.notch }
-        private var drop: FloatDrop? { (AppModel.shared.tool("float") as? FloatTool)?.edge }
+        private var pull = CameraPull()
         private var overLauncher = false
         private var swipe = NotchGesture()
 
@@ -383,7 +396,7 @@ final class IslandShelf: NSObject {
             let inside = NotchLayout.hoverHit(NSEvent.mouseLocation, in: launcher)
             if overLauncher && !inside { notch.left(rootView.screen, fromIsland: true) }
             overLauncher = inside
-            if inside && drop?.hasActiveDrop != true {
+            if inside {
                 notch.entered(rootView.screen, fromIsland: true, motion: motion)
             }
         }
@@ -416,23 +429,30 @@ final class IslandShelf: NSObject {
         }
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
         override func wantsPeriodicDraggingUpdates() -> Bool { false }
-        override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-            let operation = drop?.draggingEntered(sender) ?? []
-            rootView.acceptsDrop = operation.isEmpty ? nil : true
-            return operation
+        override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { notch.dragOver(sender, on: rootView.screen) }
+        override func draggingExited(_ sender: NSDraggingInfo?) { notch.dragLeft() }
+        override func draggingEnded(_ sender: NSDraggingInfo) { notch.dragLeft() }
+        override func performDragOperation(_ sender: NSDraggingInfo) -> Bool { notch.dropped(sender) }
+        // The wings are one target: click to open, pull for a timer.
+        private var wings: Bool { rootView.camera != nil && rootView.beside }
+        override func mouseDown(with event: NSEvent) { if wings { notch.cancelHover(); pull.down() } else { super.mouseDown(with: event) } }
+        override func mouseDragged(with event: NSEvent) { if wings { pull.dragged() } else { super.mouseDragged(with: event) } }
+        override func mouseUp(with event: NSEvent) {
+            guard wings else { return super.mouseUp(with: event) }
+            if pull.up() { notch.clickTopEdge(on: rootView.screen, modifiers: event.modifierFlags) }
         }
-        override func draggingExited(_ sender: NSDraggingInfo?) {
-            rootView.acceptsDrop = nil
-            drop?.draggingExited(sender)
-        }
-        override func draggingEnded(_ sender: NSDraggingInfo) {
-            rootView.acceptsDrop = nil
-            drop?.draggingEnded(sender)
-        }
-        override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-            rootView.acceptsDrop = nil
-            return drop?.performDragOperation(sender) == true
-        }
+    }
+}
+
+struct IslandRoot: View {
+    let status: IslandShelf.Status
+    let screen: NSScreen
+    let camera: CGSize?
+    let beside: Bool
+
+    var body: some View {
+        if let camera, beside { ActivityWings(status: status, camera: camera, wing: IslandShelf.wing) }
+        else { IslandPill(status: status, screen: screen, cameraWidth: camera?.width) }
     }
 }
 
@@ -440,7 +460,6 @@ struct IslandPill: View {
     let status: IslandShelf.Status
     let screen: NSScreen
     var cameraWidth: CGFloat? = nil
-    var acceptsDrop: Bool?
     var preview = false
     @State private var over = false
     @Environment(\.colorSchemeContrast) private var contrast
@@ -451,21 +470,17 @@ struct IslandPill: View {
         attached && status.cameraCountdown == .off ? nil : status.timer
     }
     private var tint: Color {
-        if let acceptsDrop { return acceptsDrop ? .mint : .orange }
         return timer == nil ? .init(red: 0.58, green: 0.69, blue: 1) : .orange
     }
 
     var body: some View {
-        let cap = NotchSilhouette(neck: cameraWidth ?? 0, progress: 0, fromIsland: true)
+        let cap = UnevenRoundedRectangle(topLeadingRadius: attached ? 0 : 16, bottomLeadingRadius: attached ? 12 : 16, bottomTrailingRadius: attached ? 12 : 16, topTrailingRadius: attached ? 0 : 16, style: .continuous)
         let height = attached ? NotchLayout.activityHeight : NotchLayout.islandSize.height
         let glow = attached ? (over ? 0.28 : 0.16) : (over ? 0.32 : 0.18)
         HStack(spacing: 0) {
             Button { notch.clickTopEdge(on: screen, modifiers: NSEvent.modifierFlags) } label: {
                 HStack(spacing: 8) {
-                    if let acceptsDrop {
-                        Image(systemName: acceptsDrop ? (notch.state.trayDrop ? "tray.and.arrow.down" : "pip.enter") : "exclamationmark.circle").foregroundStyle(tint)
-                        Text(acceptsDrop ? (notch.state.trayDrop ? "Tray" : "Float") : "Check link")
-                    } else if let timer {
+                    if let timer {
                         timerLine(timer)
                     } else {
                         Image(systemName: status.video == nil ? "square.grid.2x2.fill" : "pip")
@@ -477,17 +492,17 @@ struct IslandPill: View {
                         }
                     }
                 }
-                .padding(.leading, timer == nil && status.video == nil || acceptsDrop != nil ? 0 : 8)
+                .padding(.leading, timer == nil && status.video == nil ? 0 : 8)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(.capsule)
             }
             .accessibilityHint("Show Quick Actions")
-            .contextMenu { if !preview { NotchAccessMenu() } }
+            .contextMenu { if !preview { Button("Notch Settings…") { AppModel.shared.settings.show("notch") } } }
             .onHover { inside in
                 guard !preview else { return }
                 over = inside
             }
-            if acceptsDrop == nil, timer != nil || status.video != nil {
+            if timer != nil || status.video != nil {
                 let paused = timer.map { $0.state == .paused } ?? status.video?.video.paused ?? false
                 Button {
                     if let timer {

@@ -58,7 +58,7 @@ struct AwakePanel: View {
         }
         .buttonStyle(.bordered)
         .padding(14)
-        .frame(width: 372)
+        .panelFrame()
     }
 
     private var statusSymbol: String {

@@ -30,7 +30,7 @@
 
 ## What it is
 
-Open Nook from the camera notch or floating island. Home keeps your most-used tools close, and Tools lists the rest.
+Open Nook from the camera notch, or a floating island on displays without one.
 
 <p align="center"><img src="docs/images/plan.jpg" width="520" alt="Nook open on Plan, with to-dos under the tool tiles"></p>
 
@@ -46,66 +46,27 @@ Open Nook from the camera notch or floating island. Home keeps your most-used to
   your answer in a calm, sure voice.
 - **Wisdom**: a quiet line on a schedule (every minute to every few hours), drawn from timeless
   classics, the books you're reading and lines you keep. Kept lines go to Plan as notes to remember.
-- **Apps** stays hidden until you add shortcuts or enable it in Settings → Apps. Your saved
-  app list is preserved when you hide the folder. With the Apps tile enabled,
-  click it and your apps spring out of it as tiles, like an iOS folder. Or give an app its own
-  tile, with its own icon, a translucent one, a symbol from the library, or your own SVG or PNG.
 - **Menu Bar** groups icons into shown, hidden and always hidden sections. Settings → Menu Bar
   controls whether opening the folder reveals icons, how long to hover and when to hide them
   again. Moving icons and opening another app’s menu require macOS Accessibility access.
-- **Notch & Island** opens a live view when you hover over the camera
-  or island. Move away to dismiss it. Click the camera or island for keyboard control.
-  - Home shows the date, task progress and your focus timer preset. Click the date to
-    open Today, or start a focus session directly. During playback or a timer, the
-    controls replace the summary and your shortcuts stay in place.
-  - Standard Home also shows your next task and parked files. Turn on **Show the next
-    task’s title on Home** to see and complete that task directly. With no open tasks,
-    that space starts a note or resumes your draft. Today shows three
-    tasks at a time. Scroll for more, or start a timer on any open task.
-  - The top strip takes you directly to Home, Today, Media, Tray and All Tools.
-    Right-click a tool in All Tools to add it to Home or move it to another slot.
-  - Right-click the camera area to open **Settings → Notch & Island**. Choose Instant,
-    Quick or Deliberate hover, switch to click only, or turn off **Use the notch only**.
-    Right-click **Search** or the island for Settings, All Tools and Quit.
-    With Quick Actions focused, **⌘,** opens Notch & Island settings.
-    If you use the Menu Bar organizer, Option-click the camera or island to reveal
-    all icons. Option-click again to tuck them away.
-    If there’s no camera target or permanent island, Nook restores the icon.
-  - Swipe sideways with two fingers to change sections. Over **Book**, swipe or drag
-    sideways to switch books. Drop PDFs onto Book to add them and open the first.
-    Drag the reader by its header. Reorder your shelf in Settings → Book.
-  - On a Mac with a camera cutout, Nook defaults to notch-only mode. The timer or
-    playback control sits just below the camera. Click the readout to expand or use
-    play/pause on the right. Turn off notch-only mode to restore the menu icon,
-    saved pins and optional Stats readout. Shift-click the icon for the full folder.
-  - Displays without a notch use a floating island. In **Settings → Notch & Island**,
-    choose to show it during activity, always or never. You can also choose a floating
-    island on a notched display. Titles stay private by default.
-  - Pin **Today**, **Media**, **Tray**, **New task** or **New note** under
-    **Settings → Notch & Island → Home shortcuts**. You can also right-click a result
-    in All Tools and choose **Add to Home**. Type “task” or “note” and press Return
-    to start writing. Switch between Task and Note to keep separate drafts until you quit.
-    In **Today**, click **Start** to time the next task or the circle to mark it done.
-  - Use **⌘1–5** to switch between Home, Today, Media, Tray and All Tools. Use the
-    arrow keys and Return to choose a tool, and Escape to go back from its detail panel.
-  - In Hover mode a deliberate upward approach opens sooner than a sideways pass.
-    Swipe down with two fingers over the camera or island to open. Swipe up over the
-    top controls to dismiss. Editing and search keep their normal gestures.
-  - Click **Search**, start typing on Home or All Tools, or use **⌘F**, to find a tool. Try “phone”,
-    “mail” or “YouTube”. Use ↑ and ↓ to choose a result, Return to open it and Esc to
-    clear the search. Search stays on this Mac.
-  - Click **Timer** for 5, 15 and 25 minute presets, type a duration such as `3m` or an
-    end time such as `3:30pm`, or pull down on Timer. Open **Float** or press ⌘L to
-    enter a link or a YouTube search. Drop a link or movie to open it directly.
-  - When using a shortcut, move between tools with ← and → and press Return to open.
-    Escape goes back or closes the panel. Hover leaves typing focus in the current app.
-  - **Media** switches between Float videos, Music and Spotify when installed. With
-    several visible videos, select one to seek, mute or change speed. Hidden titles
-    use numbered labels. Closing the notch resets the selection to the latest video.
-    Standard mode also has **Open Link** and **Open File…**.
-  - If both a timer and video are active, switch between them using the player or timer
-    symbol. Skip 10 seconds or drag the playback timeline to seek. Home returns to
-    the day summary when the last activity ends.
+- **The notch** is where everything lives. Click the camera (or hover, if you prefer) and it pours
+  open: black at the camera, melting into clear glass.
+  - **Home** shows the weather and date, a timer dial, the book you're in, your next to-do and the
+    file tray. Turn the dial by dragging or with two fingers; pull down from it to take a timer
+    away in your hand.
+  - **Type anything** while it's open: `25m tea`, a link, `call mum tomorrow 4pm`, or a tool's name.
+  - The strip underneath opens each tool: Timer, Book, Plan, Clipboard, Tray, Float, Music, X,
+    Inbox, Awake, Stats, Mirror, Speak, Wisdom, Tandem and Clean. **⌘1–9** switches, two fingers
+    sideways moves along, Esc goes back, and a swipe up puts it away.
+  - **Drag files, videos or links to the camera** to float them, park them in the tray or AirDrop them.
+  - A running timer or song sits beside the camera or below it. Volume and brightness can show there
+    too (off until you turn it on).
+  - **Look** (the sliders button) changes the lettering, weight, size, clearness of the glass, the
+    opening (Pour or Bloom) and which tiles Home shows. Drag a lower corner to resize.
+  - Displays without a notch use a floating island. Option-click the camera to show or hide your
+    other menu bar icons, and turn off **Use the notch only** to bring back the menu bar icon.
+  - Weather comes from Open-Meteo and is off until you choose a place. It's fetched when you open
+    the notch, never in the background.
 - **Float** plays YouTube, video links and local media. Paste with ⌘V, choose Open file or
   pick a video on YouTube. Drag the picture to move it. Click or press Space to play or pause.
   J and L jump ten seconds, arrow keys jump five seconds and M toggles mute. Drag the timeline
@@ -113,13 +74,9 @@ Open Nook from the camera notch or floating island. Home keeps your most-used to
   the full page. Use ⌘L to change links.
   - Click Nook, then press **⌘V** to open a copied link. This works in Quick Actions
     and the folder. Text fields keep their normal paste behaviour.
-  - Drop a link or movie onto the camera cutout, island or Nook icon. Timer gestures,
-    window moves, mixed file selections and ordinary documents leave Float closed.
-    Choose **Float File…** to preview a document or open local media. To collect files,
-    drop them into the **File tray** area on standard Home or open **Tray** first.
-    The tray keeps references until you quit. Select a file in the strip, use the
-    arrows or click the file count to switch files. Delete removes a reference.
-    **⌘Z** undoes the last removal or clear without changing the original files.
+  - Drop a link or movie onto the camera, island or Nook icon. With files you choose: Float, Tray or
+    AirDrop. The tray keeps references across restarts. Delete removes one and **⌘Z** brings it back;
+    the original files never change.
   - As you move a video or page, a corner preview shows where it will land. Hold **⌥ Option**
     to place it freely or **⌘ Command** to snap even with automatic snapping off. Option
     wins if both are held. **Esc** cancels. You can also pick **Move to Corner** under **…**.
@@ -160,6 +117,7 @@ Open Nook from the camera notch or floating island. Home keeps your most-used to
   Enable Show MiniCast in the folder for a shortcut. The separate host app controls screen sharing.
   - The standalone app controls remain available in Settings. The CLI status commands below
     report those companion processes, independently of pairing or viewing inside Nook.
+- **Clean** locks the keyboard for a minute so you can wipe it. The trackpad still works.
 - **Mirror** (off until you turn it on): a camera preview that grows out of its tile, to check how you
   look. Shows you as others see you on a call (or flipped, in Settings). The small save button keeps a
   photo; drag the photo, or the mirror itself, anywhere to drop one there.
@@ -169,7 +127,6 @@ Two-finger swipe between pages of tiles if you turn Pages on, and a short guided
 Settings → Advanced shows background activity and controls for energy use and Apple Intelligence.
 
 <p align="center">
-  <img src="docs/images/apps.jpg" width="48%" alt="The Apps folder open, its apps as tiles">
   <img src="docs/images/menubar.jpg" width="48%" alt="The Menu Bar folder open, with Tucking on">
 </p>
 <p align="center">
@@ -213,7 +170,9 @@ nook book open ~/Books/novel.pdf
 nook plan add call mum tomorrow 4pm
 nook wisdom now
 nook notch
-nook notch tray                 # also today, media, task or note
+nook notch tray                 # also home, sky, look, media, task, note or any tool
+nook say 25m tea                # anything you could type in the notch
+nook weather set Sydney
 nook notch close
 nook feeds x
 nook feeds pinterest
@@ -249,6 +208,6 @@ published version and can replace local work in Applications.
 ```bash
 swift test                  # core logic
 scripts/float-check.sh      # offline windows, media, sample mail and loopback transfers, needs ffmpeg and a desktop
-scripts/frame-check.sh      # frame-by-frame motion check (folder, panels, app folders, cards, reader zoom)
+scripts/frame-check.sh      # frame-by-frame motion check (notch, folder, panels, cards, reader zoom)
 scripts/energy-check.sh 30  # idle CPU and wakeups
 ```

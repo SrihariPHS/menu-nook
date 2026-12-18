@@ -14,11 +14,13 @@ cd "$work"
 sed -i '' 's|let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).*|let base = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)|' Sources/NookCore/Support.swift
 sed -i '' 's/config.websiteDataStore = .default()/config.websiteDataStore = .nonPersistent()/' Sources/Nook/Tools/Float/FloatWeb.swift
 # Unrelated clicks in other apps must not dismiss the isolated test windows.
-sed -i '' 's/if outside == nil {/if false, outside == nil {/' Sources/Nook/App/Notch.swift
+sed -i '' 's/if let m = NSEvent.addGlobalMonitorForEvents(matching: clicks/if false, let m = NSEvent.addGlobalMonitorForEvents(matching: clicks/' Sources/Nook/Notch/NotchController.swift
 sed -i '' 's/if let m = NSEvent.addGlobalMonitorForEvents(matching: clicks/if false, let m = NSEvent.addGlobalMonitorForEvents(matching: clicks/' Sources/Nook/App/FolderPanel.swift
-sed -i '' 's/let board = NSPasteboard.general/let board = qaPasteboard/' Sources/Nook/Tools/Float/FloatTool.swift
 grep -q 'let base = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)' Sources/NookCore/Support.swift
 grep -q 'config.websiteDataStore = .nonPersistent()' Sources/Nook/Tools/Float/FloatWeb.swift
+sed -i '' 's/NSPasteboard.general/qaPasteboard/g' Sources/Nook/Tools/Clipboard/ClipboardTool.swift
+sed -i '' 's/let board = NSPasteboard.general/let board = qaPasteboard/' Sources/Nook/Tools/Float/FloatTool.swift
+grep -q 'let pb = qaPasteboard' Sources/Nook/Tools/Clipboard/ClipboardTool.swift
 grep -q 'let board = qaPasteboard' Sources/Nook/Tools/Float/FloatTool.swift
 ffmpeg -nostdin -loglevel error -f lavfi -i color=c=navy:s=640x360:r=15 -t 30 -an -c:v libx264 -pix_fmt yuv420p -movflags +faststart clip.mp4
 ffmpeg -nostdin -loglevel error -i clip.mp4 -frames:v 1 -c:v copy -bsf:v h264_mp4toannexb -f h264 frame.h264
@@ -46,4 +48,8 @@ cat > NookQA.app/Contents/Info.plist <<'PLIST'
 PLIST
 cp "$(swift build --show-bin-path)/Nook" NookQA.app/Contents/MacOS/NookQA
 codesign --force --sign - NookQA.app
+# It opens windows and types into them, so it can wait until nobody is at the Mac.
+if [[ -n ${WAIT_IDLE:-} ]]; then
+  until (( $(ioreg -c IOHIDSystem | awk '/HIDIdleTime/{print $NF; exit}') / 1000000000 >= WAIT_IDLE )); do sleep 15; done
+fi
 NookQA.app/Contents/MacOS/NookQA

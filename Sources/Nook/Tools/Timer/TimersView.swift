@@ -47,7 +47,7 @@ struct TimersView: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 10) { upNext }
         .padding(14)
-        .frame(width: 372)
+        .panelFrame()
         .animation(Motion.layout, value: hint)
         .onChange(of: folder.focusRequest, initial: true) { inputFocused = folder.focusRequest > 0 }
     }
@@ -73,8 +73,8 @@ struct TimersView: View {
                 Image(systemName: "play.fill")
                     .font(.system(size: 11, weight: .bold))
                     .frame(width: 26, height: 26)
-                    .background(Accent.current.opacity(text.isEmpty ? 0.25 : 1), in: .circle)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(ToolInk(.white, notch: text.isEmpty ? .white.opacity(0.5) : .black))
+                    .background(ToolInk(Accent.current.opacity(text.isEmpty ? 0.25 : 1), notch: .white.opacity(text.isEmpty ? 0.12 : 0.92)), in: .circle)
             }
             .buttonStyle(PressableStyle(scale: 0.9))
             .help("Start (Return)")
@@ -83,7 +83,7 @@ struct TimersView: View {
         .padding(.leading, 4)
         .padding(.trailing, 4)
         .padding(.vertical, 4)
-        .background(.quaternary.opacity(0.6), in: .capsule)
+        .background(.primary.opacity(0.102), in: .capsule)
         .modifier(Shake(amount: shakes))
     }
 
@@ -93,7 +93,7 @@ struct TimersView: View {
             HStack(spacing: 10) {
                 Image(systemName: "checklist")
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.green)
+                    .foregroundStyle(ToolInk(.green))
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Up next · \(PlanTool.when(next.remindAt!))").font(.caption).foregroundStyle(.secondary)
                     Text(next.title).font(.system(size: 13, weight: .medium)).lineLimit(1)
@@ -106,7 +106,7 @@ struct TimersView: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
-            .background(.quaternary.opacity(0.3), in: .rect(cornerRadius: 12, style: .continuous))
+            .background(.primary.opacity(0.051), in: .rect(cornerRadius: 12, style: .continuous))
             .transition(.opacity)
         }
     }
@@ -171,7 +171,7 @@ private struct TimerRow: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
-            .background(.quaternary.opacity(0.35), in: .rect(cornerRadius: 14, style: .continuous))
+            .background(.primary.opacity(0.059), in: .rect(cornerRadius: 14, style: .continuous))
         }
         .onAppear {
             name = timer.name
@@ -206,7 +206,7 @@ private struct TimerRow: View {
 
     private func ring(_ now: Date) -> some View {
         ZStack {
-            Circle().stroke(.quaternary, lineWidth: 3.5)
+            Circle().stroke(.primary.opacity(0.14), lineWidth: 3.5)
             Circle()
                 .trim(from: 0, to: 1 - timer.progress(at: now))
                 .stroke(timer.state == .paused ? Color.secondary : tool.tint,
@@ -242,7 +242,7 @@ private struct TimerRow: View {
             Image(systemName: symbol)
                 .font(.system(size: 11, weight: .bold))
                 .frame(width: 26, height: 26)
-                .background(.quaternary.opacity(0.7), in: .circle)
+                .background(.primary.opacity(0.119), in: .circle)
                 .contentTransition(.symbolEffect(.replace))
         }
         .buttonStyle(PressableStyle(scale: 0.88))
@@ -258,8 +258,8 @@ struct ChipStyle: ButtonStyle {
             .font(.system(size: 12, weight: .medium, design: .rounded).monospacedDigit())
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
-            .foregroundStyle(selected ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
-            .background(selected ? AnyShapeStyle(Accent.current.gradient) : AnyShapeStyle(.quaternary.opacity(configuration.isPressed ? 1 : 0.6)), in: .capsule)
+            .foregroundStyle(selected ? AnyShapeStyle(ToolInk(.white, notch: .black)) : AnyShapeStyle(.primary))
+            .background(selected ? AnyShapeStyle(ToolInk(Accent.current, notch: .white.opacity(0.92))) : AnyShapeStyle(.primary.opacity((configuration.isPressed ? 1 : 0.6) * 0.17)), in: .capsule)
             .scaleEffect(configuration.isPressed && Motion.moves ? 0.94 : 1)
             .animation(Motion.press, value: configuration.isPressed)
     }

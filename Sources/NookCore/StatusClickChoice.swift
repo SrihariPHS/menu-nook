@@ -1,13 +1,6 @@
 import Foundation
 
-public enum FolderPresentation {
-    public static func frame(size: CGSize, visible: CGRect, connection: CGRect?) -> CGRect {
-        let center = connection?.midX ?? visible.midX
-        let top = connection?.minY ?? visible.maxY - 8
-        return CGRect(x: center - size.width / 2, y: top - size.height, width: size.width, height: size.height)
-    }
-}
-
+/// What a click on the menu bar icon does.
 public enum StatusClickChoice: String, CaseIterable, Identifiable {
     case quick, both, folder, icons
 

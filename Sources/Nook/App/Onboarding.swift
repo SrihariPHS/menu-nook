@@ -171,7 +171,6 @@ struct TourStep {
             ("speak", "Speak", "Now and then, a big question to answer out loud. A coach polishes your answer."),
             ("wisdom", "Wisdom", "A quiet line every so often, from the classics and your books. Keep the ones you like."),
             ("mirror", "Mirror", "A quick look at yourself before a call. The camera runs only while it shows."),
-            ("apps", "Apps", "Add any app, so it opens from here. Give it its own tile and pick its icon."),
             ("menubar", "Menu Bar", "Your other menu bar apps in one place. You can tuck their icons away to declutter."),
         ]
         return [
@@ -192,11 +191,14 @@ struct TourStep {
                                        TourToggle(label: "Today's calendar in Plan", key: Pref.planAgenda),
                                    ])]
         }
-        + [TourStep(title: "Extras", text: "Choose which tools to keep in the folder. Clipboard history saves copies on this Mac. Stats shows CPU, GPU, memory, disk, network, battery and temperatures. Saver pauses or unloads apps you're not using. Change them any time in Settings.",
+        + [TourStep(title: "The notch", text: "Click the camera and everything here opens out of it. Type “25m tea” or a link, drag files up to it, or press the sliders button to change how it looks. Weather asks which city is yours the first time you open Home.",
+                    target: .center, toggles: [
+                        TourToggle(label: "Volume and brightness by the camera", key: Pref.notchLevels),
+                    ])]
+        + [TourStep(title: "Extras", text: "Choose which tools to keep in the folder. Clipboard history saves copies on this Mac. Stats shows CPU, GPU, memory, disk, network, battery and temperatures. Change them any time in Settings.",
                     target: .center, toggles: [
                         TourToggle(label: "Stats", key: Pref.statsShow),
                         TourToggle(label: "Stats in the menu bar", key: Pref.statsBar),
-                        TourToggle(label: "Saver", key: Pref.saverShow),
                         TourToggle(label: "Clipboard history", key: Pref.clipboardShow),
                     ])]
         + [TourStep(title: "Float and Awake", text: "Open Float and paste a link to keep a page or video in view. Awake can keep your Mac awake for a session. The companion shortcuts below use separate apps. Showing them leaves sharing and remote access unchanged.",
@@ -204,7 +206,7 @@ struct TourStep {
                         TourToggle(label: "Float", key: Pref.floatShow),
                         TourToggle(label: "Awake", key: Pref.awakeShow),
                         TourToggle(label: "ClipSync controls in Clipboard", key: Pref.clipSyncControls),
-                        TourToggle(label: "MiniCast shortcut", key: Pref.miniCastShow),
+                        TourToggle(label: "Tandem", key: Pref.miniCastShow),
                     ])]
         + [TourStep(title: "You're set", text: "Looks, shortcuts and every option are in Settings (⌘,). You can take this tour again from there.", target: .center)]
     }

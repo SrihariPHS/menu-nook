@@ -59,24 +59,48 @@ final class ClipboardTool: NookTool {
                 MainActor.assumeIsolated { self?.sleeping = true; self?.stopTicking(); ClipSession.shared.stop() }
             },
             ws.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.sleeping = false; self?.rearm() }
+                MainActor.assumeIsolated { self?.sleeping = false; self?.resting = false; self?.rearm(); ClipSession.shared.resume() }
             },
             NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.rearm() }
             },
         ]
         rearm()
+        ClipSession.shared.resume()
     }
 
-    /// The 1 s check runs only with the tile on and "Every copy" chosen.
+    @ObservationIgnored private var panels = 0
+    @ObservationIgnored private var resting = false
+
+    func panelVisible(_ visible: Bool) {
+        panels = max(0, panels + (visible ? 1 : -1))
+        if visible { check() }
+        stopTicking()
+        rearm()
+    }
+
+    /// Stay responsive while visible without increasing background wakeups.
     private func rearm() {
         if !Pref.bool(Pref.clipboardShow), ClipSession.shared.active { ClipSession.shared.stop() }
         let wanted = !sleeping && Pref.bool(Pref.clipboardShow) && ClipboardWatch.current(Pref.clipboardWatch) == .often
         guard wanted != (tick != nil) else { return }
         if !wanted { return stopTicking() }
         let t = DispatchSource.makeTimerSource(queue: .main)
-        t.schedule(deadline: .now() + 1, repeating: 1, leeway: .milliseconds(500))
-        t.setEventHandler { [weak self] in MainActor.assumeIsolated { self?.check() } }
+        let interval: DispatchTimeInterval = panels > 0 ? .milliseconds(100) : resting ? .seconds(5) : .seconds(1)
+        t.schedule(deadline: .now() + interval, repeating: interval, leeway: .milliseconds(panels > 0 ? 15 : resting ? 2500 : 500))
+        t.setEventHandler { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.check()
+                // Nobody at the keyboard copies nothing: look a fifth as often until they're back.
+                let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!) > 30
+                if self.panels == 0, idle != self.resting {
+                    self.resting = idle
+                    self.stopTicking()
+                    self.rearm()
+                }
+            }
+        }
         t.resume()
         tick = t
     }
@@ -98,7 +122,7 @@ final class ClipboardTool: NookTool {
         let front = NSWorkspace.shared.frontmostApplication
         let app = remote || front?.bundleIdentifier == Bundle.main.bundleIdentifier ? nil : front
         var clip: Clip?
-        if let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
+        if types.contains(.fileURL), let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
             clip = Clip(files: urls.map(\.path), app: app?.localizedName, bundle: app?.bundleIdentifier, at: .now)
         } else if let text = pb.string(forType: .string) {
             guard !text.isEmpty else { return }
@@ -115,7 +139,8 @@ final class ClipboardTool: NookTool {
         guard let clip else { return }
         var next = history
         let dropped = next.add(clip, keep: ClipboardKeep.current(Pref.clipboardKeep).count)
-        withAnimation(Motion.layout) { history = next }
+        // Newly captured rows must be immediately clickable at their final position.
+        history = next
         removeImages(dropped)
         saveSoon()
     }
@@ -186,7 +211,6 @@ final class ClipboardTool: NookTool {
     func willTerminate() { ClipSession.shared.stop(); if saveWork != nil { saveNow() } }
 
     func panel() -> AnyView {
-        check() // catch the latest copy even with no background checks
         return AnyView(ClipboardView(tool: self, folder: AppModel.shared.folder.model))
     }
 
@@ -259,16 +283,15 @@ private struct ClipboardSettingsPage: View {
                 ChoicePicker("Keep", key: Pref.clipboardKeep, ClipboardKeep.self)
                 ChoicePicker("Choosing a clip", key: Pref.clipboardAfter, ClipboardAfter.self, segmented: false)
             } footer: {
-                Note("Everything you copy, newest first, like Maccy. Type to search; click, Return or ⌘1–9 to copy one back. Hover a clip to see all of it and which app it came from. Right-click to pin or delete. Password managers' copies are never kept. Also: nook clipboard list.")
+                Note("Everything you copy, newest first, like Maccy. Type to search; click, Return or ⌘1–9 to copy one back. Hover a clip to see all of it and which app it came from. Use the pin to keep an item, or right-click to delete. Password managers' copies are never kept. Also: nook clipboard list.")
             }
             Section {
                 ChoicePicker("Notice copies", key: Pref.clipboardWatch, ClipboardWatch.self, segmented: false)
             } footer: {
-                Note("Every copy: a tiny check once a second (a single number, paused while the screen sleeps). Only when I switch apps: no background work at all, but several copies in one app keep just the last.")
+                Note("Every copy: a check every tenth of a second while open, once a second in the background (a single number, paused while the screen sleeps). Only when I switch apps: no background work at all, but several copies in one app keep just the last.")
             }
             Section("ClipSync") {
                 SyncControls()
-                Toggle("Show ClipSync controls in Clipboard", isOn: $syncControls)
                 DisclosureGroup("Standalone app") { CompanionControls(app: .clipSync) }
             }
             Section {
@@ -288,34 +311,30 @@ struct ClipboardView: View {
 
     @State private var query = ""
     @State private var selected = 0
-    @State private var hovered: UUID?
-    @State private var preview: UUID?
-    @State private var hoverWork: DispatchWorkItem?
     @FocusState private var searchFocused: Bool
 
-    private var clips: [Clip] { tool.history.matching(query) }
-
     var body: some View {
+        let clips = tool.history.matching(query)
         VStack(alignment: .leading, spacing: 10) {
-            search
+            search(clips)
             if clips.isEmpty {
                 Text(query.isEmpty ? "Copy something and it shows up here." : "Nothing matches.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .padding(.vertical, 6)
             } else {
-                list
+                ClipRows(tool: tool, clips: clips, selected: selected)
             }
             footer
         }
         .padding(14)
-        .frame(width: FolderView.panelWidth)
-        .onAppear { searchFocused = true }
+        .panelFrame()
+        .onAppear { tool.panelVisible(true); searchFocused = true }
         .onChange(of: query) { selected = 0 }
-        .onDisappear { hoverWork?.cancel() }
+        .onDisappear { tool.panelVisible(false) }
     }
 
-    private var search: some View {
+    private func search(_ clips: [Clip]) -> some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 13, weight: .semibold))
@@ -325,90 +344,18 @@ struct ClipboardView: View {
                 .font(.system(size: 14, weight: .medium, design: .rounded))
                 .focused($searchFocused)
                 .onSubmit { if clips.indices.contains(selected) { tool.copy(clips[selected]) } }
-                .onKeyPress(.downArrow) { move(1) }
-                .onKeyPress(.upArrow) { move(-1) }
+                .onKeyPress(.downArrow) { move(1, clips) }
+                .onKeyPress(.upArrow) { move(-1, clips) }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
         .background(.quaternary.opacity(0.6), in: .capsule)
     }
 
-    private func move(_ by: Int) -> KeyPress.Result {
+    private func move(_ by: Int, _ clips: [Clip]) -> KeyPress.Result {
         guard !clips.isEmpty else { return .ignored }
         selected = min(max(selected + by, 0), clips.count - 1)
         return .handled
-    }
-
-    private var list: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                VStack(spacing: 2) {
-                    ForEach(Array(clips.enumerated()), id: \.element.id) { i, clip in
-                        row(clip, i)
-                    }
-                }
-                .animation(Motion.layout, value: clips.map(\.id))
-            }
-            .scrollBounceBehavior(.basedOnSize)
-            .frame(maxHeight: 380)
-            .fixedSize(horizontal: false, vertical: true)
-            .onChange(of: selected) { if clips.indices.contains(selected) { proxy.scrollTo(clips[selected].id) } }
-        }
-    }
-
-    private func row(_ clip: Clip, _ i: Int) -> some View {
-        let lit = hovered == clip.id || (hovered == nil && selected == i)
-        return Button { tool.copy(clip) } label: {
-            HStack(spacing: 8) {
-                AppIcon(bundle: clip.bundle).frame(width: 16, height: 16)
-                if clip.image != nil { Image(systemName: "photo").foregroundStyle(.secondary) }
-                if clip.files != nil { Image(systemName: "doc").foregroundStyle(.secondary) }
-                Text(clip.title)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Spacer(minLength: 4)
-                if clip.pinned { Image(systemName: "pin.fill").font(.system(size: 9)).foregroundStyle(.secondary) }
-                if i < 9 {
-                    Text("⌘\(i + 1)").font(.system(size: 10, weight: .medium, design: .rounded)).foregroundStyle(.tertiary)
-                }
-            }
-            .font(.system(size: 12.5))
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
-            .background(lit ? AnyShapeStyle(Color.accentColor.opacity(0.22)) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 7, style: .continuous))
-            .contentShape(.rect)
-        }
-        .buttonStyle(PressableStyle(scale: 0.98))
-        .modifier(NumberKey(i: i))
-        .id(clip.id)
-        .onHover { hover(clip.id, $0) }
-        .popover(isPresented: Binding(get: { preview == clip.id }, set: { if !$0, preview == clip.id { preview = nil } }), arrowEdge: .leading) {
-            ClipPreview(clip: clip, place: i + 1, of: tool.history.clips.count)
-        }
-        .contextMenu {
-            Button("Copy") { tool.copy(clip) }
-            Button(clip.pinned ? "Unpin" : "Pin") { tool.togglePin(clip.id) }
-            Divider()
-            Button("Delete", role: .destructive) { tool.delete(clip.id) }
-        }
-    }
-
-    /// The first preview waits a moment, so passing over rows doesn't flash them; once one is
-    /// open, the next shows at once.
-    private func hover(_ id: UUID, _ inside: Bool) {
-        hoverWork?.cancel()
-        if inside {
-            hovered = id
-            if preview != nil { preview = id; return }
-            let work = DispatchWorkItem { if hovered == id { preview = id } }
-            hoverWork = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
-        } else if hovered == id {
-            hovered = nil
-            let work = DispatchWorkItem { if hovered == nil { preview = nil } }
-            hoverWork = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
-        }
     }
 
     private var footer: some View {
@@ -427,6 +374,108 @@ struct ClipboardView: View {
             }
         }
     }
+}
+
+private struct ClipRows: View {
+    let tool: ClipboardTool
+    let clips: [Clip]
+    let selected: Int
+    @State private var hovered: UUID?
+    @State private var preview: UUID?
+    @State private var hoverWork: DispatchWorkItem?
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: 2) {
+                    ForEach(clips.enumerated(), id: \.element.id) { i, clip in
+                        row(clip, i)
+                    }
+                }
+
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(height: min(380, CGFloat(clips.count) * 30 - 2))
+            .background {
+                // Keep shortcuts registered even when their rows have scrolled away.
+                ForEach(clips.prefix(9).enumerated(), id: \.element.id) { i, clip in
+                    Button("") { tool.copy(clip) }.modifier(NumberKey(i: i))
+                        .frame(width: 0, height: 0).opacity(0).accessibilityHidden(true)
+                }
+            }
+            .onDisappear { hoverWork?.cancel() }
+            .onChange(of: selected) { if clips.indices.contains(selected) { proxy.scrollTo(clips[selected].id) } }
+        }
+    }
+
+    private func row(_ clip: Clip, _ i: Int) -> some View {
+        let lit = hovered == clip.id || (hovered == nil && selected == i)
+        return HStack(spacing: 2) {
+            Button { tool.copy(clip) } label: {
+                HStack(spacing: 8) {
+                    AppIcon(bundle: clip.bundle).frame(width: 16, height: 16)
+                    if clip.image != nil { Image(systemName: "photo").foregroundStyle(.secondary) }
+                    if clip.files != nil { Image(systemName: "doc").foregroundStyle(.secondary) }
+                    Text(clip.title)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Spacer(minLength: 4)
+                    if i < 9 {
+                        Text("⌘\(i + 1)").font(.system(size: 10, weight: .medium, design: .rounded)).foregroundStyle(.tertiary)
+                    }
+                }
+                .font(.system(size: 12.5))
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .contentShape(.rect)
+            }
+            .buttonStyle(PressableStyle(scale: 0.98))
+            Button {
+                hoverWork?.cancel()
+                preview = nil
+                tool.togglePin(clip.id)
+            } label: {
+                Image(systemName: clip.pinned ? "pin.fill" : "pin")
+                    .foregroundStyle(clip.pinned ? Color.accentColor : .secondary)
+                    .frame(width: 28, height: 28).contentShape(.rect)
+            }
+            .buttonStyle(PressableStyle())
+            .accessibilityLabel(clip.pinned ? "Unpin clip" : "Pin clip")
+            .help(clip.pinned ? "Unpin" : "Keep this clip when clearing history")
+        }
+        .background(lit ? Color.accentColor.opacity(0.22) : .clear, in: .rect(cornerRadius: 7))
+        .id(clip.id)
+        .notchHover { hover(clip.id, $0) }
+        .popover(isPresented: Binding(get: { preview == clip.id }, set: { if !$0, preview == clip.id { preview = nil } }), arrowEdge: .leading) {
+            ClipPreview(clip: clip, place: i + 1, of: tool.history.clips.count)
+        }
+        .contextMenu {
+            Button("Copy") { tool.copy(clip) }
+            Button(clip.pinned ? "Unpin" : "Pin") { tool.togglePin(clip.id) }
+            Divider()
+            Button("Delete", role: .destructive) { tool.delete(clip.id) }
+        }
+    }
+
+    /// The first preview waits a moment, so passing over rows doesn't flash them; once one is
+    /// open, the next shows at once.
+    private func hover(_ id: UUID, _ inside: Bool) {
+        guard inside || hovered == id else { return }
+        hoverWork?.cancel()
+        if inside {
+            hovered = id
+            if preview != nil { preview = id; return }
+            let work = DispatchWorkItem { if hovered == id { preview = id } }
+            hoverWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
+        } else if hovered == id {
+            hovered = nil
+            let work = DispatchWorkItem { if hovered == nil { preview = nil } }
+            hoverWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
+        }
+    }
+
 }
 
 /// ⌘1–⌘9 for the first nine rows.
@@ -487,7 +536,7 @@ private struct ClipPreview: View {
 }
 
 /// An app's icon by bundle id, looked up once per app.
-private struct AppIcon: View {
+struct AppIcon: View {
     let bundle: String?
     @MainActor private static var cache: [String: NSImage] = [:]
 

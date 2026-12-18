@@ -61,8 +61,19 @@ final class SpeakTool: NookTool {
     /// A question arrives. `focus`: open ready to type; otherwise a pill that waits for a click.
     func ask(focus: Bool) {
         guard !card.isShowing else { return }
+        ask(question(), focus: focus)
+    }
+
+    /// The question asked longest ago, never the one already showing.
+    func question(not current: SpeakPrompt? = nil) -> SpeakPrompt {
         var rng = SystemRandomNumberGenerator()
-        let prompt = Speak.next(topics: topics, asked: state.asked, using: &rng)
+        var asked = state.asked
+        if let current { asked[current.id] = .now; state.asked = asked; saveSoon() }
+        return Speak.next(topics: topics, asked: asked, using: &rng)
+    }
+
+    func ask(_ prompt: SpeakPrompt, focus: Bool) {
+        guard !card.isShowing else { return }
         state.asked[prompt.id] = .now
         saveSoon()
         card.show(SpeakSession(prompt: prompt, phase: focus ? .asking : .pill), tool: self)
@@ -215,7 +226,7 @@ struct SpeakPanel: View {
                 }
                 .foregroundStyle(.white)
                 .padding(12)
-                .background(Color.purple.gradient, in: .rect(cornerRadius: 14, style: .continuous))
+                .background(ToolInk(.purple, notch: .white.opacity(0.10)), in: .rect(cornerRadius: 18, style: .continuous))
             }
             .buttonStyle(PressableStyle(scale: 0.97))
 
@@ -241,7 +252,7 @@ struct SpeakPanel: View {
                     ForEach(tool.state.history.prefix(4)) { a in
                         Button { tool.review(a) } label: {
                             HStack(alignment: .top, spacing: 8) {
-                                Image(systemName: a.topic.symbol).foregroundStyle(.purple).frame(width: 16)
+                                Image(systemName: a.topic.symbol).foregroundStyle(ToolInk(.purple)).frame(width: 16)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(a.question).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
                                     Text(a.polished ?? a.answer).font(.system(size: 12, design: .serif)).lineLimit(2)
@@ -249,7 +260,7 @@ struct SpeakPanel: View {
                                 Spacer(minLength: 0)
                             }
                             .padding(8)
-                            .background(.quaternary.opacity(0.3), in: .rect(cornerRadius: 10, style: .continuous))
+                            .background(.primary.opacity(0.051), in: .rect(cornerRadius: 10, style: .continuous))
                             .contentShape(.rect)
                         }
                         .buttonStyle(PressableStyle(scale: 0.98))
@@ -259,7 +270,7 @@ struct SpeakPanel: View {
             }
         }
         .padding(14)
-        .frame(width: 372)
+        .panelFrame()
     }
 }
 

@@ -143,7 +143,7 @@ struct FeedPanel: View {
                 Note("Drag the header to move. Press the down arrow to scroll automatically. Scrolling by hand stops it.")
             }
         }
-        .padding(14).frame(width: FolderView.panelWidth)
+        .padding(14).panelFrame()
         .onAppear { focused = true }
         .animation(Motion.layout, value: tool.state.windows.map(\.id))
     }

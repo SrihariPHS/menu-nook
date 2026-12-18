@@ -82,12 +82,12 @@ final class StatusItemController: NSObject {
     private var buttonHelp: String {
         let hiding = Pref.bool(Pref.menuBarHide)
         let primary: String = switch clickChoice.action(hiding: hiding) {
-        case .quick: "Quick Actions"
+        case .quick: "the notch"
         case .icons: "hidden icons"
         case .folder where clickChoice == .both && hiding: "the folder and hidden icons"
         default: "the folder"
         }
-        let alternate = clickChoice == .quick ? "the folder" : "Quick Actions"
+        let alternate = clickChoice == .quick ? "the folder" : "the notch"
         let drop = Pref.bool("float.edgeDrop") ? " Drop a video or link to float it." : ""
         let reveal = hiding ? " Option-click to show every icon." : ""
         return "Click for \(primary). Shift-click for \(alternate)." + reveal + drop + " Right-click for settings."
@@ -102,7 +102,7 @@ final class StatusItemController: NSObject {
         bar?.hoverEnded()
         model.notch.cancelHover()
         if mousePress, event?.type == .rightMouseDown || flags.contains(.control) {
-            model.folder.close()
+            model.folder.closePanel()
             model.notch.hide(animated: false)
             if let event { show(menu: mainMenu(), on: item, pressedBy: event) }
             return
@@ -138,8 +138,8 @@ final class StatusItemController: NSObject {
     private func mainMenu() -> NSMenu {
         let model = AppModel.shared
         var items: [NSMenuItem] = [ClosureMenuItem("Open Nook", symbol: "folder") { model.folder.open() }]
-        items.append(ClosureMenuItem("Show Quick Actions", symbol: "macbook") {
-            model.folder.close()
+        items.append(ClosureMenuItem("Open the Notch", symbol: "macbook") {
+            model.folder.closePanel()
             model.notch.toggle(on: self.buttonWindow?.screen, keyboard: true)
         })
         if let tool = model.tool("float") as? FloatTool {
@@ -310,7 +310,7 @@ final class StatusItemController: NSObject {
         guard mode != .off, AppModel.shared.notch.islands?.showsIntegratedTimer != true,
               let timer = (AppModel.shared.tool("timer") as? TimerTool)?.soonest else {
             button.image = folderOpen ? Self.openIcon : Self.folderIcon
-            let alternate = clickChoice == .quick ? "folder" : "Quick Actions"
+            let alternate = clickChoice == .quick ? "folder" : "the notch"
             button.toolTip = "Nook · Shift-click for " + alternate + (Pref.bool(Pref.menuBarHide) ? " · Option-click to show every icon" : " · Right-click for settings")
             button.setAccessibilityValue(nil)
             button.title = ""

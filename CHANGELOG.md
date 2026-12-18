@@ -4,6 +4,11 @@ Install or update: `curl -fsSL https://raw.githubusercontent.com/SrihariPHS/menu
 
 ## Unreleased
 
+- The notch is rebuilt: black at the camera melting into clear glass, with Home, a page for every tool and a strip to move between them.
+- Set a timer on a glass dial, type anything into the open notch, and drop files on it to float, park or AirDrop them.
+- New: weather on Home, volume and brightness by the camera, a Look page, Clean, and a choice of Pour or Bloom to open.
+- Awake, Inbox, Timer, Plan, Speak and Clipboard have new pages. Saver and Apps are gone.
+
 - Type in Quick Actions or press ⌘F to search tools and saved app shortcuts. Search understands terms like phone, mail and video.
 
 - Keep the active countdown or playback control in the Mac menu bar beside a physical notch, leaving browser tabs clear.

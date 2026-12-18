@@ -45,7 +45,10 @@ struct ReaderView: View {
                 focus = .page
             }
         }
-        .onChange(of: model.needsPassword, initial: true) { if model.needsPassword { focus = .password } }
+        .onChange(of: model.documentRevision, initial: true) {
+            password = ""
+            if model.needsPassword { focus = .password }
+        }
     }
 
     private func chrome(_ content: some View) -> some View {

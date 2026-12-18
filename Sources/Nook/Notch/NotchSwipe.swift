@@ -7,6 +7,8 @@ final class NotchSwipe {
     private var target: (any NookTool)?
     private var momentum = false
 
+    var hasTileTarget: Bool { target != nil }
+
     func cancel() {
         if gesture?.horizontal == true { target?.tileSwipeEnded(drag: 0, flick: 0) }
         gesture = nil
@@ -50,6 +52,7 @@ final class ShelfDrag: DragHandler {
     private let book: BookTool
     private let start: NSPoint
     private var distance: CGFloat = 0
+    private var horizontal: Bool?
 
     init(_ book: BookTool, start: NSPoint) {
         self.book = book
@@ -58,10 +61,17 @@ final class ShelfDrag: DragHandler {
 
     func update(to point: NSPoint) {
         let dx = point.x - start.x
-        distance = abs(dx) > abs(point.y - start.y) ? dx : 0
-        book.tileSwipe(drag: distance)
+        if horizontal == nil { horizontal = abs(dx) > abs(point.y - start.y) }
+        guard horizontal == true else { return }
+        distance = dx
+        book.tileSwipe(drag: dx)
     }
 
-    func end() { book.tileSwipeEnded(drag: distance, flick: 0) }
-    func cancel() { book.tileSwipeEnded(drag: 0, flick: 0) }
+    func end() {
+        if horizontal == true { book.tileSwipeEnded(drag: distance, flick: 0) }
+    }
+
+    func cancel() {
+        if horizontal == true { book.tileSwipeEnded(drag: 0, flick: 0) }
+    }
 }

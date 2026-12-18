@@ -514,7 +514,7 @@ struct FloatFolderPanel: View {
             }
         }
         .padding(14)
-        .frame(width: 372)
+        .panelFrame()
         .onAppear { focused = true; copied = FloatTool.clipboardLink() }
         .onChange(of: text) { invalid = false }
         .animation(Motion.layout, value: tool.state.windows.map(\.id))

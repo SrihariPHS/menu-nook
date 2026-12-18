@@ -38,11 +38,19 @@ enum Motion {
     /// Panel content resizing (timer list growing).
     static var layout: Animation { spring(0.3, bounce: 0.1) }
 
-    // The camera join stays still while the body opens or changes sections.
-    static var notchOpen: Animation { moves ? .spring(duration: 0.28, bounce: 0) : .easeOut(duration: 0.14) }
-    private static let sectionDuration = 0.24
-    static let notchSettle = sectionDuration + 0.08
-    static var notchSection: Animation { moves ? .spring(duration: sectionDuration, bounce: 0) : .easeOut(duration: 0.12) }
+    // The notch: slow and damped to look at, but every value retargets, so a click never waits.
+    static var notchOpen: Animation {
+        guard moves else { return .easeOut(duration: 0.14) }
+        return NotchOpening.current(Pref.notchOpening) == .pour ? spring(0.64, bounce: 0.04) : spring(0.48, bounce: 0.24)
+    }
+    static var notchClose: Animation { moves ? .spring(duration: 0.34, bounce: 0) : .easeOut(duration: 0.12) }
+    /// One page becoming another, and Book's shelf sliding along.
+    static var page: Animation { moves ? spring(0.46, bounce: 0.06) : .easeOut(duration: 0.12) }
+    static var notchSection: Animation { page }
+    /// Something under the pointer waking up.
+    static var hover: Animation { .spring(duration: 0.26, bounce: 0) }
+    /// A pressed control letting go: a visible rebound with a soft landing.
+    static var rebound: Animation { spring(0.42, bounce: 0.34) }
 
     static var snapDuration: Double { moves ? 0.22 : 0 }
 

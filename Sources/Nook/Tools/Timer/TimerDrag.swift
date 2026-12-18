@@ -14,6 +14,8 @@ final class DragOverlayModel {
     var bump = 0
     var major = false
     var committed = false
+    /// Pulled from the notch: the timer hangs from it like a drop until you let go.
+    var camera: CGRect?
 }
 
 /// One press-and-pull from a tile (or its pinned icon) to release: Timer picks a length, Awake
@@ -69,6 +71,9 @@ final class PullDragSession: DragHandler {
         model.start = local(startPoint)
         model.current = model.start
         model.pillOnLeft = startPoint.x > screen.frame.midX
+        if let seam = screen.nookConnection, abs(startPoint.y - seam.minY) < 44 || seam.insetBy(dx: -70, dy: -2).contains(startPoint) {
+            model.camera = CGRect(x: seam.minX - screen.frame.minX, y: 0, width: seam.width, height: seam.height)
+        }
         window.orderFrontRegardless()
         withAnimation(Motion.press) { model.visible = true }
 
@@ -145,6 +150,13 @@ struct DragOverlayView: View {
     var body: some View {
         let accent = (Accent(rawValue: accentRaw) ?? .blue).color
         let tint = model.cancelled ? Color.secondary : accent
+        if let camera = model.camera {
+            DropletView(model: model, camera: camera, bumpScale: bumpScale, tint: model.cancelled ? .gray : .orange)
+                .modifier(Bump(model: model, scale: $bumpScale))
+        } else { line(tint) }
+    }
+
+    private func line(_ tint: Color) -> some View {
         ZStack(alignment: .topLeading) {
             Path { p in
                 p.move(to: model.start)
@@ -178,10 +190,68 @@ struct DragOverlayView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .opacity(model.visible ? 1 : 0)
         .scaleEffect(model.visible || !Motion.moves ? 1 : (model.committed ? 0.97 : 1))
-        .onChange(of: model.bump) {
+        .modifier(Bump(model: model, scale: $bumpScale))
+    }
+}
+
+private struct Bump: ViewModifier {
+    let model: DragOverlayModel
+    @Binding var scale: CGFloat
+    func body(content: Content) -> some View {
+        content.onChange(of: model.bump) {
             guard Motion.moves else { return }
-            bumpScale = model.major ? 1.14 : 1.05
-            withAnimation(Motion.tick) { bumpScale = 1 }
+            scale = model.major ? 1.14 : 1.05
+            withAnimation(Motion.tick) { scale = 1 }
         }
+    }
+}
+
+/// Blurring two black shapes together and cutting the result at half strength joins them with a
+/// neck that thins as they part: the camera lets go of a drop. Past its reach the neck breaks.
+private struct DropletView: View {
+    let model: DragOverlayModel
+    let camera: CGRect
+    let bumpScale: CGFloat
+    let tint: Color
+
+    var body: some View {
+        let reach: CGFloat = 210
+        let depth = max(0, model.current.y - camera.maxY)
+        let stretch = min(1, depth / reach)
+        let home = CGPoint(x: model.start.x, y: camera.maxY - 14)
+        let at = model.visible || !Motion.moves ? model.current : home
+        ZStack(alignment: .topLeading) {
+            if Motion.moves {
+                Canvas { context, _ in
+                    context.addFilter(.alphaThreshold(min: 0.5, color: .black))
+                    context.addFilter(.blur(radius: 11))
+                    context.drawLayer { layer in
+                        layer.fill(Path(roundedRect: camera.insetBy(dx: 2, dy: 0), cornerRadius: 10), with: .color(.black))
+                        if stretch < 1 {
+                            // The neck: wide where it leaves the camera, thinning to nothing.
+                            let thick = 30 * (1 - stretch) + 9
+                            var neck = Path()
+                            neck.move(to: CGPoint(x: home.x, y: home.y))
+                            neck.addLine(to: at)
+                            layer.stroke(neck, with: .color(.black), style: .init(lineWidth: thick, lineCap: .round))
+                        }
+                        let size = CGSize(width: 108, height: 50)
+                        layer.fill(Path(roundedRect: CGRect(x: at.x - size.width / 2, y: at.y - size.height / 2, width: size.width, height: size.height), cornerRadius: 25), with: .color(.black))
+                    }
+                }
+                .allowsHitTesting(false)
+            }
+            Text(model.label)
+                .font(.system(size: 23, weight: .semibold, design: .rounded)).monospacedDigit()
+                .contentTransition(.numericText())
+                .foregroundStyle(tint.mix(with: .white, by: 0.35))
+                .fixedSize()
+                .padding(.horizontal, Motion.moves ? 0 : 16).padding(.vertical, Motion.moves ? 0 : 9)
+                .background { if !Motion.moves { Capsule().fill(.black) } }
+                .scaleEffect(bumpScale)
+                .position(at)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .opacity(model.visible ? 1 : 0)
     }
 }

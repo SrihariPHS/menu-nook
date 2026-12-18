@@ -1,0 +1,6 @@
+Liquid glass lens
+https://github.com/Muggleee/liquid-glass
+
+The refraction in Sources/Nook/Notch/DialGlass.swift and SkyView.swift is adapted from this
+project's fragment shader, rewritten in Metal. The project's README states it is released under
+the MIT License; it ships no separate licence file or copyright line.

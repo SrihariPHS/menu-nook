@@ -158,8 +158,8 @@ struct CompanionControls: View {
 
 final class MiniCastTool: NookTool {
     let id = "minicast"
-    let name = "MiniCast"
-    let symbol = "display.2"
+    let name = "Tandem"
+    let symbol = "macbook.and.iphone"
     var showsTile: Bool { Pref.bool(Pref.miniCastShow) }
     var hasPanel: Bool { true }
     var tint: Color { .indigo }
@@ -221,7 +221,7 @@ private struct MiniCastPanel: View {
             }
         }
         .padding(14)
-        .frame(width: FolderView.panelWidth, alignment: .leading)
+        .panelFrame(.leading)
     }
 }
 
@@ -229,7 +229,7 @@ private struct MiniCastSettings: View {
     @AppStorage(Pref.miniCastShow) private var show = false
     var body: some View {
         Form {
-            Toggle("Show the MiniCast tile", isOn: $show)
+            Toggle("Show Tandem", isOn: $show)
             Section("Devices and Phone Setup") { CompanionControls(app: .tandem) }
             Section("Legacy MiniCast Viewer") { MiniCastControls() }
             Section("Legacy MiniCast Remote Access") { CompanionControls(app: .miniCast) }
