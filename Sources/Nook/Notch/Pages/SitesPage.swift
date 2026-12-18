@@ -100,6 +100,9 @@ struct SitesPage: View {
 
     @ViewBuilder private func menu(_ site: FeedSite) -> some View {
         Button("Open \(site.name)") { FeedsTool.open(site) }
+        if let app = site.apps.lazy.compactMap({ NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }).first {
+            Button("Open the \(site.name) app") { AppModel.shared.notch.hide(); NSWorkspace.shared.openApplication(at: app, configuration: .init()) }
+        }
         Button("Open in browser") { browser(site.home) }
         if site == .x {
             Button("Sign in to X") { AppModel.shared.notch.hide(); tool.openXLogin() }

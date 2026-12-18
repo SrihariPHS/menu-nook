@@ -176,11 +176,11 @@ struct StatsPanel: View {
     private func tileLines(_ title: String, _ v: Double, sub: String?) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(title).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.78))
-            Text(StatsFormat.pct(v)).lettered(30).monospacedDigit().contentTransition(.numericText(value: v)).padding(.top, 2)
-            LevelLines(value: v, count: 13, tall: 26).padding(.top, 6)
+            Text(StatsFormat.pct(v)).lettered(30).monospacedDigit().padding(.top, 2)
+            // It changes every two seconds, so it only moves when there is something to see, and briefly.
+            LevelLines(value: v, count: 13, tall: 26).animation(Motion.hover, value: (v * 26).rounded()).padding(.top, 6)
             Text(sub ?? " ").font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.78)).lineLimit(1).minimumScaleFactor(0.8).padding(.top, 7)
         }
-        .animation(Motion.page, value: v)
         .padding(13).frame(maxWidth: .infinity, alignment: .leading).well(radius: 18)
     }
 

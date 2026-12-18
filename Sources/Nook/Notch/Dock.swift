@@ -179,6 +179,8 @@ private struct CommandLine: View {
                 return name.isEmpty ? "Timer, \(what)" : "\(name), \(what)"
             }())
         case .link(let url): ("pip.enter", "Open \(url.host() ?? "link")")
+        case .tool(let id) where NotchController.siteNamed(id) != nil: ("globe", "Open \(NotchController.siteNamed(id)!.name)")
+        case .tool(NotchController.messages): ("message.fill", "Open Messages")
         case .tool(let id): NotchController.place(id).map { ($0.symbol, "Open \($0.name)") }
         case .note: ("note.text", "Save as a note")
         case .remember: ("textformat.abc", "Remember it for me")

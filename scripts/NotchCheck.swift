@@ -247,7 +247,8 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         let tea = timer.add(seconds: 1500, name: "Tea"), wash = timer.add(seconds: 3600, name: "Laundry"); if ProcessInfo.processInfo.environment["OUT"] != nil { for i in 0..<30 { await wait(0.02); shot(String(format: "burst-%02d", i)) } }; await wait(1.3); shot("dots")
         check("a timer appears", shelf() != nil && LiveCenter.shared.items.map(\.id) == [tea.id.uuidString], "\(LiveCenter.shared.items.map(\.title))")
         d.set("all", forKey: Pref.liveTimers); await wait(0.3); check("every timer", LiveCenter.shared.items.count == 2)
-        LiveCenter.pick(tea, false); await wait(0.3); check("only the ones picked", LiveCenter.shared.items.map(\.title) == ["Laundry"] && Pref.string(Pref.liveTimers) == "chosen", "\(LiveCenter.shared.items.map(\.title))")
+        LiveCenter.pick(tea, false); await wait(0.3); check("only the ones picked", LiveCenter.shared.items.map(\.title) == ["Laundry"] && Pref.string(Pref.liveTimers) == "all", "\(LiveCenter.shared.items.map(\.title))")
+        d.set("next", forKey: Pref.liveTimers); await wait(0.2); check("the next one that isn't hidden", LiveCenter.shared.items.map(\.title) == ["Laundry"], "\(LiveCenter.shared.items.map(\.title))"); d.set("all", forKey: Pref.liveTimers)
         LiveCenter.pick(tea, true); let mum = plan.add("Call mum", kind: .todo)!; plan.remind(mum.id, at: .now + 600)
         LiveCenter.shared.powerChanged((63, true)); LiveCenter.shared.powerChanged((63, false)); await wait(0.5)
         check("a to-do nearly due and charging join", LiveCenter.shared.items.map(\.kind) == [.timer, .timer, .reminder, .charging], "\(LiveCenter.shared.items.map(\.title))")
@@ -285,8 +286,19 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
             for i in 1...12 { let k = Double(i) / 12; qaPointer = NSPoint(x: from.x + (to.x - from.x) * k, y: from.y + (to.y - from.y) * k); hand.move(to: qaPointer); await wait(0.016) }
             await wait(0.35); snap(name); hand.drop(); await wait(0.9); check("\(name): let go", hand.item == nil && !NSApp.windows.contains { $0.title == "Nook Live Item in Hand" && $0.isVisible })
         }
+        /// The same, with the button really going down on the dot and the events finding their own way.
+        func pull(_ kind: LiveKind, _ to: NSPoint, _ name: String) async {
+            guard let item = center.items.first(where: { $0.kind == kind }), let shelf = notch.islands?.drops.first(where: { $0.middles.contains { $0.id == item.id } }), let from = shelf.middles.first(where: { $0.id == item.id })?.at else { return check("\(name): found", false) }
+            func send(_ t: NSEvent.EventType, _ p: NSPoint) { qaPointer = p; NSApp.postEvent(NSEvent.mouseEvent(with: t, location: shelf.panel.convertPoint(fromScreen: p), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: shelf.panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!, atStart: false) }
+            send(.leftMouseDown, from); await wait(0.05)
+            for i in 1...14 { let k = Double(i) / 14; send(.leftMouseDragged, NSPoint(x: from.x + (to.x - from.x) * k, y: from.y + (to.y - from.y) * k)); await wait(0.016); if i == 5 { check("\(name): picked up by the mouse", hand.item?.id == item.id) } }
+            send(.leftMouseUp, to); await wait(0.9); check("\(name): let go", hand.item == nil)
+        }
         check("all to the right", names(.right) == [.timer, .reminder, .files], "\(names(.right))")
         let edge = screen.nookConnection!
+        // The pointer really reaches them there, whatever else hangs about by the camera.
+        for (id, at) in row(.right).middles { row(.right).panel.ignoresMouseEvents = false; await wait(0.15); let n = NSWindow.windowNumber(at: at, belowWindowWithWindowNumber: 0); row(.right).panel.ignoresMouseEvents = true
+            check("the pointer finds \(id.prefix(5))", n == row(.right).panel.windowNumber, "window \(n) is \((CGWindowListCopyWindowInfo(.optionIncludingWindow, CGWindowID(n)) as? [[String: Any]])?.first.map { "\($0["kCGWindowOwnerName"] ?? "") \($0["kCGWindowName"] ?? "") level \($0["kCGWindowLayer"] ?? "")" } ?? "nothing")") }
         withAnimation(Motion.hover) { row(.right).model.hovered = mum.id.uuidString }; await wait(0.7); snap("hover"); row(.right).model.hovered = nil; await wait(0.5)
         await carry(.timer, NSPoint(x: row(.right).middles[2].at.x + 14, y: edge.midY), "last"); check("dragged to the end of the row", names(.right) == [.reminder, .files, .timer] && LiveKind.list() == [.reminder, .files, .timer], "\(names(.right)) \(LiveKind.list())")
         await carry(.reminder, NSPoint(x: edge.minX - 30, y: edge.midY), "left"); check("dragged to the left", names(.left) == [.reminder] && names(.right) == [.files, .timer] && LiveSide.of(.reminder) == .left, "\(names(.left)) \(names(.right))")
@@ -296,6 +308,8 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         check("undo brings it back", LiveKind.list().contains(.timer) && names(.right) == [.timer] && !center.items.contains(where: \.undo), "\(names(.right))")
         // Putting one down where it was changes nothing.
         let was = Pref.string(Pref.liveKinds); await carry(.timer, row(.right).middles[0].at, "back"); check("put down where it was", Pref.string(Pref.liveKinds) == was && names(.right) == [.timer])
+        await pull(.timer, NSPoint(x: screen.nookConnection!.minX - 70, y: screen.nookConnection!.midY), "mouse left"); check("moved by the mouse", LiveSide.of(.timer) == .left && names(.left).contains(.timer), "\(names(.left))")
+        await pull(.timer, NSPoint(x: screen.nookConnection!.midX - 260, y: screen.nookConnection!.minY - 280), "mouse away"); check("pulled off by the mouse", !LiveKind.list().contains(.timer) && !notch.isOpen, "\(LiveKind.list()) open \(notch.isOpen)"); if let undo = center.items.last, undo.undo { center.act(undo) }; await wait(0.4)
         LiveCenter.perform(NookCommand(tool: "live", action: "side", args: ["left"])); await wait(0.2); check("one side for all again", LiveSide.own().isEmpty && LiveSide.of(.files) == .left)
         plan.toggleDone(mum.id); timer.stop(tea.id); notch.tray.items.clear(); await wait(1.2); check("all gone when done", !NSApp.windows.contains { $0.title.hasPrefix("Nook Live") && $0.isVisible })
         // Every way in leads to the notch.
@@ -318,7 +332,7 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         await wait(0.7); check("an alert comes down", state.page == "alert" && notch.ringing.items.count == 2); fits("alert"); key(36, "\r"); await wait(0.2); check("Return meant for something else is ignored", did.isEmpty); await wait(0.6); key(36, "\r"); await wait(0.5); notch.answer("snooze"); await wait(0.6)
         check("both answered, in turn", did == ["firstdone", "secondsnooze"], "\(did)"); check("and your page is back", state.page == "plan" && state.open, state.page)
         AirDrop.send([URL(fileURLWithPath: "/nowhere/a.pdf")]); await wait(0.6); check("a missing file is said", notch.ringing.items.first?.card.title == "One file couldn’t be found"); notch.hide(); await wait(0.9); check("closing clears it", notch.ringing.items.isEmpty)
-        check("a site by name", QuickCommand.parse("whatsapp", tools: NotchController.lineNames, now: .now) == .tool("site:whatsapp") && QuickCommand.parse("mail", tools: NotchController.lineNames, now: .now) == .tool("inbox"))
+        check("a site by name", QuickCommand.parse("whatsapp", tools: NotchController.lineNames, now: .now) == .tool("site:whatsapp") && QuickCommand.parse("mail", tools: NotchController.lineNames, now: .now) == .tool("inbox") && QuickCommand.parse("messages", tools: NotchController.lineNames, now: .now) == .tool("messages") && QuickCommand.parse("timer", tools: NotchController.lineNames, now: .now) == .tool("timer"))
     case "swipes":
         // The pointer never moves; every swipe must turn exactly one page.
         for (n, spot) in [CGPoint(x: Q.win.frame.width / 2 + 30, y: 190), CGPoint(x: Q.win.frame.width / 2 - 170, y: 150), CGPoint(x: Q.win.frame.width / 2 + 330, y: 120)].enumerated() {
@@ -408,9 +422,9 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         func used() -> Double { var r = rusage(); getrusage(RUSAGE_SELF, &r); return Double(r.ru_utime.tv_sec + r.ru_stime.tv_sec) + Double(r.ru_utime.tv_usec + r.ru_stime.tv_usec) / 1e6 }
         func percent(_ s: Double, _ body: () async -> Void) async -> Double { let a = used(), t = CACurrentMediaTime(); await body(); return (used() - a) / max(s, CACurrentMediaTime() - t) * 100 }
         let only = ProcessInfo.processInfo.environment["PAGES"]?.split(separator: " ").map(String.init)
-        for id in only ?? (ids + ["sky"]) where id != "mirror" { notch.select(id); await wait(1.6); let p = await percent(2) { await wait(2) }; print(String(format: "open %@: %.1f%%", id, p)); check("\(id) rests", p < 2.5, "\(p)") }
-        for part in SettingsPage.Part.allCases where only == nil { notch.settings(part); await wait(1.8); let p = await percent(2) { await wait(2) }; print(String(format: "open settings %@: %.1f%%", part.rawValue, p)); check("settings \(part) rests", p < 2.5, "\(p)") }
-        if only == nil {
+        for id in (only ?? (ids + ["sky"])).filter({ !["mirror", "settings", "moving"].contains($0) }) { notch.select(id); await wait(1.6); let p = await percent(2) { await wait(2) }; print(String(format: "open %@: %.1f%%", id, p)); check("\(id) rests", p < 2.5, "\(p)") }
+        for part in SettingsPage.Part.allCases where only?.contains("settings") ?? true { notch.settings(part); await wait(1.8); let p = await percent(2) { await wait(2) }; print(String(format: "open settings %@: %.1f%%", part.rawValue, p)); check("settings \(part) rests", p < 2.5, "\(p)") }
+        if only?.contains("moving") ?? true {
             notch.select("home"); await wait(1.5)
             print(String(format: "swiping pages: %.0f%%", await percent(3) { for _ in 0..<3 { _ = aim(CGPoint(x: Q.win.frame.width / 2, y: 14)); await swipe(-60, 2); await wait(0.45); await swipe(60, 2); await wait(0.45) } }))
             print(String(format: "turning the dial: %.0f%%", await percent(2) { if let f = QATiles.dial(in: Q.host.qaShown!) { _ = aim(CGPoint(x: f.midX, y: f.midY)); await swipe(-500, 2, steps: 120) } }))

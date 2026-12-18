@@ -59,7 +59,7 @@ struct SettingsPage: View {
             switch self {
             case .home: [Pref.notchGrid, Pref.notchRows, Pref.notchHome, Pref.notchHomeSizes, Pref.notchHomeHeight]
             case .tools: Strip.keys + [Pref.notchStripSize]
-            case .closed: [Pref.notchActivity, Pref.liveKinds, Pref.liveShape, Pref.liveDial, Pref.liveMorph, Pref.liveSize, Pref.liveColour, Pref.liveSide, Pref.liveSides, Pref.notchPlace, Pref.liveTimers, Pref.livePicks, Pref.liveCharge, Pref.liveWords, Pref.liveLead, Pref.notchLevels]
+            case .closed: [Pref.notchActivity, Pref.liveKinds, Pref.liveShape, Pref.liveDial, Pref.liveMorph, Pref.liveSize, Pref.liveColour, Pref.liveSide, Pref.liveSides, Pref.notchPlace, Pref.liveTimers, Pref.livePicks, Pref.liveSkips, Pref.liveCharge, Pref.liveWords, Pref.liveLead, Pref.notchLevels]
             case .look: [Pref.notchNumbers, Pref.notchCalendar, Pref.notchWeight, Pref.notchGlass, Pref.notchTiles, Pref.notchCorners, Pref.notchLooks]
             case .opening: [Pref.notchOpen, Pref.notchStart, Pref.notchOpening, Pref.notchOpenSpeed, Pref.notchCloseSpeed, Pref.notchHoverDelay, Pref.notchLeaveDelay, Pref.notchSwipeClose]
             }
@@ -449,6 +449,7 @@ private struct ClosedSettings: View {
         Hint("Drag to change the order, drag one off to hide it, or add one of these:")
         Wrap {
             ForEach(off) { Chip(label: $0.label, symbol: $0.symbol).modifier(Arrangeable(id: $0.rawValue, removable: false)).transition(.blurFade) }
+            if picked == .timer, timers == LiveTimers.chosen.rawValue, kinds.contains(.timer) { Hint("To pick one, open Timer and click the eye beside it.").frame(height: 30) }
             HoodButton(title: levels ? "Volume and brightness is on" : "Volume and brightness", symbol: levels ? "checkmark" : "speaker.wave.2.fill", filled: levels, label: true) { withAnimation(Motion.layout) { levels.toggle() } }
         }
         .frame(width: SettingsPage.width, height: 66, alignment: .topLeading)

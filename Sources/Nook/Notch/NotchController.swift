@@ -546,8 +546,11 @@ final class NotchController: NSObject {
     static var lineNames: [(name: String, id: String)] {
         reachable.flatMap { p in [(p.name.lowercased(), p.id)] + (aliases[p.id] ?? []).map { ($0, p.id) } }
             + (Strip.reachable("feeds") ? FeedSite.allCases.map { ($0.name.lowercased(), site + $0.rawValue) } + [("twitter", site + "x")] : [])
+            + ["messages", "imessage", "texts"].map { ($0, messages) }
     }
     private static let site = "site:"
+    static let messages = "messages"
+    static func siteNamed(_ id: String) -> FeedSite? { id.hasPrefix(site) ? FeedSite(rawValue: String(id.dropFirst(site.count))) : nil }
     private static let aliases = ["feeds": ["websites", "sites"], "inbox": ["mail", "email"], "clipboard": ["copied", "paste"], "book": ["read", "pdf"],
                                   "awake": ["caffeine", "amphetamine"], "minicast": ["phone", "android"], "mirror": ["camera"], "media": ["spotify", "song"],
                                   "wisdom": ["quote"], "plan": ["todos", "tasks", "notes", "today", "calendar"], "clean": ["keyboard"], "stats": ["cpu", "memory"],
@@ -585,7 +588,11 @@ final class NotchController: NSObject {
             hide()
         case .tool(let id):
             endLine()
-            if id.hasPrefix(Self.site), let site = FeedSite(rawValue: String(id.dropFirst(Self.site.count))) {
+            if id == Self.messages {
+                guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.MobileSMS") else { return }
+                hide()
+                NSWorkspace.shared.openApplication(at: app, configuration: .init())
+            } else if let site = Self.siteNamed(id) {
                 let from = anchor
                 hide()
                 (model.tool("float") as? FloatTool)?.showFeed(site, from: from)

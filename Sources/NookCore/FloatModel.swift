@@ -321,6 +321,16 @@ public enum FeedSite: String, Codable, Sendable, CaseIterable {
         case .snapchat: "https://www.snapchat.com/web"
         }
     }
+    /// Its own Mac app, for the sites people message on.
+    public var apps: [String] {
+        switch self {
+        case .whatsapp: ["net.whatsapp.WhatsApp"]
+        case .telegram: ["ru.keepcoder.Telegram", "org.telegram.desktop"]
+        case .discord: ["com.hnc.Discord"]
+        case .messenger: ["com.facebook.archon"]
+        default: []
+        }
+    }
     private var domains: [String] {
         switch self {
         case .x: ["x.com", "twitter.com"]

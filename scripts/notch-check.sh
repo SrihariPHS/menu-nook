@@ -8,6 +8,9 @@
 #   OUT=/tmp/pages PARTS=draw scripts/notch-check.sh    draws each page to a file
 set -euo pipefail
 root=${0:A:h}/..; root=${root:A}; w=$root/.build/notch-check; mkdir -p $w/runs
+# BUILT=1 runs what was built last time.
+A=$w/NotchCheck.app
+if [[ -z ${BUILT:-} ]]; then
 rsync -a --delete --exclude .build --exclude main.swift --exclude QAHooks.swift --exclude runs --exclude NotchCheck.app $root/Package.swift $root/Sources $root/Tests $w/
 cp $root/scripts/NotchCheck.swift $w/Sources/Nook/main.swift; cd $w
 sed -i '' 's|let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).*|let base = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)|' Sources/NookCore/Support.swift
@@ -39,9 +42,10 @@ p='Sources/Nook/Notch/NotchStage.swift'; s=open(p).read()
 s=s.replace("    // MARK: Pages\n","    var qaShown: Hosted<PageRoot>? { shown }\n    var qaParts: [(String, NSView)] { [(\"glass\", glass), (\"shade\", shade), (\"pages\", pages), (\"lead\", lead), (\"tail\", tail), (\"dock\", dock), (\"c0\", corners[0]), (\"c1\", corners[1])] }\n    var qaFloor: CGRect { floor.path?.boundingBox ?? .zero }\n    var qaPath: CGPath? { (mask.presentation() ?? mask).path }\n    // MARK: Pages\n",1); open(p,'w').write(s)
 P
 swift build --product Nook > build.log 2>&1 || { grep error: build.log | sort -u | head -30; exit 1; }
-A=$w/NotchCheck.app; mkdir -p $A/Contents/MacOS
+mkdir -p $A/Contents/MacOS
 print '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>NotchCheck</string><key>CFBundleIdentifier</key><string>app.nook.NotchCheck</string><key>CFBundleName</key><string>NotchCheck</string><key>CFBundlePackageType</key><string>APPL</string><key>LSUIElement</key><true/></dict></plist>' > $A/Contents/Info.plist
 cp .build/debug/Nook $A/Contents/MacOS/NotchCheck; codesign --force --sign - $A 2>/dev/null
+fi; cd $w
 # Stands in for another app's menu.
 print 'import AppKit
 let a = NSApplication.shared; a.setActivationPolicy(.accessory)
@@ -57,6 +61,7 @@ run() { local code r=$(mktemp -d $w/runs/XXXXXX); cd $r; cp -R $A Check.app
 # A few at a time: timings mean little on a busy Mac.
 # The pretend menu closes every open notch, as a real one would, so it runs by itself.
 batches=("arrows swipes acts map" "reach routes" "cost" "motion press" "settings" "live" "hand" "menu"); [[ -n ${PARTS:-} ]] && batches=("$PARTS")
+[[ ${PARTS:-} == build ]] && exit 0
 for batch in $batches; do
   pids=(); for p in ${=batch}; do run $p & pids+=($!); done
   for p in $pids; do wait $p || bad=1; done

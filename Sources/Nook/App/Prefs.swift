@@ -55,6 +55,7 @@ nonisolated enum Pref {
     static let liveSides = "live.sides"                      // "video:left,timer:below": kinds dragged somewhere of their own
     static let liveSide = "live.side"                        // LiveSide: right, left or below
     static let liveTimers = "live.timers"                    // LiveTimers: next, all or chosen
+    static let liveSkips = "live.skips"                      // ids of timers hidden by hand, whatever liveTimers says
     static let livePicks = "live.timerPicks"                 // comma-separated timer ids, for chosen
     static let liveCharge = "live.charging"                  // LiveCharge
     static let liveWords = "live.words"                      // LiveWords

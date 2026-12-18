@@ -202,7 +202,7 @@ final class LiveCenter {
 
     private func settingsChanged() {
         let now = [Pref.notchActivity, Pref.floatShow].map { Pref.bool($0) ? "1" : "0" }
-            + [Pref.liveKinds, Pref.liveSides, Pref.liveSide, Pref.liveTimers, Pref.livePicks, Pref.liveCharge, Pref.liveWords, Pref.liveLead].map(Pref.string)
+            + [Pref.liveKinds, Pref.liveSides, Pref.liveSide, Pref.liveTimers, Pref.livePicks, Pref.liveSkips, Pref.liveCharge, Pref.liveWords, Pref.liveLead].map(Pref.string)
         guard now != prefs else { return }
         prefs = now
         let on = Pref.bool(Pref.notchActivity) ? Set(LiveKind.list()) : []
@@ -243,11 +243,17 @@ final class LiveCenter {
             case .timer:
                 guard let tool = model.tool("timer") as? TimerTool else { continue }
                 let mine = tool.timers.filter { $0.owner == nil && $0.state != .finished }
-                let shown: [NookTimer] = switch LiveTimers.current(Pref.liveTimers) {
-                case .next: tool.soonest.map { [$0] } ?? []
-                case .all: mine.sorted { ($0.endDate ?? .distantFuture) < ($1.endDate ?? .distantFuture) }
-                case .chosen: mine.filter { Self.picks.contains($0.id.uuidString) }
-                }
+                // Your choice in Settings, with the ones you picked by hand added and the ones you hid left out.
+                let picks = Self.picks, skips = Self.skips, soonest = mine.filter { !skips.contains($0.id.uuidString) && $0.endDate != nil }.min { $0.endDate! < $1.endDate! } ?? mine.last { !skips.contains($0.id.uuidString) }
+                let shown = mine.filter { timer in
+                    let id = timer.id.uuidString
+                    guard !skips.contains(id) else { return false }
+                    return switch LiveTimers.current(Pref.liveTimers) {
+                    case .next: timer.id == soonest?.id || picks.contains(id)
+                    case .all: true
+                    case .chosen: picks.contains(id)
+                    }
+                }.sorted { ($0.endDate ?? .distantFuture) < ($1.endDate ?? .distantFuture) }
                 out += shown.map { LiveItem(id: $0.id.uuidString, kind: kind, title: $0.name.isEmpty ? "Timer" : $0.name, symbol: "timer", timer: $0, paused: $0.state == .paused) }
             case .video:
                 guard Pref.bool(Pref.floatShow), let video = (model.tool("float") as? FloatTool)?.activeVideo else { continue }
@@ -338,13 +344,15 @@ final class LiveCenter {
 
     static var picks: Set<String> { Set(Arrange.list(Pref.string(Pref.livePicks))) }
     static func shows(_ timer: NookTimer) -> Bool { shared.items.contains { $0.id == timer.id.uuidString } }
-    /// Picking one by hand means choosing from now on, starting from what is showing.
+    static var skips: Set<String> { Set(Arrange.list(Pref.string(Pref.liveSkips))) }
+    /// Showing or hiding one by hand is about that one. What other timers do stays as you set it.
     static func pick(_ timer: NookTimer, _ on: Bool) {
         let d = UserDefaults.standard, timers = (AppModel.shared.tool("timer") as? TimerTool)?.timers.map(\.id.uuidString) ?? []
-        var picks = LiveTimers.current(Pref.liveTimers) == .chosen ? picks : Set(shared.items.compactMap { $0.timer?.id.uuidString })
-        if on { picks.insert(timer.id.uuidString) } else { picks.remove(timer.id.uuidString) }
+        var picks = picks, skips = skips
+        if on { picks.insert(timer.id.uuidString); skips.remove(timer.id.uuidString) } else { picks.remove(timer.id.uuidString); skips.insert(timer.id.uuidString) }
+        // Timers long gone are dropped here.
         d.set(timers.filter(picks.contains).joined(separator: ","), forKey: Pref.livePicks)
-        d.set(LiveTimers.chosen.rawValue, forKey: Pref.liveTimers)
+        d.set(timers.filter(skips.contains).joined(separator: ","), forKey: Pref.liveSkips)
         if on, !LiveKind.list().contains(.timer) { d.set((["timer"] + LiveKind.list().map(\.rawValue)).joined(separator: ","), forKey: Pref.liveKinds) }
     }
 
@@ -485,7 +493,7 @@ final class LiveCenter {
     func dismiss(_ item: LiveItem) {
         guard !item.undo else { hidden = nil; return rebuild() }
         if item.kind == .question { (AppModel.shared.tool("speak") as? SpeakTool)?.skipWaiting(); return }
-        let d = UserDefaults.standard, keys = [Pref.liveKinds, Pref.liveTimers, Pref.livePicks], was = keys.map(Pref.string)
+        let d = UserDefaults.standard, keys = [Pref.liveKinds, Pref.liveSkips, Pref.livePicks], was = keys.map(Pref.string)
         let one = item.timer.flatMap { timer in items.count { $0.kind == .timer } > 1 ? timer : nil }
         var note = LiveItem(id: "undo", kind: item.kind, title: one.map { "\($0.name.isEmpty ? "Timer" : $0.name) hidden" } ?? "\(item.kind.label) hidden", symbol: "eye.slash.fill")
         note.undo = true

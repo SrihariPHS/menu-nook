@@ -12,7 +12,8 @@ Install or update: `curl -fsSL https://raw.githubusercontent.com/SrihariPHS/menu
 - A new settings window: Notch, Tools, Shortcuts and General, with search.
 - Less work while you use it: the sky rests once it has settled, pages you leave are let go, websites hidden for ten minutes give back their memory, and clipboard checks all but stop while you're away.
 - Inbox asks Mail for unread messages rather than looking through the newest eight, keeps each list's answer apart, and says whether Mail is busy, not allowed or not set up.
-- Type “whatsapp”, “youtube” or any other site's name in the notch to open it.
+- Type “whatsapp”, “youtube” or any other site's name in the notch to open it, or “messages” for Messages. Right-click WhatsApp, Telegram, Discord or Messenger to open its own app instead.
+- Hiding one timer by the camera no longer stops the next ones from showing.
 - AirDrop says when a file is missing, and the Mirror can't start after you've left it.
 - Scrolling through clips on Home only looks, on new Macs. Where it copies, there is an Undo.
 - Sharing the clipboard with another Mac is one switch in Clipboard's settings, off until you turn it on.
