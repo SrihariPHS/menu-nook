@@ -91,6 +91,20 @@ public struct WeatherReport: Codable, Equatable, Sendable {
         public var at: Date, temperature: Double, code: Int, rain: Int?
         public var id: Date { at }
     }
+    public struct Day: Codable, Equatable, Sendable, Identifiable {
+        /// Midnight where the place is.
+        public var at: Date, code: Int, high: Double, low: Double
+        /// Chance in percent, then millimetres.
+        public var rain: Int?, amount: Double?
+        /// The day's strongest wind in km/h, and its highest UV index.
+        public var wind: Double?, uv: Double?
+        public var sunrise: Date?, sunset: Date?
+        public var id: Date { at }
+    }
+    /// What the next while is like, for one plain sentence.
+    public enum Outlook: Equatable, Sendable {
+        case rainFrom(Date), rainUntil(Date), rainAllDay, rainAround(Date), warmer(Double), cooler(Double), same, dry
+    }
     public var fetched: Date
     public var temperature: Double
     public var code: Int
@@ -99,13 +113,70 @@ public struct WeatherReport: Codable, Equatable, Sendable {
     public var sunrise: Date?
     public var sunset: Date?
     public var hours: [Hour]
+    // Optional, so a reading saved by an older Nook still opens.
+    public var days: [Day]?
+    public var feels: Double?
+    public var humidity: Int?
+    public var wind: Double?
+    /// Seconds from GMT where the place is.
+    public var offset: Int?
 
-    public func isStale(at now: Date) -> Bool { now.timeIntervalSince(fetched) > 30 * 60 || fetched > now }
+    public func isStale(at now: Date) -> Bool { days == nil || now.timeIntervalSince(fetched) > 30 * 60 || fetched > now }
+
+    /// Days and hours are the place's own, wherever this Mac is.
+    public var calendar: Calendar {
+        var c = Calendar.current
+        if let offset, let zone = TimeZone(secondsFromGMT: offset) { c.timeZone = zone }
+        return c
+    }
+
+    /// Today and the days after it, dropping any that have passed since the reading.
+    public func week(at now: Date) -> [Day] {
+        let today = calendar.startOfDay(for: now)
+        return (days ?? []).filter { calendar.startOfDay(for: $0.at) >= today }
+    }
+
+    /// From now on when it's today, else every second hour from 6 am.
+    public func hours(on day: Day?, at now: Date, count: Int = 10) -> [Hour] {
+        guard let day, !calendar.isDate(day.at, inSameDayAs: now) else {
+            return Array(hours.filter { $0.at > now.addingTimeInterval(-3600) }.prefix(count))
+        }
+        let from = day.at.addingTimeInterval(6 * 3600)
+        return Array(hours.filter { $0.at >= from && calendar.component(.hour, from: $0.at) % 2 == 0 }.prefix(count))
+    }
+
+    public func outlook(on day: Day?, at now: Date) -> Outlook {
+        func wet(_ h: Hour) -> Bool { (h.rain ?? (h.code >= 51 ? 100 : 0)) >= 50 }
+        let week = week(at: now)
+        guard let today = week.first else { return .dry }
+        if let day, day.at != today.at {
+            let wetHours = hours.filter { calendar.isDate($0.at, inSameDayAs: day.at) && wet($0) }
+            if wetHours.count >= 12 { return .rainAllDay }
+            if let worst = wetHours.max(by: { ($0.rain ?? 0) < ($1.rain ?? 0) }) { return .rainAround(worst.at) }
+            return Self.compare(day.high, with: today.high)
+        }
+        let ahead = hours.filter { $0.at > now.addingTimeInterval(-3600) }.prefix(13)
+        if code >= 51 {
+            return ahead.dropFirst().first { !wet($0) }.map { .rainUntil($0.at) } ?? .rainAllDay
+        }
+        if let first = ahead.first(where: { wet($0) && $0.at > now }) { return .rainFrom(first.at) }
+        return .dry
+    }
+
+    private static func compare(_ high: Double, with today: Double) -> Outlook {
+        let gap = high - today
+        return abs(gap) < 2 ? .same : gap > 0 ? .warmer(gap) : .cooler(-gap)
+    }
 
     private struct Reply: Decodable {
-        struct Current: Decodable { var temperature_2m: Double, weather_code: Int }
+        struct Current: Decodable { var temperature_2m: Double, weather_code: Int, apparent_temperature: Double?, relative_humidity_2m: Double?, wind_speed_10m: Double? }
         struct Hourly: Decodable { var time: [Double], temperature_2m: [Double], weather_code: [Int], precipitation_probability: [Int?]? }
-        struct Daily: Decodable { var sunrise: [Double], sunset: [Double], temperature_2m_max: [Double], temperature_2m_min: [Double] }
+        struct Daily: Decodable {
+            var sunrise: [Double], sunset: [Double], temperature_2m_max: [Double], temperature_2m_min: [Double]
+            var time: [Double]?, weather_code: [Int]?
+            var precipitation_probability_max: [Double?]?, precipitation_sum: [Double?]?, wind_speed_10m_max: [Double?]?, uv_index_max: [Double?]?
+        }
+        var utc_offset_seconds: Int?
         var current: Current, hourly: Hourly, daily: Daily
     }
 
@@ -117,10 +188,19 @@ public struct WeatherReport: Codable, Equatable, Sendable {
         let hours = (0..<n).map { i in
             Hour(at: Date(timeIntervalSince1970: r.hourly.time[i]), temperature: r.hourly.temperature_2m[i], code: r.hourly.weather_code[i],
                  rain: r.hourly.precipitation_probability.flatMap { $0.indices.contains(i) ? $0[i] : nil })
-        }.filter { $0.at > now.addingTimeInterval(-1800) }.prefix(12)
+        }.filter { $0.at > now.addingTimeInterval(-3600) }
+        func pick(_ list: [Double?]?, _ i: Int) -> Double? { list.flatMap { $0.indices.contains(i) ? $0[i] : nil } }
+        let d = r.daily, times = d.time ?? [], codes = d.weather_code ?? []
+        let days = (0..<min(times.count, codes.count, d.temperature_2m_max.count, d.temperature_2m_min.count)).map { i in
+            Day(at: Date(timeIntervalSince1970: times[i]), code: codes[i], high: d.temperature_2m_max[i], low: d.temperature_2m_min[i],
+                rain: pick(d.precipitation_probability_max, i).map { Int($0) }, amount: pick(d.precipitation_sum, i),
+                wind: pick(d.wind_speed_10m_max, i), uv: pick(d.uv_index_max, i),
+                sunrise: pick(d.sunrise, i).map(Date.init(timeIntervalSince1970:)), sunset: pick(d.sunset, i).map(Date.init(timeIntervalSince1970:)))
+        }
         return WeatherReport(fetched: now, temperature: r.current.temperature_2m, code: r.current.weather_code, high: high, low: low,
                              sunrise: r.daily.sunrise.first.map(Date.init(timeIntervalSince1970:)),
-                             sunset: r.daily.sunset.first.map(Date.init(timeIntervalSince1970:)), hours: Array(hours))
+                             sunset: r.daily.sunset.first.map(Date.init(timeIntervalSince1970:)), hours: hours, days: days, feels: r.current.apparent_temperature,
+                             humidity: r.current.relative_humidity_2m.map { Int($0) }, wind: r.current.wind_speed_10m, offset: r.utc_offset_seconds)
     }
 }
 

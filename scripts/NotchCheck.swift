@@ -10,7 +10,7 @@ var dom: [String: Any] = [
     Pref.notchOpen: "click", Pref.hideNookIcon: true, Pref.preferIsland: false, Pref.notchActivity: false,
     Pref.timerBanner: false, Pref.timerSound: false, Pref.menuBarHide: false, Pref.miniCastShow: true, Pref.mirrorShow: false, Pref.statsShow: true,
     Pref.planAgenda: false, Pref.planReminders: false, Pref.planCalendar: false, Pref.floatRestore: false, Pref.speakSchedule: false, Pref.wisdomSchedule: false,
-    Pref.weather: false, Pref.clipboardWatch: "switching", "float.edgeDrop": false]
+    Pref.weather: true, Pref.clipboardWatch: "switching", "float.edgeDrop": false]
 if mine { dom[Pref.notchNumbers] = "wide"; dom[Pref.notchCalendar] = "serif"; dom[Pref.notchScale] = 1.13 }
 UserDefaults.standard.setVolatileDomain(dom, forName: UserDefaults.argumentDomain)
 @MainActor func wait(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
@@ -50,7 +50,20 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
     for _ in 0..<400 where n != 0 && n != Q.win.windowNumber { n = NSWindow.windowNumber(at: p, belowWindowWithWindowNumber: n) }
     return n == Q.win.windowNumber
 }
+/// A made-up week, so the weather page is whole and nothing is fetched.
+@MainActor func sampleWeather() {
+    let start = Calendar.current.startOfDay(for: .now).timeIntervalSince1970, days = 0..<7, hours = 0..<168
+    let json: [String: Any] = [
+        "utc_offset_seconds": TimeZone.current.secondsFromGMT(),
+        "current": ["temperature_2m": 19, "weather_code": 3, "apparent_temperature": 20, "relative_humidity_2m": 83, "wind_speed_10m": 7.3],
+        "hourly": ["time": hours.map { start + Double($0) * 3600 }, "temperature_2m": hours.map { 18 + Double($0 % 24) / 3 }, "weather_code": hours.map { [0, 2, 3, 61][$0 / 5 % 4] }, "precipitation_probability": hours.map { $0 * 7 % 100 }],
+        "daily": ["time": days.map { start + Double($0) * 86400 }, "weather_code": [3, 61, 0, 2, 95, 71, 45], "sunrise": days.map { start + Double($0) * 86400 + 20000 }, "sunset": days.map { start + Double($0) * 86400 + 72000 },
+                  "temperature_2m_max": [22, 31, -5, 24, 19, 28, 40], "temperature_2m_min": [18, 17, -12, 14, 12, 16, 25], "precipitation_probability_max": [80, 100, 0, 10, 95, 60, 5], "uv_index_max": [9, 3, 12, 1, 4, 6, 11], "wind_speed_10m_max": [20, 112, 8, 15, 60, 9, 22]]]
+    let report = WeatherReport.parse(try! JSONSerialization.data(withJSONObject: json), now: .now)
+    try? JSONStore<WeatherStore.Saved>.appSupport("weather").save(.init(place: WeatherPlace(name: "Testville", region: "Nowhere", latitude: 0, longitude: 0), report: report, hidden: nil))
+}
 @MainActor func run() async {
+    try? FileManager.default.createDirectory(atPath: "Nook", withIntermediateDirectories: true); sampleWeather()
     let notch = AppModel.shared.notch, state = notch.state, screen = NSScreen.screens.first { $0.nookCutout != nil } ?? NSScreen.main!, model = AppModel.shared
     let timer = model.tool("timer") as! TimerTool, plan = model.tool("plan") as! PlanTool, book = model.tool("book") as! BookTool, clips = model.tool("clipboard") as! ClipboardTool
     for name in ["One", "Two", "Three"] {
@@ -104,6 +117,8 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
             await wait(0.9); check("back at home", state.page == "home", state.page); fits("arrows left \(gap)")
         }
         for id in ids { notch.select("home"); await wait(0.12); notch.select(id); await wait(0.75); fits("jump"); if id != "mirror" { key(125, "\u{F701}"); await wait(0.1); key(126, "\u{F700}"); await wait(0.1); check("\(id) stays on up/down", state.page == id && state.open) } }
+        notch.select("sky"); await wait(0.6)
+        for _ in 0..<9 { key(125, "\u{F701}"); await wait(0.05) }; await wait(0.5); check("down walks the week and stops", state.page == "sky" && state.open); fits("last day")
         notch.select("home"); await wait(0.5); key(36, "\r"); await wait(0.4); check("return starts a timer", timer.timers.count == 1)
         notch.select("plan"); await wait(0.6); key(125); await wait(0.1); key(125); await wait(0.1); key(36, "\r"); await wait(0.3)
         check("return ticks the second to-do", plan.todos.filter(\.isDone).count == 1, "\(plan.todos.map(\.isDone))")
@@ -160,7 +175,7 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
     case "draw":
         notch.resize(to: 1, live: false)
         _ = (model.tool("float") as! FloatTool)
-        for id in ["home", "timer", "stats", "media", "float", "inbox", "speak", "wisdom", "minicast", "clean", "feeds", "book", "plan"] {
+        for id in ["home", "sky", "timer", "stats", "media", "float", "inbox", "speak", "wisdom", "minicast", "clean", "feeds", "book", "plan"] {
             notch.select(id); await wait(1.2)
             let v = Q.host.qaShown!, r = NSRect(x: (v.bounds.width - state.size.width) / 2, y: 0, width: state.size.width, height: min(v.bounds.height, state.size.height))
             let flip = v.isFlipped ? r : NSRect(x: r.minX, y: v.bounds.height - r.height, width: r.width, height: r.height)

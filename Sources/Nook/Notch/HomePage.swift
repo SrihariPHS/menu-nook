@@ -83,28 +83,46 @@ private struct SkyZone: View {
     }
 }
 
-/// The hours ahead, or choosing a place the first time.
+/// The week, a day at a time: pick one and the hours, the details and the sky become that day's.
+/// The first time, choosing a place.
 struct SkyPage: View {
     @AppStorage(Pref.weather) private var weather = false
     @State private var query = WeatherStore.guess
     @State private var found: [WeatherPlace]?
     @State private var searching = false
     @State private var choosing = false
+    /// The day shown; nil is today.
+    @State private var picked: Date?
+    @Namespace private var lens
     private var store: WeatherStore { .shared }
+    private var week: [WeatherReport.Day] { store.report?.week(at: .now) ?? [] }
+    /// Nil for today, which shows the weather now.
+    private var later: WeatherReport.Day? { week.dropFirst().first { $0.at == picked } }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
         ZStack(alignment: .topLeading) {
-            SkyView(scene: store.scene, moves: Motion.moves)
+            SkyView(scene: later.map(store.scene(on:)) ?? store.scene, moves: Motion.moves)
             Group {
                 if weather, store.place != nil, !choosing { report.transition(.blurFade) } else { chooser.transition(.blurFade) }
             }
             .padding(18)
         }
-        .frame(width: 620, height: 236)
+        .frame(width: 620, height: 376)
         .clipShape(shape)
         .animation(Motion.page, value: choosing)
-        .onAppear { if weather { store.refreshIfStale() } }
+        .onAppear { picked = nil; if weather { store.refreshIfStale() } }
+        .pageKeys("sky") { step in
+            guard !choosing, !week.isEmpty else { return }
+            let at = week.firstIndex { $0.at == picked } ?? 0
+            show(week[min(week.count - 1, max(0, at + step))])
+        }
+    }
+
+    private func show(_ day: WeatherReport.Day) {
+        guard day.at != (later?.at ?? week.first?.at) else { return }
+        Haptic.tick(major: false)
+        withAnimation(Motion.spring(0.36, bounce: 0.18)) { picked = day.at }
     }
 
     private var report: some View {
@@ -116,42 +134,136 @@ struct SkyPage: View {
                     }
                     .buttonStyle(SoftPress()).help("Change city")
                     if let r = store.report {
-                        Text(WeatherStore.degrees(r.temperature)).font(.system(size: 56, weight: .semibold)).contentTransition(.numericText())
+                        Text(WeatherStore.degrees(later?.high ?? r.temperature)).font(.system(size: 56, weight: .semibold)).contentTransition(.numericText())
                     } else {
                         Text(store.failed ? "No connection" : "Getting the weather…").font(.system(size: 22, weight: .semibold)).padding(.top, 14)
                     }
                 }
                 Spacer()
                 if let r = store.report {
+                    let day = later ?? week.first
                     VStack(alignment: .trailing, spacing: 3) {
-                        Text(SkyScene.words(r.code)).font(.system(size: 16, weight: .semibold))
-                        Text("High \(WeatherStore.degrees(r.high))  Low \(WeatherStore.degrees(r.low))").font(.system(size: 12.5, weight: .medium)).monospacedDigit()
-                        if let set = r.sunset, let rise = r.sunrise {
-                            let next = Date.now > rise && Date.now < set ? ("sunset.fill", set) : ("sunrise.fill", rise)
-                            Label { Text(next.1, format: .dateTime.hour().minute()) } icon: { Image(systemName: next.0) }
-                                .font(.system(size: 12.5, weight: .medium))
-                        }
+                        Text(SkyScene.words(later?.code ?? r.code)).font(.system(size: 16, weight: .semibold))
+                        Text("High \(WeatherStore.degrees(day?.high ?? r.high))  Low \(WeatherStore.degrees(day?.low ?? r.low))")
+                            .font(.system(size: 12.5, weight: .medium)).monospacedDigit()
+                        Text(WeatherStore.words(r.outlook(on: later, at: .now), r.calendar)).font(.system(size: 12.5, weight: .medium))
                     }
                     .foregroundStyle(.white.opacity(0.94))
+                    .contentTransition(.opacity)
                 }
             }
             Spacer(minLength: 0)
             if let r = store.report {
-                HStack(spacing: 0) {
-                    ForEach(r.hours.prefix(10)) { hour in
-                        VStack(spacing: 6) {
-                            Text(hour.at, format: .dateTime.hour()).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.white.opacity(0.85))
-                            Image(systemName: SkyScene.symbol(hour.code, night: SkyScene.light(at: hour.at, sunrise: r.sunrise, sunset: r.sunset).sun < 0))
-                                .symbolRenderingMode(.multicolor).font(.system(size: 15)).frame(height: 18)
-                            Text(WeatherStore.degrees(hour.temperature)).font(.system(size: 13, weight: .semibold)).monospacedDigit()
-                        }
-                        .frame(maxWidth: .infinity)
-                    }
+                VStack(spacing: 10) {
+                    details(r)
+                    hours(r)
+                    if !week.isEmpty { days }
                 }
-                .padding(.vertical, 10)
-                .background { RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.black.opacity(0.26)) }
             }
         }
+    }
+
+    private func details(_ r: WeatherReport) -> some View {
+        let day = later ?? week.first
+        var facts: [(String, String)] = []
+        if later == nil, let feels = r.feels { facts.append(("Feels like", WeatherStore.degrees(feels))) }
+        if let rain = day?.rain { facts.append(("Chance of rain", "\(rain)%")) }
+        if let wind = later == nil ? r.wind : day?.wind { facts.append((later == nil ? "Wind" : "Wind up to", WeatherStore.speed(wind))) }
+        if later == nil, let humidity = r.humidity { facts.append(("Humidity", "\(humidity)%")) }
+        if let uv = day?.uv { facts.append(("Highest UV", WeatherStore.uv(uv))) }
+        if let rise = day?.sunrise ?? r.sunrise, let set = day?.sunset ?? r.sunset {
+            if later != nil || Date.now < rise { facts.append(("Sunrise", time(rise, r))) }
+            if later != nil || Date.now >= rise { facts.append(("Sunset", time(set, r))) }
+        }
+        return HStack(spacing: 0) {
+            ForEach(facts, id: \.0) { fact in
+                VStack(spacing: 2) {
+                    Text(fact.0).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.white.opacity(0.85))
+                    Text(fact.1).font(.system(size: 13, weight: .semibold)).monospacedDigit().contentTransition(.numericText())
+                }
+                .lineLimit(1).fixedSize().frame(maxWidth: .infinity).transition(.opacity)
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .padding(.vertical, 9).background { panel }
+    }
+
+    private func hours(_ r: WeatherReport) -> some View {
+        HStack(spacing: 0) {
+            // By position, so changing day rolls the numbers instead of swapping the row.
+            ForEach(Array(r.hours(on: later, at: .now).enumerated()), id: \.offset) { _, hour in
+                let day = r.days?.last { $0.at <= hour.at }
+                let night = SkyScene.light(at: hour.at, sunrise: day?.sunrise ?? r.sunrise, sunset: day?.sunset ?? r.sunset, calendar: r.calendar).sun < 0
+                VStack(spacing: 4) {
+                    Text(WeatherStore.clock(hour.at, r.calendar)).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.white.opacity(0.85))
+                    symbol(hour.code, night: night)
+                    Text(WeatherStore.degrees(hour.temperature)).font(.system(size: 13, weight: .semibold)).monospacedDigit()
+                    chance(hour.rain)
+                }
+                .contentTransition(.numericText())
+                .frame(maxWidth: .infinity)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(WeatherStore.clock(hour.at, r.calendar)), \(SkyScene.words(hour.code)), \(WeatherStore.degrees(hour.temperature)), \(hour.rain ?? 0)% chance of rain")
+            }
+        }
+        .padding(.vertical, 9).background { panel }
+    }
+
+    private var days: some View {
+        HStack(spacing: 0) {
+            ForEach(week) { day in
+                let on = day.at == (later?.at ?? week.first?.at)
+                Button { show(day) } label: {
+                    VStack(spacing: 4) {
+                        Text(name(day)).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(on ? 1 : 0.85))
+                        symbol(day.code, night: false)
+                        HStack(spacing: 5) {
+                            Text(WeatherStore.degrees(day.high)).font(.system(size: 13, weight: .semibold))
+                            Text(WeatherStore.degrees(day.low)).font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.75))
+                        }
+                        .monospacedDigit()
+                        chance(day.rain)
+                    }
+                    .frame(maxWidth: .infinity).padding(.vertical, 7)
+                    .background {
+                        if on {
+                            RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white.opacity(0.2)).matchedGeometryEffect(id: "day", in: lens)
+                        }
+                    }
+                }
+                .buttonStyle(SoftPress(scale: 0.94))
+                .accessibilityLabel("\(name(day)), \(SkyScene.words(day.code)), high \(WeatherStore.degrees(day.high)), low \(WeatherStore.degrees(day.low)), \(day.rain ?? 0)% chance of rain")
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .padding(4).background { panel }
+    }
+
+    private var panel: some View { RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.black.opacity(0.26)) }
+
+    private func symbol(_ code: Int, night: Bool) -> some View {
+        Image(systemName: SkyScene.symbol(code, night: night)).symbolRenderingMode(.multicolor).font(.system(size: 15)).frame(height: 18)
+    }
+
+    /// Shown once it's worth knowing, with its room kept so the rows stay level.
+    private func chance(_ rain: Int?) -> some View {
+        Text("\(rain ?? 0)%").font(.system(size: 10.5, weight: .semibold)).monospacedDigit().foregroundStyle(.white.opacity(0.85))
+            .opacity((rain ?? 0) >= 20 ? 1 : 0)
+    }
+
+    private func name(_ day: WeatherReport.Day) -> String {
+        guard let calendar = store.report?.calendar else { return "" }
+        if calendar.isDate(day.at, inSameDayAs: .now) { return "Today" }
+        if day.at == week.dropFirst().first?.at { return "Tomorrow" }
+        var style = Date.FormatStyle.dateTime.weekday(.abbreviated)
+        style.timeZone = calendar.timeZone
+        return day.at.formatted(style)
+    }
+
+    private func time(_ d: Date, _ r: WeatherReport) -> String {
+        var style = Date.FormatStyle.dateTime.hour().minute()
+        style.timeZone = r.calendar.timeZone
+        return d.formatted(style)
     }
 
     private var chooser: some View {

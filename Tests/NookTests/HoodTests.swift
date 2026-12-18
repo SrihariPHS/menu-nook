@@ -89,4 +89,41 @@ struct SkyTests {
         #expect(WeatherReport.parse(Data("{}".utf8), now: now) == nil)
         #expect(WeatherPlace.parse(Data(#"{"results":[{"name":"Sydney","latitude":-33.86785,"longitude":151.20732,"country":"Australia","admin1":"New South Wales"}]}"#.utf8)).first?.latitude == -33.87)
     }
+
+    /// Three days from midnight in a place ten hours ahead, wet only where `rain` says.
+    func report(code: Int = 2, now: Double, rain: (Int) -> Int = { _ in 0 }, highs: [Double] = [20, 25, 19]) throws -> WeatherReport {
+        let start = 1_797_084_000.0  // 2026-12-13 00:00 at +10
+        let n = 0..<72
+        let json: [String: Any] = [
+            "utc_offset_seconds": 36000,
+            "current": ["temperature_2m": 18, "weather_code": code, "apparent_temperature": 17.2, "relative_humidity_2m": 80, "wind_speed_10m": 9.5],
+            "hourly": ["time": n.map { start + Double($0) * 3600 }, "temperature_2m": n.map { _ in 18 }, "weather_code": n.map { _ in 2 }, "precipitation_probability": n.map(rain)],
+            "daily": ["time": (0..<3).map { start + Double($0) * 86400 }, "weather_code": [2, 3, 61], "sunrise": [start, start, start], "sunset": [start, start, start],
+                      "temperature_2m_max": highs, "temperature_2m_min": [10, 11, 12], "precipitation_probability_max": [10, NSNull(), 80]]
+        ]
+        return try #require(WeatherReport.parse(JSONSerialization.data(withJSONObject: json), now: Date(timeIntervalSince1970: start + now * 3600)))
+    }
+    func time(_ hour: Double) -> Date { Date(timeIntervalSince1970: 1_797_084_000 + hour * 3600) }
+
+    @Test func daysAreThePlacesOwn() throws {
+        let r = try report(now: 23.5)
+        #expect(r.calendar.component(.hour, from: time(0)) == 0 && r.feels == 17.2 && r.humidity == 80)
+        #expect(r.week(at: time(23.5)).count == 3 && r.week(at: time(24.5)).count == 2)
+        #expect(r.days?[1].rain == nil && r.days?[2].rain == 80)
+        let tomorrow = r.hours(on: r.days?[1], at: time(23.5))
+        #expect(tomorrow.count == 10 && tomorrow.first?.at == time(30) && tomorrow.last?.at == time(48))
+        #expect(r.hours(on: nil, at: time(23.5)).first?.at == time(23))
+        var old = r; old.days = nil
+        #expect(old.isStale(at: old.fetched) && !r.isStale(at: r.fetched))
+    }
+
+    @Test func saysWhatsComing() throws {
+        #expect(try report(now: 8).outlook(on: nil, at: time(8)) == .dry)
+        #expect(try report(now: 8, rain: { $0 == 11 ? 70 : 0 }).outlook(on: nil, at: time(8)) == .rainFrom(time(11)))
+        #expect(try report(code: 61, now: 8, rain: { $0 < 12 ? 70 : 0 }).outlook(on: nil, at: time(8)) == .rainUntil(time(12)))
+        let r = try report(now: 8, rain: { $0 == 63 ? 90 : $0 == 60 ? 60 : 0 })
+        #expect(r.outlook(on: r.days?[1], at: time(8)) == .warmer(5) && r.outlook(on: r.days?[2], at: time(8)) == .rainAround(time(63)))
+        let even = try report(now: 8, highs: [20, 21, 15])
+        #expect(even.outlook(on: even.days?[1], at: time(8)) == .same && even.outlook(on: even.days?[2], at: time(8)) == .cooler(5))
+    }
 }

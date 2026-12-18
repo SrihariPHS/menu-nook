@@ -41,7 +41,7 @@ nook stats --json                 # CPU, GPU, memory, disk, network, battery, te
 nook stats on                     # Stats tile (off by default); also open <tab>, bar on|off (menu bar readout), off
 nook notch                        # open the notch; also close, home|sky|look|tray|media|task|note or a tool
 nook say 25m tea                  # anything you could type in the notch: a time, a link, a to-do, a tool
-nook weather set Sydney           # weather on Home (off by default); also open, off
+nook weather set Sydney           # weather on Home (off by default); also open, off, list --json
 nook clean                        # lock the keyboard for a minute to wipe it; nook clean off
 nook awake on 2h                  # keep the Mac awake; also off, toggle, status --json
 nook minicast open-tandem         # Tandem (phone and Mac sharing); also devices, tandem-status --json

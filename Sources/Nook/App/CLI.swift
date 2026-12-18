@@ -30,7 +30,24 @@ enum CLI {
             case "", "open": return forward(cmd, "Opened the weather.")
             case "off": return forward(cmd, "Weather is off.")
             case "set" where !cmd.args.isEmpty: return forward(cmd, "Looking up \(cmd.args.joined(separator: " "))…")
-            default: return fail("Usage: nook weather [open|off|set <city>]")
+            case "list", "status":
+                guard let saved = JSONStore<WeatherStore.Saved>.appSupport("weather").load().value, let place = saved.place, let r = saved.report else {
+                    return fail("No weather yet. Choose a city: nook weather set <city>")
+                }
+                if cmd.json {
+                    let encoder = JSONEncoder()
+                    (encoder.outputFormatting, encoder.dateEncodingStrategy) = ([.prettyPrinted, .sortedKeys], .iso8601)
+                    print(String(decoding: (try? encoder.encode(saved)) ?? Data("{}".utf8), as: UTF8.self))
+                    return 0
+                }
+                var day = Date.FormatStyle.dateTime.weekday(.abbreviated).day().month(.abbreviated)
+                day.timeZone = r.calendar.timeZone
+                print("\(place.name)  \(WeatherStore.degrees(r.temperature)) \(SkyScene.words(r.code))  checked \(r.fetched.formatted(date: .omitted, time: .shortened))")
+                for d in r.week(at: .now) {
+                    print("\(d.at.formatted(day))  \(WeatherStore.degrees(d.high)) / \(WeatherStore.degrees(d.low))  \(SkyScene.words(d.code))  rain \(d.rain ?? 0)%")
+                }
+                return 0
+            default: return fail("Usage: nook weather [open|list|off|set <city>]")
             }
         case "settings": return forward(cmd, "Opened Nook settings.")
         case "quit": return forward(cmd, "Quit Nook.")
@@ -90,7 +107,7 @@ enum CLI {
           nook notch [show|toggle|close]            open the notch
           nook notch home|sky|look|tray|media|task|note|<tool>   open it on a page
           nook say <anything>                       like typing in the notch: "25m tea", a link, a to-do
-          nook weather [open|off|set <city>]        weather on Home (Open-Meteo, off until you set a city)
+          nook weather [open|list|off|set <city>]   weather for the week (Open-Meteo, off until you set a city)
           nook settings [general|appearance|notch|<tool>|shortcuts|agents|advanced]
           nook tour                                 show the welcome tour again
           nook update                               install the newest release from GitHub

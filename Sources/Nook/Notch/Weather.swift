@@ -27,6 +27,11 @@ final class WeatherStore {
         return SkyScene.make(code: fresh ? report?.code : nil, at: .now, sunrise: report?.sunrise, sunset: report?.sunset)
     }
 
+    /// Another day's sky, as it is in the early afternoon.
+    func scene(on day: WeatherReport.Day) -> SkyScene {
+        SkyScene.make(code: day.code, at: day.at.addingTimeInterval(14 * 3600), sunrise: day.sunrise, sunset: day.sunset, calendar: report?.calendar ?? .current)
+    }
+
     /// The city in your time zone's name, offered as a first guess. It sends nothing.
     static var guess: String { TimeZone.current.identifier.split(separator: "/").last.map { $0.replacingOccurrences(of: "_", with: " ") } ?? "" }
 
@@ -69,9 +74,9 @@ final class WeatherStore {
 
     @concurrent nonisolated private static func forecast(for place: WeatherPlace) async -> WeatherReport? {
         let data = await get("https://api.open-meteo.com/v1/forecast", [
-            "latitude": "\(place.latitude)", "longitude": "\(place.longitude)", "timezone": "auto", "timeformat": "unixtime", "forecast_days": "2",
-            "current": "temperature_2m,weather_code", "hourly": "temperature_2m,weather_code,precipitation_probability",
-            "daily": "sunrise,sunset,temperature_2m_max,temperature_2m_min"
+            "latitude": "\(place.latitude)", "longitude": "\(place.longitude)", "timezone": "auto", "timeformat": "unixtime", "forecast_days": "7",
+            "current": "temperature_2m,weather_code,apparent_temperature,relative_humidity_2m,wind_speed_10m", "hourly": "temperature_2m,weather_code,precipitation_probability",
+            "daily": "sunrise,sunset,temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max,precipitation_sum,wind_speed_10m_max,uv_index_max"
         ])
         return data.flatMap { WeatherReport.parse($0, now: .now) }
     }
@@ -80,5 +85,31 @@ final class WeatherStore {
     static func degrees(_ c: Double) -> String {
         let f = Locale.current.measurementSystem == .us
         return "\(Int((f ? c * 9 / 5 + 32 : c).rounded()))°"
+    }
+    static func gap(_ c: Double) -> String { "\(max(1, Int((Locale.current.measurementSystem == .us ? c * 9 / 5 : c).rounded())))°" }
+    static func speed(_ kmh: Double) -> String {
+        Locale.current.measurementSystem == .metric ? "\(Int(kmh.rounded())) km/h" : "\(Int((kmh / 1.609).rounded())) mph"
+    }
+    static func uv(_ index: Double) -> String {
+        let n = Int(index.rounded())
+        return "\(n) " + (n < 3 ? "low" : n < 6 ? "moderate" : n < 8 ? "high" : n < 11 ? "very high" : "extreme")
+    }
+
+    static func clock(_ d: Date, _ calendar: Calendar) -> String {
+        var style = Date.FormatStyle.dateTime.hour()
+        style.timeZone = calendar.timeZone
+        return d.formatted(style)
+    }
+    static func words(_ outlook: WeatherReport.Outlook, _ calendar: Calendar) -> String {
+        switch outlook {
+        case .rainFrom(let d): "Rain likely from \(clock(d, calendar))"
+        case .rainUntil(let d): "Rain easing around \(clock(d, calendar))"
+        case .rainAllDay: "Rain for most of the day"
+        case .rainAround(let d): "Rain most likely around \(clock(d, calendar))"
+        case .warmer(let g): "\(gap(g)) warmer than today"
+        case .cooler(let g): "\(gap(g)) cooler than today"
+        case .same: "Much like today"
+        case .dry: "No rain expected for now"
+        }
     }
 }

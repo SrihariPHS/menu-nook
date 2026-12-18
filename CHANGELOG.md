@@ -8,6 +8,7 @@ Install or update: `curl -fsSL https://raw.githubusercontent.com/SrihariPHS/menu
 - Set a timer on a glass dial, type anything into the open notch, and drop files on it to float, park or AirDrop them.
 - The notch opens and closes faster, and both speeds, the wait before each and swipe-to-close are yours to set under Customise.
 - Clicks land everywhere on the notch, it stays out of the way of other apps' menus, and swipes keep working when the pointer stays still.
+- Weather covers the week: pick tomorrow or any day for its hours, rain, wind, UV, sunrise and sunset.
 - Arrow keys work as soon as the pointer is in the notch: left and right change page, up and down move within it, Return acts.
 - Your clipboard is on Home. Scroll through it and stop on a clip to copy it. Choose how many clips to keep, from 10 to 1,000.
 - Plainer words throughout, and Awake is down to how long and whether the screen stays on.

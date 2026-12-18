@@ -66,7 +66,8 @@ Open Nook from the camera notch, or a floating island on displays without one.
     and whether a swipe up closes it. Drag a lower corner to resize.
   - Displays without a notch use a floating island. Option-click the camera to show or hide your
     other menu bar icons, and turn off **Use the notch only** to bring back the menu bar icon.
-  - Weather comes from Open-Meteo and is off until you choose a city. It's fetched when you open
+  - **Weather** shows now, the hours ahead and the next seven days. Click a day, or press ↑ and ↓, for its
+    hours and details. It comes from Open-Meteo and is off until you choose a city. It's fetched when you open
     the notch, never in the background.
 - **Float** plays YouTube, video links and local media. Paste with ⌘V, choose Open file or
   pick a video on YouTube. Drag the picture to move it. Click or press Space to play or pause.
@@ -174,6 +175,7 @@ nook notch
 nook notch tray                 # also home, sky, look, media, task, note or any tool
 nook say 25m tea                # anything you could type in the notch
 nook weather set Sydney
+nook weather list               # the week ahead; --json for everything
 nook notch close
 nook feeds x
 nook feeds pinterest
