@@ -15,7 +15,11 @@ enum MusicApp: String, CaseIterable, Identifiable {
     var notification: Notification.Name {
         .init(self == .music ? "com.apple.Music.playerInfo" : "com.spotify.client.PlaybackStateChanged")
     }
-    static var preferred: Self { Self.music.process == nil && Self.spotify.process != nil ? .spotify : .music }
+    /// Whichever is open; with both or neither, the one you used last.
+    static var preferred: Self {
+        let open = allCases.filter { $0.process != nil }
+        return open.count == 1 ? open[0] : MusicApp(rawValue: Pref.string(Pref.mediaApp)) ?? .music
+    }
 
     enum Transport: String, Sendable {
         case previous = "previous track", play = "playpause", next = "next track"
@@ -46,5 +50,110 @@ enum MusicApp: String, CaseIterable, Identifiable {
         } catch {
             return (error as NSError).code == -1743 ? .denied : .unavailable
         }
+    }
+}
+
+extension MusicApp {
+    /// What is playing, asked only of a player you have already let Nook control, so it never
+    /// brings up a permission question by itself.
+    @concurrent nonisolated static func playing(_ bundleID: String, pid: pid_t) async -> (state: String, track: String, artist: String)? {
+        let target = NSAppleEventDescriptor(processIdentifier: pid)
+        guard let address = target.aeDesc, AEDeterminePermissionToAutomateTarget(address, typeWildCard, typeWildCard, false) == noErr else { return nil }
+        let script = """
+        tell application id "\(bundleID)"
+        set s to player state as text
+        if s is "stopped" then return s & linefeed & linefeed
+        return s & linefeed & (name of current track) & linefeed & (artist of current track)
+        end tell
+        """
+        let p = Process(), out = Pipe()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        p.arguments = ["-e", "with timeout of 3 seconds", "-e", script, "-e", "end timeout"]
+        (p.standardOutput, p.standardError) = (out, FileHandle.nullDevice)
+        guard (try? p.run()) != nil else { return nil }
+        let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        p.waitUntilExit()
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        guard p.terminationStatus == 0, lines.count >= 3 else { return nil }
+        return (lines[0], lines[1], lines[2])
+    }
+}
+
+/// One player as the notch shows it. It listens only while something on screen follows it.
+@Observable
+final class MusicModel {
+    var app = MusicApp.preferred { didSet { if app != oldValue { UserDefaults.standard.set(app.rawValue, forKey: Pref.mediaApp); refresh() } } }
+    private(set) var track: String?
+    private(set) var artist: String?
+    private(set) var playing: Bool?
+    private(set) var running = false
+    private(set) var problem: String?
+    @ObservationIgnored private var busy = false
+
+    var symbol: String { playing == true ? "pause.fill" : playing == false ? "play.fill" : "playpause.fill" }
+    var line: String {
+        problem ?? artist ?? (running ? "Nothing playing" : app.url != nil ? "Not open" : "Not on this Mac")
+    }
+    /// What the button does while the app isn't running.
+    var opens: String { app.url != nil ? "Open" : "Play in browser" }
+
+    func refresh() {
+        (track, artist, playing, problem) = (nil, nil, nil, nil)
+        guard let process = app.process else { running = false; return }
+        running = true
+        let asked = app, pid = process.processIdentifier
+        Task {
+            guard let now = await MusicApp.playing(asked.bundleID, pid: pid), asked == app, track == nil else { return }
+            show(now.state, now.track, now.artist)
+        }
+    }
+
+    func heard(_ note: Notification) {
+        guard let state = note.userInfo?["Player State"] as? String else { return }
+        running = true
+        show(state, note.userInfo?["Name"] as? String, note.userInfo?["Artist"] as? String)
+    }
+
+    private func show(_ state: String, _ name: String?, _ by: String?) {
+        let stopped = state.lowercased() == "stopped"
+        playing = state.lowercased() == "playing"
+        track = stopped || name?.isEmpty == true ? nil : name
+        artist = stopped || by?.isEmpty == true ? nil : by
+    }
+
+    func open() {
+        if let url = app.url { NSWorkspace.shared.openApplication(at: url, configuration: .init()) }
+        else { AppModel.shared.notch.hide(); NSWorkspace.shared.open(URL(string: "https://open.spotify.com")!) }
+    }
+
+    func send(_ action: MusicApp.Transport) {
+        guard !busy, let process = app.process, let url = process.bundleURL else { return }
+        let pid = process.processIdentifier, name = app.rawValue
+        (busy, problem) = (true, nil)
+        Task {
+            let result = await Task.detached(priority: .userInitiated) { MusicApp.send(action, url: url, pid: pid) }.value
+            busy = false
+            switch result {
+            case .ok: if track == nil { refresh() }
+            case .denied: problem = "Allow Nook under Privacy → Automation"
+            case .unavailable: problem = "\(name) didn’t answer"
+            }
+        }
+    }
+}
+
+struct FollowsMusic: ViewModifier {
+    let model: MusicModel
+    private let events = NSWorkspace.shared.notificationCenter, all = DistributedNotificationCenter.default()
+    func body(content: Content) -> some View {
+        content
+            .onAppear { model.refresh() }
+            .onReceive(events.publisher(for: NSWorkspace.didLaunchApplicationNotification)) { if changed($0) { model.refresh() } }
+            .onReceive(events.publisher(for: NSWorkspace.didTerminateApplicationNotification)) { if changed($0) { model.refresh() } }
+            .onReceive(all.publisher(for: MusicApp.music.notification)) { if model.app == .music { model.heard($0) } }
+            .onReceive(all.publisher(for: MusicApp.spotify.notification)) { if model.app == .spotify { model.heard($0) } }
+    }
+    private func changed(_ note: Notification) -> Bool {
+        (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier == model.app.bundleID
     }
 }

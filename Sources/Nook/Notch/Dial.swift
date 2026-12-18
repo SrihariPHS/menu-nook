@@ -156,6 +156,8 @@ struct TimerZone: View {
     private func turn(to p: CGFloat) {
         position = p
         if stop != lastStop {
+            // Resting on the line between two marks must not tick back and forth.
+            guard lastStop < 0 || abs(p - CGFloat(lastStop)) > 0.64 else { return }
             if lastStop >= 0 { Haptic.tick(major: DialScale.labelled(DialScale.minutes[stop])) }
             lastStop = stop
         }
@@ -168,9 +170,19 @@ struct TimerZone: View {
     }
 }
 
+/// Every tap Nook gives the trackpad goes through here.
 enum Haptic {
-    /// Follows Settings → Timer → Haptics.
+    private static var last = 0.0
+    /// Follows Settings → Timer → Haptics. For things moving under your fingers only: a click already
+    /// taps back on the way down and on the way up, and more on top of those feels like a rattle.
     static func tick(major: Bool) {
+        switch NSApp.currentEvent?.type {
+        case .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp, .otherMouseDown, .otherMouseUp, .pressure, .keyDown, .keyUp: return
+        default: break
+        }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now - last > 0.04 else { return }
+        last = now
         let strength = HapticStrength.current(Pref.timerHaptics)
         guard strength != .off, major || Pref.bool(Pref.timerHapticEveryStep) else { return }
         NSHapticFeedbackManager.defaultPerformer.perform(major || strength == .strong ? .levelChange : .alignment, performanceTime: .now)

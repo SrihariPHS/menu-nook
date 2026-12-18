@@ -2,48 +2,96 @@ import AppKit
 import NookCore
 import SwiftUI
 
+/// Quick View: the sites you look at for a minute, each in its own small window that remembers
+/// where it was. Its id stays "feeds" so shortcuts and commands from before keep working.
 final class FeedsTool: NookTool {
     let id = "feeds"
-    static var primary: FeedSite { FeedSite(rawValue: Pref.string("feeds.primary")) ?? .x }
-    static var clickedSite: FeedSite {
-        NSEvent.modifierFlags.contains(.option) ? (primary == .x ? .pinterest : .x) : primary
-    }
-    var name: String { Self.primary == .x ? "X" : "Pinterest" }
-    func click(from origin: NSRect?) {
-        AppModel.shared.folder.close()
-        (AppModel.shared.tool("float") as? FloatTool)?.showFeed(origin == nil ? Self.primary : Self.clickedSite, from: origin)
-    }
-    func menu() -> NSMenu? {
-        let x = ClosureMenuItem("Open X") { (AppModel.shared.tool("float") as? FloatTool)?.showFeed(.x) }
-        x.image = FeedMark.x
-        return NSMenu(items: [
-            x,
-            ClosureMenuItem("Open Pinterest", symbol: "pin") { (AppModel.shared.tool("float") as? FloatTool)?.showFeed(.pinterest) },
-            .separator(),
-            ClosureMenuItem("Manage windows…", symbol: "square.stack") { AppModel.shared.folder.open(select: self.id) },
-            ClosureMenuItem("Feed settings…", symbol: "gearshape") { AppModel.shared.settings.show(self.id) }
-        ])
-    }
-    var symbol: String { Self.primary == .x ? "rectangle.portrait.on.rectangle.portrait" : "pin.fill" }
-    var tint: Color { Self.primary == .x ? .cyan : .red }
+    let name = "Quick View"
+    let symbol = "macwindow.on.rectangle"
+    var tint: Color { .cyan }
     var showsTile: Bool { Pref.bool(Pref.feedsShow) }
     var hasPanel: Bool { true }
-    func panel() -> AnyView {
-        guard let tool = AppModel.shared.tool("float") as? FloatTool else { return AnyView(EmptyView()) }
-        return AnyView(FeedPanel(tool: tool))
+
+    static func sites(_ saved: String = Pref.string(Pref.feedSites)) -> [FeedSite] {
+        var seen = Set<FeedSite>()
+        return Arrange.list(saved).compactMap(FeedSite.init).filter { seen.insert($0).inserted }
     }
+    /// The first site is the one the shortcut opens; Option opens the second.
+    static var primary: FeedSite { sites().first ?? .youtube }
+    static var clickedSite: FeedSite {
+        let all = sites()
+        return NSEvent.modifierFlags.contains(.option) && all.count > 1 ? all[1] : primary
+    }
+    private static var float: FloatTool? { AppModel.shared.tool("float") as? FloatTool }
+    /// From the notch, which makes way.
+    static func open(_ site: FeedSite) {
+        let notch = AppModel.shared.notch, from = notch.anchor
+        notch.hide()
+        float?.showFeed(site, from: from)
+    }
+
+    func click(from origin: NSRect?) {
+        AppModel.shared.folder.close()
+        Self.float?.showFeed(origin == nil ? Self.primary : Self.clickedSite, from: origin)
+    }
+    func menu() -> NSMenu? {
+        NSMenu(items: Self.sites().map { site in
+            let item = ClosureMenuItem("Open " + site.name, symbol: SiteMark.symbol(site)) { Self.float?.showFeed(site) }
+            if site == .x { item.image = FeedMark.x }
+            return item
+        } + [
+            .separator(),
+            ClosureMenuItem("All sites…", symbol: "square.grid.2x2") { AppModel.shared.folder.open(select: self.id) },
+            ClosureMenuItem("Quick View settings…", symbol: "gearshape") { AppModel.shared.settings.show(self.id) }
+        ])
+    }
+    func panel() -> AnyView { Self.float.map { AnyView(FeedPanel(tool: $0)) } ?? AnyView(EmptyView()) }
     func settings() -> AnyView { AnyView(FeedSettings()) }
     func perform(_ cmd: NookCommand) {
-        guard let site = FeedSite(rawValue: cmd.action.lowercased()) else {
-            click(from: nil)
-            return
-        }
-        (AppModel.shared.tool("float") as? FloatTool)?.showFeed(site)
+        guard let site = FeedSite(rawValue: cmd.action.lowercased()) else { return click(from: nil) }
+        Self.float?.showFeed(site)
     }
     func cli(_ cmd: NookCommand) -> CLIResult {
-        ["", "open", "x", "pinterest"].contains(cmd.action.lowercased()) ? .forward("Opened Feeds.") : .failure("Usage: nook feeds [x|pinterest]")
+        let names = FeedSite.allCases.map(\.rawValue), want = cmd.action.lowercased()
+        return ["", "open"].contains(want) || names.contains(want) ? .forward("Opened \(FeedSite(rawValue: want)?.name ?? "Quick View").")
+            : .failure("Usage: nook feeds [\(names.joined(separator: "|"))]")
     }
-    var cliUsage: [String] { ["nook feeds [x|pinterest]                 open a saved portrait feed"] }
+    var cliUsage: [String] { ["nook feeds [instagram|whatsapp|youtube|x|…]  open a site in Quick View"] }
+}
+
+/// A site's mark: simple strokes of our own, or the nearest system symbol.
+struct SiteMark: View {
+    let site: FeedSite
+    let size: CGFloat
+    var body: some View {
+        switch site {
+        case .x: Image(nsImage: FeedMark.x).resizable().frame(width: size * 0.94, height: size * 0.94)
+        case .instagram:
+            RoundedRectangle(cornerRadius: size * 0.29, style: .continuous).strokeBorder(lineWidth: size * 0.1)
+                .overlay { Circle().strokeBorder(lineWidth: size * 0.1).frame(width: size * 0.49) }
+                .overlay(alignment: .topTrailing) { Circle().frame(width: size * 0.13).padding(size * 0.19) }
+                .frame(width: size, height: size)
+        default: Image(systemName: Self.symbol(site)).font(.system(size: size * 0.92, weight: .semibold))
+        }
+    }
+    static func symbol(_ site: FeedSite) -> String {
+        switch site {
+        case .instagram: "camera"
+        case .whatsapp: "phone.bubble.fill"
+        case .youtube: "play.rectangle.fill"
+        case .x: "xmark"
+        case .pinterest: "pin.fill"
+        case .tiktok: "music.note"
+        case .reddit: "bubble.left.and.text.bubble.right.fill"
+        case .threads: "at"
+        case .facebook: "person.2.fill"
+        case .messenger: "message.fill"
+        case .telegram: "paperplane.fill"
+        case .discord: "gamecontroller.fill"
+        case .linkedin: "briefcase.fill"
+        case .snapchat: "camera.viewfinder"
+        }
+    }
 }
 
 /// A template, like the other menu bar symbols. Its open strokes take the surrounding
@@ -104,27 +152,27 @@ struct FeedPanel: View {
     @AppStorage("feeds.filter") private var filter = false
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                shortcut(.x, "X", "Home timeline", .primary)
-                shortcut(.pinterest, "Pinterest", "For you", .red)
-            }
-            HStack {
-                Label("X account", systemImage: "person.crop.circle").font(.callout)
-                Spacer()
-                Button("Sign in") { tool.openXLogin() }.buttonStyle(ChipStyle())
-                Button("Use browser") { NSWorkspace.shared.open(URL(string: FeedSite.x.home)!) }
-                    .buttonStyle(ChipStyle()).help("Use your browser’s existing X or Google session")
+            HStack(spacing: 8) {
+                ForEach(FeedsTool.sites().prefix(5), id: \.self) { site in
+                    Button { AppModel.shared.folder.close(); tool.showFeed(site) } label: {
+                        VStack(spacing: 5) {
+                            SiteMark(site: site, size: 18).frame(height: 20)
+                            Text(site.name).font(.caption).lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity).padding(.vertical, 9).background(.primary.opacity(0.07), in: .rect(cornerRadius: 12))
+                    }.buttonStyle(PressableStyle())
+                }
             }
             HStack {
                 TextField("Paste a site or search the web", text: $entry)
                     .textFieldStyle(.roundedBorder).focused($focused).onSubmit(open)
                 Button("Open", action: open).disabled(entry.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
-            let saved = tool.state.bookmarks.filter { URL(string: $0.url).flatMap(FeedSite.match) != nil }
-            if saved.contains(where: { $0.url != FeedSite.x.home && $0.url != FeedSite.pinterest.home }) {
+            let saved = tool.sitePages
+            if !saved.isEmpty {
                 ScrollView(.horizontal) {
                     HStack {
-                        ForEach(saved.filter { $0.url != FeedSite.x.home && $0.url != FeedSite.pinterest.home }, id: \.self) { b in
+                        ForEach(saved, id: \.self) { b in
                             Button(b.title) { tool.open(b.url, kind: .web) }.buttonStyle(ChipStyle())
                         }
                     }
@@ -149,28 +197,10 @@ struct FeedPanel: View {
     }
 
     private func open() { if tool.open(entry, kind: .web) { entry = "" } }
-
-    private func shortcut(_ site: FeedSite, _ title: String, _ subtitle: String, _ color: Color) -> some View {
-        let exists = tool.state.windows.contains { $0.site == site && $0.kind == .web }
-        return Button { AppModel.shared.folder.close(); tool.showFeed(site) } label: {
-            VStack(alignment: .leading, spacing: 5) {
-                HStack {
-                    if site == .x {
-                        Image(nsImage: FeedMark.x).accessibilityLabel("X")
-                    } else { Text(title).font(.system(size: 16, weight: .bold)) }
-                    Spacer()
-                    Image(systemName: exists ? "arrow.up.forward.square" : "rectangle.portrait")
-                }
-                Text(exists ? "Resume feed" : subtitle).font(.caption).foregroundStyle(.secondary)
-            }
-            .padding(11).background(color.opacity(0.09), in: .rect(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(color.opacity(0.15), lineWidth: 0.7))
-        }.buttonStyle(PressableStyle())
-    }
 }
 
 private struct FeedSettings: View {
-    @AppStorage("feeds.primary") private var primary = "x"
+    @AppStorage(Pref.feedSites) private var saved = ""
     @AppStorage(Pref.feedsShow) private var show = true
     @AppStorage("feeds.filter") private var filter = false
     @AppStorage("feeds.exclusions") private var words = ""
@@ -178,13 +208,10 @@ private struct FeedSettings: View {
     var body: some View {
         Form {
             Section {
-                Picker("Open directly", selection: $primary) {
-                    Text("X").tag("x")
-                    Text("Pinterest").tag("pinterest")
-                }.pickerStyle(.segmented)
-                Toggle("Show in the folder", isOn: $show)
-                LabeledContent("Show or hide " + (primary == "x" ? "X" : "Pinterest")) { ShortcutRecorder(key: Pref.shortcutX) }
-                Note("Click to open your feed. Option-click for the other feed. Right-click to manage both. Each remembers its size and position.")
+                LabeledContent("Choose and arrange sites") { Button("Open Quick View") { AppModel.shared.notch.select("feeds") } }
+                Toggle("Show Quick View", isOn: $show)
+                LabeledContent("Show or hide " + (FeedsTool.sites(saved).first ?? .youtube).name) { ShortcutRecorder(key: Pref.shortcutX) }
+                Note("The shortcut opens the first site in your list. Each site remembers its size and position, and you stay signed in. Sites open only when you do.")
             }
             Section("X account") {
                 HStack {

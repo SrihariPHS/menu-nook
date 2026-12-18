@@ -490,7 +490,7 @@ final class FolderController {
         if page != model.page {
             model.selected = nil
             model.focusedTile = nil
-            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+            Haptic.tick(major: false)
         }
         withAnimation(Motion.pop) {
             model.page = page
@@ -553,7 +553,7 @@ struct FolderView: View {
     @AppStorage(Pref.awakeShow) private var awakeShown = true
     @AppStorage(Pref.feedsShow) private var feedsShown = true
     @AppStorage(Pref.inboxShow) private var inboxShown = true
-    @AppStorage("feeds.primary") private var feed = "x"
+    @AppStorage(Pref.feedSites) private var feed = ""
     @AppStorage(Pref.miniCastShow) private var miniCastShown = false
     /// The app folder whose tiles are on screen (kept while they fly back in), and whether it's open.
     @State private var subID: String?

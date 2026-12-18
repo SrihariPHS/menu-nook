@@ -29,6 +29,9 @@ final class FloatWeb: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMess
 
     static let iPhoneAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.0 Mobile/15E148 Safari/604.1"
 
+    /// WhatsApp and others turn away a browser that doesn't say it is Safari.
+    static let macAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
+
     init(video: Bool, mobile: Bool, nookSubtitles: Bool) {
         self.video = video
         let config = WKWebViewConfiguration()
@@ -44,7 +47,7 @@ final class FloatWeb: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMess
         view.uiDelegate = self
         view.allowsBackForwardNavigationGestures = true
         view.allowsMagnification = true
-        view.customUserAgent = mobile && !video ? Self.iPhoneAgent : nil
+        view.customUserAgent = video ? nil : mobile ? Self.iPhoneAgent : Self.macAgent
         view.underPageBackgroundColor = .black
         // Weak: the controller would otherwise keep this object (and its view) alive forever.
         content.add(WeakHandler(self), name: "nook")
@@ -76,7 +79,7 @@ final class FloatWeb: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMess
     }
 
     func setMobile(_ on: Bool) {
-        view.customUserAgent = on && !video ? Self.iPhoneAgent : nil
+        view.customUserAgent = video ? nil : on ? Self.iPhoneAgent : Self.macAgent
         view.reload()
     }
 

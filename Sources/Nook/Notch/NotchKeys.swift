@@ -12,8 +12,15 @@ struct PageKeys {
 extension View {
     /// Registers this page's (or one Home tile's) up, down and Return.
     func pageKeys(_ id: String, move: @escaping @MainActor (Int) -> Void, enter: (@MainActor () -> Bool)? = nil) -> some View {
-        onAppear { AppModel.shared.notch.keys[id] = PageKeys(move: move, enter: enter) }
+        modifier(TakesKeys(id: id, keys: PageKeys(move: move, enter: enter)))
     }
+}
+
+private struct TakesKeys: ViewModifier {
+    let id: String, keys: PageKeys
+    @Environment(\.previewing) private var previewing
+    // A copy shown for arranging must not take Home's keys.
+    func body(content: Content) -> some View { content.onAppear { if !previewing { AppModel.shared.notch.keys[id] = keys } } }
 }
 
 extension NSView {

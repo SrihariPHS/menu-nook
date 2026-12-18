@@ -27,6 +27,13 @@ public enum NotchLayout {
         return CGRect(x: left.maxX, y: screen.maxY - top, width: right.minX - left.maxX, height: top)
     }
 
+    /// How deep the camera's black really goes. macOS gives the safe area, which stops a point short
+    /// of it; the menu bar reaches its bottom edge. With the menu bar hidden, that point is added.
+    public static func depth(safe: CGFloat, menuBar: CGFloat) -> CGFloat {
+        guard safe > 0 else { return 0 }
+        return menuBar > safe && menuBar <= safe + 3 ? menuBar : safe + 1
+    }
+
     public static func join(visible: CGRect, camera: CGRect?, floating: Bool) -> CGRect? {
         guard !floating, let camera, camera.minY > visible.minY,
               camera.minX >= visible.minX, camera.maxX <= visible.maxX else { return nil }

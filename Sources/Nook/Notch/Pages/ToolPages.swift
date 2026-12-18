@@ -39,7 +39,8 @@ extension NookTool {
         case "awake": AnyView(AwakePage(tool: self as! AwakeTool))
         case "wisdom": AnyView(WisdomPage(tool: self as! WisdomTool))
         case "clipboard": AnyView(ClipboardPage(tool: self as! ClipboardTool))
-        case "float", "feeds": (AppModel.shared.tool("float") as? FloatTool).map { AnyView(FloatPage(tool: $0, feeds: id == "feeds")) } ?? AnyView(EmptyView())
+        case "float": AnyView(FloatPage(tool: self as! FloatTool))
+        case "feeds": (AppModel.shared.tool("float") as? FloatTool).map { AnyView(SitesPage(tool: $0)) } ?? AnyView(EmptyView())
         case "inbox": AnyView(InboxPage())
         case "book": AnyView(BookPage(tool: self as! BookTool))
         case "minicast": AnyView(TandemPage())
@@ -152,7 +153,7 @@ struct AwakePage: View {
             HStack(spacing: 8) {
                 Toggle("Keep the screen on too", isOn: $screen).toggleStyle(HoodSwitch())
                 Spacer(minLength: 0)
-                HoodButton(title: "Automatic rules…", symbol: "gearshape.fill", label: true) { AppModel.shared.notch.activate("settings") }
+                HoodButton(title: "Automatic rules…", symbol: "gearshape.fill", label: true) { AppModel.shared.notch.hide(); AppModel.shared.settings.show("awake") }
             }
             .padding(.leading, 4)
         }
@@ -304,7 +305,7 @@ struct TandemPage: View {
                 Image(systemName: "macbook.and.iphone").font(.system(size: 30, weight: .medium)).frame(width: 60)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(url == nil ? "Tandem isn’t on this Mac" : running ? "Tandem is running" : "Tandem is ready").font(.system(size: 20, weight: .semibold))
-                    Text(problem ?? "Share files and the clipboard between your phone and this Mac.").font(.system(size: 12.5, weight: .medium)).foregroundStyle(.white.opacity(problem == nil ? 0.68 : 1))
+                    Text(problem ?? "See and control your phone or another Mac from here.").font(.system(size: 12.5, weight: .medium)).foregroundStyle(.white.opacity(problem == nil ? 0.68 : 1))
                 }
                 Spacer()
                 if let url {
@@ -317,10 +318,10 @@ struct TandemPage: View {
                 }
             }
             HStack(spacing: 10) {
-                tile("Devices", "See what is connected", "rectangle.connected.to.line.below", url != nil) {
+                tile("In a browser", "See your devices on a web page", "safari", url != nil) {
                     if NSWorkspace.shared.open(Companion.tandemHome) { AppModel.shared.notch.hide() } else { problem = "Your browser couldn’t open Tandem." }
                 }
-                tile("Settings", "Set up Tandem and MiniCast", "slider.horizontal.3", true) { AppModel.shared.notch.activate("settings") }
+                tile("Settings", "Set up Tandem and MiniCast", "slider.horizontal.3", true) { AppModel.shared.notch.hide(); AppModel.shared.settings.show("awake") }
             }
         }
         .frame(width: 520)

@@ -18,6 +18,9 @@ final class IslandShelf: NSObject {
     private var integratedTimerWasVisible = false
     private var videoPaused: Bool?
     private var settlingBridge = false
+    private var items: [LiveItem] = []
+    /// Everything after the first, or all of it when nothing is part of the notch.
+    private(set) lazy var drops = screens.map { LiveShelf(screen: $0) }
 
     private static let itemWidth: CGFloat = 108
     private static let transportWidth: CGFloat = 24
@@ -47,6 +50,8 @@ final class IslandShelf: NSObject {
     @Observable final class Status {
         var timer: NookTimer?
         var video: FloatController?
+        /// The first live thing, whatever it is.
+        var item: LiveItem?
         var cameraCountdown = MenuBarCountdown.current(Pref.timerMenuBar)
         var cameraRingSteps = RingSteps.current(Pref.ringSteps).count
     }
@@ -67,19 +72,23 @@ final class IslandShelf: NSObject {
         syncMainTimer()
         panels.forEach { $0.orderOut(nil); $0.contentView = nil }
         panels.removeAll()
+        drops.forEach { $0.stop() }
     }
 
     private func observe(initial: Bool = false) {
         guard !stopped else { return }
         let model = AppModel.shared
-        let (timer, video, paused) = withObservationTracking {
-            let timer = (model.tool("timer") as? TimerTool)?.soonest
-            let video = Pref.bool(Pref.floatShow) ? (model.tool("float") as? FloatTool)?.activeVideo : nil
-            return (timer, video, integrateCamera ? video?.video.paused : nil)
+        let (items, video, paused) = withObservationTracking {
+            let items = LiveCenter.shared.items
+            let video = items.first?.kind == .video ? (model.tool("float") as? FloatTool)?.activeVideo : nil
+            return (items, video, integrateCamera ? video?.video.paused : nil)
         } onChange: { [weak self] in
             Task { @MainActor in self?.observe() }
         }
-        let sourceChanged = timer != status.timer || status.video !== video
+        let timer = items.first?.timer
+        let sourceChanged = timer != status.timer || status.video !== video || items != self.items
+        self.items = items
+        if status.item != items.first { withAnimation(Motion.page) { status.item = items.first } }
         if sourceChanged || initial {
             status.timer = timer
             status.video = video
@@ -122,6 +131,7 @@ final class IslandShelf: NSObject {
     static let wing: CGFloat = 62
 
     private func cameraFrame(on screen: NSScreen) -> NSRect? {
+        guard connection(on: screen) == nil || LiveShape.now == .notch else { return nil }
         if Self.beside, connection(on: screen) != nil, let seam = screen.nookConnection {
             return seam.insetBy(dx: -Self.wing, dy: 0)
         }
@@ -133,7 +143,7 @@ final class IslandShelf: NSObject {
     }
 
     private var usesMenuBarActivity: Bool {
-        screens.contains { connection(on: $0) != nil } && !screens.contains { cameraFrame(on: $0) != nil }
+        LiveShape.now == .notch && screens.contains { connection(on: $0) != nil } && !screens.contains { cameraFrame(on: $0) != nil }
     }
 
     func refreshActivity() {
@@ -361,14 +371,28 @@ final class IslandShelf: NSObject {
             settlingBridge = false
         }
         updatePlaybackWatch()
+        updateDrops()
+    }
+
+    private func updateDrops() {
+        guard !stopped else { return }
+        let shape = LiveShape.now
+        for shelf in drops {
+            let screen = shelf.screen, attached = connection(on: screen) != nil
+            let leads = !attached || shape == .notch, rest = leads ? Array(items.dropFirst()) : items
+            let wings = attached && shape == .notch && Self.beside && !items.isEmpty
+            guard let edge = attached ? (wings ? cameraFrame(on: screen) : screen.nookConnection) : panelFrame(on: screen) else { shelf.update([], edge: .zero, shape: .dot, side: .right, covered: false); continue }
+            let side = shape == .notch ? .right : LiveSide.current(Pref.liveSide)
+            shelf.update(rest, edge: edge, shape: shape == .notch ? .dot : shape, side: side, covered: covered == screen)
+        }
     }
 
     private func panelFrame(on screen: NSScreen) -> NSRect? {
         if connection(on: screen) != nil {
-            guard menuBarTimer != nil || status.video != nil else { return nil }
+            guard menuBarTimer != nil || (status.timer == nil && status.item != nil) else { return nil }
             return cameraFrame(on: screen)
         }
-        guard always || status.timer != nil || status.video != nil else { return nil }
+        guard always || status.item != nil else { return nil }
         return NotchLayout.island(in: screen.visibleFrame)
     }
 
@@ -415,6 +439,7 @@ final class IslandShelf: NSObject {
             notch.left(rootView.screen, fromIsland: true)
         }
         override func scrollWheel(with event: NSEvent) {
+            if notch.isOpen, notch.scrolled(event, over: window) { return }
             let eligible = notch.canSwipeOpen &&
                 NotchLayout.hoverHit(window?.convertPoint(toScreen: event.locationInWindow) ?? NSEvent.mouseLocation,
                                      in: launcher)
@@ -482,6 +507,9 @@ struct IslandPill: View {
                 HStack(spacing: 8) {
                     if let timer {
                         timerLine(timer)
+                    } else if status.video == nil, let item = status.item, item.timer == nil {
+                        Image(systemName: item.symbol)
+                        Text(item.text.isEmpty ? item.title : item.text).truncationMode(.tail)
                     } else {
                         Image(systemName: status.video == nil ? "square.grid.2x2.fill" : "pip")
                             .foregroundStyle(tint.gradient)
@@ -497,7 +525,7 @@ struct IslandPill: View {
                 .contentShape(.capsule)
             }
             .accessibilityHint("Show Quick Actions")
-            .contextMenu { if !preview { Button("Notch Settings…") { AppModel.shared.settings.show("notch") } } }
+            .contextMenu { if !preview { Button("Notch settings…") { AppModel.shared.notch.select("look") } } }
             .onHover { inside in
                 guard !preview else { return }
                 over = inside

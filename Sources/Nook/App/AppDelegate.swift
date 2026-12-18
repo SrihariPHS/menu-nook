@@ -41,7 +41,6 @@ final class AppModel {
     let settings = SettingsWindowController()
     let hotkeys = Hotkeys()
     let updater = Updater()
-    let tour = Onboarding()
     private var started = false
 
     private init() {
@@ -61,8 +60,9 @@ final class AppModel {
         status.install()
         hotkeys.install()
         LevelWatch.shared.start()
+        LiveCenter.shared.start()
         updater.start()
-        tour.startIfFirstRun()
+        Welcome.startIfFirstRun()
         reopenIfJustRestarted()
         keepLoginItem()
     }
@@ -109,6 +109,7 @@ final class AppModel {
                 guard cmd.args.isEmpty else { return }
                 notch.activate(cmd.action)
             }
+        case "live": LiveCenter.perform(cmd)
         case "say":
             notch.show(takeFocus: true)
             notch.beginLine(cmd.args.joined(separator: " "))
@@ -127,7 +128,7 @@ final class AppModel {
         case "settings": settings.show(cmd.action.isEmpty ? nil : cmd.action)
         case "quit": NSApp.terminate(nil)
         case "update": Task { await updater.check(userAsked: true) }
-        case "tour": tour.start()
+        case "tour": Welcome.start()
         case "debug" where cmd.action == "status" && UserDefaults.standard.bool(forKey: "debugFrames"):
             let w = status.buttonWindow
             let lines = ["nook frame=\(w?.frame ?? .zero) onscreen=\(w?.occlusionState.contains(.visible) ?? false)"]

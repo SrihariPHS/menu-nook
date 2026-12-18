@@ -248,7 +248,7 @@ final class FloatController: NSObject, NSWindowDelegate {
             state.url = url.absoluteString
             if !isVideo { state.site = FeedSite.match(url) }
             if !isVideo, let nextVideo = FloatURL.youTubeID(url), nextVideo != previousVideo,
-               Pref.bool("float.autoVideo"), state.site == nil {
+               Pref.bool("float.autoVideo"), state.site == nil || state.site == .youtube {
                 DispatchQueue.main.async { [weak self] in
                     guard let self, !self.isVideo, self.url.flatMap(FloatURL.youTubeID) == nextVideo else { return }
                     self.switchKind(.video)
@@ -972,7 +972,7 @@ struct FloatBar: View {
     private var title: String {
         switch c.state.site {
         case .x: c.url?.path.hasPrefix("/notifications") == true ? "Notifications" : "X"
-        case .pinterest: "Pinterest"
+        case let site?: site.name
         case nil: c.displayName
         }
     }

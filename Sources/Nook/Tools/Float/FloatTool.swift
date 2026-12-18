@@ -29,7 +29,11 @@ final class FloatTool: NookTool {
     // Keep every window reachable if Feeds is switched off.
     var floatWindows: [FloatWindowState] {
         guard Pref.bool(Pref.feedsShow) else { return state.windows }
-        return state.windows.filter { $0.kind == .video || $0.site == nil }
+        return state.windows.filter { $0.kind == .video || $0.site == nil || $0.site == .youtube }
+    }
+    /// Pages of your own, beside the sites Quick View knows.
+    var sitePages: [FloatBookmark] {
+        state.bookmarks.filter { b in URL(string: b.url).map { FeedSite.match($0) == nil && !FloatURL.looksLikeVideo($0) } ?? false }
     }
 
     var activeVideo: FloatController? {
@@ -95,7 +99,7 @@ final class FloatTool: NookTool {
         guard let url = FloatURL.normalize(raw) else { return false }
         let kind = kind ?? (FloatURL.looksLikeVideo(url) ? .video : .web)
         let site = kind == .web ? FeedSite.match(url) : nil
-        let size: (Double, Double) = kind == .video ? (520, 292.5) : (396, 700)
+        let size: (Double, Double) = kind == .video ? (520, 292.5) : site?.size ?? (396, 700)
         let screen = (NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main)?.visibleFrame
             ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         var (x, y) = FloatURL.corner(Int(Pref.string(Pref.floatCorner)) ?? 3, size: size,
@@ -106,7 +110,7 @@ final class FloatTool: NookTool {
         y += y > screen.midY ? -step : step
         var w = FloatWindowState(kind: kind, url: url.absoluteString, title: url.isFileURL ? url.lastPathComponent : (url.host ?? ""),
                                  x: x, y: y, width: size.0, height: size.1, pinned: Pref.bool(Pref.floatPinNew),
-                                 mobile: Pref.bool(Pref.floatMobile))
+                                 mobile: Pref.bool(Pref.floatMobile) && site?.desktop != true)
         w.site = site
         if let site, let rect = state.savedFrames?[site.rawValue] {
             w.x = rect.minX
@@ -277,7 +281,8 @@ final class FloatTool: NookTool {
 
     func acceptsDrop(_ urls: [URL]) -> Bool { urls.contains(where: Self.supports) }
 
-    func drop(_ urls: [URL]) {
+    func drop(_ urls: [URL]) { drop(urls, from: nil) }
+    func drop(_ urls: [URL], from origin: NSRect?) {
         for u in urls where Self.supports(u) {
             if u.isFileURL, ["srt", "vtt"].contains(u.pathExtension.lowercased()) {
                 // Subtitles for the newest video file window.
@@ -289,7 +294,7 @@ final class FloatTool: NookTool {
                 }
             } else {
                 AppModel.shared.folder.close()
-                open(u.absoluteString, kind: u.isFileURL ? .video : nil)
+                open(u.absoluteString, kind: u.isFileURL ? .video : nil, from: origin)
             }
         }
     }

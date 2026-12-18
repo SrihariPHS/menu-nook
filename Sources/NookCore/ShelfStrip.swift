@@ -52,21 +52,12 @@ public struct ShelfStrip: Equatable, Sendable {
         return (centre - 1)...(centre + 1)
     }
 
-    public func position(drag: CGFloat, width: CGFloat) -> CGFloat {
-        guard width > 0 else { return CGFloat(slot) }
-        return CGFloat(slot) - Self.follow(drag, width: width) / width
-    }
+    /// Where the strip is, `drag` books across: 1:1 with the fingers from the first point to the last.
+    public func position(drag: CGFloat) -> CGFloat { CGFloat(slot) - drag }
 
-    /// Follow the input point for half a tile, then add resistance towards the next book.
-    public static func follow(_ drag: CGFloat, width: CGFloat) -> CGFloat {
-        guard width > 0 else { return 0 }
-        let start = width / 2
-        let excess = abs(drag) - start
-        guard excess > 0 else { return drag }
-        let limit = width * 0.38
-        let resisted = start + limit * tanh(excess / limit)
-        return drag < 0 ? -resisted : resisted
-    }
+    /// Which way to move on while still swiping, once the next book is clearly the one in view. The
+    /// strip stays where it is: the book under it changes and the drag is counted from the new one.
+    public static func passing(_ drag: CGFloat) -> Int { drag <= -0.6 ? 1 : drag >= 0.6 ? -1 : 0 }
 
     private static func wrap(_ i: Int, _ n: Int) -> Int { (i % n + n) % n }
 }

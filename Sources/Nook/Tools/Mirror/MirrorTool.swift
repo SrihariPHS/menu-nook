@@ -490,7 +490,7 @@ private struct MirrorPanel: View {
         saving = true
         flash = true
         DispatchQueue.main.async { withAnimation(Motion.exit) { flash = false } }
-        NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
+        Haptic.tick(major: true)
         let place = MirrorSaveTo.current(Pref.mirrorSaveTo)
         shots += 1
         let token = shots

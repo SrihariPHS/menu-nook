@@ -61,6 +61,7 @@ final class FloatDrop: NSObject {
     private weak var tool: FloatTool?
     private var prefsObserver: NSObjectProtocol?
     private var applied: [String] = []
+    private var waiting = false
     private var enabled = false
     private var mode = "off"
     private var cutoutTargets: [NSPanel] = []
@@ -77,9 +78,12 @@ final class FloatDrop: NSObject {
     }
 
     private func updatePreference() {
-        let now = [Pref.notchOpen, Pref.island, Pref.notchPlace].map(Pref.string)
+        let now = [Pref.notchOpen, Pref.island, Pref.notchPlace, Pref.liveShape, Pref.liveSide, Pref.liveSize].map(Pref.string)
             + ["float.edgeDrop", Pref.floatShow, Pref.preferIsland, Pref.notchActivity].map { Pref.bool($0) ? "1" : "0" }
         guard now != applied else { return }
+        // Changed from the open notch: wait until it closes rather than shut it under your hand.
+        if AppModel.shared.notch.isOpen { waiting = true; return }
+        waiting = false
         applied = now
         refreshCutouts()
     }
@@ -123,6 +127,7 @@ final class FloatDrop: NSObject {
     /// black behind the camera's rounded corners hides the slivers of wallpaper there.
     func updateBridge() {
         let notch = AppModel.shared.notch
+        if waiting, !notch.isOpen { DispatchQueue.main.async { [weak self] in self?.updatePreference() } }
         notch.islands?.cover(on: notch.screen)
         for target in cutoutTargets {
             guard let display = target.screen else { continue }
@@ -138,15 +143,15 @@ final class FloatDrop: NSObject {
     }
 
     /// Plays what was dropped, once macOS says the files can be read.
-    func float(_ urls: [URL]) {
+    func float(_ urls: [URL], from origin: NSRect? = nil) {
         guard let tool, let first = urls.first else { return }
-        guard first.isFileURL else { return tool.drop(urls) }
+        guard first.isFileURL else { return tool.drop(urls, from: origin) }
         Task { [weak tool] in
             for file in urls {
                 let access = await FloatFileAccess.check(file, requiresRegularFile: true)
                 if let reason = access.message { return FloatFileAccess.showFailure("Can’t float this video", for: file, reason: reason) }
             }
-            tool?.drop(urls)
+            tool?.drop(urls, from: origin)
         }
     }
 
@@ -183,6 +188,7 @@ final class FloatDrop: NSObject {
         }
         override func scrollWheel(with event: NSEvent) {
             let notch = AppModel.shared.notch, screen = window?.screen
+            if !onButton, notch.isOpen, notch.scrolled(event, over: window) { return }
             let point = window?.convertPoint(toScreen: event.locationInWindow) ?? NSEvent.mouseLocation
             let eligible = !onButton && notch.canSwipeOpen && NotchLayout.hoverHit(point, in: screen?.nookCutout)
             if eligible, event.phase == .began, event.hasPreciseScrollingDeltas, event.momentumPhase.isEmpty { notch.cancelHover() }
@@ -191,8 +197,7 @@ final class FloatDrop: NSObject {
         }
         override func rightMouseDown(with event: NSEvent) {
             guard !onButton, owner?.mode != "off" else { return }
-            AppModel.shared.notch.hide()
-            AppModel.shared.settings.show("notch")
+            AppModel.shared.notch.activate("settings")
         }
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
         override func mouseDown(with event: NSEvent) {

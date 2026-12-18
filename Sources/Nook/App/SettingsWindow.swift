@@ -16,7 +16,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     private var window: NSWindow?
 
     func show(_ section: String? = nil) {
-        if let section { model.section = section }
+        // Old names for what is now General and Menu bar folder.
+        if let section { model.section = ["notch": "general", "appearance": "folder"][section] ?? section }
         AppModel.shared.notch.hide(animated: false)
         AppModel.shared.folder.releaseForSettings()
         let w = window ?? makeWindow()
@@ -67,25 +68,22 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 struct SettingsView: View {
     @Bindable var model: SettingsModel
     private let tools = AppModel.shared.tools
-    @AppStorage("feeds.primary") private var primaryFeed = "x"
 
     var body: some View {
         NavigationSplitView {
             List(selection: $model.section) {
                 Section {
                     Label("General", systemImage: "gearshape").tag("general")
-                    Label("Appearance", systemImage: "paintpalette").tag("appearance")
-                    Label("Notch & Island", systemImage: "macbook").tag("notch")
+                    Label("Shortcuts", systemImage: "command").tag("shortcuts")
                 }
                 Section("Tools") {
                     ForEach(tools, id: \.id) { tool in
                         Label { Text(tool.name) } icon: { tool.glyph(size: 14).foregroundStyle(tool.tint) }
-                            .id(tool.id == "feeds" ? primaryFeed : tool.id)
                             .tag(tool.id)
                     }
                 }
                 Section {
-                    Label("Shortcuts", systemImage: "command").tag("shortcuts")
+                    Label("Menu bar folder", systemImage: "folder").tag("folder")
                     Label("Agents", systemImage: "terminal").tag("agents")
                     Label("Advanced", systemImage: "leaf").tag("advanced")
                     Label("About", systemImage: "info.circle").tag("about")
@@ -97,8 +95,7 @@ struct SettingsView: View {
             Group {
                 switch model.section {
                 case "general": GeneralPage()
-                case "appearance": AppearancePage()
-                case "notch": NotchSettings()
+                case "folder": FolderPage()
                 case "shortcuts": ShortcutsPage()
                 case "agents": AgentsPage()
                 case "advanced": AdvancedPage()
@@ -107,7 +104,7 @@ struct SettingsView: View {
                     if let tool = tools.first(where: { $0.id == model.section }) { tool.settings() } else { GeneralPage() }
                 }
             }
-            .navigationTitle(model.section == "notch" ? "Notch & Island" :
+            .navigationTitle(model.section == "folder" ? "Menu bar folder" :
                              tools.first { $0.id == model.section }?.name ?? model.section.capitalized)
             .formStyle(.grouped)
             .transition(.opacity)
@@ -176,28 +173,6 @@ struct Note: View {
 
 // MARK: - Pages
 
-private struct SetupRow: View {
-    let icon: String
-    let color: Color
-    let name: String
-    let detail: String
-    let section: String
-    var body: some View {
-        Button { AppModel.shared.settings.show(section) } label: {
-            HStack(spacing: 10) {
-                Image(systemName: icon).foregroundStyle(color)
-                    .frame(width: 32, height: 32).background(color.opacity(0.14), in: .rect(cornerRadius: 9))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(name).fontWeight(.medium)
-                    Text(detail).font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
-            }.contentShape(.rect)
-        }.buttonStyle(PressableStyle(scale: 0.985))
-    }
-}
-
 struct GeneralPage: View {
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var loginError: String?
@@ -219,31 +194,14 @@ struct GeneralPage: View {
                     }
                 if let loginError { Note(loginError) }
             }
-            Section("Quick setup") {
-                SetupRow(icon: "book.closed.fill", color: .indigo, name: "Book", detail: "Choose a PDF and try the shortcut", section: "book")
-                SetupRow(icon: "pip", color: .indigo, name: "Float", detail: "Try a video, set a shortcut and choose a corner", section: "float")
-                SetupRow(icon: "rectangle.portrait.fill", color: .cyan, name: "X & Pinterest", detail: "Choose your feed and keyboard shortcut", section: "feeds")
-                SetupRow(icon: "keyboard", color: .orange, name: "Shortcuts", detail: "Open your favourite tools from any app", section: "shortcuts")
-            }
             UpdatesSection()
-            Section("Folder") {
-                ChoicePicker("Layout", key: Pref.folderLayout, FolderLayout.self)
-                ChoicePicker("Close when the pointer moves", key: Pref.folderAway, FolderAway.self)
-                Note("Once the pointer has been near the folder, taking it this far away puts the folder away. Not while you're dragging or have something typed.")
-                Toggle("Swipe between pages", isOn: Binding(
-                    get: { Pref.bool(Pref.folderPages) }, set: { UserDefaults.standard.set($0, forKey: Pref.folderPages) }))
-                Note("Your tools on one page; your apps and menu bar apps on the next. Swipe with two fingers on the trackpad, or click the dots.")
-                HStack {
-                    Button("Preview the folder") { AppModel.shared.folder.open() }
-                    Button("Take the tour again") { AppModel.shared.settings.close(); AppModel.shared.tour.start() }
-                }
-            }
-            Section {
-                ForEach(AppModel.shared.tools, id: \.id) { PinToggle(tool: $0) }
-            } header: {
-                Text("Pin to the menu bar")
-            } footer: {
-                Note("A pinned tool gets its own menu bar icon. A pinned timer can be dragged straight from the menu bar.")
+            NotchSettings()
+            Section("Look and feel") {
+                ChoicePicker("Motion", key: Pref.motion, MotionMode.self)
+                if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { Note("Reduce Motion is on in System Settings, so Nook uses gentle fades.") }
+                AccentPicker("Accent", key: Pref.accent)
+                Note("The accent colours alerts, the menu bar and this window. The notch stays clear.")
+                Button("Show the welcome again") { Welcome.start() }
             }
             Section {
                 Button("Restore default settings…", role: .destructive) { confirmReset = true }
@@ -343,26 +301,32 @@ private struct AppearancePreview: View {
     }
 }
 
-struct AppearancePage: View {
+/// The folder that drops from the menu bar icon, for anyone who keeps it.
+struct FolderPage: View {
+    @AppStorage(Pref.folderPages) private var pages = false
+    @AppStorage(Pref.hideNookIcon) private var hideIcon = true
+
     var body: some View {
         Form {
             Section {
                 AppearancePreview().listRowInsets(EdgeInsets())
-            } header: { Text("Click a tile to try the motion") }
-            Section {
-                ChoicePicker("Style", key: Pref.style, AppStyle.self)
-                Note("Liquid Glass picks up your desktop. Hybrid deepens the glass. Animated adds coloured light and a livelier spring.")
-                AccentPicker("Accent", key: Pref.accent)
-                ChoicePicker("Tile size", key: Pref.tileSize, TileSize.self)
+            } header: { Text("Click a tile to try the motion") } footer: {
+                if hideIcon { Note("The folder opens from Nook’s menu bar icon, which is hidden. Turn off “Use the notch only” in General to bring it back.") }
             }
             Section {
-                ChoicePicker("Motion", key: Pref.motion, MotionMode.self)
-                if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-                    Note("Reduce Motion is on in System Settings, so Nook uses gentle fades.")
-                } else {
-                    Note("Bouncy gives tiles a spring. Calm settles gently. Reduced uses fades only.")
-                }
+                ChoicePicker("Style", key: Pref.style, AppStyle.self)
+                ChoicePicker("Tile size", key: Pref.tileSize, TileSize.self)
+                ChoicePicker("Layout", key: Pref.folderLayout, FolderLayout.self)
+                ChoicePicker("Close when the pointer moves", key: Pref.folderAway, FolderAway.self)
+                Toggle("Swipe between pages", isOn: $pages)
                 Button("Preview the folder") { AppModel.shared.folder.open() }
+            }
+            Section {
+                ForEach(AppModel.shared.tools, id: \.id) { PinToggle(tool: $0) }
+            } header: {
+                Text("Pin to the menu bar")
+            } footer: {
+                Note("A pinned tool gets its own menu bar icon. A pinned timer can be dragged straight from the menu bar.")
             }
         }
     }
@@ -371,21 +335,22 @@ struct AppearancePage: View {
 struct ShortcutsPage: View {
     var body: some View {
         Form {
-            Section {
-                LabeledContent("Open or close the book") { ShortcutRecorder(key: Pref.shortcutBook) }
-                LabeledContent("Type a timer") { ShortcutRecorder(key: Pref.shortcutTimer) }
-                LabeledContent("Add to Plan") { ShortcutRecorder(key: Pref.shortcutPlan) }
-                LabeledContent("Ask me a speaking question") { ShortcutRecorder(key: Pref.shortcutSpeak) }
-                LabeledContent("Show a line of wisdom") { ShortcutRecorder(key: Pref.shortcutWisdom) }
-                LabeledContent("Open the folder") { ShortcutRecorder(key: Pref.shortcutFolder) }
+            Section("Nook") {
+                LabeledContent("Open or close the notch") { ShortcutRecorder(key: Pref.shortcutNotch) }
+                LabeledContent("Open the menu bar folder") { ShortcutRecorder(key: Pref.shortcutFolder) }
                 LabeledContent("Show or hide menu bar icons") { ShortcutRecorder(key: Pref.shortcutMenuBar) }
-                LabeledContent("Keep the Mac awake, or not") { ShortcutRecorder(key: Pref.shortcutAwake) }
-                LabeledContent("Show or hide your chosen feed") { ShortcutRecorder(key: Pref.shortcutX) }
-                LabeledContent("Show or hide Inbox") { ShortcutRecorder(key: Pref.shortcutInbox) }
-                LabeledContent("Show or hide Quick Actions") { ShortcutRecorder(key: Pref.shortcutNotch) }
-                LabeledContent("Show or hide Float") { ShortcutRecorder(key: Pref.shortcutFloat) }
-            } footer: {
-                Note("Choose a suggestion or click Record and press your keys. Include ⌘, ⌥ or ⌃. Esc cancels and Delete clears the shortcut.")
+            }
+            Section {
+                ForEach(Strip.order, id: \.self) { id in
+                    LabeledContent {
+                        ShortcutRecorder(key: Strip.shortcut(id))
+                    } label: {
+                        Text(NotchController.made(id)?.name ?? id)
+                        Text(Strip.shortcutDoes(id).prefix(1).capitalized + Strip.shortcutDoes(id).dropFirst())
+                    }
+                }
+            } header: { Text("Tools") } footer: {
+                Note("Click Record and press your keys. Include ⌘, ⌥ or ⌃. Esc cancels and Delete clears the shortcut.")
             }
         }
     }

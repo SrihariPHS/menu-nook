@@ -1,0 +1,807 @@
+import AppKit
+import CoreAudio
+import IOKit.ps
+import NookCore
+import SwiftUI
+
+// What sits by the camera while the notch is closed: a timer, what's playing, the battery, a to-do
+// that's nearly due. It can drip out of the camera as dots or pills, or widen the notch itself.
+
+nonisolated enum LiveKind: String, Choice {
+    case timer, video, music, charging, reminder, word, event, sound, sharing, files, copied, awake
+    static let standard = "timer,video,music,charging,reminder,word,event,sound,sharing"
+    var label: String {
+        switch self {
+        case .timer: "Timers"
+        case .reminder: "Reminders"
+        case .word: "Words to remember"
+        case .event: "Calendar"
+        case .sound: "Headphones"
+        case .sharing: "Clipboard sharing"
+        case .files: "Files in the tray"
+        case .copied: "What I copy"
+        case .awake: "Keeping awake"
+        default: rawValue.capitalized
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .timer: "timer"
+        case .video: "pip.fill"
+        case .music: "music.note"
+        case .charging: "bolt.fill"
+        case .reminder: "bell.fill"
+        case .word: "textformat.abc"
+        case .event: "calendar"
+        case .sound: "headphones"
+        case .sharing: "arrow.triangle.2.circlepath"
+        case .files: "tray.fill"
+        case .copied: "doc.on.clipboard"
+        case .awake: "cup.and.saucer.fill"
+        }
+    }
+    static func list(_ saved: String = Pref.string(Pref.liveKinds)) -> [LiveKind] {
+        var seen = Set<LiveKind>()
+        return Arrange.list(saved).compactMap(LiveKind.init).filter { seen.insert($0).inserted }
+    }
+}
+nonisolated enum LiveShape: String, Choice {
+    case dot, pill, notch
+    var label: String { ["Dots", "Pills", "Part of the notch"][Self.allCases.firstIndex(of: self)!] }
+    static var now: LiveShape { current(Pref.liveShape) }
+}
+nonisolated enum LiveSide: String, Choice {
+    case right, left, below
+    var label: String { rawValue.capitalized }
+}
+/// What a dot that measures something shows.
+nonisolated enum LiveDial: String, Choice {
+    case both, ring, number, fill, icon
+    var label: String { ["Ring and number", "Ring", "Number", "Filling up", "Icon"][Self.allCases.firstIndex(of: self)!] }
+}
+nonisolated enum LiveMorph: String, Choice {
+    case drip, joined, pop, fade
+    var label: String { ["Drip out", "Stay joined", "Pop", "Fade"][Self.allCases.firstIndex(of: self)!] }
+}
+nonisolated enum LiveTimers: String, Choice {
+    case next, all, chosen
+    var label: String { ["The next one", "All of them", "Ones I pick"][Self.allCases.firstIndex(of: self)!] }
+}
+nonisolated enum LiveCharge: String, Choice {
+    case moment, always
+    var label: String { self == .moment ? "When I plug in" : "Until it’s full" }
+}
+nonisolated enum LiveWords: String, Choice {
+    case due, always
+    var label: String { self == .due ? "When one is due" : "Always, one each hour" }
+}
+nonisolated enum LiveLead: String, Choice {
+    case quarter = "15", half = "30", hour = "60"
+    var label: String { ["15 min before", "30 min before", "1 hour before"][Self.allCases.firstIndex(of: self)!] }
+}
+
+struct LiveItem: Identifiable, Equatable {
+    var id: String
+    var kind: LiveKind
+    /// All of it, for when there is room.
+    var title: String
+    /// A word or two.
+    var text = ""
+    var symbol: String
+    var level: Double?
+    var timer: NookTimer?
+    var plan: UUID?
+    var paused = false
+
+    /// What its button does.
+    var action: (name: String, symbol: String)? {
+        switch kind {
+        case .timer, .video, .music: paused ? ("Resume", "play.fill") : ("Pause", "pause.fill")
+        case .reminder: ("Done", "checkmark")
+        case .word: ("Got it", "checkmark")
+        case .awake: ("Let it sleep", "moon.zzz.fill")
+        case .sharing: ("Stop sharing", "xmark")
+        case .charging, .event, .sound, .files, .copied: nil
+        }
+    }
+    static func == (a: LiveItem, b: LiveItem) -> Bool {
+        a.id == b.id && a.title == b.title && a.text == b.text && a.symbol == b.symbol && a.level == b.level && a.timer == b.timer && a.paused == b.paused
+    }
+}
+
+/// Knows what is going on. Everything here is told to Nook: no polling, and one timer for the next
+/// moment anything changes by itself.
+@Observable
+final class LiveCenter {
+    static let shared = LiveCenter()
+    private(set) var items: [LiveItem] = []
+    @ObservationIgnored private var started = false
+    @ObservationIgnored private var turn = 0
+    @ObservationIgnored private var tick: DispatchSourceTimer?
+    @ObservationIgnored private var prefs: [String] = []
+    @ObservationIgnored private var music: [MusicApp: LiveItem] = [:]
+    @ObservationIgnored private var ears: [(NotificationCenter, NSObjectProtocol)] = []
+    @ObservationIgnored private var power: CFRunLoopSource?
+    @ObservationIgnored private var battery: (percent: Int?, onBattery: Bool) = (nil, true)
+    @ObservationIgnored private var chargeUntil = Date.distantPast
+    @ObservationIgnored private var low: Int?
+    @ObservationIgnored private var output: (id: AudioObjectID, until: Date)?
+    @ObservationIgnored private lazy var swapped: AudioObjectPropertyListenerBlock = { [weak self] _, _ in MainActor.assumeIsolated { self?.soundMoved() } }
+    @ObservationIgnored private var newest: (id: UUID, at: Date)?
+    @ObservationIgnored private var copiedUntil = Date.distantPast
+
+    func start() {
+        guard !started else { return }
+        started = true
+        NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.settingsChanged() }
+        }
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.rebuild() }
+        }
+        settingsChanged()
+    }
+
+    private func settingsChanged() {
+        let now = [Pref.notchActivity, Pref.floatShow].map { Pref.bool($0) ? "1" : "0" }
+            + [Pref.liveKinds, Pref.liveTimers, Pref.livePicks, Pref.liveCharge, Pref.liveWords, Pref.liveLead].map(Pref.string)
+        guard now != prefs else { return }
+        prefs = now
+        let on = Pref.bool(Pref.notchActivity) ? Set(LiveKind.list()) : []
+        listen(to: on.contains(.music))
+        watchPower(on.contains(.charging))
+        watchSound(on.contains(.sound))
+        if !on.contains(.copied) { newest = nil }
+        rebuild()
+    }
+
+    private func rebuild() {
+        turn += 1
+        let mine = turn
+        let (new, next) = withObservationTracking { make(.now) } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self, self.turn == mine else { return }
+                self.rebuild()
+            }
+        }
+        if new != items { items = new }
+        tick?.cancel()
+        tick = nil
+        guard let next else { return }
+        let t = DispatchSource.makeTimerSource(queue: .main)
+        t.schedule(wallDeadline: .now() + max(0.5, next.timeIntervalSinceNow), leeway: .seconds(2))
+        t.setEventHandler { [weak self] in MainActor.assumeIsolated { self?.rebuild() } }
+        t.resume()
+        tick = t
+    }
+
+    /// Everything to show now, and when that next changes by itself.
+    private func make(_ now: Date) -> ([LiveItem], Date?) {
+        guard Pref.bool(Pref.notchActivity) else { return ([], nil) }
+        let model = AppModel.shared
+        var out: [LiveItem] = [], next: [Date] = []
+        for kind in LiveKind.list() {
+            switch kind {
+            case .timer:
+                guard let tool = model.tool("timer") as? TimerTool else { continue }
+                let mine = tool.timers.filter { $0.owner == nil && $0.state != .finished }
+                let shown: [NookTimer] = switch LiveTimers.current(Pref.liveTimers) {
+                case .next: tool.soonest.map { [$0] } ?? []
+                case .all: mine.sorted { ($0.endDate ?? .distantFuture) < ($1.endDate ?? .distantFuture) }
+                case .chosen: mine.filter { Self.picks.contains($0.id.uuidString) }
+                }
+                out += shown.map { LiveItem(id: $0.id.uuidString, kind: kind, title: $0.name.isEmpty ? "Timer" : $0.name, symbol: "timer", timer: $0, paused: $0.state == .paused) }
+            case .video:
+                guard Pref.bool(Pref.floatShow), let video = (model.tool("float") as? FloatTool)?.activeVideo else { continue }
+                let paused = video.video.paused
+                out.append(LiveItem(id: "video", kind: kind, title: video.state.title.isEmpty ? "Floating video" : video.state.title, text: paused ? "Paused" : "Playing", symbol: "pip.fill", paused: paused))
+            case .music:
+                if let playing = MusicApp.allCases.compactMap({ music[$0] }).first { out.append(playing) }
+            case .charging:
+                guard let percent = battery.percent else { continue }
+                if let low { out.append(LiveItem(id: "battery", kind: kind, title: "Battery at \(low)%", text: "\(low)%", symbol: "battery.25percent", level: Double(low) / 100)) }
+                else if !battery.onBattery, LiveCharge.current(Pref.liveCharge) == .always && percent < 100 || now < chargeUntil {
+                    out.append(LiveItem(id: "battery", kind: kind, title: percent >= 100 ? "Fully charged" : "Plugged in, \(percent)%", text: "\(percent)%", symbol: "bolt.fill", level: Double(percent) / 100))
+                }
+                if now < chargeUntil { next.append(chargeUntil) }
+            case .reminder:
+                guard let plan = model.tool("plan") as? PlanTool else { continue }
+                let lead = (Double(Pref.string(Pref.liveLead)) ?? 30) * 60
+                for item in plan.items where item.kind == .todo && !item.isDone {
+                    guard let at = item.remindAt, at > now - 3600 else { continue }
+                    guard at - lead <= now else { next.append(at - lead); continue }
+                    let left = at.timeIntervalSince(now), minutes = Int((left / 60).rounded(.up))
+                    out.append(LiveItem(id: item.id.uuidString, kind: kind, title: item.title, text: left > 0 ? "\(minutes) min" : "Now", symbol: left > 0 ? "bell.fill" : "bell.badge.fill", plan: item.id))
+                    next.append(left > 0 ? at - Double(minutes - 1) * 60 : at + 3600)
+                }
+            case .word:
+                guard let plan = model.tool("plan") as? PlanTool else { continue }
+                let learning = plan.items.filter { $0.kind == .note && $0.remember != nil }
+                let due = learning.filter { ($0.remindAt ?? .distantFuture) <= now }.min { $0.remindAt! < $1.remindAt! }
+                if LiveWords.current(Pref.liveWords) == .always, !learning.isEmpty {
+                    let hour = Int(now.timeIntervalSince1970 / 3600)
+                    next.append(Date(timeIntervalSince1970: Double(hour + 1) * 3600))
+                    let item = due ?? learning.sorted { $0.created < $1.created }[hour % learning.count]
+                    out.append(word(item))
+                } else if let due { out.append(word(due)) }
+                next += learning.compactMap(\.remindAt).filter { $0 > now }
+            case .event:
+                guard let plan = model.tool("plan") as? PlanTool else { continue }
+                let lead = (Double(Pref.string(Pref.liveLead)) ?? 30) * 60
+                for event in plan.links.agenda where event.start > now - 600 {
+                    guard event.start - lead <= now else { next.append(event.start - lead); continue }
+                    let left = event.start.timeIntervalSince(now), minutes = Int((left / 60).rounded(.up))
+                    out.append(LiveItem(id: "event" + event.id, kind: kind, title: event.title, text: left > 0 ? "\(minutes) min" : "Now", symbol: "calendar"))
+                    next.append(left > 0 ? event.start - Double(minutes - 1) * 60 : event.start + 600)
+                }
+            case .sound:
+                guard let output, now < output.until else { continue }
+                let (name, symbol) = Sound.describe(output.id)
+                out.append(LiveItem(id: "sound", kind: kind, title: "Sound plays on \(name)", text: name, symbol: symbol))
+                next.append(output.until)
+            case .sharing:
+                guard Pref.bool(Pref.clipSyncControls), ClipSession.shared.connected else { continue }
+                out.append(LiveItem(id: "sharing", kind: kind, title: "Sharing the clipboard", text: "Sharing", symbol: kind.symbol))
+            case .files:
+                let count = model.notch.tray.items.files.count
+                guard count > 0 else { continue }
+                out.append(LiveItem(id: "files", kind: kind, title: count == 1 ? "1 file in the tray" : "\(count) files in the tray", text: count == 1 ? "1 file" : "\(count) files", symbol: kind.symbol))
+            case .copied:
+                guard let tool = model.tool("clipboard") as? ClipboardTool, tool.showsTile else { continue }
+                let clip = tool.history.clips.max { $0.last < $1.last }
+                // What was already there isn't news.
+                if let clip, newest?.id != clip.id || newest?.at != clip.last {
+                    if newest != nil { copiedUntil = now + 3 }
+                    newest = (clip.id, clip.last)
+                }
+                guard let clip, now < copiedUntil else { continue }
+                out.append(LiveItem(id: "copied", kind: kind, title: clip.title, text: "Copied", symbol: kind.symbol))
+                next.append(copiedUntil)
+            case .awake:
+                guard let tool = model.tool("awake") as? AwakeTool, tool.reason != nil else { continue }
+                out.append(LiveItem(id: "awake", kind: kind, title: "Keeping this Mac awake", text: tool.badge == "auto" ? "" : tool.badge ?? "", symbol: "cup.and.heat.waves.fill"))
+            }
+        }
+        return (out, next.filter { $0 > now }.min())
+    }
+    private func word(_ item: PlanItem) -> LiveItem {
+        LiveItem(id: item.id.uuidString, kind: .word, title: item.title, text: String(item.title.prefix { $0 != ":" && $0 != "-" }).trimmingCharacters(in: .whitespaces), symbol: "textformat.abc", plan: item.id)
+    }
+
+    // MARK: Timers you picked
+
+    static var picks: Set<String> { Set(Arrange.list(Pref.string(Pref.livePicks))) }
+    static func shows(_ timer: NookTimer) -> Bool { shared.items.contains { $0.id == timer.id.uuidString } }
+    /// Picking one by hand means choosing from now on, starting from what is showing.
+    static func pick(_ timer: NookTimer, _ on: Bool) {
+        let d = UserDefaults.standard, timers = (AppModel.shared.tool("timer") as? TimerTool)?.timers.map(\.id.uuidString) ?? []
+        var picks = LiveTimers.current(Pref.liveTimers) == .chosen ? picks : Set(shared.items.compactMap { $0.timer?.id.uuidString })
+        if on { picks.insert(timer.id.uuidString) } else { picks.remove(timer.id.uuidString) }
+        d.set(timers.filter(picks.contains).joined(separator: ","), forKey: Pref.livePicks)
+        d.set(LiveTimers.chosen.rawValue, forKey: Pref.liveTimers)
+        if on, !LiveKind.list().contains(.timer) { d.set((["timer"] + LiveKind.list().map(\.rawValue)).joined(separator: ","), forKey: Pref.liveKinds) }
+    }
+
+    // MARK: Music
+
+    private func listen(to on: Bool) {
+        guard on != !ears.isEmpty else { return }
+        guard on else {
+            ears.forEach { $0.0.removeObserver($0.1) }
+            ears = []
+            music = [:]
+            return
+        }
+        let all = DistributedNotificationCenter.default(), space = NSWorkspace.shared.notificationCenter
+        for app in MusicApp.allCases {
+            ears.append((all, all.addObserver(forName: app.notification, object: nil, queue: .main) { [weak self] note in
+                let info = note.userInfo, state = info?["Player State"] as? String, name = info?["Name"] as? String, artist = info?["Artist"] as? String
+                MainActor.assumeIsolated { self?.heard(app, state, name, artist) }
+            }))
+            if let process = app.process {
+                let id = app.bundleID, pid = process.processIdentifier
+                Task { if let now = await MusicApp.playing(id, pid: pid), music[app] == nil { heard(app, now.state, now.track, now.artist) } }
+            }
+        }
+        ears.append((space, space.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) { [weak self] note in
+            let id = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier
+            MainActor.assumeIsolated { if let app = MusicApp.allCases.first(where: { $0.bundleID == id }) { self?.heard(app, nil, nil, nil) } }
+        }))
+    }
+    private func heard(_ app: MusicApp, _ state: String?, _ name: String?, _ artist: String?) {
+        guard !ears.isEmpty else { return }
+        // Paused music leaves: what stays by the camera is what is going on.
+        music[app] = state?.lowercased() == "playing" && name?.isEmpty == false
+            ? LiveItem(id: "music", kind: .music, title: [name, artist].compactMap { $0?.isEmpty == false ? $0 : nil }.joined(separator: ", "), text: name ?? "", symbol: app.symbol) : nil
+        rebuild()
+    }
+
+    // MARK: Battery
+
+    private func watchPower(_ on: Bool) {
+        guard on != (power != nil) else { return }
+        if let power { CFRunLoopRemoveSource(CFRunLoopGetMain(), power, .commonModes); self.power = nil; low = nil; return }
+        battery = Power.read()
+        let source = IOPSNotificationCreateRunLoopSource({ _ in DispatchQueue.main.async { LiveCenter.shared.powerChanged(Power.read()) } }, nil)?.takeRetainedValue()
+        if let source { CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes) }
+        power = source
+    }
+    func powerChanged(_ new: (percent: Int?, onBattery: Bool)) {
+        let old = battery
+        guard new.percent != old.percent || new.onBattery != old.onBattery else { return }
+        battery = new
+        if old.onBattery, !new.onBattery { chargeUntil = .now + 6 }
+        if new.onBattery { chargeUntil = .distantPast }
+        // Said once as it passes each mark, not all the way down.
+        low = nil
+        if new.onBattery, let was = old.percent, let now = new.percent, let mark = [20, 10, 5].first(where: { was > $0 && now <= $0 }) {
+            low = min(mark, now)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak self] in self?.low = nil; self?.rebuild() }
+        }
+        rebuild()
+    }
+
+    // MARK: Headphones and speakers
+
+    private static var outputAddress = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+    private func watchSound(_ on: Bool) {
+        guard on != (output != nil) else { return }
+        let system = AudioObjectID(kAudioObjectSystemObject)
+        if on {
+            output = (Sound.output, .distantPast)
+            AudioObjectAddPropertyListenerBlock(system, &Self.outputAddress, .main, swapped)
+        } else {
+            output = nil
+            AudioObjectRemovePropertyListenerBlock(system, &Self.outputAddress, .main, swapped)
+        }
+    }
+    /// Sound went somewhere else: say where for a few seconds.
+    func soundMoved(to device: AudioObjectID = Sound.output) {
+        guard let was = output, was.id != device, device != kAudioObjectUnknown else { return }
+        output = (device, .now + 5)
+        rebuild()
+    }
+
+    // MARK: Doing things
+
+    func act(_ item: LiveItem) {
+        let model = AppModel.shared
+        switch item.kind {
+        case .timer:
+            guard let tool = model.tool("timer") as? TimerTool, let now = tool.timers.first(where: { $0.id == item.timer?.id }) else { return }
+            now.state == .paused ? tool.resume(now.id) : tool.pause(now.id)
+        case .video: (model.tool("float") as? FloatTool)?.activeVideo?.togglePlay()
+        case .music:
+            guard let app = MusicApp.allCases.first(where: { music[$0] != nil }), let process = app.process, let url = process.bundleURL else { return }
+            let pid = process.processIdentifier
+            Task.detached(priority: .userInitiated) { _ = MusicApp.send(.play, url: url, pid: pid) }
+        case .reminder: if let id = item.plan { (model.tool("plan") as? PlanTool)?.toggleDone(id) }
+        case .word: if let id = item.plan { (model.tool("plan") as? PlanTool)?.revised(id) }
+        case .awake: (model.tool("awake") as? AwakeTool)?.toggle()
+        case .sharing: ClipSession.shared.stop()
+        case .charging, .event, .sound, .files, .copied: break
+        }
+    }
+
+    /// Opens the page it belongs to.
+    func open(_ item: LiveItem) {
+        let notch = AppModel.shared.notch
+        switch item.kind {
+        case .timer: notch.select("timer")
+        case .video: notch.select("float")
+        case .music: notch.select("media")
+        case .charging: notch.select(Pref.bool(Pref.statsShow) ? "stats" : "home")
+        case .awake: notch.select("awake")
+        case .sound: notch.select("media")
+        case .sharing, .copied: notch.select("clipboard")
+        case .files: notch.select("tray")
+        case .event: notch.select("plan")
+        case .reminder, .word:
+            notch.select("plan")
+            if let plan = AppModel.shared.tool("plan") as? PlanTool { plan.tab = item.kind == .word ? .note : .todo; if plan.expanded != item.plan { plan.expanded = item.plan } }
+        }
+    }
+
+    static func hide(_ kind: LiveKind) {
+        UserDefaults.standard.set(LiveKind.list().filter { $0 != kind }.map(\.rawValue).joined(separator: ","), forKey: Pref.liveKinds)
+    }
+
+    // MARK: From the command line
+
+    static let usage = "Usage: nook live [list|show <kind>|hide <kind>|shape dot|pill|notch|side right|left|below|timers next|all|chosen|dial both|ring|number|fill|icon|morph drip|joined|pop|fade|on|off]\nKinds: " + LiveKind.allCases.map(\.rawValue).joined(separator: ", ")
+    static func valid(_ cmd: NookCommand) -> Bool {
+        let arg = cmd.args.first ?? ""
+        return switch cmd.action {
+        case "on", "off": true
+        case "show", "hide": LiveKind(rawValue: arg) != nil
+        case "shape": LiveShape(rawValue: arg) != nil
+        case "side": LiveSide(rawValue: arg) != nil
+        case "timers": LiveTimers(rawValue: arg) != nil
+        case "dial": LiveDial(rawValue: arg) != nil
+        case "morph": LiveMorph(rawValue: arg) != nil
+        default: false
+        }
+    }
+    static func perform(_ cmd: NookCommand) {
+        guard valid(cmd) else { return }
+        let d = UserDefaults.standard, arg = cmd.args.first ?? ""
+        switch cmd.action {
+        case "on", "off": d.set(cmd.action == "on", forKey: Pref.notchActivity)
+        case "show": if let kind = LiveKind(rawValue: arg), !LiveKind.list().contains(kind) { d.set((LiveKind.list() + [kind]).map(\.rawValue).joined(separator: ","), forKey: Pref.liveKinds) }
+        case "hide": LiveKind(rawValue: arg).map(hide)
+        case "shape": d.set(arg, forKey: Pref.liveShape)
+        case "side": d.set(arg, forKey: Pref.liveSide)
+        case "timers": d.set(arg, forKey: Pref.liveTimers)
+        case "dial": d.set(arg, forKey: Pref.liveDial)
+        case "morph": d.set(arg, forKey: Pref.liveMorph)
+        default: break
+        }
+    }
+}
+
+/// Where the Mac's sound goes.
+enum Sound {
+    static var output: AudioObjectID { read(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyDefaultOutputDevice, AudioObjectID(kAudioObjectUnknown)) }
+
+    static func describe(_ device: AudioObjectID) -> (name: String, symbol: String) {
+        let raw: Unmanaged<CFString>? = read(device, kAudioObjectPropertyName, nil)
+        let name = raw.map { $0.takeRetainedValue() as String } ?? "Speakers"
+        let way: UInt32 = read(device, kAudioDevicePropertyTransportType, 0)
+        let symbol = switch true {
+        case name.contains("AirPods Max"): "airpodsmax"
+        case name.contains("AirPods Pro"): "airpodspro"
+        case name.contains("AirPods"): "airpods.gen3"
+        case way == kAudioDeviceTransportTypeBuiltIn && !name.contains("eadphone"): "speaker.wave.2.fill"
+        case way == kAudioDeviceTransportTypeHDMI, way == kAudioDeviceTransportTypeDisplayPort: "tv"
+        case way == kAudioDeviceTransportTypeAirPlay: "airplay.audio"
+        default: "headphones"
+        }
+        return (name, symbol)
+    }
+    private static func read<T>(_ object: AudioObjectID, _ what: AudioObjectPropertySelector, _ none: T) -> T {
+        var value = none, size = UInt32(MemoryLayout<T>.size)
+        var address = AudioObjectPropertyAddress(mSelector: what, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        return AudioObjectGetPropertyData(object, &address, 0, nil, &size, &value) == noErr ? value : none
+    }
+}
+
+// MARK: - Drawing
+
+/// A drop leaving the camera's edge. The neck behind it thins as it goes and lets go just before
+/// it settles. `near` is how far its near side is from the edge, `size` is across and along.
+nonisolated private struct DripShape: Shape {
+    var near: CGFloat, along: CGFloat, lateral: CGFloat, neck: CGFloat
+    /// What the neck holds on to: the camera, or the drop before it.
+    var base: CGFloat = 0
+    let side: LiveSide, wall: CGPoint
+
+    // Not animatable itself: `Drop` works out every frame, and a second spring here would lag behind it.
+
+    /// `n` out from the edge, `t` along it.
+    private func at(_ n: CGFloat, _ t: CGFloat) -> CGPoint {
+        switch side {
+        case .right: CGPoint(x: wall.x + n, y: wall.y + t)
+        case .left: CGPoint(x: wall.x - n, y: wall.y + t)
+        case .below: CGPoint(x: wall.x + t, y: wall.y + n)
+        }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        let a = at(near, -lateral / 2), b = at(near + along, lateral / 2), r = min(along, lateral) / 2
+        var p = Path(roundedRect: CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(b.x - a.x), height: abs(b.y - a.y)), cornerRadius: r, style: .continuous)
+        let reach = r * 2.2, gap = near - base, k = max(0, min(1, 1 - gap / reach)) * neck
+        if k > 0.02, gap > -r {
+            // Both ends meet their circle at a tangent. The camera's edge is flat, so there it flares.
+            let angle = 0.25 + 0.95 * k, dip = r * (1 - cos(angle)), ct = r * sin(angle), pinch = r * (base > 0 ? 0.62 : 0.92) * pow(k, 0.8)
+            let foot = base > 0 ? ct : r * (0.4 + 0.5 * k), from = base > 0 ? base - dip : 0, root = from - (base > 0 ? r * 0.3 : 3)
+            let middle = base > 0 ? (from + near + dip) / 2 : near * 0.45
+            var q = Path()
+            q.move(to: at(root, -foot))
+            q.addLine(to: at(from, -foot))
+            q.addQuadCurve(to: at(near + dip, -ct), control: at(middle, -pinch))
+            q.addLine(to: at(near + dip, ct))
+            q.addQuadCurve(to: at(from, foot), control: at(middle, pinch))
+            q.addLine(to: at(root, foot))
+            q.closeSubpath()
+            p = p.union(q)
+        }
+        return p
+    }
+}
+
+/// One thing by the camera, anywhere from inside it (0) to its place (1).
+private struct Drop<Content: View>: View, Animatable {
+    var out: CGFloat, start: CGFloat, width: CGFloat, lane: CGFloat
+    let size: CGFloat, side: LiveSide, wall: CGPoint, morph: LiveMorph, first: Bool
+    /// The whole view it is placed in.
+    let room: CGSize
+    let hover: @MainActor (Bool) -> Void
+    let content: Content
+
+    var animatableData: AnimatablePair<AnimatablePair<CGFloat, CGFloat>, AnimatablePair<CGFloat, CGFloat>> {
+        get { .init(.init(out, start), .init(width, lane)) }
+        set { (out, start, width, lane) = (newValue.first.first, newValue.first.second, newValue.second.first, newValue.second.second) }
+    }
+
+    var body: some View {
+        let below = side == .below
+        // It leaves as a drop, and only then stretches to whatever it has to say.
+        let travels = morph == .drip || morph == .joined, pops = morph == .pop
+        let wide = travels ? size + (width - size) * max(0, min(1, (out - 0.5) / 0.5)) : width
+        let near = travels ? -(size + 4) + (start + size + 4) * out : start
+        let edge = below ? CGPoint(x: wall.x + lane, y: wall.y) : wall
+        let mid = below ? CGPoint(x: edge.x, y: edge.y + near + size / 2) : CGPoint(x: edge.x + (side == .right ? 1 : -1) * (near + wide / 2), y: edge.y)
+        let shape = DripShape(near: near, along: below ? size : wide, lateral: below ? wide : size, neck: morph == .joined ? 1 : morph == .drip ? max(0, min(1, (0.965 - out) * 4.5)) : 0,
+                              base: morph == .joined && !first && !below ? max(0, start - LiveRowView.gap) * max(0, min(1, out)) : 0, side: side, wall: edge)
+        ZStack(alignment: .topLeading) {
+            shape.fill(.black).allowsHitTesting(false)
+            content
+                .frame(width: wide, height: size).clipped()
+                .contentShape(.capsule)
+                .notchHover(hover)
+                .opacity(travels ? max(0, min(1, (out - 0.45) / 0.4)) : 1)
+                .position(mid)
+        }
+        .scaleEffect(pops ? 0.35 + 0.65 * max(0, out) : 1, anchor: UnitPoint(x: mid.x / max(1, room.width), y: mid.y / max(1, room.height)))
+        .opacity(travels ? 1 : max(0, min(1, pops ? out * 2.5 : out)))
+    }
+}
+
+@Observable
+final class LiveRowModel {
+    struct Entry: Identifiable { var item: LiveItem; var out = false; var id: String { item.id } }
+    var entries: [Entry] = []
+    var hovered: String?
+    var room: CGFloat = 400
+    @ObservationIgnored private var gone: DispatchWorkItem?
+    @ObservationIgnored private var staying = Set<String>()
+
+    func show(_ items: [LiveItem]) {
+        staying = Set(items.map(\.id))
+        let known = Set(entries.map(\.id))
+        for item in items { if let i = entries.firstIndex(where: { $0.id == item.id }), entries[i].item != item { withAnimation(Motion.page) { entries[i].item = item } } }
+        let fresh = items.filter { !known.contains($0.id) }
+        if !fresh.isEmpty { entries += fresh.map { Entry(item: $0) } }
+        let order = items.map(\.id), leaving = entries.filter { !staying.contains($0.id) }
+        withAnimation(Motion.spring(0.5, bounce: 0.12)) {
+            for i in entries.indices where !staying.contains(entries[i].id) { entries[i].out = false }
+            entries = order.compactMap { id in entries.first { $0.id == id } } + entries.filter { !staying.contains($0.id) }
+        }
+        if let hovered, !staying.contains(hovered) { self.hovered = nil }
+        // New ones come out once they have been drawn inside the camera, one after another.
+        DispatchQueue.main.async { [self] in
+            for (n, i) in entries.indices.filter({ staying.contains(entries[$0].id) && !entries[$0].out }).enumerated() {
+                withAnimation(Motion.spring(0.78, bounce: 0.26).delay(0.1 * Double(n))) { entries[i].out = true }
+            }
+        }
+        gone?.cancel()
+        guard !leaving.isEmpty else { return }
+        let work = DispatchWorkItem { [self] in entries.removeAll { !$0.out && !staying.contains($0.id) } }
+        gone = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.55, execute: work)
+    }
+}
+
+/// The row itself. `wall` is the camera's edge, in this view.
+struct LiveRowView: View {
+    let model: LiveRowModel
+    let shape: LiveShape, side: LiveSide
+    let size: CGFloat, wall: CGPoint
+    var preview = false
+    @AppStorage(Pref.liveMorph) private var morph = LiveMorph.drip.rawValue
+    @State private var space = CGSize.zero
+
+    /// `clear` is the extra the first keeps from the camera, so it reads as its own drop.
+    static let gap: CGFloat = 6, clear: CGFloat = 5
+
+    var body: some View {
+        let staying = model.entries.filter(\.out), shown = staying.map(\.item)
+        let wanted = shown.map { $0.id == model.hovered ? LiveFace.width($0, size, full: true) : shape == .pill ? LiveFace.width($0, size, full: false) : size }
+        let widths = LiveRow.fit(wanted, dot: size, gap: Self.gap, room: model.room - Self.clear), starts = LiveRow.starts(widths, gap: Self.gap)
+        let morph = Motion.moves ? LiveMorph(rawValue: morph) ?? .drip : .fade, clear = morph == .joined ? 2 : Self.clear
+        let total = widths.reduce(-Self.gap) { $0 + $1 + Self.gap }
+        ZStack(alignment: .topLeading) {
+            ForEach(model.entries) { entry in
+                let i = shown.firstIndex { $0.id == entry.id }, fits = i.map { $0 < widths.count } ?? false
+                let width = fits ? widths[i!] : size, full = model.hovered == entry.id
+                Drop(out: fits ? 1 : 0, start: clear + (side == .below || !fits ? Self.gap : starts[i!]), width: width,
+                     lane: side == .below && fits ? starts[i!] - Self.gap + width / 2 - total / 2 : 0, size: size, side: side, wall: wall, morph: morph, first: (i ?? 0) == 0, room: space,
+                     hover: { inside in
+                         guard !preview else { return }
+                         withAnimation(Motion.spring(0.4, bounce: 0.14)) { model.hovered = inside ? entry.id : model.hovered == entry.id ? nil : model.hovered }
+                     },
+                     content: LiveFace(item: entry.item, size: size, wide: width > size + 8, full: full && width > size + 8, preview: preview))
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .onGeometryChange(for: CGSize.self, of: \.size) { space = $0 }
+        .foregroundStyle(.white)
+        .environment(\.colorScheme, .dark)
+    }
+}
+
+/// What a dot or a pill shows.
+struct LiveFace: View {
+    let item: LiveItem
+    let size: CGFloat
+    let wide: Bool, full: Bool
+    var preview = false
+    @AppStorage(Pref.liveDial) private var chosen = LiveDial.both.rawValue
+    @AppStorage(Pref.liveColour) private var colour = true
+
+    /// Long words are cut short rather than left to run along the menu bar.
+    static func width(_ item: LiveItem, _ size: CGFloat, full: Bool) -> CGFloat {
+        func words(_ s: String) -> CGFloat { ceil((s as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12.5, weight: .semibold)]).width) }
+        let clock: CGFloat = item.timer.map { $0.remaining(at: .now) >= 3600 ? 54 : ProcessInfo.processInfo.isLowPowerModeEnabled ? 28 : 38 } ?? 0
+        let text = full ? words(item.title) + (item.timer == nil ? 0 : clock + 7) + ([.reminder, .event].contains(item.kind) ? words(item.text) + 7 : 0) : max(clock, words(item.text))
+        guard text > 0 else { return size }
+        return min(full ? 280 : 150, size + text + 13) + (full && item.action != nil ? size : 0)
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            glyph.frame(width: size, height: size)
+            if wide {
+                HStack(spacing: 7) {
+                    if full || item.timer == nil { Text(full ? item.title : item.text).lineLimit(1).truncationMode(.tail) }
+                    if let timer = item.timer { CountdownLabel(timer: timer, compact: true, preview: preview) { _, label in Text(label).monospacedDigit().fixedSize() }.opacity(item.paused ? 0.6 : 1) }
+                    if full, [.reminder, .event].contains(item.kind) { Text(item.text).foregroundStyle(.white.opacity(0.7)).fixedSize() }
+                }
+                .font(.system(size: 12.5, weight: .semibold))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.trailing, full && item.action != nil ? 2 : 11)
+                .transition(.opacity)
+                if full, let action = item.action {
+                    Button { LiveCenter.shared.act(item) } label: {
+                        Image(systemName: action.symbol).font(.system(size: 11, weight: .bold)).foregroundStyle(.black)
+                            .contentTransition(Motion.moves ? .symbolEffect(.replace) : .opacity)
+                            .frame(width: size - 7, height: size - 7).background(.white.opacity(0.92), in: .circle).frame(width: size, height: size)
+                    }
+                    .buttonStyle(SoftPress(scale: 0.84)).help(action.name).accessibilityLabel(action.name).transition(.blurFade)
+                }
+            }
+        }
+        .contentShape(.capsule)
+        .onTapGesture { if !preview { LiveCenter.shared.open(item) } }
+        .contextMenu { if !preview { menu } }
+        .help(preview ? "" : item.title)
+        .accessibilityElement(children: preview ? .ignore : .contain)
+        .accessibilityLabel(item.title).accessibilityValue(item.text).accessibilityAddTraits(.isButton)
+        .accessibilityAction { LiveCenter.shared.open(item) }
+    }
+
+    @ViewBuilder private var menu: some View {
+        if let action = item.action { Button(action.name) { LiveCenter.shared.act(item) } }
+        if let timer = item.timer { Button("Hide this timer") { LiveCenter.pick(timer, false) } }
+        Button("Hide \(item.kind.label.lowercased())") { LiveCenter.hide(item.kind) }
+        Divider()
+        Button("Choose what shows here…") { AppModel.shared.notch.settings(.closed) }
+    }
+
+    @ViewBuilder private var glyph: some View {
+        if let timer = item.timer {
+            CountdownLabel(timer: timer, compact: true, preview: preview, cadence: CountdownCadence(mode: .minutes, ringSteps: RingSteps.current(Pref.ringSteps).count)) { date, _ in
+                let left = timer.remaining(at: date)
+                measure(max(0, 1 - timer.progress(at: date)), tint: .orange, number: left >= 3600 ? "\(Int(left / 3600))h" : "\(Int((left / 60).rounded(.up)))", symbol: "timer")
+            }
+        } else if let level = item.level {
+            let charging = item.symbol == "bolt.fill"
+            measure(level, tint: charging ? .green : .red, number: "\(Int((level * 100).rounded()))", symbol: item.symbol)
+        } else if item.kind == .word {
+            Text("Aa").font(.system(size: size * 0.46, weight: .semibold, design: .serif))
+        } else {
+            symbol(item.symbol, 0.44)
+        }
+    }
+
+    /// Something with an amount: a timer running down, a battery filling.
+    private func measure(_ level: Double, tint: Color, number: String, symbol name: String) -> some View {
+        let dial = LiveDial(rawValue: chosen) ?? .both, ink = colour ? tint : .white, line = max(2, size * 0.09)
+        // A pill already has the number beside it.
+        let number = wide ? nil : number, sign = item.paused ? "pause.fill" : name
+        return ZStack {
+            if dial == .both || dial == .ring {
+                Circle().stroke(ink.opacity(0.28), lineWidth: line)
+                Circle().trim(from: 0, to: level).stroke(ink, style: .init(lineWidth: line, lineCap: .round)).rotationEffect(.degrees(-90))
+            }
+            if dial == .fill {
+                Circle().fill(ink.opacity(0.24))
+                Circle().fill(ink).mask(alignment: .bottom) { Rectangle().frame(height: (size - 7) * level) }
+            }
+            if item.paused { symbol(sign, dial == .icon || dial == .number ? 0.42 : 0.3) }
+            else if dial == .icon || wide && dial == .number { symbol(sign, 0.46).foregroundStyle(ink) }
+            else if dial == .both, item.timer == nil { symbol(sign, 0.34) }
+            else if let number, dial == .both || dial == .number {
+                let large = dial == .number
+                Text(number).font(.system(size: size * (number.count > 2 ? 0.29 : 0.36) * (large ? 1.35 : 1), weight: .bold)).monospacedDigit().contentTransition(.numericText())
+                    .foregroundStyle(large ? ink : .white)
+            }
+        }
+        .frame(width: size - 7, height: size - 7)
+    }
+    private func symbol(_ name: String, _ share: CGFloat) -> some View {
+        Image(systemName: name).font(.system(size: size * share, weight: .semibold)).contentTransition(Motion.moves ? .symbolEffect(.replace) : .opacity)
+    }
+}
+
+// MARK: - On the screen
+
+/// The row by one display's camera (or its island). The window is only as big as the row may get,
+/// and takes clicks only where something is drawn.
+final class LiveShelf {
+    let screen: NSScreen
+    let panel: NSPanel
+    let model = LiveRowModel()
+    private var covered = false
+    private var laid: [CGFloat] = []
+
+    init(screen: NSScreen) {
+        self.screen = screen
+        panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.title = "Nook Live Items"
+        panel.level = .nookShelf
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.hidesOnDeactivate = false
+        panel.animationBehavior = .none
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+    }
+
+    /// `edge`: what it hangs off, on the screen: the camera, the camera with its wings, or an island.
+    func update(_ items: [LiveItem], edge: NSRect, shape: LiveShape, side: LiveSide, covered: Bool) {
+        self.covered = covered
+        guard !covered, !items.isEmpty else {
+            model.show([])
+            let leaving = panel
+            DispatchQueue.main.asyncAfter(deadline: .now() + (covered ? 0.3 : 0.6)) { [weak self] in
+                guard let self, model.entries.allSatisfy({ !$0.out }) else { return }
+                leaving.orderOut(nil)
+                leaving.contentView = nil
+                laid = []
+            }
+            return
+        }
+        let size = min(edge.height - 2, max(17, min(30, max(22, edge.height - 8)) * CGFloat(min(1.2, max(0.7, Pref.double(Pref.liveSize)))))), inside: CGFloat = side == .below ? min(40, edge.height) : 40
+        let room = side == .right ? Self.room(right: edge, on: screen) : side == .left ? min(170, edge.minX - screen.frame.minX - 60) : 560
+        let long = max(room, 330)
+        let frame = switch side {
+        case .right: NSRect(x: edge.maxX - inside, y: edge.minY, width: inside + long, height: edge.height)
+        case .left: NSRect(x: edge.minX - long, y: edge.minY, width: inside + long, height: edge.height)
+        case .below: NSRect(x: edge.midX - 320, y: edge.minY - size - 22, width: 640, height: size + 22 + inside)
+        }
+        let wall = switch side {
+        case .right: CGPoint(x: inside, y: edge.height / 2)
+        case .left: CGPoint(x: long, y: edge.height / 2)
+        case .below: CGPoint(x: 320, y: inside)
+        }
+        model.room = room
+        let now = [frame.minX, frame.minY, frame.width, frame.height, size, CGFloat(LiveShape.allCases.firstIndex(of: shape)!), CGFloat(LiveSide.allCases.firstIndex(of: side)!)]
+        if panel.contentView == nil || now != laid {
+            laid = now
+            panel.setFrame(frame, display: false)
+            let host = Host(rootView: LiveRowView(model: model, shape: shape, side: side, size: size, wall: wall))
+            host.sizingOptions = []
+            panel.contentView = host
+        }
+        if !panel.isVisible { panel.orderFrontRegardless() }
+        model.show(items)
+    }
+
+    func stop() { panel.orderOut(nil); panel.contentView = nil }
+
+    /// How far it is to the first menu bar icon.
+    private static func room(right edge: NSRect, on screen: NSScreen) -> CGFloat {
+        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[CFString: Any]] ?? []
+        let top = (NSScreen.screens.first?.frame.maxY ?? 0) - screen.frame.maxY, mine = Int(ProcessInfo.processInfo.processIdentifier)
+        let first = windows.compactMap { w -> CGFloat? in
+            guard w[kCGWindowLayer] as? Int == Int(CGWindowLevelForKey(.statusWindow)), w[kCGWindowOwnerPID] as? Int != mine,
+                  let b = w[kCGWindowBounds] as? [String: CGFloat], let x = b["X"], let y = b["Y"], let wide = b["Width"],
+                  abs(y - top) < 12, wide < 400, x >= edge.maxX - 4, x < screen.frame.maxX else { return nil }
+            return x
+        }.min() ?? screen.frame.maxX - 160
+        return max(0, min(420, first - edge.maxX - 8))
+    }
+
+    private final class Host: NSHostingView<LiveRowView> { override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true } }
+}

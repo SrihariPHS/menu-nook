@@ -7,6 +7,8 @@ public enum QuickCommand: Equatable, Sendable {
     case link(URL)
     case tool(String)
     case note(String)
+    /// A note that comes back until it sticks.
+    case remember(String)
     case todo(title: String, at: Date?)
 
     /// `tools`: names and aliases (lowercased) to ids, best match first.
@@ -19,6 +21,10 @@ public enum QuickCommand: Equatable, Sendable {
         for prefix in ["note ", "note: "] where lower.hasPrefix(prefix) {
             let body = text.dropFirst(prefix.count).trimmingCharacters(in: .whitespaces)
             if !body.isEmpty { return .note(body) }
+        }
+        for prefix in ["remember ", "remember: "] where lower.hasPrefix(prefix) && !lower.hasPrefix("remember to ") {
+            let body = text.dropFirst(prefix.count).trimmingCharacters(in: .whitespaces)
+            if !body.isEmpty { return .remember(body) }
         }
         for prefix in ["todo ", "task ", "todo: ", "task: "] where lower.hasPrefix(prefix) {
             return todo(String(text.dropFirst(prefix.count)), now: now, calendar: calendar)

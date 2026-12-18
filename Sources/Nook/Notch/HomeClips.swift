@@ -45,7 +45,7 @@ struct ClipZone: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .clipShape(.rect(cornerRadius: 18, style: .continuous))
+        .rounded(18)
         .well(radius: 18, lit: over)
         .overlay { ScrollCatcher(sideways: false) { scrolled($0) } }
         .notchHover { over = $0; AppModel.shared.notch.keyTile = $0 ? "home.clipboard" : nil }

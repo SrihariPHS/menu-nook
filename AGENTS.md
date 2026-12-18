@@ -39,7 +39,9 @@ nook mirror photo                 # saves a photo (Pictures › Nook, or Desktop
 nook clipboard list --json        # clipboard history (like Maccy); also open|copy <n>|clear|on|off
 nook stats --json                 # CPU, GPU, memory, disk, network, battery, temperatures (works with Nook closed)
 nook stats on                     # Stats tile (off by default); also open <tab>, bar on|off (menu bar readout), off
-nook notch                        # open the notch; also close, home|sky|look|tray|media|task|note or a tool
+nook notch                        # open the notch; also close, home|sky|settings|tray|media|task|note or a tool
+nook live list --json             # what shows by the camera while closed; also show|hide <kind>, shape, side, timers, dial, morph, on|off
+nook feeds instagram              # a site in Quick View; also whatsapp, youtube, x, pinterest…
 nook say 25m tea                  # anything you could type in the notch: a time, a link, a to-do, a tool
 nook weather set Sydney           # weather on Home (off by default); also open, off, list --json
 nook clean                        # lock the keyboard for a minute to wipe it; nook clean off
@@ -48,7 +50,7 @@ nook minicast open-tandem         # Tandem (phone and Mac sharing); also devices
 nook folder                       # open the folder; nook folder close; nook folder plan clicks a tile
 nook tour                         # the welcome tour
 nook update                       # install the newest version now; nook version
-nook settings timer               # open a Settings page (advanced: battery, CPU and memory switches)
+nook settings timer               # open a Settings window page; the notch's own settings are `nook notch settings` (advanced: battery, CPU and memory switches)
 ```
 
 Without the link: `/Applications/Nook.app/Contents/MacOS/Nook <same arguments>`.
@@ -134,6 +136,12 @@ dropped on the tile), `perform(_:)` (commands inside the app), `start()`, `willT
   view, kept while the notch is in use. Two things follow. Where clicks land comes from what the app has
   drawn, not from what is animating, so anything pressable must stand on `floor`. And a page must report
   its size through `PageRoot`, or the hood won't fit it. Run `scripts/notch-check.sh` after touching either.
+- **What can be arranged is arranged by hand.** `Arranging` + `.arranges()` (`Notch/Arranging.swift`) is the one drag engine:
+  the strip, Home's tiles, live items and Quick View's sites. Orders are comma-separated ids in `Pref`; the sums are in `Arrange`.
+  Everything changed in `SettingsPage` is undone by `LookUndo`, so add new keys to a `Part`.
+- **Beside the camera** comes from `LiveCenter` (`Notch/Live.swift`): add a `LiveKind` and its case in `make(_:)`, with the next
+  moment it changes by itself. Never poll for one.
+- **Haptics** go through `Haptic.tick`, for things moving under the fingers. A click already taps back, so it gets none.
 - **Keys in the notch.** ← and → always change page. Give a page its own ↑, ↓ and Return with
   `.pageKeys("id", move:enter:)`; without it they scroll its list.
 - **Say what it is.** Labels name the thing or the action in plain words ("Choose your city", "Turn off").

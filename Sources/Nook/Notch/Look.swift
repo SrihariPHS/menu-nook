@@ -14,12 +14,6 @@ nonisolated enum LetterWeight: String, Choice {
     var weight: Font.Weight { [.light, .medium, .bold][Self.allCases.firstIndex(of: self)!] }
 }
 
-nonisolated enum HomeTile: String, Choice {
-    case sky, timer, book, next, clipboard, tray
-    var label: String { ["Date", "Timer", "Book", "To-do", "Clipboard", "Tray"][Self.allCases.firstIndex(of: self)!] }
-    var symbol: String { ["sun.horizon.fill", "timer", "book.closed.fill", "checklist", "doc.on.clipboard", "tray.fill"][Self.allCases.firstIndex(of: self)!] }
-}
-
 /// The notch's big type, in the lettering chosen on the Look page.
 struct Lettered: ViewModifier {
     let size: CGFloat
@@ -119,125 +113,12 @@ struct LineSlider: View {
     }
 
     private func set(_ unit: Double) {
-        let stop = Int((min(1, max(0, unit)) * Double(detents)).rounded())
-        guard stop != last else { return }
+        let at = min(1, max(0, unit)) * Double(detents), stop = Int(at.rounded())
+        // A still finger between two stops picks one and keeps it.
+        guard stop != last, last < 0 || abs(at - Double(last)) > 0.64 else { return }
         if last >= 0 { Haptic.tick(major: stop == 0 || stop == detents) }
         last = stop
         value = range.lowerBound + (range.upperBound - range.lowerBound) * Double(stop) / Double(detents)
     }
 }
 
-/// How the notch looks and how it moves, changed while you watch.
-struct LookPage: View {
-    let state: NotchController.State
-    enum Part: Hashable { case look, movement }
-    @State private var part = Part?.some(.look)
-    @AppStorage(Pref.notchNumbers) private var numbers = Lettering.plain.rawValue
-    @AppStorage(Pref.notchCalendar) private var calendar = Lettering.wide.rawValue
-    @AppStorage(Pref.notchWeight) private var weight = LetterWeight.medium.rawValue
-    @AppStorage(Pref.notchGlass) private var glass = 0.7
-    @AppStorage(Pref.notchOpening) private var opening = NotchOpening.pour.rawValue
-    @AppStorage(Pref.notchHidden) private var hidden = ""
-    @AppStorage(Pref.notchOpenSpeed) private var openSpeed = 1.0
-    @AppStorage(Pref.notchCloseSpeed) private var closeSpeed = 1.0
-    @AppStorage(Pref.notchHoverDelay) private var hoverDelay = 0.08
-    @AppStorage(Pref.notchLeaveDelay) private var leaveDelay = 0.12
-    @AppStorage(Pref.notchSwipeClose) private var swipeClose = false
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(Date.now, format: .dateTime.day()).lettered(54, key: Pref.notchCalendar).contentTransition(.interpolate)
-                Text(Date.now, format: .dateTime.weekday(.wide)).titled(14)
-                Spacer(minLength: 10)
-                Text("25:00").lettered(40).monospacedDigit()
-                Text("37%").lettered(30).monospacedDigit().padding(.top, 2)
-                LevelLines(value: 0.37).padding(.top, 8)
-            }
-            .padding(16)
-            .frame(width: 176).frame(maxHeight: .infinity, alignment: .leading)
-            .well(radius: 22)
-            .animation(Motion.page, value: numbers + calendar + weight)
-
-            VStack(spacing: 9) {
-                LensPicker(options: [(Part.look, "Look"), (.movement, "Opening and closing")], selection: $part)
-                ZStack(alignment: .top) {
-                    if part == .movement { movement.transition(.blurFade) } else { look.transition(.blurFade) }
-                }
-                .frame(height: 261, alignment: .top)
-                HStack(spacing: 6) {
-                    if part == .movement {
-                        HoodButton(title: "Try it", symbol: "play.fill", filled: true, label: true) { AppModel.shared.notch.rehearse() }
-                    }
-                    Spacer(minLength: 0)
-                    HoodButton(title: "Reset all", symbol: "arrow.counterclockwise", label: true, action: reset)
-                }
-            }
-            .frame(width: 430)
-            .animation(Motion.page, value: part)
-        }
-        .fixedSize()
-        .pageKeys("look", move: { by in withAnimation(Motion.page) { part = by > 0 ? .movement : .look } })
-    }
-
-    private var look: some View {
-        VStack(spacing: 9) {
-            row("Numbers") { picker($numbers, Lettering.self) }
-            row("Date") { picker($calendar, Lettering.self) }
-            row("Weight") { picker($weight, LetterWeight.self) }
-            row("Size", "\(Int((state.scale * 100).rounded()))%") { LineSlider(name: "Size", value: Binding(get: { state.scale }, set: { AppModel.shared.notch.resize(to: $0, live: false) }), range: 0.85...1.2, detents: 14) }
-            row("Clear glass", "\(Int((glass * 100).rounded()))%") { LineSlider(name: "Clear glass", value: $glass, range: 0.2...1) }
-            row("On Home") {
-                HStack(spacing: 6) {
-                    ForEach(HomeTile.allCases) { tile in
-                        let on = !hidden.split(separator: ",").contains(Substring(tile.rawValue))
-                        HoodButton(title: (on ? "Hide " : "Show ") + tile.label, symbol: tile.symbol, filled: on) { toggle(tile) }
-                    }
-                    Spacer(minLength: 0)
-                }
-            }
-        }
-    }
-
-    private var movement: some View {
-        VStack(spacing: 9) {
-            row("Style") { picker($opening, NotchOpening.self) }
-            row("Opening speed", times(openSpeed)) { LineSlider(name: "Opening speed", value: $openSpeed, range: 0.5...2, detents: 15) }
-            row("Closing speed", times(closeSpeed)) { LineSlider(name: "Closing speed", value: $closeSpeed, range: 0.5...2, detents: 15) }
-            row("Wait to open", seconds(hoverDelay)) { LineSlider(name: "Wait to open", value: $hoverDelay, range: 0...0.5, detents: 25) }
-            row("Wait to close", seconds(leaveDelay)) { LineSlider(name: "Wait to close", value: $leaveDelay, range: 0...1, detents: 25) }
-            row("Swipe up") {
-                LensPicker(options: [(false, "Does nothing"), (true, "Closes the notch")], selection: Binding(get: { swipeClose }, set: { swipeClose = $0 ?? false }))
-            }
-        }
-    }
-
-    private func times(_ v: Double) -> String { String(format: "%.1f×", v) }
-    private func seconds(_ v: Double) -> String { v < 0.005 ? "None" : String(format: "%.2fs", v) }
-
-    private func row<C: View>(_ title: String, _ value: String? = nil, @ViewBuilder _ control: () -> C) -> some View {
-        HStack(spacing: 12) {
-            Text(title).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(.white.opacity(0.78)).frame(width: 98, alignment: .leading)
-            control().frame(maxWidth: .infinity)
-            if let value { Text(value).font(.system(size: 12, weight: .semibold)).monospacedDigit().foregroundStyle(.white.opacity(0.78)).frame(width: 42, alignment: .trailing) }
-        }
-        .frame(height: 36)
-    }
-
-    private func picker<C: Choice>(_ raw: Binding<String>, _ type: C.Type) -> some View {
-        LensPicker(options: C.allCases.map { ($0.rawValue, $0.label) }, selection: Binding(get: { raw.wrappedValue }, set: { raw.wrappedValue = $0 ?? raw.wrappedValue }))
-    }
-
-    private func toggle(_ tile: HomeTile) {
-        var off = Set(hidden.split(separator: ",").map(String.init))
-        if off.remove(tile.rawValue) == nil { off.insert(tile.rawValue) }
-        // Home always keeps something on it.
-        if off.count < HomeTile.allCases.count { hidden = off.sorted().joined(separator: ",") }
-    }
-
-    private func reset() {
-        for key in [Pref.notchNumbers, Pref.notchCalendar, Pref.notchWeight, Pref.notchGlass, Pref.notchOpening, Pref.notchHidden,
-                    Pref.notchOpenSpeed, Pref.notchCloseSpeed, Pref.notchHoverDelay, Pref.notchLeaveDelay, Pref.notchSwipeClose] { UserDefaults.standard.removeObject(forKey: key) }
-        AppModel.shared.notch.resize(to: 1, live: false)
-    }
-}

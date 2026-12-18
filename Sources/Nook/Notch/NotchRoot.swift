@@ -25,7 +25,8 @@ struct PageRoot: View {
         switch id {
         case "home": HomePage(state: state)
         case "sky": SkyPage()
-        case "look": LookPage(state: state)
+        case "look": SettingsPage(state: state)
+        case "welcome": WelcomePage(state: state)
         case "drop": DropPage(state: state)
         case "tray": TrayPage(tray: AppModel.shared.notch.tray)
         case "media": MediaPage()
@@ -38,8 +39,7 @@ struct PageRoot: View {
 /// The dock with room under it for the names that appear on hover.
 struct DockShelf: View {
     let state: NotchController.State
-    @AppStorage(Pref.notchCompact) private var compact = false
-    var body: some View { Dock(state: state, compact: compact).modifier(Scaled(scale: state.scale)) }
+    var body: some View { Dock(state: state).modifier(Scaled(scale: state.scale)) }
 }
 
 // The menu bar's height either side of the camera: where you are on the left, the few things that
@@ -94,7 +94,7 @@ struct StripLead: View {
 }
 
 struct StripTail: View {
-    static let width: CGFloat = 140
+    static let width: CGFloat = 112
     let state: NotchController.State
 
     var body: some View {
@@ -102,8 +102,7 @@ struct StripTail: View {
             HStack(spacing: 2) {
                 Spacer(minLength: 0)
                 strip("magnifyingglass", "Type a timer, to-do, link or tool  ⌘F") { notch.beginLine("") }
-                strip("slider.horizontal.3", "Customise the notch") { notch.select(state.page == "look" ? "home" : "look") }
-                strip("gearshape.fill", "Settings  ⌘,") { notch.activate("settings") }
+                strip("gearshape.fill", state.page == "look" ? "Close settings" : "Settings: arrange, resize and restyle  ⌘,") { notch.activate("settings") }
                 strip(state.pinned ? "pin.fill" : "pin", state.pinned ? "Stays open. Click to let it close by itself" : "Keep open") {
                     state.pinned.toggle()
                 }
@@ -182,30 +181,29 @@ private struct DropPage: View {
     let state: NotchController.State
 
     var body: some View {
-        HStack(spacing: 10) {
-            ForEach(DropSpot.allCases) { spot in
-                let offered = state.offers.contains(spot), here = state.spot == spot && offered
+        HStack(spacing: DropSpot.gap) {
+            ForEach(DropSpot.spots(state.offers), id: \.spot) { spot, width in
+                let here = state.spot == spot
                 VStack(spacing: 9) {
                     Image(systemName: spot.symbol)
-                        .font(.system(size: 28, weight: .medium))
+                        .font(.system(size: width > 200 ? 34 : 24, weight: .medium))
                         .foregroundStyle(.white.opacity(here ? 1 : 0.8))
                         .symbolEffect(.bounce, options: .speed(1.2), value: here && Motion.moves)
-                        .frame(height: 36)
+                        .frame(height: 40)
                     Text(spot.title).font(.system(size: 14, weight: .semibold))
-                    Text(offered ? spot.detail : (spot == .float ? "Videos and links only" : "Files only"))
-                        .font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.78))
+                    if width > 150 { Text(spot.detail).font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.78)) }
                 }
-                .frame(width: 184, height: 128)
+                .frame(width: width, height: 136)
                 .well(radius: 20, lit: here)
                 .overlay {
                     RoundedRectangle(cornerRadius: 20, style: .continuous)
                         .strokeBorder(.white.opacity(here ? 0.8 : 0), style: .init(lineWidth: 1.5, dash: [6, 5]))
                         .padding(4)
                 }
-                .scaleEffect(here && Motion.moves ? 1.025 : 1)
-                .opacity(offered ? 1 : 0.38)
+                .scaleEffect(here && Motion.moves ? 1.015 : 1)
             }
         }
+        .frame(width: DropSpot.width, height: 136)
         .animation(Motion.hover, value: state.spot)
     }
 }

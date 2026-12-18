@@ -146,7 +146,7 @@ final class StatusItemController: NSObject {
             if let feed = model.tool("feeds"), feed.showsTile {
                 let site = FeedsTool.primary
                 let visible = tool.state.windows.contains { $0.site == site && $0.kind == .web && !$0.hidden }
-                let quickFeed = ClosureMenuItem((visible ? "Hide " : "Open ") + feed.name) { tool.toggleFeed(site) }
+                let quickFeed = ClosureMenuItem((visible ? "Hide " : "Open ") + site.name) { tool.toggleFeed(site) }
                 quickFeed.image = feed.menuImage
                 items.append(quickFeed)
             }
@@ -169,7 +169,7 @@ final class StatusItemController: NSObject {
             ClosureMenuItem(model.updater.available.map { "Update to \($0)" } ?? "Check for Updates…", symbol: "arrow.down.circle") {
                 Task { await model.updater.check(userAsked: true) }
             },
-            ClosureMenuItem("Take the Tour", symbol: "sparkles") { model.tour.start() },
+            ClosureMenuItem("Take the Tour", symbol: "sparkles") { Welcome.start() },
             ClosureMenuItem("Settings…", symbol: "gearshape", key: ",") { model.settings.show() },
             ClosureMenuItem("Quit Nook", key: "q") { NSApp.terminate(nil) },
         ]
@@ -239,7 +239,7 @@ final class StatusItemController: NSObject {
     /// A pinned tool's icon follows its symbol (Awake shows a steaming cup while it's on).
     func refreshPinned(_ id: String) {
         guard let b = pinned[id]?.button, let tool = AppModel.shared.tool(id) else { return }
-        let name = id == "feeds" ? "Show or hide " + tool.name : tool.name
+        let name = id == "feeds" ? "Show or hide " + FeedsTool.primary.name : tool.name
         let image = tool.menuImage
         b.image = image?.withSymbolConfiguration(.init(pointSize: 14, weight: .medium)) ?? image
         b.setAccessibilityLabel(name)
@@ -277,7 +277,7 @@ final class StatusItemController: NSObject {
     /// when a setting the menu bar shows actually changed.
     private var lastPrefs: [String] = []
     private func prefsChanged() {
-        let now = [Pref.timerMenuBar, Pref.ringSteps, Pref.precision, "feeds.primary", Pref.menuBarClick, Pref.notchOpen, Pref.island].map(Pref.string)
+        let now = [Pref.timerMenuBar, Pref.ringSteps, Pref.precision, Pref.feedSites, Pref.menuBarClick, Pref.notchOpen, Pref.island].map(Pref.string)
             + [Pref.menuBarHide, Pref.hideNookIcon, "float.edgeDrop"].map { Pref.bool($0) ? "1" : "0" }
             + AppModel.shared.tools.map { Pref.bool(Pref.pinned($0.id)) ? "1" + Pref.string($0.shortcutKey) : "0" }
         guard now != lastPrefs else { return }

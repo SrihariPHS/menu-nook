@@ -14,7 +14,8 @@ extension NSScreen {
     }
 
     var nookCutout: NSRect? {
-        NotchLayout.cutout(screen: frame, left: auxiliaryTopLeftArea, right: auxiliaryTopRightArea, top: safeAreaInsets.top)
+        NotchLayout.cutout(screen: frame, left: auxiliaryTopLeftArea, right: auxiliaryTopRightArea,
+                          top: NotchLayout.depth(safe: safeAreaInsets.top, menuBar: frame.maxY - visibleFrame.maxY))
     }
 }
 
@@ -24,6 +25,15 @@ enum DropSpot: String, CaseIterable, Identifiable {
     var id: Self { self }
     var title: String { ["Play it", "Keep it", "AirDrop"][Self.allCases.firstIndex(of: self)!] }
     var detail: String { ["Play in a floating window", "Save it in the tray", "Send to a nearby device"][Self.allCases.firstIndex(of: self)!] }
+    static let width = 572.0, gap = 10.0
+    /// Only what this drag can become, the likeliest largest and in the middle, under your hand. A
+    /// video is nearly always dragged here to be played.
+    static func spots(_ offers: Set<DropSpot>) -> [(spot: DropSpot, width: Double)] {
+        let all = allCases.filter(offers.contains), small = all.count == 3 ? 112.0 : 180.0
+        guard let main = all.first else { return [] }
+        let rest = all.dropFirst().map { (spot: $0, width: small) }
+        return [(main, width - rest.reduce(0) { $0 + $1.width + gap })] + rest
+    }
     var symbol: String { ["pip.enter", "tray.and.arrow.down.fill", "dot.radiowaves.left.and.right"][Self.allCases.firstIndex(of: self)!] }
 }
 
@@ -70,6 +80,16 @@ final class NotchController: NSObject {
         var spot: DropSpot?
         /// Bumped when a tool with a text field should take the keyboard.
         var focus = 0
+        /// Bumped when the strip is arranged, so it is drawn again.
+        var arranged = 0
+        /// The tool Settings was opened from.
+        var about: String?
+        /// The part of Settings asked for.
+        var part: SettingsPage.Part?
+        /// How far through the welcome, whether it is still going, and what you have tried in it.
+        var step = 0
+        var touring = false
+        var tried: Set<String> = []
     }
 
     @Observable final class Tray {
@@ -92,9 +112,10 @@ final class NotchController: NSObject {
     static let canvas = CGSize(width: 1200, height: 800)
     /// The dock floats this far below the hood.
     static let dockGap: CGFloat = 9
-    static let dockHeight: CGFloat = 50
+    static var dockHeight: CGFloat { Strip.side + 16 }
 
     let state = State()
+    let undo = LookUndo()
     let tray = Tray()
     private(set) var islands: IslandShelf?
     private var panel: FloatingPanel?
@@ -130,31 +151,30 @@ final class NotchController: NSObject {
     // MARK: Places
 
     static let home = Place(id: "home", name: "Home", symbol: "house.fill")
-    private static let order = ["timer", "book", "plan", "clipboard", "tray", "float", "media", "feeds", "inbox",
-                                "awake", "stats", "mirror", "speak", "wisdom", "minicast", "clean"]
 
-    /// Home, then every tool that is switched on, in three quiet groups.
-    static var places: [Place] {
-        let model = AppModel.shared
-        return [home] + order.compactMap { id in
-            let group = ["awake", "stats", "mirror", "speak", "wisdom", "minicast", "clean"].contains(id) ? 2 : 1
-            switch id {
-            case "tray": return Place(id: id, name: "Tray", symbol: "tray.fill", group: group)
-            case "media": return Place(id: id, name: "Music", symbol: "music.note", group: group)
-            default:
-                guard let tool = model.tool(id), tool.showsTile else { return nil }
-                return Place(id: id, name: tool.name, symbol: tool.symbol, group: group)
-            }
+    /// Home, then the strip in your order.
+    static var places: [Place] { [home] + Strip.order.filter(Strip.isOn).compactMap(made) }
+    /// Every place that can be opened, in the strip or not.
+    private static var reachable: [Place] { [home] + Strip.order.filter(Strip.reachable).compactMap(made) }
+
+    static func made(_ id: String) -> Place? {
+        // Until you arrange it yourself, a line parts the everyday tools from the rest.
+        let group = Strip.arranged ? 1 : ["awake", "stats", "mirror", "speak", "wisdom", "minicast", "clean"].contains(id) ? 2 : 1
+        switch id {
+        case "tray": return Place(id: id, name: "Tray", symbol: "tray.fill", group: group)
+        case "media": return Place(id: id, name: "Music", symbol: "music.note", group: group)
+        default: return AppModel.shared.tool(id).map { Place(id: id, name: $0.name, symbol: $0.symbol, group: group) }
         }
     }
 
-    static func place(_ id: String) -> Place? { places.first { $0.id == id } ?? extras.first { $0.id == id } }
+    static func place(_ id: String) -> Place? { reachable.first { $0.id == id } ?? extras.first { $0.id == id } }
     /// Pages reached from Home rather than the dock.
     private static let extras = [Place(id: "sky", name: "Weather", symbol: "cloud.sun.fill"),
-                                 Place(id: "look", name: "Customise", symbol: "slider.horizontal.3"),
+                                 Place(id: "look", name: "Settings", symbol: "gearshape.fill"),
+                                 Place(id: "welcome", name: "Welcome", symbol: "hand.wave.fill"),
                                  Place(id: "drop", name: "Drop it here", symbol: "arrow.down.circle.fill")]
     /// What `nook notch <name>` accepts. It runs in the CLI too, so it can't ask the app.
-    static let commands = ["home", "sky", "look", "tray", "media", "task", "note", "today"]
+    static let commands = ["home", "sky", "look", "settings", "tray", "media", "task", "note", "today"]
 
     // MARK: Geometry (screen coordinates)
 
@@ -172,13 +192,19 @@ final class NotchController: NSObject {
         let width = max(r.width, dockWidth * state.scale)
         return NSRect(x: r.midX - width / 2, y: r.minY, width: width, height: r.height).insetBy(dx: -10, dy: -8)
     }
-    var dockWidth: CGFloat { CGFloat(Self.places.count + 1) * 37 + 46 }
+    var dockWidth: CGFloat { CGFloat(Self.places.count + 1) * (Strip.side + 3) + 46 }
 
     func configureIslands(on screens: [NSScreen], mode: String, integrateCamera: Bool = false) {
         islands?.stop()
         unmount()
         let effective = screens.filter { integrateCamera && $0.nookCutout != nil ? Pref.bool(Pref.notchActivity) : mode != "never" }
         islands = effective.isEmpty ? nil : IslandShelf(screens: effective, always: mode == "always", integrateCamera: integrateCamera)
+        bridge()
+    }
+
+    /// What shows by the camera makes way for the open notch, and comes back after it.
+    private func bridge() {
+        islands?.cover(on: screen)
         edge?.updateBridge()
     }
 
@@ -343,6 +369,7 @@ final class NotchController: NSObject {
     }
 
     func endTimerDrag() {
+        if state.touring { state.tried.insert("pull") }
         timerDrag = nil
         after(1.6) { [weak self] in self?.hideIfOutside() }
     }
@@ -383,7 +410,9 @@ final class NotchController: NSObject {
         host?.turn(animated: !keyboard)
     }
 
-    func back() { go(to: "home") }
+    func settings(_ part: SettingsPage.Part) { state.part = part; select("look") }
+
+    func back() { go(to: state.touring && state.page != "welcome" ? "welcome" : "home") }
 
     /// What the dock and Home do with a click. A few tools act at once instead of opening.
     func activate(_ id: String, keyboard: Bool = false) {
@@ -393,9 +422,10 @@ final class NotchController: NSObject {
         case "note": select("plan", focusInput: true, keyboard: keyboard); (model.tool("plan") as? PlanTool)?.tab = .note
         case "today": select("plan", keyboard: keyboard)
         case "settings":
-            let page = model.tool(state.page) != nil ? state.page : "notch"
-            hide()
-            model.settings.show(page)
+            if state.open, state.page == "look" { return go(to: state.about ?? "home") }
+            state.about = state.open && Strip.all.contains(state.page) ? state.page : nil
+            select("look", keyboard: keyboard)
+        case "welcome": Welcome.start()
         case "book" where (model.tool("book") as? BookTool)?.state.current != nil:
             hide()
             model.tool("book")?.click(from: anchor)
@@ -477,9 +507,9 @@ final class NotchController: NSObject {
     // MARK: The line
 
     static var lineNames: [(name: String, id: String)] {
-        places.flatMap { p in [(p.name.lowercased(), p.id)] + (aliases[p.id] ?? []).map { ($0, p.id) } }
+        reachable.flatMap { p in [(p.name.lowercased(), p.id)] + (aliases[p.id] ?? []).map { ($0, p.id) } }
     }
-    private static let aliases = ["feeds": ["twitter"], "inbox": ["mail", "email"], "clipboard": ["copied", "paste"], "book": ["read", "pdf"],
+    private static let aliases = ["feeds": ["twitter", "instagram", "whatsapp", "x", "pinterest"], "inbox": ["mail", "email"], "clipboard": ["copied", "paste"], "book": ["read", "pdf"],
                                   "awake": ["caffeine", "amphetamine"], "minicast": ["phone", "android"], "mirror": ["camera"], "media": ["spotify", "song"],
                                   "wisdom": ["quote"], "plan": ["todos", "tasks", "notes", "today", "calendar"], "clean": ["keyboard"], "stats": ["cpu", "memory"],
                                   "float": ["video", "youtube"]]
@@ -508,6 +538,7 @@ final class NotchController: NSObject {
                 return
             }
             _ = input
+            state.tried.insert("type")
             endLine()
             confirm(name.isEmpty ? "Timer started" : "\(name) started", symbol: "timer")
         case .link(let url):
@@ -520,6 +551,11 @@ final class NotchController: NSObject {
             guard (model.tool("plan") as? PlanTool)?.add(text, kind: .note) != nil else { return }
             endLine()
             confirm("Note saved", symbol: "note.text")
+        case .remember(let text):
+            guard let plan = model.tool("plan") as? PlanTool, let item = plan.add(text, kind: .note, parse: false) else { return }
+            plan.setRemembering(item.id, true)
+            endLine()
+            confirm("Saved. Nook will bring it back tomorrow", symbol: "textformat.abc")
         case .todo:
             let text = ["todo ", "task ", "todo: ", "task: "].first { line.lowercased().hasPrefix($0) }.map { String(line.dropFirst($0.count)) } ?? line
             guard (model.tool("plan") as? PlanTool)?.add(text, kind: .todo) != nil else { return }
@@ -542,6 +578,7 @@ final class NotchController: NSObject {
         }
         if flags == .command, let k = event.charactersIgnoringModifiers?.lowercased() {
             if k == "," { activate("settings"); return true }
+            if k == "z", state.page == "look", field == nil { withAnimation(Motion.layout) { undo.undo() }; return true }
             if k == "l", field == nil || state.line != nil { activate("float", keyboard: true); return true }
             if k == "f", state.page == "home" { beginLine(""); return true }
             if field == nil, k == "t" || k == "n" { activate(k == "t" ? "task" : "note", keyboard: true); return true }
@@ -597,6 +634,11 @@ final class NotchController: NSObject {
     }
 
     private func step(_ by: Int, keyboard: Bool = false) {
+        if state.page == "welcome" {
+            withAnimation(Motion.page) { state.step = min(WelcomePage.steps - 1, max(0, state.step + by)) }
+            if !keyboard { turnedAt = NSEvent.mouseLocation }
+            return
+        }
         let ids = Self.places.map(\.id)
         let i = (ids.firstIndex(of: state.page) ?? 0) + by
         guard ids.indices.contains(i) else {
@@ -619,10 +661,22 @@ final class NotchController: NSObject {
 
     /// Sideways changes page, following the fingers; up puts the notch away. Whatever is under the
     /// fingers comes first: Book's shelf, the dial, a list that still has somewhere to scroll.
-    private func scroll(_ event: NSEvent) -> Bool {
+    /// Whatever under the fingers takes the swipe itself, from when they land until it stops coasting.
+    private weak var catcher: ScrollCatcher.Catcher?
+
+    /// Swipes over the camera land on the window that waits there, not on the notch.
+    func scrolled(_ event: NSEvent, over window: NSWindow?) -> Bool {
+        guard let panel, let window else { return false }
+        return scroll(event, at: panel.convertPoint(fromScreen: window.convertPoint(toScreen: event.locationInWindow)))
+    }
+
+    private func scroll(_ event: NSEvent, at place: NSPoint? = nil) -> Bool {
         guard isOpen, let host, event.hasPreciseScrollingDeltas else { return false }
-        if !event.momentumPhase.isEmpty { return momentum }
-        let hit = host.hitTest(event.locationInWindow)
+        if !event.momentumPhase.isEmpty {
+            if !momentum, let catcher { catcher.action?(event); return true }
+            return momentum
+        }
+        let point = place ?? event.locationInWindow, hit = host.hitTest(point)
         if event.phase == .began {
             momentum = false
             endSwipe(cancelled: true)
@@ -631,7 +685,9 @@ final class NotchController: NSObject {
             if !still { turnedAt = nil }
             let tile = still ? nil : (hit as? TileCatcher.CatcherView)?.handlers?.id
             swipeTile = tile.flatMap { AppModel.shared.tool($0) }.flatMap { $0.swipesOnTile ? $0 : nil }
-            let claimed = !still && ((hit as? ScrollCatcher.Catcher)?.sideways == true || Self.scrollsSideways(hit))
+            // Found by place and fed by hand, so it answers whether or not the notch has the keyboard.
+            catcher = still || state.line != nil ? nil : host.catcher(at: point)
+            let claimed = !still && (catcher?.sideways == true || Self.scrollsSideways(hit))
             swipe = swipeTile != nil || (!claimed && state.line == nil && swipeAvailable) ? SectionSwipe() : nil
         }
         let free = Pref.bool(Pref.notchSwipeClose) && !Self.scrollsVertically(hit) && state.line == nil && Pref.string(Pref.notchOpen) != "off" && swipeAvailable
@@ -640,18 +696,26 @@ final class NotchController: NSObject {
             closeBySwipe()
             return true
         }
-        guard var move = swipe else { return false }
+        guard var move = swipe else {
+            guard let catcher else { return false }
+            catcher.action?(event)
+            return true
+        }
         switch event.phase {
         case .began, .changed:
             move.move(x: event.isDirectionInvertedFromDevice ? event.scrollingDeltaX : -event.scrollingDeltaX, y: event.scrollingDeltaY)
             swipe = move
-            guard move.horizontal else { return still && abs(event.scrollingDeltaX) >= abs(event.scrollingDeltaY) }
+            guard move.horizontal else {
+                if let catcher { catcher.action?(event); return true }
+                return still && abs(event.scrollingDeltaX) >= abs(event.scrollingDeltaY)
+            }
             if let swipeTile { swipeTile.tileSwipe(drag: move.distance) }
             else if Motion.moves { host.pull(90 * tanh(move.distance / 260), animated: false) }
             return true
         case .ended, .cancelled:
             momentum = move.horizontal
             endSwipe(cancelled: event.phase == .cancelled)
+            if !move.horizontal, let catcher { catcher.action?(event); return true }
             return move.horizontal
         default: return false
         }
@@ -685,7 +749,7 @@ final class NotchController: NSObject {
         else { show(on: screen, keyboard: keyboard) }
     }
 
-    func show(on screen: NSScreen? = nil, keyboard: Bool = false, takeFocus: Bool = false, page: String = "home") {
+    func show(on screen: NSScreen? = nil, keyboard: Bool = false, takeFocus: Bool = false, page: String? = nil) {
         guard let s = screen ?? self.screen ?? NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main else { return }
         AppModel.shared.folder.closePanel()
         if panel != nil, home != s { hide(animated: false); unmount() }
@@ -697,7 +761,7 @@ final class NotchController: NSObject {
             state.line = nil
             state.notice = nil
             state.hovered = nil
-            state.page = page
+            state.page = page ?? startPage
             turnedAt = nil
             keyTile = nil
         }
@@ -707,7 +771,7 @@ final class NotchController: NSObject {
         if fresh { mount(on: s) }
         host?.turn(animated: wasOpen)
         if panel?.isVisible == false { panel?.orderFrontRegardless() }
-        edge?.updateBridge()
+        bridge()
         host?.updateHotArea(hotRect)
         if keyboard || takeFocus { pin() }
         installMonitors()
@@ -726,11 +790,19 @@ final class NotchController: NSObject {
         if !state.pinned { after(5) { [weak self] in self?.hideIfOutside() } }
     }
 
+    /// Home, or the page you left it on. The mirror never opens by itself: it is a camera.
+    private var startPage: String {
+        guard Pref.bool(Pref.onboarded) else { return "welcome" }
+        guard NotchStart.current(Pref.notchStart) == .last, let last, last != "mirror", Self.place(last) != nil else { return "home" }
+        return last
+    }
+    private var last: String?
+
     /// Builds Home while the pointer is still arriving, so opening only has to move it. If you were
     /// just passing, it goes away again.
     private func warm(for s: NSScreen) {
         guard panel == nil, !state.open else { return }
-        state.page = "home"
+        state.page = startPage
         mount(on: s)
         panel?.contentView?.layoutSubtreeIfNeeded()
         host?.turn(animated: false)
@@ -836,6 +908,7 @@ final class NotchController: NSObject {
         QuickLook.close()
         state.open = false
         state.pinned = false
+        if state.page == "home" || Strip.all.contains(state.page) { last = state.page }
         armArrows()
         host?.updateHotArea(nil)
         host?.hold(nil)
@@ -865,7 +938,7 @@ final class NotchController: NSObject {
         state.offers = []
         state.spot = nil
         state.hovered = nil
-        edge?.updateBridge()
+        bridge()
         retireLater(45)
     }
 
@@ -900,9 +973,10 @@ final class NotchController: NSObject {
 
     private func spot(at sender: NSDraggingInfo) -> DropSpot? {
         guard owns(sender.draggingDestinationWindow), let hood = hoodRect, let window = panel else { return nil }
-        let x = window.convertPoint(toScreen: sender.draggingLocation).x
-        let i = Int((x - hood.minX) / (hood.width / CGFloat(DropSpot.allCases.count)))
-        return DropSpot.allCases[min(max(i, 0), DropSpot.allCases.count - 1)]
+        let x = (window.convertPoint(toScreen: sender.draggingLocation).x - hood.midX) / state.scale + DropSpot.width / 2
+        var edge = 0.0
+        let spots = DropSpot.spots(state.offers)
+        return spots.first { edge += $0.width + DropSpot.gap; return x < edge }?.spot ?? spots.last?.spot
     }
 
     /// Moving from the camera into the notch leaves one window for another, so wait a moment.
@@ -935,8 +1009,9 @@ final class NotchController: NSObject {
             hide()
             AirDrop.send(urls)
         case .float:
+            let from = anchor
             hide()
-            (AppModel.shared.tool("float") as? FloatTool)?.edge?.float(urls)
+            (AppModel.shared.tool("float") as? FloatTool)?.edge?.float(urls, from: from)
         }
         return true
     }

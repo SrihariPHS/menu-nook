@@ -455,7 +455,7 @@ final class ReaderController: NSObject, NSWindowDelegate {
               let wisdom = AppModel.shared.tool("wisdom") as? WisdomTool else { return NSSound.beep() }
         let page = selection.pages.first.flatMap { p in pdfView.document.map { $0.index(for: p) + 1 } }
         wisdom.add(text, source: model.title, page: page)
-        NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
+        Haptic.tick(major: true)
         keptToken += 1
         let token = keptToken
         withAnimation(Motion.pop) { model.kept = true }

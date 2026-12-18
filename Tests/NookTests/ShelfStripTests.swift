@@ -61,21 +61,37 @@ import Testing
         #expect(s.shown == ids[2])
     }
 
-    @Test func followsInputExactlyBeforeResistance() {
-        #expect(ShelfStrip.follow(4, width: 100) == 4)
-        #expect(ShelfStrip.follow(-50, width: 100) == -50)
-        #expect(ShelfStrip.follow(-500, width: 100) > -88)
-        #expect(ShelfStrip.follow(80, width: 100) > ShelfStrip.follow(60, width: 100))
-        #expect(ShelfStrip.follow(10, width: 0) == 0)
+    /// Every point of a swipe moves the shelf by the same amount, however many books it goes past.
+    @Test func aLongSwipeNeverSlowsDown() {
+        var s = strip(at: 0), passed: CGFloat = 0, last = s.position(drag: 0), current = 0
+        for i in 1...300 {
+            var drag = -CGFloat(i) / 100 + passed
+            let by = ShelfStrip.passing(drag)
+            if by != 0 {
+                current = (current + by + ids.count) % ids.count
+                s.land(on: ids[current], in: ids, direction: by)
+                passed += CGFloat(by); drag += CGFloat(by)
+            }
+            let now = s.position(drag: drag)
+            #expect(abs(now - last - 0.01) < 0.0001)
+            last = now
+        }
+        #expect(current == 3 % ids.count)
+    }
+
+    @Test func aBookIsPassedOnceItIsMostlyInView() {
+        #expect(ShelfStrip.passing(-0.59) == 0)
+        #expect(ShelfStrip.passing(-0.6) == 1)
+        #expect(ShelfStrip.passing(0.6) == -1)
     }
 
     @Test func releaseMovesFromDragTowardTheAlreadyVisibleBook() {
         let original = strip(at: 3)
-        let position = original.position(drag: -42, width: 100)
+        let position = original.position(drag: -0.42)
         let target = original.landing(on: ids[0], in: ids, direction: 1)
         #expect(position == 0.42)
         #expect(original.window(at: position).contains(target.slot))
         #expect(original.id(at: target.slot, in: ids) == target.id(at: target.slot, in: ids))
-        #expect(target.position(drag: 0, width: 100) == 1)
+        #expect(target.position(drag: 0) == 1)
     }
 }

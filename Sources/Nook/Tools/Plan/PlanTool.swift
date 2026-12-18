@@ -119,7 +119,7 @@ final class PlanTool: NookTool {
         settling.insert(id)
         update(id) { $0.toggleDone(now: .now) }
         if finishing {
-            NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
+            Haptic.tick(major: true)
             if let t = timer?.linked(to: id) { timer?.stop(t.id) }
         }
         let token = UUID()
@@ -170,7 +170,7 @@ final class PlanTool: NookTool {
     }
 
     func revised(_ id: UUID) {
-        NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
+        Haptic.tick(major: true)
         update(id) { $0.revised(now: .now) }
     }
 

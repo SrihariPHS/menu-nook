@@ -342,12 +342,20 @@ final class NotchHost: NSView {
         place()
     }
 
+    private var strip: [String] = []
     private func restyle() {
         let space = NSWorkspace.shared, high = space.accessibilityDisplayShouldIncreaseContrast
         let solid = high || space.accessibilityDisplayShouldReduceTransparency
         if glass.isHidden != solid { glass.isHidden = solid }
         rim.isHidden = !high
         rim.strokeColor = NSColor.white.withAlphaComponent(0.7).cgColor
+        let now = Strip.keys.map { Pref.string($0) } + ["\(Strip.side)"]
+        if now != strip {
+            strip = now
+            state.arranged += 1
+            place()
+            if state.open { owner.sizeChanged() }
+        }
         shade.clear = solid ? 0 : 1 - HoodSurface.foot(Pref.double(Pref.notchGlass))
     }
 
@@ -365,6 +373,17 @@ final class NotchHost: NSView {
         return hit === self || hit === hood || hit === pages || hit === shade || hit === glass || hit === held ? self : hit
     }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    /// The part of the page in view that takes two-finger swipes at this place, if any.
+    func catcher(at point: NSPoint) -> ScrollCatcher.Catcher? {
+        func find(_ view: NSView) -> ScrollCatcher.Catcher? {
+            guard !view.isHidden else { return nil }
+            if let view = view as? ScrollCatcher.Catcher { return view.bounds.contains(view.convert(point, from: nil)) ? view : nil }
+            for child in view.subviews.reversed() { if let found = find(child) { return found } }
+            return nil
+        }
+        return shown.flatMap(find)
+    }
 
     func updateHotArea(_ rect: NSRect?) {
         if let hot { removeTrackingArea(hot) }

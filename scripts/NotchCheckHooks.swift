@@ -26,12 +26,18 @@ enum QATiles {
         walk(host) { v in if let c = v as? TileCatcher.CatcherView, c.handlers?.id == id, c.window != nil { let r = c.convert(c.bounds, to: nil); found.append(CGRect(x: r.minX, y: host.frame.height - r.maxY, width: r.width, height: r.height)) } }
         return found.sorted { $0.minY < $1.minY }.first { below ? $0.width < 60 : $0.width > 60 }
     }
+    @MainActor static func dial(in host: NSView) -> CGRect? {
+        var found: CGRect?
+        walk(host) { v in if let c = v as? ScrollCatcher.Catcher, c.sideways, !c.visibleRect.isEmpty { let r = c.convert(c.bounds, to: nil); found = CGRect(x: r.minX, y: Q.host.frame.height - r.maxY, width: r.width, height: r.height) } }
+        return found
+    }
     @MainActor static func clip(in host: NSView) -> CGRect? {
         var found: CGRect?
         walk(host) { v in if let c = v as? ScrollCatcher.Catcher, !c.sideways { let r = c.convert(c.bounds, to: nil); found = CGRect(x: r.minX, y: host.frame.height - r.maxY, width: r.width, height: r.height) } }
         return found
     }
 }
+extension NotchController { func pageEnter() { _ = keys["home"]?.enter?() } }
 extension NotchHost {
     var qaMeasured: CGSize? { qaShown?.rootView.measured.size }
     var qaDrawn: CGSize { qaPath?.boundingBoxOfPath.size ?? .zero }

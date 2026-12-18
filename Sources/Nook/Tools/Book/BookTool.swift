@@ -17,8 +17,11 @@ final class BookTool: NookTool {
     var readerOpen = false
 
     // The shelf: a two-finger swipe on the tile moves between up to six books.
-    /// How far the fingers are across the tile, while swiping.
+    /// How far the fingers are from the book in view, in books, while swiping.
     private(set) var drag: CGFloat = 0
+    /// How wide a book is where it is being swiped, and how many this swipe has gone past.
+    @ObservationIgnored var tileWidth: CGFloat = 200
+    @ObservationIgnored private var passed: CGFloat = 0
     private(set) var dragging = false
     /// Which way the last switch went (+1 on, -1 back): the new book slides in from that side.
     private(set) var direction = 0
@@ -228,18 +231,27 @@ final class BookTool: NookTool {
     var tileFace: AnyView? { AnyView(BookTileFace(tool: self)) }
 
     func tileSwipe(drag: CGFloat) {
+        if !dragging { passed = 0 }
         dragging = true
         // Eased towards the fingers, not set to them: a fast swipe arrives in big jumps, and the
         // spring turns those into one movement whose speed carries on into the release.
-        withAnimation(Motion.moves ? .interactiveSpring(duration: 0.16, extraBounce: 0) : nil) { self.drag = drag }
+        withAnimation(Motion.moves ? .interactiveSpring(duration: 0.12, extraBounce: 0) : nil) {
+            self.drag = drag / max(80, tileWidth) + passed
+            // With the reader open, the next book has to load first, so a swipe moves one at a time.
+            if readerOpen { self.drag = min(1, max(-1, self.drag)); return }
+            let by = ShelfStrip.passing(self.drag)
+            if by != 0 { step(by); passed += CGFloat(by); self.drag += CGFloat(by) }
+        }
     }
 
     /// A release commits the selection and clears the drag in the same update.
     func tileSwipeEnded(drag: CGFloat, flick: CGFloat) {
-        let push = abs(drag) > 36 ? drag : abs(flick) > 4 ? flick : 0
+        // Having gone past a book, it rests on whichever is nearest; otherwise a short flick is enough.
+        let push = passed != 0 ? 0 : abs(drag) > 36 ? drag : abs(flick) > 4 ? flick : 0
         withAnimation(Motion.moves ? .spring(duration: 0.5, bounce: 0) : Motion.notchSection) {
             dragging = false
             self.drag = 0
+            passed = 0
             if push != 0 { step(push < 0 ? 1 : -1) }
         }
     }
@@ -253,7 +265,7 @@ final class BookTool: NookTool {
         direction = by < 0 ? -1 : 1
         AppModel.shared.folder.record("book swap")
         select(id, reading: readerOpen, animated: animated, fromShelf: true)
-        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        Haptic.tick(major: false)
     }
 
     /// Select by record ID so bookmarks can resolve PDFs that moved since the last read.

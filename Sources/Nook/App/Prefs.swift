@@ -10,6 +10,7 @@ nonisolated enum Pref {
     static let updates = "general.updates"                    // UpdateMode
     static let folderPages = "general.pages"                  // Bool: swipe between pages
     static let onboarded = "general.onboarded"                // Bool: the tour has run
+    static let carried = "general.carried"                    // Bool: settings from before 1.6 were moved
     static let reopen = "general.reopen"                      // [selected tile, quit time] if quit while open
     static let loginItem = "general.loginItem"                // Bool: you want Nook at login (macOS's own entry can go stale)
     static let installedAt = "general.installedAt"            // path Nook last ran from (moved: re-point the login item)
@@ -21,18 +22,40 @@ nonisolated enum Pref {
     static let notchWeight = "notch.weight"                  // LetterWeight
     static let notchScale = "notch.scale"                    // Double 0.85…1.2
     static let notchGlass = "notch.glass"                    // Double 0…1: how clear the glass is
-    static let notchHidden = "notch.hiddenTiles"             // comma-separated Home tiles left out
+    static let notchHome = "notch.homeTiles"                 // comma-separated HomeTiles, in order
+    static let notchHomeSizes = "notch.homeSizes"            // "sky:200,timer:310": widths you changed
+    static let notchHomeHeight = "notch.homeHeight"          // Double 170…260
+    static let notchStrip = "notch.strip"                    // comma-separated tools, in your order
+    static let notchStripHidden = "notch.stripHidden"        // tools without a switch of their own that you took off
+    static let notchStripSize = "notch.stripSize"            // Double 28…46: how big its icons are
+    static let notchTiles = "notch.tiles"                    // Double 0…0.24: how light tiles are
+    static let notchCorners = "notch.corners"                // Double 0.3…1.3: how round they are
+    static let notchStart = "notch.start"                    // NotchStart: home or last
+    static let notchLooks = "notch.looks"                    // Data: looks you saved
+    static let feedSites = "feeds.sites"                     // comma-separated FeedSites, in order
+    static let mediaApp = "media.app"                        // MusicApp you used last
     static let notchHoverDelay = "notch.hoverDelay"          // Double seconds at the camera before it opens
     static let notchLeaveDelay = "notch.leaveDelay"          // Double seconds after the pointer leaves before it closes
     static let notchOpenSpeed = "notch.openSpeed"            // Double 0.5…2, 1 is normal
     static let notchCloseSpeed = "notch.closeSpeed"          // Double 0.5…2, 1 is normal
     static let notchSwipeClose = "notch.swipeClose"          // Bool: two fingers up puts it away
     static let hideNookIcon = "notch.hideMenuIcon"
-    static let notchCompact = "notch.compact"
     static let island = "notch.island"                        // activity, always or never
     static let preferIsland = "notch.preferIsland"
     static let notchActivity = "notch.activity"
     static let notchPlace = "notch.activityPlace"              // below or beside the camera
+    static let liveKinds = "live.kinds"                      // comma-separated LiveKinds, in order
+    static let liveShape = "live.shape"                      // LiveShape: dot, pill or notch
+    static let liveDial = "live.dial"                        // LiveDial: what a timer's or the battery's dot shows
+    static let liveMorph = "live.morph"                      // LiveMorph: how they come and go
+    static let liveSize = "live.size"                        // Double 0.7…1.2
+    static let liveColour = "live.colour"                    // Bool: orange timers and a green battery, or all white
+    static let liveSide = "live.side"                        // LiveSide: right, left or below
+    static let liveTimers = "live.timers"                    // LiveTimers: next, all or chosen
+    static let livePicks = "live.timerPicks"                 // comma-separated timer ids, for chosen
+    static let liveCharge = "live.charging"                  // LiveCharge
+    static let liveWords = "live.words"                      // LiveWords
+    static let liveLead = "live.lead"                        // LiveLead: minutes before a to-do is due
     static let notchLevels = "notch.levels"                  // Bool: volume and brightness by the camera
     static let weather = "weather.on"                        // Bool: weather for a place you chose
     static let cleanShow = "clean.show"
@@ -218,7 +241,28 @@ nonisolated enum Pref {
     static let shortcutAwake = "shortcut.awake"
     static let shortcutFloat = "shortcut.float"
 
+    /// Nook that was already here keeps what it had: only new installs start without the parts that
+    /// need another app, and what you had arranged moves to where arranging now lives.
+    private static func carryOver() {
+        let d = UserDefaults.standard
+        guard !d.bool(forKey: carried) else { return }
+        d.set(true, forKey: carried)
+        guard d.bool(forKey: onboarded) else { return }
+        if d.object(forKey: clipSyncControls) == nil { d.set(true, forKey: clipSyncControls) }
+        if d.object(forKey: feedSites) == nil {
+            let primary = FeedSite(rawValue: string("feeds.primary")) ?? .x
+            d.set(([primary] + FeedSite.first.filter { $0 != primary }).map(\.rawValue).joined(separator: ","), forKey: feedSites)
+        }
+        if d.object(forKey: notchHome) == nil {
+            var gone = string("notch.hiddenTiles").split(separator: ",").map(String.init)
+            if bool("notch.compact") { gone += ["next", "clipboard"] }
+            let kept = HomeTile.standard.split(separator: ",").map(String.init).filter { !gone.contains($0) }
+            if !gone.isEmpty, !kept.isEmpty { d.set(kept.joined(separator: ","), forKey: notchHome) }
+        }
+    }
+
     static func register() {
+        carryOver()
         // "expressive" was renamed "animated".
         if string(style) == "expressive" { UserDefaults.standard.set(AppStyle.animated.rawValue, forKey: style) }
         UserDefaults.standard.register(defaults: [
@@ -235,7 +279,8 @@ nonisolated enum Pref {
             mirrorFlip: false,
             mirrorSaveTo: MirrorSaveTo.pictures.rawValue,
             clipboardShow: true,
-            clipSyncControls: true,
+            clipSyncControls: false,
+            miniCastShow: false,
             clipboardWatch: ClipboardWatch.often.rawValue,
             clipboardKeep: ClipboardKeep.medium.rawValue,
             clipboardAfter: ClipboardAfter.close.rawValue,
@@ -269,10 +314,14 @@ nonisolated enum Pref {
             "float.autoVideo": true,
             floatShow: true,
             inboxShow: true,
-            notchOpen: "hover", notchOpening: "pour", notchNumbers: "plain", notchCalendar: "wide", notchWeight: "medium", notchScale: 1.0, notchGlass: 0.7, notchHidden: "", island: "always", preferIsland: false, notchActivity: true,
-            notchHoverDelay: 0.08, notchLeaveDelay: 0.12, notchOpenSpeed: 1.0, notchCloseSpeed: 1.0, notchSwipeClose: false, hideNookIcon: true, notchCompact: false, shortcutNotch: "",
+            notchOpen: "hover", notchOpening: "pour", notchNumbers: "plain", notchCalendar: "wide", notchWeight: "medium", notchScale: 1.0, notchGlass: 0.7, island: "always", preferIsland: false, notchActivity: true,
+            notchHoverDelay: 0.08, notchLeaveDelay: 0.12, notchOpenSpeed: 1.0, notchCloseSpeed: 1.0, notchSwipeClose: false, hideNookIcon: true, shortcutNotch: "",
+            notchHome: HomeTile.standard, notchHomeSizes: "", notchHomeHeight: 184.0, notchStrip: "", notchStripHidden: "", notchStripSize: 34.0,
+            notchTiles: 0.10, notchCorners: 1.0, notchStart: NotchStart.home.rawValue, feedSites: FeedSite.first.map(\.rawValue).joined(separator: ","),
+            liveKinds: LiveKind.standard, liveShape: LiveShape.dot.rawValue, liveDial: LiveDial.both.rawValue, liveMorph: LiveMorph.drip.rawValue, liveSize: 1.0, liveColour: true, liveSide: LiveSide.right.rawValue, liveTimers: LiveTimers.next.rawValue,
+            livePicks: "", liveCharge: LiveCharge.moment.rawValue, liveWords: LiveWords.due.rawValue, liveLead: LiveLead.half.rawValue,
             notchPlace: "beside", notchLevels: false, weather: false, cleanShow: true, inboxAllowed: false, clipSyncKeep: false,
-            feedsShow: true, "feeds.primary": "x", "float.edgeDrop": true,
+            feedsShow: true, "float.edgeDrop": true,
             floatCorner: "3",
             floatPinNew: true,
             floatMobile: true,

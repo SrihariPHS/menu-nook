@@ -2,46 +2,90 @@ import AppKit
 import NookCore
 import SwiftUI
 
-/// Home: the sky and the day, a timer under your fingers, the book you're in, and what's next.
+/// Home: whatever you put there, in your order and sizes.
 struct HomePage: View {
     let state: NotchController.State
-    @AppStorage(Pref.notchCompact) private var compact = false
+    @AppStorage(Pref.notchHome) private var tiles = HomeTile.standard
+
+    var body: some View {
+        let shown = HomeTile.shown(tiles)
+        HomeBoard(state: state, tiles: shown.isEmpty ? [.sky] : shown, room: HomeBoard.room(state))
+    }
+}
+
+/// The tiles laid out, for Home and for arranging it. It shrinks to fit rather than run off.
+struct HomeBoard: View {
+    let state: NotchController.State
+    let tiles: [HomeTile]
+    let room: CGFloat
+    @AppStorage(Pref.notchHomeSizes) private var sizes = ""
+    @AppStorage(Pref.notchHomeHeight) private var height = 184.0
+    @Environment(\.previewing) private var previewing
+
+    static func room(_ state: NotchController.State) -> CGFloat {
+        (min(NotchController.canvas.width, AppModel.shared.notch.screen?.frame.width ?? 1440) - 110) / state.scale
+    }
+    static func total(_ tiles: [HomeTile], sizes: String, height: Double) -> Double {
+        let saved = Arrange.sizes(sizes)
+        return HomeGrid.columns(tiles.map(\.item), height: height).reduce(-HomeGrid.gap) { $0 + HomeGrid.gap + width($1, saved) }
+    }
+    static func scale(_ tiles: [HomeTile], sizes: String, height: Double, room: CGFloat) -> CGFloat {
+        min(1, room / max(1, total(tiles, sizes: sizes, height: height)))
+    }
+    /// A column is as wide as whichever of its tiles was made widest.
+    static func width(_ column: [HomeGrid.Item], _ saved: [String: Double]) -> Double {
+        let asked = column.compactMap { item in saved[item.id].map { v in HomeTile(rawValue: item.id).map { min($0.widths.upperBound, max($0.widths.lowerBound, v)) } ?? v } }
+        return asked.max() ?? HomeTile(rawValue: column[0].id)?.width ?? 200
+    }
+
+    var body: some View {
+        let columns = HomeGrid.columns(tiles.map(\.item), height: height), saved = Arrange.sizes(sizes)
+        HStack(spacing: HomeGrid.gap) {
+            ForEach(Array(columns.enumerated()), id: \.element.first?.id) { i, column in
+                let heights = HomeGrid.heights(column, height: height)
+                VStack(spacing: HomeGrid.gap) {
+                    ForEach(Array(column.enumerated()), id: \.element.id) { j, item in
+                        if let tile = HomeTile(rawValue: item.id) {
+                            HomeTileView(tile: tile, tiles: tiles).frame(height: heights[j]).modifier(Arrangeable(id: tile.rawValue, on: previewing, removable: tiles.count > 1))
+                        }
+                    }
+                }
+                .frame(width: Self.width(column, saved)).arrive(min(i, 4))
+            }
+        }
+        .frame(height: height)
+        .modifier(Scaled(scale: Self.scale(tiles, sizes: sizes, height: height, room: room)))
+    }
+}
+
+private struct HomeTileView: View {
+    let tile: HomeTile
+    let tiles: [HomeTile]
     @AppStorage(Pref.weather) private var weather = false
-    @AppStorage(Pref.notchHidden) private var hidden = ""
-
-    private var clips: ClipboardTool? { shows(.clipboard) ? (AppModel.shared.tool("clipboard") as? ClipboardTool).flatMap { $0.showsTile ? $0 : nil } : nil }
-    private var tray: Bool { shows(.tray) }
-
-    private func shows(_ tile: HomeTile) -> Bool { !hidden.split(separator: ",").contains(Substring(tile.rawValue)) }
 
     var body: some View {
         let model = AppModel.shared
-        HStack(spacing: 10) {
-            if shows(.sky) { SkyZone(weather: weather).frame(width: compact ? 168 : 184).arrive(0) }
-            if shows(.timer), let timer = model.tool("timer") as? TimerTool {
-                TimerZone(tool: timer).padding(.horizontal, 14).padding(.vertical, 12)
-                    .frame(width: compact ? 246 : 290).frame(maxHeight: .infinity).well(radius: 22).arrive(1)
-            }
-            if shows(.book), let book = model.tool("book") as? BookTool {
-                BookZone(tool: book).frame(width: compact ? 138 : 150).arrive(2)
-            }
-            if !compact, shows(.next) || shows(.tray) || clips != nil {
-                VStack(spacing: 10) {
-                    if shows(.next) {
-                        HStack(spacing: 10) {
-                            NextZone()
-                            // The clipboard has its usual place, so kept files wait beside the to-do.
-                            if tray, clips != nil, !model.notch.tray.items.files.isEmpty { TrayZone(tray: model.notch.tray, small: true).frame(width: 60).transition(.blurFade) }
-                        }
-                        .frame(maxHeight: .infinity)
-                    }
-                    if let clips { ClipZone(tool: clips).frame(height: shows(.next) || tray ? 84 : nil) }
-                    if tray, clips == nil || !shows(.next) { TrayZone(tray: model.notch.tray).frame(height: shows(.next) ? 58 : nil) }
-                }
-                .frame(width: 232).arrive(3)
-            }
+        switch tile {
+        case .sky: SkyZone(weather: weather)
+        case .timer: if let tool = model.tool("timer") as? TimerTool {
+            TimerZone(tool: tool).padding(.horizontal, 14).padding(.vertical, 12).frame(maxWidth: .infinity, maxHeight: .infinity).well(radius: 22)
         }
-        .frame(height: 184)
+        case .book: if let tool = model.tool("book") as? BookTool { BookZone(tool: tool) }
+        case .next:
+            HStack(spacing: 10) {
+                NextZone()
+                // Kept files wait beside the to-do when the tray has no tile of its own.
+                if !tiles.contains(.tray), !model.notch.tray.items.files.isEmpty { TrayZone(tray: model.notch.tray, small: true).frame(width: 60).transition(.blurFade) }
+            }
+        case .clipboard: if let tool = model.tool("clipboard") as? ClipboardTool { ClipZone(tool: tool) }
+        case .tray: TrayZone(tray: model.notch.tray)
+        case .week: WeekTile(weather: weather)
+        case .music: MusicTile()
+        case .sites: SitesTile()
+        case .awake: if let tool = model.tool("awake") as? AwakeTool { AwakeTile(tool: tool) }
+        case .stats: if let tool = model.tool("stats") as? StatsTool { StatsTile(tool: tool) }
+        case .wisdom: if let tool = model.tool("wisdom") as? WisdomTool { WisdomTile(tool: tool) }
+        }
     }
 }
 
@@ -52,7 +96,6 @@ private struct SkyZone: View {
     private var store: WeatherStore { .shared }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
         Button { AppModel.shared.notch.select("sky") } label: {
             SkyView(scene: store.scene, moves: Motion.moves)
                 .overlay(alignment: .topLeading) {
@@ -74,7 +117,7 @@ private struct SkyZone: View {
                     }
                     .padding(13)
                 }
-                .clipShape(shape)
+                .rounded(22)
         }
         .buttonStyle(SoftPress(scale: 0.97))
         .accessibilityElement(children: .combine)
@@ -255,9 +298,7 @@ struct SkyPage: View {
         guard let calendar = store.report?.calendar else { return "" }
         if calendar.isDate(day.at, inSameDayAs: .now) { return "Today" }
         if day.at == week.dropFirst().first?.at { return "Tomorrow" }
-        var style = Date.FormatStyle.dateTime.weekday(.abbreviated)
-        style.timeZone = calendar.timeZone
-        return day.at.formatted(style)
+        return store.report?.weekday(day) ?? ""
     }
 
     private func time(_ d: Date, _ r: WeatherReport) -> String {
@@ -328,7 +369,7 @@ private struct BookZone: View {
                             menu: { tool.menu() }, drag: { _ in nil }, acceptsDrop: { _ in false }, drop: { _ in }, receivesDrops: false,
                             dragFromPoint: { ShelfDrag(tool, start: $0) })
             }
-            .clipShape(.rect(cornerRadius: 22, style: .continuous))
+            .rounded(22)
             .well(radius: 22, lit: over)
             .scaleEffect(pressed && Motion.moves ? 0.97 : 1)
             .notchHover { over = $0 }

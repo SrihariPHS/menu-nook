@@ -115,6 +115,10 @@ private struct RunningTimer: View {
                             paused ? tool.resume(timer.id) : tool.pause(timer.id)
                         }
                     }
+                    if !done, timer.owner == nil, Pref.bool(Pref.notchActivity) {
+                        let on = LiveCenter.shows(timer)
+                        HoodButton(title: on ? "Hide when the notch is closed" : "Show when the notch is closed", symbol: on ? "eye.fill" : "eye.slash") { LiveCenter.pick(timer, !on) }
+                    }
                     HoodButton(title: done ? "Dismiss" : "Stop", symbol: "xmark") { tool.stop(timer.id) }
                 }
             }

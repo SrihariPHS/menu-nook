@@ -25,6 +25,17 @@ enum CLI {
             let line = ([cmd.action] + cmd.args).filter { !$0.isEmpty }.joined(separator: " ")
             guard QuickCommand.parse(line, tools: [], now: .now) != nil else { return fail("Usage: nook say <25m tea | a link | call mum tomorrow 4pm | a tool’s name>") }
             return forward(NookCommand(tool: "say", action: "line", args: [line]), "Done.")
+        case "live":
+            if ["", "list", "status"].contains(cmd.action) {
+                let on = Pref.bool(Pref.notchActivity), kinds = LiveKind.list().map(\.rawValue)
+                if cmd.json {
+                    let all: [String: Any] = ["on": on, "kinds": kinds, "shape": LiveShape.now.rawValue, "side": Pref.string(Pref.liveSide), "timers": Pref.string(Pref.liveTimers)]
+                    print(String(decoding: (try? JSONSerialization.data(withJSONObject: all, options: [.prettyPrinted, .sortedKeys])) ?? Data("{}".utf8), as: UTF8.self))
+                } else { print("\(on ? "On" : "Off"): \(kinds.joined(separator: ", "))\nShape: \(LiveShape.now.rawValue)  Side: \(Pref.string(Pref.liveSide))  Timers: \(Pref.string(Pref.liveTimers))") }
+                return 0
+            }
+            guard LiveCenter.valid(cmd) else { return fail(LiveCenter.usage) }
+            return forward(cmd, "Done.")
         case "weather":
             switch cmd.action {
             case "", "open": return forward(cmd, "Opened the weather.")
@@ -105,10 +116,11 @@ enum CLI {
         \(tools)
           nook folder [close|<tool>]                open or close the folder, or click a tile
           nook notch [show|toggle|close]            open the notch
-          nook notch home|sky|look|tray|media|task|note|<tool>   open it on a page
+          nook notch home|sky|settings|tray|media|task|note|<tool>   open it on a page
           nook say <anything>                       like typing in the notch: "25m tea", a link, a to-do
+          nook live [list|show|hide|shape|side|timers|dial|morph|on|off]  what shows by the camera while the notch is closed
           nook weather [open|list|off|set <city>]   weather for the week (Open-Meteo, off until you set a city)
-          nook settings [general|appearance|notch|<tool>|shortcuts|agents|advanced]
+          nook settings [general|shortcuts|folder|<tool>|agents|advanced]
           nook tour                                 show the welcome tour again
           nook update                               install the newest release from GitHub
           nook version

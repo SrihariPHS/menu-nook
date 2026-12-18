@@ -62,24 +62,36 @@ struct Arrive: ViewModifier {
 extension EnvironmentValues {
     /// The notch has opened far enough for its parts to come in.
     @Entry var arrived = true
+    /// Shown to be arranged, not used.
+    @Entry var previewing = false
 }
 
 /// A lighter part of the same glass, evenly lit, so its edge looks the same on every side.
 struct Well: ViewModifier {
     var radius: CGFloat = 18
     var lit = false
+    @AppStorage(Pref.notchTiles) private var light = 0.10
+    @AppStorage(Pref.notchCorners) private var corners = 1.0
     @Environment(\.colorSchemeContrast) private var contrast
 
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: radius * corners, style: .continuous)
         content
-            .background(.white.opacity(lit ? 0.17 : 0.10), in: shape)
+            .background(.white.opacity(light + (lit ? 0.07 : 0)), in: shape)
             .overlay { if contrast == .increased { shape.strokeBorder(.white.opacity(0.6), lineWidth: 1).allowsHitTesting(false) } }
             .animation(Motion.hover, value: lit)
     }
 }
 
+/// Clips to a tile's corners, as round as you like them.
+private struct Rounded: ViewModifier {
+    let radius: CGFloat
+    @AppStorage(Pref.notchCorners) private var corners = 1.0
+    func body(content: Content) -> some View { content.clipShape(.rect(cornerRadius: radius * corners, style: .continuous)) }
+}
+
 extension View {
+    func rounded(_ radius: CGFloat) -> some View { modifier(Rounded(radius: radius)) }
     func well(radius: CGFloat = 18, lit: Bool = false) -> some View { modifier(Well(radius: radius, lit: lit)) }
     func arrive(_ order: Int) -> some View { modifier(Arrive(order: order)) }
 }

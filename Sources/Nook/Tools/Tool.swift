@@ -73,11 +73,7 @@ struct ToolGlyph: View {
     let size: CGFloat
 
     var body: some View {
-        if tool.id == "feeds", FeedsTool.primary == .x {
-            Image(nsImage: FeedMark.x).resizable().frame(width: size, height: size)
-        } else {
-            Image(systemName: tool.symbol).font(.system(size: size, weight: .medium))
-        }
+        Image(systemName: tool.symbol).font(.system(size: size, weight: .medium))
     }
 }
 
@@ -85,8 +81,7 @@ extension NookTool {
     var shortcutKey: String { id == "feeds" ? Pref.shortcutX : "shortcut." + id }
 
     var menuImage: NSImage? {
-        if id == "feeds", FeedsTool.primary == .x { return FeedMark.x }
-        return NSImage(systemSymbolName: symbol, accessibilityDescription: name)
+        NSImage(systemSymbolName: symbol, accessibilityDescription: name)
     }
 
     func glyph(size: CGFloat) -> ToolGlyph {
@@ -96,7 +91,7 @@ extension NookTool {
     var tileHint: String {
         let shortcut = Shortcut(stored: Pref.string(shortcutKey)).map { "  " + $0.label } ?? ""
         let detail = switch id {
-        case "feeds": "Option-click for " + (FeedsTool.primary == .x ? "Pinterest" : "X")
+        case "feeds": "Option-click to open \(FeedsTool.sites().first?.name ?? "a site")"
         case "book": "Drop PDFs here. Drag or swipe sideways with two fingers to choose a book. Option-←/→ when selected."
         case "timer": "Drag down to set a timer"
         case "float": "Drop a link or video here. Option-click to float a copied link."

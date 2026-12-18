@@ -55,15 +55,17 @@ Open Nook from the camera notch, or a floating island on displays without one.
     clipboard. Scroll through the clipboard and stop on a clip to copy it. Turn the dial by dragging or with two fingers; pull down from it to take a timer
     away in your hand.
   - **Type anything** while it's open: `25m tea`, a link, `call mum tomorrow 4pm`, or a tool's name.
-  - The strip underneath opens each tool: Timer, Book, Plan, Clipboard, Tray, Float, Music, X,
+  - The strip underneath opens each tool: Timer, Book, Plan, Clipboard, Tray, Float, Music, Quick View,
     Inbox, Awake, Stats, Mirror, Speak, Wisdom, Tandem and Clean. **⌘1–9** switches, two fingers
     sideways or **←** and **→** move along, **↑** and **↓** move within a page, Return acts and Esc goes back.
-  - **Drag files, videos or links to the camera** to float them, park them in the tray or AirDrop them.
-  - A running timer or song sits beside the camera or below it. Volume and brightness can show there
-    too (off until you turn it on).
-  - **Customise** (the sliders button) changes the fonts, weight, size, clearness of the glass and
-    which tiles Home shows, and how it opens: Pour or Bloom, the speed each way, how long it waits,
-    and whether a swipe up closes it. Drag a lower corner to resize.
+  - **Drag files, videos or links to the camera** to play them in their own window, park them in the tray or AirDrop them.
+  - **While it's closed**, timers, a video, what's playing, the battery when you plug in, a to-do
+    that's nearly due and words you're remembering drip out beside the camera. Show them as dots, as
+    pills or as part of the notch, to the right, to the left or below. Point at one for the rest of it
+    and a button; right-click to hide it. Choose one timer, all of them, or only the ones you pick.
+  - **The gear** sets the notch up in the notch. Drag Home's tiles and the strip's tools into place,
+    pull a tile's edge to resize it, drag one off to remove it, give any tool a shortcut, choose or save
+    a look, and set how it opens. **Undo** (⌘Z) takes back any of it. Drag a lower corner to resize the notch.
   - Displays without a notch use a floating island. Option-click the camera to show or hide your
     other menu bar icons, and turn off **Use the notch only** to bring back the menu bar icon.
   - **Weather** shows now, the hours ahead and the next seven days. Click a day, or press ↑ and ↓, for its
@@ -86,15 +88,15 @@ Open Nook from the camera notch, or a floating island on displays without one.
     below it or in a separate window. Web captions and playback depend on the site.
   - Hidden windows pause media by default. URLs and window positions are saved locally. Change
     restoration in Settings → Float.
-- **X** opens directly with one click or **⌥↑**. Option-click for Pinterest or choose
-  Pinterest as the default in Settings → X. Right-click the tile to manage both. Each site
+- **Quick View** opens Instagram, WhatsApp, YouTube, X, Pinterest, TikTok, Reddit, Threads, Facebook,
+  Messenger, Telegram, Discord, LinkedIn, Snapchat or any page you add in its own small window. Press
+  Edit to add, remove and drag them into order. **⌥↑** opens the first. Each site
   remembers its own frame. Drag the header to move it, click the down arrow to scroll and use
   **…** for speed or phone layout. A click, keystroke or manual scroll takes over.
-  - To sign in inside Nook, choose **Settings → X → Sign in to X** and use the email, username or phone option on X.
+  - To sign in inside Nook, right-click X and choose **Sign in to X** and use the email, username or phone option on X.
     For Google, choose **Use browser**. Browser sessions stay separate from Nook. The Google popup cannot replace your timeline.
-  - In Settings → X, change the shortcut for your preferred feed. Settings → Shortcuts offers one-click
-    suggestions for Inbox and Float too. A shortcut in use is flagged.
-  - Use Settings → X to exclude words, phrases, @accounts or reposts on X. Toggle the
+  - Give any tool a shortcut in the notch's settings, or in Settings → Shortcuts. A shortcut in use is flagged.
+  - Use Settings → Quick View to exclude words, phrases, @accounts or reposts on X. Toggle the
     filter from the page menu. Filtering changes the local display and depends on X’s page layout.
 - **Inbox** reads up to eight recent Apple Mail headers when you choose Check Mail. Select
   Stream alerts to look for English live announcements among up to 40 recent subjects instead.
@@ -124,7 +126,7 @@ Open Nook from the camera notch, or a floating island on displays without one.
   look. Shows you as others see you on a call (or flipped, in Settings). The small save button keeps a
   photo; drag the photo, or the mirror itself, anywhere to drop one there.
 
-Two-finger swipe between pages of tiles if you turn Pages on, and a short guided tour on first launch.
+Two-finger swipe between pages of tiles if you turn Pages on, and a short welcome in the notch on first launch.
 
 Settings → Advanced shows background activity and controls for energy use and Apple Intelligence.
 
@@ -158,7 +160,7 @@ everyone: `scripts/release.sh 1.2.0 "What changed"`.
 ## Keyboard setup
 
 Use the arrow keys to highlight folder tiles and Return or Space to open one.
-Settings → General → Quick setup links to Book, Float, X & Pinterest and Shortcuts. In Book, choose a PDF
+In Settings → Book, choose a PDF
 and click **Try shortcut** to preview the keyboard animation. The same shortcut opens and
 closes the reader. Nook preserves an existing custom shortcut and respects Reduce Motion.
 
@@ -177,8 +179,9 @@ nook say 25m tea                # anything you could type in the notch
 nook weather set Sydney
 nook weather list               # the week ahead; --json for everything
 nook notch close
-nook feeds x
-nook feeds pinterest
+nook feeds instagram            # or whatsapp, youtube, x, pinterest, tiktok, reddit…
+nook live timers all            # what shows by the camera; also list, show, hide, shape, side, dial, morph
+nook notch settings             # arrange, resize and restyle the notch
 nook inbox open
 nook float video ~/Movies/talk.mp4
 nook float subtitles ~/Movies/talk.srt

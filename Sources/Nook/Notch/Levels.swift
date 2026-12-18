@@ -255,16 +255,19 @@ struct ActivityWings: View {
                 }
             } else if status.video != nil {
                 Image(systemName: "pip.fill").font(.system(size: 14, weight: .semibold))
+            } else if let item = status.item {
+                LiveFace(item: item, size: 26, wide: false, full: false, preview: true)
             }
         } right: {
             if let timer = status.timer {
                 CountdownLabel(timer: timer, compact: true, preview: false) { _, label in
                     Text(label).font(.system(size: 13, weight: .semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
-                        
                         .opacity(timer.state == .paused ? 0.55 : 1)
                 }
             } else if let video = status.video {
                 Image(systemName: video.video.paused ? "pause.fill" : "play.fill").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.85))
+            } else if let item = status.item {
+                Text(item.text).font(.system(size: 12.5, weight: .semibold)).lineLimit(1).truncationMode(.tail).frame(maxWidth: wing - 8)
             }
         }
         .contentShape(.rect)

@@ -25,6 +25,12 @@ struct NotchTests {
         #expect(NotchLayout.cutout(screen: display, left: left, right: right.offsetBy(dx: 2000, dy: 0), top: 32) == nil)
     }
 
+    @Test func theBlackReachesTheBottomOfTheRealCamera() {
+        #expect(NotchLayout.depth(safe: 32, menuBar: 33) == 33)
+        #expect(NotchLayout.depth(safe: 38, menuBar: 0) == 39)
+        #expect(NotchLayout.depth(safe: 0, menuBar: 24) == 0)
+    }
+
     @Test func islandSitsUnderTheMenuBarAndOnlyWhereItFits() throws {
         for visible in [CGRect(x: -1920, y: 20, width: 1920, height: 1056),
                         CGRect(x: 300, y: -1220, width: 1281, height: 878),

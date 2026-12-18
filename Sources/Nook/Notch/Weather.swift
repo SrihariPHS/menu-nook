@@ -113,3 +113,11 @@ final class WeatherStore {
         }
     }
 }
+
+extension WeatherReport {
+    func weekday(_ day: Day) -> String {
+        var style = Date.FormatStyle.dateTime.weekday(.abbreviated)
+        style.timeZone = calendar.timeZone
+        return day.at.formatted(style)
+    }
+}

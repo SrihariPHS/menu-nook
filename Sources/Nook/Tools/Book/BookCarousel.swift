@@ -17,7 +17,7 @@ struct BookCarousel<Face: View>: View {
             let size = geo.size
             Group {
                 if Motion.moves, ids.count > 1, let current, ids.contains(current) {
-                    ShelfFaces(strip: strip, size: size, position: strip.position(drag: tool.drag, width: size.width)) { slot in
+                    ShelfFaces(strip: strip, size: size, position: strip.position(drag: tool.drag)) { slot in
                         let id = strip.id(at: slot, in: ids)
                         face(tool.state.records.first { $0.id == id })
                     }
@@ -26,7 +26,7 @@ struct BookCarousel<Face: View>: View {
                         .frame(width: size.width, height: size.height)
                         .id(current)
                         .transition(.opacity)
-                        .opacity(Motion.moves ? 1 : 1 - min(abs(tool.drag) / 180, 0.22))
+                        .opacity(Motion.moves ? 1 : 1 - min(abs(tool.drag), 0.22))
                 }
             }
             .frame(width: size.width, height: size.height)
@@ -42,6 +42,7 @@ struct BookCarousel<Face: View>: View {
                 }
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { tool.tileWidth = $0 }
         .onChange(of: strip, initial: true) { _, newValue in anchor = newValue }
     }
 }

@@ -279,7 +279,7 @@ nonisolated enum ClipboardAfter: String, Choice {
 }
 
 private struct ClipboardSettingsPage: View {
-    @AppStorage(Pref.clipSyncControls) private var syncControls = true
+    @AppStorage(Pref.clipSyncControls) private var syncControls = false
     @AppStorage(Pref.clipboardShow) private var show = true
     @AppStorage(Pref.clipboardFlip) private var flip = true
 
@@ -312,7 +312,7 @@ private struct ClipboardSettingsPage: View {
 // MARK: - Panel
 
 struct ClipboardView: View {
-    @AppStorage(Pref.clipSyncControls) private var syncControls = true
+    @AppStorage(Pref.clipSyncControls) private var syncControls = false
     @State private var showSync = false
     let tool: ClipboardTool
     let folder: FolderModel

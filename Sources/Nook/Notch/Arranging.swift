@@ -1,0 +1,220 @@
+import NookCore
+import SwiftUI
+
+/// Something being moved by hand, and where everything it can move among is.
+@Observable
+final class Arranging {
+    nonisolated static let space = "arranging"
+    private(set) var held: String?
+    fileprivate(set) var at = CGPoint.zero
+    @ObservationIgnored fileprivate var places: [String: (rect: CGRect, by: UUID)] = [:]
+    @ObservationIgnored private var refused = false
+    @ObservationIgnored private var acted = CGPoint.zero
+    /// What a click on one does, what its corner button does, and whether its right edge can be pulled.
+    @ObservationIgnored var tap: ((String) -> Void)?
+    @ObservationIgnored var remove: ((String) -> Void)?
+    @ObservationIgnored var name: ((String) -> String)?
+    @ObservationIgnored var nudge: ((String, Int) -> Void)?
+    var resizable: ((String) -> Bool)?
+    /// How small the things are drawn, so their handles stay the size of a fingertip.
+    var zoom: CGFloat = 1
+    private static let edge = "edge:"
+    /// The thing whose right edge is in hand.
+    var pulling: String? { held.flatMap { $0.hasPrefix(Self.edge) ? String($0.dropFirst(Self.edge.count)) : nil } }
+
+    func frame(_ id: String) -> CGRect? { places[id]?.rect }
+    private func under(_ p: CGPoint) -> String? {
+        guard let (id, place) = places.first(where: { $0.value.rect.insetBy(dx: -2, dy: -2).contains(p) }) else { return nil }
+        return resizable?(id) == true && p.x > place.rect.maxX - 12 ? Self.edge + id : id
+    }
+
+    fileprivate func drag(_ v: DragGesture.Value, moved: (String, CGPoint) -> Void, pulled: (String, CGFloat, Bool) -> Void) {
+        let starts = held == nil
+        if starts {
+            guard !refused else { return }
+            guard let id = under(v.startLocation) else { refused = true; return }
+            Haptic.tick(major: true)
+            (at, acted) = (v.location, v.startLocation)
+            withAnimation(Motion.hover) { held = id }
+        }
+        at = v.location
+        if let pulling { return pulled(pulling, v.translation.width, starts) }
+        // Things shift as it passes them; a little travel between moves keeps them from flickering.
+        guard let held, hypot(at.x - acted.x, at.y - acted.y) > 5 else { return }
+        acted = at
+        moved(held, at)
+    }
+    fileprivate func drop() { refused = false; if held != nil { withAnimation(Motion.rebound) { held = nil } } }
+}
+
+/// One of the things that can be moved.
+struct Arrangeable: ViewModifier {
+    let id: String
+    var on = true
+    var removable = true
+    @Environment(Arranging.self) private var board: Arranging?
+    @State private var me = UUID()
+    @State private var over = false
+
+    func body(content: Content) -> some View {
+        if on, let board {
+            content
+                .allowsHitTesting(false)
+                .overlay {
+                    Color.clear.contentShape(.rect).onTapGesture { board.tap?(id) }
+                }
+                .opacity(board.held == id ? 0.22 : 1)
+                .overlay(alignment: .trailing) {
+                    if board.resizable?(id) == true {
+                        Capsule().fill(.white.opacity(over || board.pulling == id ? 0.95 : 0.5)).frame(width: 4 / board.zoom, height: 30 / board.zoom)
+                            .frame(width: 12 / board.zoom).frame(maxHeight: .infinity).contentShape(.rect)
+                            .pointerStyle(.frameResize(position: .trailing)).help("Drag to change its width")
+                    }
+                }
+                .overlay(alignment: .topLeading) {
+                    if removable, board.remove != nil, board.held == nil {
+                        Button { board.remove?(id) } label: {
+                            Image(systemName: "minus").font(.system(size: 10 / board.zoom, weight: .bold)).foregroundStyle(.black)
+                                .frame(width: 18 / board.zoom, height: 18 / board.zoom).background(.white.opacity(0.92), in: .circle)
+                                .padding(5 / board.zoom).contentShape(.rect)
+                        }
+                        .buttonStyle(SoftPress(scale: 0.8)).help("Remove")
+                        .offset(x: -12 / board.zoom, y: -12 / board.zoom)
+                        .accessibilityHidden(true)
+                    }
+                }
+                .notchHover { over = $0 }
+                .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named(Arranging.space)) }) { board.places[id] = ($0, me) }
+                .onDisappear { if board.places[id]?.by == me { board.places[id] = nil } }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(board.name?(id) ?? id)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { board.tap?(id) }
+                .accessibilityAction(named: "Move earlier") { board.nudge?(id, -1) }
+                .accessibilityAction(named: "Move later") { board.nudge?(id, 1) }
+                .accessibilityAction(named: "Remove") { board.remove?(id) }
+        } else { content }
+    }
+}
+
+extension View {
+    /// Makes this the place things are moved about in. The drag belongs to the whole place, so it
+    /// carries on when what you hold changes row.
+    func arranges<Ghost: View>(_ board: Arranging, moved: @escaping (String, CGPoint) -> Void,
+                               pulled: @escaping (String, CGFloat, Bool) -> Void = { _, _, _ in }, @ViewBuilder ghost: @escaping (String) -> Ghost) -> some View {
+        environment(board)
+            .contentShape(.rect)
+            // Alongside, so a slider in the same place still has its own drag.
+            .simultaneousGesture(DragGesture(minimumDistance: 4, coordinateSpace: .named(Arranging.space))
+                .onChanged { board.drag($0, moved: moved, pulled: pulled) }
+                .onEnded { _ in if board.held != nil { Haptic.tick(major: false) }; board.drop() })
+            .overlay(alignment: .topLeading) {
+                if let id = board.held, board.pulling == nil {
+                    ghost(id).fixedSize().scaleEffect(Motion.moves ? 1.12 : 1).position(board.at).allowsHitTesting(false).transition(.blurFade)
+                }
+            }
+            .coordinateSpace(.named(Arranging.space))
+            .onDisappear { board.drop() }
+    }
+}
+
+/// Puts its views in rows, going to the next when one is full.
+struct Wrap: Layout {
+    var gap: CGFloat = 6
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let wide = proposal.width ?? .infinity, spots = place(subviews, wide)
+        return CGSize(width: proposal.width ?? spots.map(\.maxX).max() ?? 0, height: spots.map(\.maxY).max() ?? 0)
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (view, spot) in zip(subviews, place(subviews, bounds.width)) { view.place(at: CGPoint(x: bounds.minX + spot.minX, y: bounds.minY + spot.minY), proposal: .unspecified) }
+    }
+    private func place(_ views: Subviews, _ wide: CGFloat) -> [CGRect] {
+        var at = CGPoint.zero, tall: CGFloat = 0
+        return views.map { view in
+            let size = view.sizeThatFits(.unspecified)
+            if at.x > 0, at.x + size.width > wide { at = CGPoint(x: 0, y: at.y + tall + gap); tall = 0 }
+            defer { at.x += size.width + gap; tall = max(tall, size.height) }
+            return CGRect(origin: at, size: size)
+        }
+    }
+}
+
+/// The tools in the notch's strip: their order, and which are there.
+enum Strip {
+    static let all = ["timer", "book", "plan", "clipboard", "tray", "float", "media", "feeds", "inbox",
+                      "awake", "stats", "mirror", "speak", "wisdom", "minicast", "clean"]
+    /// Off means off: these stop working as well as leaving.
+    private static let switches = ["clipboard": Pref.clipboardShow, "float": Pref.floatShow, "feeds": Pref.feedsShow, "inbox": Pref.inboxShow, "awake": Pref.awakeShow,
+                                   "stats": Pref.statsShow, "mirror": Pref.mirrorShow, "minicast": Pref.miniCastShow, "clean": Pref.cleanShow]
+    static var keys: [String] { [Pref.notchStrip, Pref.notchStripHidden] + switches.values.sorted() }
+
+    static var order: [String] { Arrange.order(Pref.string(Pref.notchStrip), all: all) }
+    static var arranged: Bool { !Pref.string(Pref.notchStrip).isEmpty }
+    static var side: CGFloat { min(46, max(28, CGFloat(Pref.double(Pref.notchStripSize)))) }
+
+    static func isOn(_ id: String) -> Bool { switches[id].map(Pref.bool) ?? !Arrange.list(Pref.string(Pref.notchStripHidden)).contains(id) }
+    /// Only kept out of the strip.
+    static func hidden(_ id: String) -> Bool { switches[id] == nil && !isOn(id) }
+    /// Can be opened: on, or only kept out of the strip.
+    static func reachable(_ id: String) -> Bool { switches[id].map(Pref.bool) ?? true }
+
+    static func set(_ id: String, _ on: Bool) {
+        guard isOn(id) != on else { return }
+        let d = UserDefaults.standard
+        if let key = switches[id] { d.set(on, forKey: key) } else {
+            let hidden = Arrange.list(Pref.string(Pref.notchStripHidden)).filter { $0 != id }
+            d.set((on ? hidden : hidden + [id]).joined(separator: ","), forKey: Pref.notchStripHidden)
+        }
+        // A tool you took away shouldn't still interrupt. Put back, it goes back to how it was.
+        let paused = "notch.paused." + id, model = AppModel.shared
+        func schedule(_ was: Bool, _ set: (Bool) -> Void) {
+            if !on { d.set(was, forKey: paused); set(false) } else if d.bool(forKey: paused) { d.removeObject(forKey: paused); set(true) }
+        }
+        if id == "speak", let tool = model.tool(id) as? SpeakTool { schedule(Pref.bool(Pref.speakSchedule), tool.setSchedule) }
+        if id == "wisdom", let tool = model.tool(id) as? WisdomTool { schedule(Pref.bool(Pref.wisdomSchedule), tool.setSchedule) }
+    }
+
+    static func put(_ id: String, at slot: Int) {
+        // Slots count what you can see; the rest keep their places around them.
+        let seen = order.filter { $0 != id && isOn($0) }, rest = order.filter { $0 != id }
+        let at = slot < seen.count ? rest.firstIndex(of: seen[max(0, slot)])! : seen.last.flatMap { rest.firstIndex(of: $0) }.map { $0 + 1 } ?? 0
+        UserDefaults.standard.set(Arrange.put(id, at: at, in: rest).joined(separator: ","), forKey: Pref.notchStrip)
+    }
+
+    /// Every tool can have a shortcut. Some had one before, under their own name.
+    static func shortcut(_ id: String) -> String { id == "feeds" ? Pref.shortcutX : "shortcut." + id }
+    static func shortcutDoes(_ id: String) -> String {
+        switch id {
+        case "book": "opens or closes the book"
+        case "timer", "plan": "opens it, ready to type"
+        case "speak": "asks a question now"
+        case "wisdom": "shows a quote now"
+        case "awake": "keeps the Mac awake, or lets it sleep"
+        case "feeds": "shows or hides your first site"
+        case "float": "shows or hides the windows"
+        default: "opens or closes it"
+        }
+    }
+
+    static func blurb(_ id: String) -> String {
+        switch id {
+        case "timer": "Set one with the dial, by typing “25m tea”, or by pulling down from the camera."
+        case "book": "Reads PDFs and keeps your page. Hidden here, it still opens with its shortcut."
+        case "plan": "To-dos, notes and reminders. Reminders still arrive when it’s off the strip."
+        case "clipboard": "Everything you copy, to search and copy again. Off, it stops keeping copies."
+        case "tray": "Holds files you drop on the notch until you need them."
+        case "float": "Plays videos and links in a small window that stays on top."
+        case "media": "Play, pause and skip in Music or Spotify."
+        case "feeds": "Instagram, WhatsApp, YouTube and any other site in a quick window."
+        case "inbox": "Recent mail. macOS asks before Nook can read Mail."
+        case "awake": "Keeps this Mac from sleeping for as long as you say."
+        case "stats": "CPU, memory, battery and more. Measured only while you look."
+        case "mirror": "See yourself before a call. The camera runs only while it’s open."
+        case "speak": "Asks a question now and then to answer out loud. Off, it stops asking."
+        case "wisdom": "Shows a quote now and then. Off, it stops appearing."
+        case "minicast": "Phone and Mac sharing. Needs the separate Tandem app."
+        case "clean": "Locks the keyboard for a minute so you can wipe it."
+        default: ""
+        }
+    }
+}

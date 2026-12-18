@@ -69,12 +69,21 @@ final class Hotkeys {
         (9, Pref.shortcutFloat, { (AppModel.shared.tool("float") as? FloatTool)?.toggleFloat() }),
         (10, Pref.shortcutX, { (AppModel.shared.tool("float") as? FloatTool)?.toggleFeed(FeedsTool.primary) }),
         (12, Pref.shortcutNotch, { AppModel.shared.notch.toggle(keyboard: true) }),
-        (11, Pref.shortcutInbox, {
-            let folder = AppModel.shared.folder
-            if AppModel.shared.notch.isOpen && AppModel.shared.notch.state.page == "inbox" || folder.isOpen && folder.model.selected == "inbox" { folder.close() }
-            else { folder.open(select: "inbox") }
-        }),
+        (11, Pref.shortcutInbox, { flip("inbox") }),
+        (13, "shortcut.clipboard", { flip("clipboard") }),
+        (14, "shortcut.tray", { flip("tray") }),
+        (15, "shortcut.media", { flip("media") }),
+        (16, "shortcut.stats", { flip("stats") }),
+        (17, "shortcut.mirror", { flip("mirror") }),
+        (18, "shortcut.minicast", { flip("minicast") }),
+        (19, "shortcut.clean", { flip("clean") }),
     ]
+    /// Opens a tool's page, or closes it if it's the one showing.
+    private static func flip(_ id: String) {
+        let folder = AppModel.shared.folder, notch = AppModel.shared.notch
+        if notch.isOpen && notch.state.page == id || folder.isOpen && folder.model.selected == id { folder.close() }
+        else if ["tray", "media"].contains(id) { notch.select(id, keyboard: true) } else { folder.open(select: id) }
+    }
 
     func install() {
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
@@ -143,20 +152,18 @@ private nonisolated func hotKeyHandler(_: EventHandlerCallRef?, _ event: EventRe
     return noErr
 }
 
-/// Click, then press a combo. Esc cancels, Delete clears.
-struct ShortcutRecorder: View {
+/// Listens for one combo at a time. Esc cancels, Delete clears.
+@Observable
+final class KeyRecorder {
     let key: String
-    @AppStorage private var stored: String
-    @State private var recording = false
-    @State private var message: String?
-    @State private var monitor: Any?
+    private(set) var recording = false
+    private(set) var message: String?
+    @ObservationIgnored private var monitor: Any?
+    @ObservationIgnored private var others: [NSObjectProtocol] = []
 
-    init(key: String) {
-        self.key = key
-        _stored = AppStorage(wrappedValue: "", key)
-    }
+    init(key: String) { self.key = key }
 
-    private var suggested: Shortcut? {
+    var suggested: Shortcut? {
         let combo: (UInt32, String)
         switch key {
         case Pref.shortcutX: return Shortcut(keyCode: 126, modifiers: [.option], display: "↑")
@@ -169,14 +176,73 @@ struct ShortcutRecorder: View {
         return Shortcut(keyCode: combo.0, modifiers: [.command, .option], display: combo.1)
     }
 
+    func start() {
+        NotificationCenter.default.post(name: .nookRecordShortcut, object: nil)
+        message = nil
+        recording = true
+        // Another recorder starting, or the window losing the keyboard, ends this one.
+        others = [NSWindow.didResignKeyNotification, .nookRecordShortcut].map { name in
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.stop() } }
+        }
+        // Every key goes to the recorder while it's listening, so the closure always swallows it.
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            MainActor.assumeIsolated { self?.record(event) }
+            return nil
+        }
+    }
+
+    private func record(_ event: NSEvent) {
+        if event.keyCode == 53 { message = nil; return stop() }                  // Esc
+        if event.keyCode == 51 { return clear() }                                // Delete
+        guard let s = Shortcut.from(event) else {
+            message = "Include ⌘, ⌥ or ⌃"
+            return
+        }
+        assign(s)
+    }
+
+    func assign(_ s: Shortcut) {
+        if AppModel.shared.hotkeys.isAvailable(s, ignoring: key) {
+            UserDefaults.standard.set(s.stored, forKey: key)
+            message = nil
+        } else {
+            message = "Already in use. Try another."
+        }
+        stop()
+    }
+
+    func clear() { UserDefaults.standard.set("", forKey: key); message = nil; stop() }
+
+    func stop() {
+        recording = false
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        others.forEach(NotificationCenter.default.removeObserver)
+        others = []
+    }
+}
+
+/// Click, then press a combo.
+struct ShortcutRecorder: View {
+    let key: String
+    @AppStorage private var stored: String
+    @State private var recorder: KeyRecorder
+
+    init(key: String) {
+        self.key = key
+        _stored = AppStorage(wrappedValue: "", key)
+        _recorder = State(initialValue: KeyRecorder(key: key))
+    }
+
     var body: some View {
+        let recording = recorder.recording
         HStack(spacing: 8) {
-            if !recording, stored.isEmpty, let suggested {
-                Button("Use " + suggested.label) { assign(suggested) }
+            if !recording, stored.isEmpty, let suggested = recorder.suggested {
+                Button("Use " + suggested.label) { recorder.assign(suggested) }
                     .buttonStyle(.borderless)
             }
             Button {
-                if recording { stop() } else { start() }
+                if recording { recorder.stop() } else { recorder.start() }
             } label: {
                 Text(recording ? "Press keys…" : (Shortcut(stored: stored)?.label ?? "Record"))
                     .font(.system(.body, design: .rounded).monospaced())
@@ -187,7 +253,7 @@ struct ShortcutRecorder: View {
             .help(recording ? "Press a shortcut, or Esc to cancel" : "Record a new shortcut")
             .accessibilityLabel(recording ? "Listening for shortcut" : "Record shortcut")
             if !stored.isEmpty, !recording {
-                Button { stored = ""; message = nil } label: { Image(systemName: "xmark.circle.fill") }
+                Button { recorder.clear() } label: { Image(systemName: "xmark.circle.fill") }
                     .buttonStyle(.borderless)
                     .foregroundStyle(.secondary)
                     .help("Clear shortcut")
@@ -197,60 +263,45 @@ struct ShortcutRecorder: View {
                     .font(.caption).foregroundStyle(.orange).help("macOS couldn’t register this shortcut. Record another one.")
             }
         }
-        .padding(.bottom, message == nil ? 0 : 15)
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in
-            if recording { stop() }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .nookRecordShortcut)) { _ in
-            if recording { stop() }
-        }
+        .padding(.bottom, recorder.message == nil ? 0 : 15)
         .overlay(alignment: .bottomTrailing) {
-            if let message {
+            if let message = recorder.message {
                 Text(message).font(.caption).foregroundStyle(.red).fixedSize()
             }
         }
-        .animation(Motion.exit, value: message)
-        .onDisappear(perform: stop)
-    }
-
-    private func start() {
-        NotificationCenter.default.post(name: .nookRecordShortcut, object: nil)
-        message = nil
-        recording = true
-        // Every key goes to the recorder while it's listening, so the closure always swallows it.
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            MainActor.assumeIsolated { record(event) }
-            return nil
-        }
-    }
-
-    private func record(_ event: NSEvent) {
-        if event.keyCode == 53 { message = nil; return stop() }                  // Esc
-        if event.keyCode == 51 { stored = ""; message = nil; return stop() }     // Delete
-        guard let s = Shortcut.from(event) else {
-            message = "Include ⌘, ⌥ or ⌃"
-            return
-        }
-        assign(s)
-    }
-
-    private func assign(_ s: Shortcut) {
-        if AppModel.shared.hotkeys.isAvailable(s, ignoring: key) {
-            stored = s.stored
-            message = nil
-        } else {
-            message = "Already in use. Try another."
-        }
-        stop()
-    }
-
-    private func stop() {
-        recording = false
-        if let monitor { NSEvent.removeMonitor(monitor) }
-        monitor = nil
+        .animation(Motion.exit, value: recorder.message)
+        .onDisappear { recorder.stop() }
     }
 }
 
+/// The same, in the notch.
+struct HoodRecorder: View {
+    let key: String
+    @AppStorage private var stored: String
+    @State private var recorder: KeyRecorder
+
+    init(key: String) {
+        self.key = key
+        _stored = AppStorage(wrappedValue: "", key)
+        _recorder = State(initialValue: KeyRecorder(key: key))
+    }
+
+    var body: some View {
+        let recording = recorder.recording, taken = AppModel.shared.hotkeys.unavailable.contains(key)
+        HStack(spacing: 6) {
+            HoodButton(title: recording ? "Press the keys" : Shortcut(stored: stored)?.label ?? "Set a shortcut", symbol: recording ? "record.circle" : "command", filled: recording, label: true) {
+                if recording { recorder.stop() } else { AppModel.shared.notch.pin(); recorder.start() }
+            }
+            if !stored.isEmpty, !recording { HoodButton(title: "Clear the shortcut", symbol: "xmark") { recorder.clear() } }
+            if let words = recorder.message ?? (taken && !recording ? "Another app has it" : nil) {
+                Text(words).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.orange).lineLimit(1).transition(.blurFade)
+            }
+        }
+        .animation(Motion.page, value: recorder.message)
+        .animation(Motion.page, value: recording)
+        .onDisappear { recorder.stop() }
+    }
+}
 
 private extension Notification.Name {
     static let nookRecordShortcut = Notification.Name("NookRecordShortcut")

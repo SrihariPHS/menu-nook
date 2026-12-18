@@ -90,17 +90,17 @@ final class PullDragSession: DragHandler {
         CGPoint(x: p.x - screenFrame.minX, y: screenFrame.maxY - p.y)
     }
 
+    /// Where it last ticked: a trembling hand on the line between two steps is not two steps.
+    private var felt = CGFloat.infinity
     func update(to p: NSPoint) {
         guard !finished else { return }
         let new = measure(Double(startPoint.y - p.y), Double(p.x - startPoint.x))
         model.current = local(p) // 1:1, never animated
         if new?.stepIndex != value?.stepIndex || (new == nil) != (value == nil) {
+            if abs(p.y - felt) > 2.5 { felt = p.y; Haptic.tick(major: new?.isMajor == true) }
             if let new {
-                haptic(major: new.isMajor)
                 model.major = new.isMajor
                 model.bump += 1
-            } else if value != nil {
-                haptic(major: false)
             }
             withAnimation(Motion.tick) {
                 model.label = new.map(label) ?? "Cancel"
@@ -132,13 +132,6 @@ final class PullDragSession: DragHandler {
         }
         let window = window
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { window.orderOut(nil) }
-    }
-
-    private func haptic(major: Bool) {
-        let strength = HapticStrength.current(Pref.timerHaptics)
-        guard strength != .off, major || Pref.bool(Pref.timerHapticEveryStep) else { return }
-        let pattern: NSHapticFeedbackManager.FeedbackPattern = major || strength == .strong ? .levelChange : .alignment
-        NSHapticFeedbackManager.defaultPerformer.perform(pattern, performanceTime: .now)
     }
 }
 

@@ -286,15 +286,58 @@ public enum FloatLayout {
     public static func radius(width: CGFloat) -> CGFloat { min(32, max(17, width * 0.052)) }
 }
 
-public enum FeedSite: String, Codable, Sendable {
-    case x, pinterest
-    public var home: String { self == .x ? "https://x.com/home" : "https://www.pinterest.com/" }
+/// Sites Quick View knows: where they start, how they like to be shown and what to call them.
+public enum FeedSite: String, Codable, Sendable, CaseIterable {
+    case instagram, whatsapp, youtube, x, pinterest, tiktok, reddit, threads, facebook, messenger, telegram, discord, linkedin, snapchat
+
+    /// What a new Nook shows; the rest are a click away.
+    public static let first: [FeedSite] = [.instagram, .whatsapp, .youtube, .x, .pinterest]
+
+    public var name: String {
+        switch self {
+        case .x: "X"
+        case .whatsapp: "WhatsApp"
+        case .youtube: "YouTube"
+        case .tiktok: "TikTok"
+        case .linkedin: "LinkedIn"
+        default: rawValue.capitalized
+        }
+    }
+    public var home: String {
+        switch self {
+        case .instagram: "https://www.instagram.com/"
+        case .whatsapp: "https://web.whatsapp.com/"
+        case .youtube: "https://m.youtube.com/"
+        case .x: "https://x.com/home"
+        case .pinterest: "https://www.pinterest.com/"
+        case .tiktok: "https://www.tiktok.com/"
+        case .reddit: "https://www.reddit.com/"
+        case .threads: "https://www.threads.com/"
+        case .facebook: "https://m.facebook.com/"
+        case .messenger: "https://www.messenger.com/"
+        case .telegram: "https://web.telegram.org/a/"
+        case .discord: "https://discord.com/app"
+        case .linkedin: "https://www.linkedin.com/"
+        case .snapchat: "https://www.snapchat.com/web"
+        }
+    }
+    private var domains: [String] {
+        switch self {
+        case .x: ["x.com", "twitter.com"]
+        case .pinterest: ["pinterest.com", "pinterest.com.au"]
+        case .youtube: ["youtube.com", "youtu.be"]
+        case .threads: ["threads.com", "threads.net"]
+        case .telegram: ["web.telegram.org"]
+        default: [rawValue + ".com"]
+        }
+    }
+    /// Has no phone version: shown wide, as a Mac's browser would.
+    public var desktop: Bool { [.whatsapp, .messenger, .discord, .snapchat].contains(self) }
+    public var size: (Double, Double) { desktop ? (860, 640) : (396, 700) }
+
     public static func match(_ url: URL) -> FeedSite? {
         guard let host = url.host?.lowercased() else { return nil }
-        func matches(_ domain: String) -> Bool { host == domain || host.hasSuffix("." + domain) }
-        if matches("x.com") || matches("twitter.com") { return .x }
-        if matches("pinterest.com") || matches("pinterest.com.au") { return .pinterest }
-        return nil
+        return allCases.first { $0.domains.contains { host == $0 || host.hasSuffix("." + $0) } }
     }
 }
 

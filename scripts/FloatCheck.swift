@@ -16,10 +16,11 @@ UserDefaults.standard.setVolatileDomain(
     [
         Pref.floatBlockAds: false, Pref.floatSnap: false, Pref.floatSubSource: "nook", Pref.floatSubPlace: "inside",
         Pref.floatPauseHidden: true, Pref.style: AppStyle.animated.rawValue,
-        Pref.timerBanner: false, Pref.timerMenuBar: MenuBarCountdown.seconds.rawValue, Pref.notchOpen: "click", Pref.notchCompact: false,
+        Pref.timerBanner: false, Pref.timerMenuBar: MenuBarCountdown.seconds.rawValue, Pref.notchOpen: "click", Pref.onboarded: true,
         Pref.hideNookIcon: true, Pref.preferIsland: false, Pref.notchActivity: true,
         Pref.planAgenda: false, Pref.planReminders: false, Pref.menuBarHide: false, Pref.miniCastShow: true, Pref.awakeShow: true,
-        Pref.floatShow: true, Pref.feedsShow: true, "feeds.primary": "x",
+        Pref.floatShow: true, Pref.feedsShow: true, Pref.feedSites: "x,pinterest",
+        Pref.liveKinds: "timer,video", Pref.liveShape: "notch", Pref.liveTimers: "next",
         Pref.floatRestore: false, "float.edgeDrop": true,
         Pref.clipboardShow: true, Pref.clipboardKeep: "large", Pref.clipboardWatch: "often",
     ], forName: UserDefaults.argumentDomain)
@@ -284,6 +285,7 @@ func checkNotchPages(_ model: AppModel, _ screen: NSScreen) async {
 func checkAttached(_ model: AppModel, _ screen: NSScreen) async {
     guard let gap = screen.nookCutout else { return print("SKIP Physical camera not available") }
     let notch = model.notch, timers = model.tool("timer") as! TimerTool, prefs = UserDefaults.standard
+    LiveCenter.shared.start()
     let initial = prefs.volatileDomain(forName: UserDefaults.argumentDomain)
     let t = timers.add(seconds: 1225, name: "")
     defer {
@@ -338,6 +340,7 @@ func checkMedia(_ model: AppModel, _ screen: NSScreen) async {
     let notch = model.notch
     let tool = model.tool("float") as! FloatTool
     let timers = model.tool("timer") as! TimerTool
+    LiveCenter.shared.start()
     func island() -> NSWindow? { NSApp.windows.first { $0.title == "Nook Island" && $0.isVisible } }
     func sheet() -> NSWindow? { NSApp.windows.first { $0.title == "Nook Notch" && $0.isVisible } }
     defer {
@@ -533,15 +536,16 @@ func checkParking(_ model: AppModel, _ screen: NSScreen) async {
     drag.draggingDestinationWindow = w
     drag.draggingPasteboard.clearContents()
     drag.draggingPasteboard.writeObjects([movie as NSURL])
-    let hood = notch.state.size
-    func over(_ third: CGFloat) -> NSDragOperation {
-        drag.draggingLocation = NSPoint(x: w.frame.width / 2 + (third - 1) * hood.width / 3, y: w.frame.height - 90)
+    func over(_ spot: Int) -> NSDragOperation {
+        drag.draggingLocation = NSPoint(x: w.frame.width / 2 + [-122, 108, 230][spot] * notch.state.scale, y: w.frame.height - 90)
         return host.draggingUpdated(drag)
     }
     _ = host.draggingEntered(drag)
     await wait(0.4)
     check(over(0) == .copy && notch.state.spot == .float && over(1) == .copy && notch.state.spot == .tray && over(2) == .copy && notch.state.spot == .airdrop,
           "A movie can float, stay or be sent, by where it's held")
+    drag.draggingLocation = NSPoint(x: w.frame.width / 2, y: w.frame.height - 90)
+    check(host.draggingUpdated(drag) == .copy && notch.state.spot == .float, "Let go straight under the camera, a movie plays")
     host.draggingExited(drag)
     await wait(0.4)
     check(notch.state.page == "tray" && notch.isOpen && notch.state.spot == nil, "Leaving goes back to where you were")
@@ -746,12 +750,11 @@ Task { @MainActor in
     check(MenuBarSections.smallLength >= 20, "Menu bar divider has room for a comfortable target")
     check(StatusItemController.folderIcon.isTemplate && StatusItemController.openIcon.isTemplate, "Menu icons follow system contrast")
     check(!(MenuBarTool().menu()?.items.contains { $0.title == "Show Hidden Icons" } ?? true), "Inactive divider omits the reveal action")
-    check(FeedsTool().name == "X", "X is the default tile")
-    check(FeedsTool().menuImage === FeedMark.x && FeedMark.x.isTemplate, "X uses a single tintable mark throughout")
+    check(FeedsTool().name == "Quick View" && FeedsTool.primary == .x, "Quick View's first site is the one its shortcut opens")
     let mark = NSBitmapImageRep(data: FeedMark.x.tiffRepresentation!)!
     check((mark.colorAt(x: 0, y: 0)?.alphaComponent ?? 1) < 0.05, "The X symbol has no outer square")
     check(Shortcut(stored: Pref.string(Pref.shortcutX))?.label == "⌥↑", "X shortcut defaults to Option-Up")
-    check(FeedMark.x.isTemplate && FeedsTool().menuImage === FeedMark.x, "X uses a tintable symbol without a background")
+    check(FeedMark.x.isTemplate, "X uses a tintable symbol without a background")
     checkAutomaticDrops()
     let dropTool = FloatTool()
     for corner in FloatTool.cornerKeys {

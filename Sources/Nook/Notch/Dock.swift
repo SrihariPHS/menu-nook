@@ -5,7 +5,6 @@ import SwiftUI
 /// line that understands what you mean.
 struct Dock: View {
     let state: NotchController.State
-    let compact: Bool
 
     private var typing: Bool { state.line != nil }
 
@@ -15,20 +14,22 @@ struct Dock: View {
                 CommandLine(state: state).id(state.lineTurn).frame(width: 520).transition(.blurFade)
             } else {
                 HStack(spacing: 3) {
-                    let places = NotchController.places
+                    let _ = state.arranged, places = NotchController.places
                     ForEach(Array(places.enumerated()), id: \.element.id) { i, place in
                         if i > 0, places[i - 1].group != place.group { divider }
-                        DockTile(state: state, place: place, number: i + 1, side: compact ? 30 : 34)
+                        DockTile(state: state, place: place, number: i + 1, side: Strip.side)
+                            .transition(.blurFade)
                     }
                 }
                 .padding(.horizontal, 8)
                 .transition(.blurFade)
             }
         }
-        .frame(height: NotchController.dockHeight - (compact ? 6 : 0))
+        .frame(height: NotchController.dockHeight)
         .fixedSize()
         .background { DockGlass() }
         .animation(Motion.page, value: typing)
+        .animation(Motion.layout, value: state.arranged)
     }
 
     private var divider: some View {
@@ -67,10 +68,7 @@ private struct DockTile: View {
         let shape = RoundedRectangle(cornerRadius: side * 0.30, style: .continuous)
         ZStack {
             shape.fill(.white.opacity(here ? 0.22 : over ? 0.14 : 0))
-            Group {
-                if place.id == "feeds", let tool { tool.glyph(size: side * 0.46) }
-                else { Image(systemName: place.symbol).font(.system(size: side * 0.46, weight: .medium)).contentTransition(Motion.moves ? .symbolEffect(.replace) : .opacity) }
-            }
+            Image(systemName: place.symbol).font(.system(size: side * 0.46, weight: .medium)).contentTransition(Motion.moves ? .symbolEffect(.replace) : .opacity)
             .foregroundStyle(.white.opacity(here || over ? 1 : 0.82))
         }
         .frame(width: side - 4, height: side - 4)
@@ -94,7 +92,7 @@ private struct DockTile: View {
                 .fixedSize()
                 .padding(.horizontal, 9).frame(height: 22)
                 .background(.black.opacity(0.82), in: .capsule)
-                .offset(y: 37)
+                .offset(y: side + 3)
                 .transition(.blurFade)
                 .allowsHitTesting(false)
             }
@@ -183,6 +181,7 @@ private struct CommandLine: View {
         case .link(let url): ("pip.enter", "Open \(url.host() ?? "link")")
         case .tool(let id): NotchController.place(id).map { ($0.symbol, "Open \($0.name)") }
         case .note: ("note.text", "Save as a note")
+        case .remember: ("textformat.abc", "Remember it for me")
         case .todo(_, let at): ("checklist", at.map { "To-do, " + PlanTool.when($0) } ?? "Add to-do")
         }
     }

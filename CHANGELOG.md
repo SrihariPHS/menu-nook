@@ -4,15 +4,26 @@ Install or update: `curl -fsSL https://raw.githubusercontent.com/SrihariPHS/menu
 
 ## Unreleased
 
+- Timers, music, a video, plugging in, to-dos nearly due and words to remember drip out beside the camera while the notch is closed, as dots, pills or part of the notch. Pick which timers show, what their dots say, how they come out, their size and colour.
+- Also beside the camera: your next calendar event, where sound goes when headphones connect, and clipboard sharing while it is on. Files in the tray and what you copy can be added.
+- Two-finger swipes turn pages from the menu bar and over the camera too, the timer dial turns before you have clicked anything, and a long swipe on Book keeps one speed and can pass several books.
+- The notch is set up in the notch: drag tiles and tools into place, pull an edge to resize, drag off to remove, with looks to save, a shortcut for every tool and Undo for all of it.
+- Home can also hold the next days' weather, Music, Quick View, Awake, Tray, Stats and a quote.
+- X is now Quick View: Instagram, WhatsApp, YouTube, X, Pinterest and nine more, or any page you add, each in its own small window.
+- Spotify sits beside Music, whether or not its app is installed.
+- A video dropped on the camera plays in its own window straight away.
+- A new welcome in the notch replaces the tour. Tandem and ClipSync start off on new Macs.
+- Clicks no longer rattle the trackpad. Taps are only for things moving under your fingers.
+- Type “remember ephemeral: short-lived” and Nook brings it back after 1, 3, 7, 14 and 30 days.
 - The notch is rebuilt: black at the camera melting into clear glass, with Home, a page for every tool and a strip to move between them.
 - Set a timer on a glass dial, type anything into the open notch, and drop files on it to float, park or AirDrop them.
-- The notch opens and closes faster, and both speeds, the wait before each and swipe-to-close are yours to set under Customise.
+- The notch opens and closes faster, and both speeds, the wait before each and swipe-to-close are yours to set.
 - Clicks land everywhere on the notch, it stays out of the way of other apps' menus, and swipes keep working when the pointer stays still.
 - Weather covers the week: pick tomorrow or any day for its hours, rain, wind, UV, sunrise and sunset.
 - Arrow keys work as soon as the pointer is in the notch: left and right change page, up and down move within it, Return acts.
 - Your clipboard is on Home. Scroll through it and stop on a clip to copy it. Choose how many clips to keep, from 10 to 1,000.
 - Plainer words throughout, and Awake is down to how long and whether the screen stays on.
-- New: weather on Home, volume and brightness by the camera, a Customise page, Clean, and a choice of Pour or Bloom to open.
+- New: weather on Home, volume and brightness by the camera, Clean, and a choice of Pour or Bloom to open.
 - Awake, Inbox, Timer, Plan, Speak and Clipboard have new pages. Saver and Apps are gone.
 
 - Type in Quick Actions or press ⌘F to search tools and saved app shortcuts. Search understands terms like phone, mail and video.
