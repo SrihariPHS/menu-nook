@@ -58,8 +58,8 @@ struct TrayPage: View {
             if files.isEmpty {
                 VStack(spacing: 9) {
                     Image(systemName: "tray.and.arrow.down").font(.system(size: 30, weight: .medium))
-                    Text("Drag anything up to the notch").font(.system(size: 15, weight: .semibold))
-                    Text("It waits here until you drag it out. The original stays where it is.").font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.78))
+                    Text("Drag files here to keep them handy").font(.system(size: 15, weight: .semibold))
+                    Text("They stay until you remove them. The originals don’t move.").font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.78))
                 }
                 .frame(maxWidth: .infinity).frame(height: 132)
                 .well(radius: 22)
@@ -114,6 +114,11 @@ struct TrayPage: View {
         .frame(width: 600)
         .animation(Motion.page, value: files)
         .onChange(of: tray.items.selected) { problem = nil }
+        .pageKeys("tray", move: { by in withAnimation(Motion.hover) { tray.items.moveSelection(by: by) } }, enter: {
+            guard let file = tray.items.selected else { return false }
+            check(file) { QuickLook.toggle(file) }
+            return true
+        })
     }
 
     private func add() {

@@ -95,11 +95,11 @@ private struct CleanPanel: View {
             .accessibilityHidden(true)
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(tool.until == nil ? "Wipe the keys in peace" : "Keys are off").font(.system(size: 17, weight: .semibold))
+                    Text(tool.until == nil ? "Clean your keyboard" : "Keyboard is locked").font(.system(size: 17, weight: .semibold))
                     if let until = tool.until {
                         Text(timerInterval: Date.now...until, countsDown: true).font(.system(size: 13, weight: .semibold)).monospacedDigit().opacity(0.7)
                     } else {
-                        Text(tool.refused ? "Allow Nook under Privacy & Security → Accessibility first." : "The keyboard goes quiet for a minute. The trackpad still works.")
+                        Text(tool.refused ? "Allow Nook under Privacy & Security → Accessibility first." : "Locks the keyboard for a minute so you can wipe it. The trackpad still works.")
                             .font(.system(size: 12, weight: .medium)).opacity(0.7)
                     }
                 }
@@ -109,7 +109,7 @@ private struct CleanPanel: View {
                         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
                     }
                 }
-                HoodButton(title: tool.until == nil ? "Lock keys" : "Unlock", symbol: tool.until == nil ? "lock.fill" : "lock.open.fill", filled: true, label: true) {
+                HoodButton(title: tool.until == nil ? "Lock keyboard" : "Unlock", symbol: tool.until == nil ? "lock.fill" : "lock.open.fill", filled: true, label: true) {
                     tool.until == nil ? tool.lock() : tool.unlock()
                 }
             }

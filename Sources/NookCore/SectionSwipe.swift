@@ -15,12 +15,12 @@ public struct SectionSwipe {
         distance += x
         if horizontal { return }
         vertical += abs(y)
-        if vertical >= 6, vertical >= abs(distance) { rejected = true }
-        if abs(distance) >= 6, abs(distance) > vertical * 1.4 { horizontal = true }
+        if vertical >= 7, vertical >= abs(distance) * 1.2 { rejected = true }
+        if abs(distance) >= 6, abs(distance) > vertical * 1.2 { horizontal = true }
     }
 
     public var step: Int {
-        guard horizontal, abs(distance) >= 30 else { return 0 }
+        guard horizontal, abs(distance) >= 18 else { return 0 }
         return distance < 0 ? 1 : -1
     }
 }

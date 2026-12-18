@@ -24,6 +24,22 @@ struct TimerZone: View {
         }
         .animation(Motion.page, value: timer?.id)
         .notchHover { over = $0 }
+        .pageKeys(sets ? "timer" : "home", move: turned, enter: entered)
+    }
+
+    /// Up is longer, down is shorter.
+    private func turned(_ by: Int) {
+        if let timer = sets ? nil : tool.soonest {
+            guard timer.owner == nil, !timer.repeats, by < 0 || timer.remaining(at: .now) > 60 else { return }
+            tool.extend(timer.id, by: Double(-by) * 60)
+        } else { settle(stop - by) }
+    }
+
+    private func entered() -> Bool {
+        if let timer = sets ? nil : tool.soonest {
+            timer.state == .paused ? tool.resume(timer.id) : tool.pause(timer.id)
+        } else { tool.add(seconds: Double(minutes) * 60) }
+        return true
     }
 
     private var setting: some View {
@@ -68,8 +84,6 @@ struct TimerZone: View {
                 HStack(alignment: .center, spacing: 6) {
                     VStack(alignment: .leading, spacing: 0) {
                         Text(label).lettered(42).monospacedDigit()
-                            .contentTransition(Motion.moves ? .numericText(countsDown: true) : .opacity)
-                            .animation(Motion.tick, value: label)
                             .opacity(paused ? 0.55 : 1)
                             .lineLimit(1).minimumScaleFactor(0.6)
                         Text(timer.name.isEmpty ? (paused ? "Paused" : "Running") : timer.name)
@@ -142,7 +156,7 @@ struct TimerZone: View {
     private func turn(to p: CGFloat) {
         position = p
         if stop != lastStop {
-            if lastStop >= 0 { Haptic.tick(major: DialScale.minutes[stop] % 15 == 0) }
+            if lastStop >= 0 { Haptic.tick(major: DialScale.labelled(DialScale.minutes[stop])) }
             lastStop = stop
         }
     }
@@ -150,7 +164,7 @@ struct TimerZone: View {
     private func settle(_ i: Int) {
         let i = min(max(i, 0), DialScale.minutes.count - 1)
         withAnimation(Motion.spring(0.44, bounce: 0.16)) { position = CGFloat(i) }
-        if i != lastStop { Haptic.tick(major: DialScale.minutes[i] % 15 == 0); lastStop = i }
+        if i != lastStop { Haptic.tick(major: DialScale.labelled(DialScale.minutes[i])); lastStop = i }
     }
 }
 
@@ -195,7 +209,7 @@ struct DialTicks: View, Animatable {
             // A swell that travels with your hand: the line under it stands tallest, its
             // neighbours rise towards it and step aside.
             let swell = exp(-pow(flat / 25, 2)), d = flat + flat * swell * 0.22
-            let major = m == 5 || m % 15 == 0, edge = min(1, max(0, (mid - abs(d)) / 40))
+            let major = DialScale.labelled(m), edge = min(1, max(0, (mid - abs(d)) / 40))
             let passed = countdown && CGFloat(i) < position + 0.02
             let warm = Float(max(passed ? 0.85 : 0, min(1, swell * 1.5)))
             let alpha = (0.32 + (major ? 0.18 : 0) + 0.68 * max(swell, passed ? 0.5 : 0)) * edge * (lit ? 1 : 0.88)
@@ -213,7 +227,7 @@ struct DialTicks: View, Animatable {
             Canvas { context, _ in
                 for mark in marks where mark.major {
                     let m = mark.minutes
-                    let text = Text(m >= 60 && m % 60 == 0 ? "\(m / 60)h" : "\(m)").font(.system(size: 11 + mark.swell * 2, weight: .semibold))
+                    let text = Text(m < 60 ? "\(m)" : m % 60 == 0 ? "\(m / 60)h" : "\(m / 60)½h").font(.system(size: 11 + mark.swell * 2, weight: .semibold))
                         .foregroundStyle(.white.opacity(min(1, 0.62 + mark.swell * 0.4) * mark.edge))
                     context.draw(text, at: CGPoint(x: mark.line.x, y: 75))
                 }
@@ -246,12 +260,15 @@ struct LevelLines: View, Animatable {
 
 /// Takes two-finger scrolling for what it covers and lets everything else through.
 struct ScrollCatcher: NSViewRepresentable {
+    /// False leaves sideways swipes to the notch, which turns the page.
+    var sideways = true
     let action: @MainActor (NSEvent) -> Void
     func makeNSView(context: Context) -> Catcher { Catcher() }
-    func updateNSView(_ view: Catcher, context: Context) { view.action = action }
+    func updateNSView(_ view: Catcher, context: Context) { (view.action, view.sideways) = (action, sideways) }
 
     final class Catcher: NSView {
         var action: (@MainActor (NSEvent) -> Void)?
+        var sideways = true
         override func hitTest(_ point: NSPoint) -> NSView? {
             NSApp.currentEvent?.type == .scrollWheel ? super.hitTest(point) : nil
         }

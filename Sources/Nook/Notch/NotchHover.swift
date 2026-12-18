@@ -23,7 +23,11 @@ private struct NotchPointerRegion: NSViewRepresentable {
     final class Region: NSView {
         var action: (@MainActor (Bool) -> Void)?
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
-        override func mouseEntered(with event: NSEvent) { action?(true) }
+        override func mouseEntered(with event: NSEvent) {
+            // Tracking areas hear the pointer through whatever is in front of the window.
+            if let window, NSWindow.windowNumber(at: NSEvent.mouseLocation, belowWindowWithWindowNumber: 0) != window.windowNumber { return }
+            action?(true)
+        }
         override func mouseExited(with event: NSEvent) { action?(false) }
     }
 }

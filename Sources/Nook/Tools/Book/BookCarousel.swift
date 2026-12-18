@@ -21,9 +21,6 @@ struct BookCarousel<Face: View>: View {
                         let id = strip.id(at: slot, in: ids)
                         face(tool.state.records.first { $0.id == id })
                     }
-                    .transaction {
-                        if tool.dragging { $0.animation = nil }
-                    }
                 } else {
                     face(tool.state.current)
                         .frame(width: size.width, height: size.height)

@@ -51,21 +51,22 @@ Open Nook from the camera notch, or a floating island on displays without one.
   again. Moving icons and opening another app’s menu require macOS Accessibility access.
 - **The notch** is where everything lives. Click the camera (or hover, if you prefer) and it pours
   open: black at the camera, melting into clear glass.
-  - **Home** shows the weather and date, a timer dial, the book you're in, your next to-do and the
-    file tray. Turn the dial by dragging or with two fingers; pull down from it to take a timer
+  - **Home** shows the weather and date, a timer dial, the book you're in, your next to-do and your
+    clipboard. Scroll through the clipboard and stop on a clip to copy it. Turn the dial by dragging or with two fingers; pull down from it to take a timer
     away in your hand.
   - **Type anything** while it's open: `25m tea`, a link, `call mum tomorrow 4pm`, or a tool's name.
   - The strip underneath opens each tool: Timer, Book, Plan, Clipboard, Tray, Float, Music, X,
     Inbox, Awake, Stats, Mirror, Speak, Wisdom, Tandem and Clean. **⌘1–9** switches, two fingers
-    sideways moves along, Esc goes back, and a swipe up puts it away.
+    sideways or **←** and **→** move along, **↑** and **↓** move within a page, Return acts and Esc goes back.
   - **Drag files, videos or links to the camera** to float them, park them in the tray or AirDrop them.
   - A running timer or song sits beside the camera or below it. Volume and brightness can show there
     too (off until you turn it on).
-  - **Look** (the sliders button) changes the lettering, weight, size, clearness of the glass, the
-    opening (Pour or Bloom) and which tiles Home shows. Drag a lower corner to resize.
+  - **Customise** (the sliders button) changes the fonts, weight, size, clearness of the glass and
+    which tiles Home shows, and how it opens: Pour or Bloom, the speed each way, how long it waits,
+    and whether a swipe up closes it. Drag a lower corner to resize.
   - Displays without a notch use a floating island. Option-click the camera to show or hide your
     other menu bar icons, and turn off **Use the notch only** to bring back the menu bar icon.
-  - Weather comes from Open-Meteo and is off until you choose a place. It's fetched when you open
+  - Weather comes from Open-Meteo and is off until you choose a city. It's fetched when you open
     the notch, never in the background.
 - **Float** plays YouTube, video links and local media. Paste with ⌘V, choose Open file or
   pick a video on YouTube. Drag the picture to move it. Click or press Space to play or pause.

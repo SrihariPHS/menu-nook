@@ -19,6 +19,8 @@ struct StatsPanel: View {
             tabBar
             ScrollView {
                 page
+                    // Rings are stroked past their frames, and the scroll view clips at its edge.
+                    .padding(.top, 5).padding(.horizontal, 2)
                     .id(tool.tab)
                     .transition(Motion.moves
                                 ? .asymmetric(insertion: .offset(x: 18 * direction).combined(with: .opacity),
@@ -26,12 +28,21 @@ struct StatsPanel: View {
                                 : .opacity)
             }
             .scrollBounceBehavior(.basedOnSize)
+            // Over clear glass a permanent scroll bar lands on the numbers.
+            .scrollIndicators(notch ? .never : .automatic)
+            .padding(.top, -5).padding(.horizontal, -2)
             .frame(maxHeight: 470)
             .fixedSize(horizontal: false, vertical: true)
         }
         .padding(14)
         .morphCard()
         .onAppear { tool.panelAppeared() }
+        .pageKeys("stats", move: { by in
+            let all = StatsTab.allCases, i = (all.firstIndex(of: tool.tab) ?? 0) + by
+            guard all.indices.contains(i) else { return }
+            direction = CGFloat(by)
+            withAnimation(Motion.pop) { tool.tab = all[i] }
+        })
         .onDisappear { tool.panelGone() }
     }
 
@@ -51,8 +62,9 @@ struct StatsPanel: View {
                         if on { Text(t.label).font(.system(size: 11, weight: .semibold, design: .rounded)).fixedSize() }
                     }
                     .foregroundStyle(on ? AnyShapeStyle(ToolInk(.primary, notch: .black)) : AnyShapeStyle(.secondary))
-                    .padding(.horizontal, notch ? 13 : on ? 9 : 7)
+                    .padding(.horizontal, notch ? 12 : on ? 9 : 7)
                     .padding(.vertical, notch ? 8 : 5)
+                    .frame(maxWidth: notch ? .infinity : nil)
                     .background {
                         if on { Capsule().fill(ToolInk(Color(nsColor: .windowBackgroundColor).opacity(0.7), notch: .white.opacity(0.92))).matchedGeometryEffect(id: "tab", in: tabs) }
                     }
@@ -110,7 +122,7 @@ struct StatsPanel: View {
                             BatteryGlyph(level: s.battery.percent, charging: s.battery.charging, plugged: s.battery.onAC).frame(width: 34, height: 16)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(StatsFormat.pct(s.battery.percent)).font(.system(size: notch ? 19 : 15, weight: .semibold, design: notch ? .default : .rounded).monospacedDigit())
-                                Text(batteryState).font(.system(size: notch ? 11.5 : 10)).foregroundStyle(.secondary).lineLimit(1)
+                                Text(batteryState).font(.system(size: notch ? 11.5 : 10)).foregroundStyle(ToolInk.quiet).lineLimit(1)
                             }
                             Spacer(minLength: 0)
                         }
@@ -122,7 +134,7 @@ struct StatsPanel: View {
                         Image(systemName: "thermometer.medium").font(.system(size: 15)).foregroundStyle(tempColor(s.hottestCPU))
                         VStack(alignment: .leading, spacing: 1) {
                             Text(s.hottestCPU.map { unit.format($0) } ?? "–").font(.system(size: notch ? 19 : 15, weight: .semibold, design: notch ? .default : .rounded).monospacedDigit())
-                            Text(s.ssdTemp.map { "CPU · SSD \(unit.format($0))" } ?? "CPU").font(.system(size: notch ? 11.5 : 10)).foregroundStyle(.secondary).lineLimit(1)
+                            Text(s.ssdTemp.map { "CPU · SSD \(unit.format($0))" } ?? "CPU").font(.system(size: notch ? 11.5 : 10)).foregroundStyle(ToolInk.quiet).lineLimit(1)
                         }
                         Spacer(minLength: 0)
                     }
@@ -135,7 +147,7 @@ struct StatsPanel: View {
                 if s.battery.systemPower > 0 { Label(String(format: "Mac drawing %.1f W", s.battery.systemPower), systemImage: "bolt") }
             }
             .font(.system(size: 10.5, weight: .medium))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(ToolInk.quiet)
             .labelStyle(TightLabel())
         }
     }
@@ -150,7 +162,7 @@ struct StatsPanel: View {
             if notch { tileLines(title, v, sub: sub) } else { VStack(spacing: 5) {
                 Ring(value: v, color: color, size: 52, line: 5)
                 Text(title).font(.system(size: 10.5, weight: .semibold))
-                Text(sub ?? " ").font(.system(size: 9)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+                Text(sub ?? " ").font(.system(size: 9)).foregroundStyle(ToolInk.quiet).lineLimit(1).minimumScaleFactor(0.8)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 8)
@@ -267,13 +279,13 @@ struct StatsPanel: View {
                 Card {
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
-                            Image(systemName: v.path == "/" ? "internaldrive.fill" : "externaldrive.fill").foregroundStyle(.secondary)
+                            Image(systemName: v.path == "/" ? "internaldrive.fill" : "externaldrive.fill").foregroundStyle(ToolInk.quiet)
                             Text(v.name).font(.system(size: 12.5, weight: .semibold))
                             Spacer()
                             Text(StatsFormat.pct(v.used / max(v.total, 1))).font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
                         }
                         SegmentBar(parts: [(v.used, v.free / max(v.total, 1) < 0.1 ? .red : .orange)], total: v.total).frame(height: 6)
-                        Text("\(Sys.bytes(v.free)) free of \(Sys.bytes(v.total))").font(.system(size: 10.5)).foregroundStyle(.secondary)
+                        Text("\(Sys.bytes(v.free)) free of \(Sys.bytes(v.total))").font(.system(size: 10.5)).foregroundStyle(ToolInk.quiet)
                     }
                 }
             }
@@ -292,7 +304,7 @@ struct StatsPanel: View {
             if let t = s.ssdTemp { StatRow("SSD temperature", unit.format(t)) }
             Header("Top processes")
             if s.topDisk.isEmpty {
-                Text("Nothing reading or writing right now.").font(.caption).foregroundStyle(.secondary)
+                Text("Nothing reading or writing right now.").font(.caption).foregroundStyle(ToolInk.quiet)
             }
             ProcessList(items: s.topDisk) { "↓\(Sys.rate($0.diskRead)) ↑\(Sys.rate($0.diskWrite))" }
         }
@@ -338,15 +350,15 @@ struct StatsPanel: View {
     @ViewBuilder private var battery: some View {
         let b = s.battery
         if !b.present {
-            Text("This Mac has no battery.").font(.callout).foregroundStyle(.secondary).padding(.vertical, 8)
+            Text("This Mac has no battery.").font(.callout).foregroundStyle(ToolInk.quiet).padding(.vertical, 8)
         } else {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 16) {
                     BatteryGlyph(level: b.percent, charging: b.charging, plugged: b.onAC).frame(width: 74, height: 34)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(StatsFormat.pct(b.percent)).font(.system(size: 28, weight: .semibold, design: .rounded).monospacedDigit())
-                            .contentTransition(.numericText())
-                        Text(batteryState).font(.caption).foregroundStyle(.secondary)
+                            
+                        Text(batteryState).font(.caption).foregroundStyle(ToolInk.quiet)
                     }
                     Spacer()
                 }
@@ -372,7 +384,7 @@ struct StatsPanel: View {
                     StatRow("Charging", b.charging ? "Yes" : b.fullyCharged ? "No · full" : "No · on hold to protect the battery")
                 }
                 Header("Using the most energy")
-                if s.topEnergy.isEmpty { Text("Measuring…").font(.caption).foregroundStyle(.secondary) }
+                if s.topEnergy.isEmpty { Text("Measuring…").font(.caption).foregroundStyle(ToolInk.quiet) }
                 ProcessList(items: s.topEnergy) { String(format: "%.2f W", $0.energy) }
             }
         }
@@ -400,7 +412,7 @@ struct StatsPanel: View {
                 StatRow("Fans", "None (silent design)")
             }
             Button(allSensors ? "Fewer sensors" : "All \(s.temps.count) sensors") { withAnimation(Motion.layout) { allSensors.toggle() } }
-                .buttonStyle(.plain).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                .buttonStyle(.plain).font(.caption.weight(.medium)).foregroundStyle(ToolInk.quiet)
         }
     }
 
@@ -434,19 +446,19 @@ struct StatsPanel: View {
         if !bluetoothOn {
             VStack(alignment: .leading, spacing: 8) {
                 Text("See your connected Bluetooth devices and their batteries: AirPods (each bud and the case), keyboards, mice and trackpads.")
-                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .font(.callout).foregroundStyle(ToolInk.quiet).fixedSize(horizontal: false, vertical: true)
                 Button("Show Bluetooth batteries") { bluetoothOn = true }.buttonStyle(.glass)
-                Text("macOS asks once for Bluetooth permission.").font(.caption).foregroundStyle(.tertiary)
+                Text("macOS asks once for Bluetooth permission.").font(.caption).foregroundStyle(ToolInk.faint)
             }
             .padding(.vertical, 4)
         } else if s.bluetooth.isEmpty {
-            Text("No Bluetooth devices connected.").font(.callout).foregroundStyle(.secondary).padding(.vertical, 8)
+            Text("No Bluetooth devices connected.").font(.callout).foregroundStyle(ToolInk.quiet).padding(.vertical, 8)
         } else {
             VStack(spacing: 6) {
                 ForEach(s.bluetooth) { d in
                     Card {
                         HStack {
-                            Image(systemName: btSymbol(d.name)).foregroundStyle(.secondary).frame(width: 18)
+                            Image(systemName: btSymbol(d.name)).foregroundStyle(ToolInk.quiet).frame(width: 18)
                             Text(d.name).font(.system(size: 12.5, weight: .medium)).lineLimit(1)
                             Spacer()
                             HStack(spacing: 8) {
@@ -491,12 +503,12 @@ private struct Ring: View {
                     .rotationEffect(.degrees(-90))
                 Text(StatsFormat.pct(value))
                     .font(.system(size: size * 0.24, weight: .semibold, design: .rounded).monospacedDigit())
-                    .contentTransition(.numericText())
+                    
             }
             .frame(width: size, height: size)
             .animation(Motion.tick, value: value)
             if let caption {
-                Text(caption).font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+                Text(caption).font(.system(size: 10, weight: .medium)).foregroundStyle(ToolInk.quiet).lineLimit(1).minimumScaleFactor(0.8)
             }
         }
     }
@@ -513,13 +525,13 @@ private struct PressureGauge: View {
                 Circle().trim(from: 0.5, to: 1).stroke(.primary.opacity(0.14), style: StrokeStyle(lineWidth: 5, lineCap: .round))
                 Circle().trim(from: 0.5, to: 0.5 + v / 2).stroke(color, style: StrokeStyle(lineWidth: 5, lineCap: .round))
             }
+            // Half the ring, with room for its round ends and stroke.
             .frame(width: 50, height: 50)
-            .offset(y: 12)
-            .frame(height: 38, alignment: .top)
-            .clipped()
+            .frame(width: 56, height: 32, alignment: .top)
+            .padding(.top, 8)
             .animation(Motion.tick, value: level)
-            Text(level >= 4 ? "Critical" : level >= 2 ? "Warning" : "Normal").font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
-            Text("Pressure").font(.system(size: 9)).foregroundStyle(.tertiary)
+            Text(level >= 4 ? "Critical" : level >= 2 ? "Warning" : "Normal").font(.system(size: 10, weight: .medium)).foregroundStyle(ToolInk.quiet)
+            Text("Pressure").font(.system(size: 9)).foregroundStyle(ToolInk.faint)
         }
     }
 }
@@ -529,7 +541,7 @@ private struct Header: View {
     init(_ text: String) { self.text = text }
     var body: some View {
         HStack(spacing: 6) {
-            Text(text.uppercased()).font(.system(size: 9, weight: .semibold)).tracking(0.6).foregroundStyle(.tertiary).fixedSize()
+            Text(text.uppercased()).font(.system(size: 9, weight: .semibold)).tracking(0.6).foregroundStyle(ToolInk.faint).fixedSize()
             Rectangle().fill(.primary.opacity(0.14)).frame(height: 0.5)
         }
         .padding(.top, 2)
@@ -546,9 +558,9 @@ private struct StatRow: View {
     var body: some View {
         HStack(spacing: 6) {
             if let dot { Circle().fill(dot).frame(width: 6, height: 6) }
-            Text(label).foregroundStyle(.secondary).lineLimit(1)
+            Text(label).foregroundStyle(ToolInk.quiet).lineLimit(1)
             Spacer(minLength: 8)
-            Text(value).fontWeight(.medium).monospacedDigit().lineLimit(1).contentTransition(.numericText())
+            Text(value).fontWeight(.medium).monospacedDigit().lineLimit(1)
         }
         .font(.system(size: 11.5))
     }
@@ -670,8 +682,8 @@ private struct Rate: View {
     var body: some View {
         HStack(spacing: 5) {
             Image(systemName: symbol).font(.system(size: 10, weight: .bold)).foregroundStyle(color).frame(width: 14)
-            if let label { Text(label).font(.system(size: 10.5)).foregroundStyle(.secondary) }
-            Text(Sys.rate(value)).font(.system(size: 12, weight: .semibold, design: .rounded).monospacedDigit()).contentTransition(.numericText())
+            if let label { Text(label).font(.system(size: 10.5)).foregroundStyle(ToolInk.quiet) }
+            Text(Sys.rate(value)).font(.system(size: 12, weight: .semibold, design: .rounded).monospacedDigit())
         }
     }
 }
@@ -680,10 +692,10 @@ private struct BigRate: View {
     var value: Double, label: String, color: Color
     var body: some View {
         VStack(spacing: 2) {
-            Text(Sys.rate(value)).font(.system(size: 20, weight: .semibold, design: .rounded).monospacedDigit()).contentTransition(.numericText())
+            Text(Sys.rate(value)).font(.system(size: 20, weight: .semibold, design: .rounded).monospacedDigit())
             HStack(spacing: 4) {
                 Circle().fill(color).frame(width: 6, height: 6)
-                Text(label).font(.system(size: 10.5)).foregroundStyle(.secondary)
+                Text(label).font(.system(size: 10.5)).foregroundStyle(ToolInk.quiet)
             }
         }
     }
@@ -721,7 +733,7 @@ private struct BTLevel: View {
     var value: Int
     var body: some View {
         HStack(spacing: 3) {
-            if let label { Text(label).font(.system(size: 9.5, weight: .semibold)).foregroundStyle(.tertiary) }
+            if let label { Text(label).font(.system(size: 9.5, weight: .semibold)).foregroundStyle(ToolInk.faint) }
             Text("\(value)%").font(.system(size: 11.5, weight: .semibold, design: .rounded).monospacedDigit())
                 .foregroundStyle(value <= 20 ? AnyShapeStyle(Color.red) : AnyShapeStyle(.primary))
         }
@@ -739,7 +751,7 @@ private struct ProcessList: View {
                 let app = NSRunningApplication(processIdentifier: p.pid)
                 HStack(spacing: 7) {
                     Group {
-                        if let icon = app?.icon { Image(nsImage: icon).resizable() } else { Image(systemName: "gearshape").resizable().scaledToFit().foregroundStyle(.tertiary) }
+                        if let icon = app?.icon { Image(nsImage: icon).resizable() } else { Image(systemName: "gearshape").resizable().scaledToFit().foregroundStyle(ToolInk.faint) }
                     }
                     .frame(width: 14, height: 14)
                     Text(p.name).lineLimit(1).truncationMode(.middle)

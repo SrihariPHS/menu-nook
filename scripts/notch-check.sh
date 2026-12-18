@@ -1,0 +1,60 @@
+#!/bin/zsh
+# Uses the real notch, in an isolated copy: every button on every page, arrow keys, swipes with a
+# still pointer, menus opening over it, where clicks land, and how fast it opens and shuts.
+# Your data, clipboard, keyboard and pointer are never touched. Behind a lock screen it needs the
+# display asleep: macOS stops updating where covered windows are solid while it is on.
+#   scripts/notch-check.sh                  everything, about a minute after the build
+#   PARTS="swipes menu" scripts/notch-check.sh
+#   OUT=/tmp/pages PARTS=draw scripts/notch-check.sh    draws each page to a file
+set -euo pipefail
+root=${0:A:h}/..; root=${root:A}; w=$root/.build/notch-check; mkdir -p $w/runs
+rsync -a --delete --exclude .build --exclude main.swift --exclude QAHooks.swift --exclude runs --exclude NotchCheck.app $root/Package.swift $root/Sources $root/Tests $w/
+cp $root/scripts/NotchCheck.swift $w/Sources/Nook/main.swift; cd $w
+sed -i '' 's|let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).*|let base = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)|' Sources/NookCore/Support.swift
+grep -q 'fileURLWithPath: FileManager.default.currentDirectoryPath' Sources/NookCore/Support.swift
+grep -rl 'NSPasteboard.general' Sources/Nook | xargs sed -i '' 's/NSPasteboard.general/qaPasteboard/g'
+grep -rl 'NSEvent.mouseLocation' Sources/Nook | grep -v main.swift | xargs sed -i '' 's/NSEvent.mouseLocation/qaPointer/g'
+sed -i '' 's/NSApp.currentEvent?.type == .scrollWheel/(qaScrolling || NSApp.currentEvent?.type == .scrollWheel)/' Sources/Nook/Notch/Dial.swift
+cp $root/scripts/NotchCheckHooks.swift Sources/Nook/QAHooks.swift
+python3 - <<'P'
+import re
+p='Sources/Nook/Notch/HoodSurface.swift'; s=open(p).read()
+s=s.replace("        configuration.label\n            .contentShape(.rect)","        configuration.label\n            .modifier(QAProbe(pressed: configuration.isPressed))\n            .contentShape(.rect)",1)
+s=s.replace("        .buttonStyle(SoftPress(scale: 0.88))","        .buttonStyle(SoftPress(scale: 0.88)).environment(\\.qaLabel, title)",1); open(p,'w').write(s)
+p='Sources/Nook/Notch/Pages/ToolPages.swift'; s=open(p).read()
+s=s.replace(".buttonStyle(SoftPress(scale: 0.94))",".buttonStyle(SoftPress(scale: 0.94)).environment(\\.qaLabel, option.label)",1); open(p,'w').write(s)
+p='Sources/Nook/Notch/Pages/ClipboardPage.swift'; s=open(p).read()
+s=s.replace('.buttonStyle(SoftPress(scale: 0.98))','.buttonStyle(SoftPress(scale: 0.98)).environment(\\.qaLabel, "row " + clip.title)',1); open(p,'w').write(s)
+p='Sources/Nook/Notch/Pages/ClipboardPage.swift'; s=open(p).read()
+s=s.replace('.menuStyle(.button).buttonStyle(SoftPress())','.menuStyle(.button).buttonStyle(SoftPress()).environment(\\.qaLabel, "menu")',1); open(p,'w').write(s)
+p='Sources/Nook/Notch/Dial.swift'; s=open(p).read()
+s=s.replace(".buttonStyle(SoftPress(scale: 0.86))",".buttonStyle(SoftPress(scale: 0.86)).environment(\\.qaLabel, \"play\")",1); open(p,'w').write(s)
+p='Sources/Nook/Notch/NotchRoot.swift'; s=open(p).read()
+s=s.replace('.buttonStyle(SoftPress()).accessibilityLabel("Back to Home")','.buttonStyle(SoftPress()).environment(\\.qaLabel, "Back to Home").accessibilityLabel("Back to Home")',1); open(p,'w').write(s)
+p='Sources/Nook/App/Hotkeys.swift'; s=open(p).read()
+s=s.replace("func arrows(_ action: (@MainActor (UInt16) -> Void)?) {","func arrows(_ action: (@MainActor (UInt16) -> Void)?) {\n        if true { return }"); open(p,'w').write(s)
+p='Sources/Nook/Notch/NotchStage.swift'; s=open(p).read()
+s=s.replace("    // MARK: Pages\n","    var qaShown: Hosted<PageRoot>? { shown }\n    var qaParts: [(String, NSView)] { [(\"glass\", glass), (\"shade\", shade), (\"pages\", pages), (\"lead\", lead), (\"tail\", tail), (\"dock\", dock), (\"c0\", corners[0]), (\"c1\", corners[1])] }\n    var qaFloor: CGRect { floor.path?.boundingBox ?? .zero }\n    var qaPath: CGPath? { (mask.presentation() ?? mask).path }\n    // MARK: Pages\n",1); open(p,'w').write(s)
+P
+swift build --product Nook > build.log 2>&1 || { grep error: build.log | sort -u | head -30; exit 1; }
+A=$w/NotchCheck.app; mkdir -p $A/Contents/MacOS
+print '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>NotchCheck</string><key>CFBundleIdentifier</key><string>app.nook.NotchCheck</string><key>CFBundleName</key><string>NotchCheck</string><key>CFBundlePackageType</key><string>APPL</string><key>LSUIElement</key><true/></dict></plist>' > $A/Contents/Info.plist
+cp .build/debug/Nook $A/Contents/MacOS/NotchCheck; codesign --force --sign - $A 2>/dev/null
+# Stands in for another app's menu.
+print 'import AppKit
+let a = NSApplication.shared; a.setActivationPolicy(.accessory)
+let w = NSPanel(contentRect: NSRect(x: 40, y: 40, width: 60, height: 60), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+w.level = .popUpMenu; w.alphaValue = 0.02; w.orderFrontRegardless()
+DispatchQueue.main.asyncAfter(deadline: .now() + 3) { exit(0) }
+a.run()' > menu.swift; [[ -x menu ]] || swiftc -o menu menu.swift
+export MENU=$w/menu
+bad=0; pids=()
+run() { local code r=$(mktemp -d $w/runs/XXXXXX); cd $r; PART=$1 perl -e 'alarm 110; exec @ARGV' $A/Contents/MacOS/NotchCheck > log 2>&1 && code=0 || code=$?; print "== $1"; grep -v 'buttons$' log || true; return $code }
+# A few at a time: timings mean little on a busy Mac.
+# The pretend menu closes every open notch, as a real one would, so it runs by itself.
+batches=("arrows swipes acts map" "motion press" "menu"); [[ -n ${PARTS:-} ]] && batches=("$PARTS")
+for batch in $batches; do
+  pids=(); for p in ${=batch}; do run $p & pids+=($!); done
+  for p in $pids; do wait $p || bad=1; done
+done
+(( bad )) && { print "Something failed."; exit 1 }; print "All good."

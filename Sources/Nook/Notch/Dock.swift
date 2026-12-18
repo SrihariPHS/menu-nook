@@ -12,7 +12,7 @@ struct Dock: View {
     var body: some View {
         ZStack {
             if typing {
-                CommandLine(state: state).frame(width: 520).transition(.blurFade)
+                CommandLine(state: state).id(state.lineTurn).frame(width: 520).transition(.blurFade)
             } else {
                 HStack(spacing: 3) {
                     let places = NotchController.places
@@ -107,7 +107,7 @@ private struct DockTile: View {
                         }, acceptsDrop: { _ in false }, drop: { _ in }, receivesDrops: false,
                         dragEnded: { if place.id == "timer" { AppModel.shared.notch.endTimerDrag() } })
         }
-        .notchHover { over = $0 }
+        .notchHover { over = $0; AppModel.shared.notch.pointed(at: $0 ? place.id : nil) }
         .animation(pressed ? .spring(duration: 0.1, bounce: 0) : Motion.rebound, value: pressed)
         .animation(Motion.hover, value: over)
         .animation(Motion.page, value: here)
@@ -134,7 +134,12 @@ private struct CommandLine: View {
                 .foregroundStyle(.white)
                 .contentTransition(Motion.moves ? .symbolEffect(.replace) : .opacity)
                 .frame(width: 22)
-            TextField("25m tea, a link, a to-do, or a tool’s name", text: Binding(get: { text }, set: { state.line = $0; state.lineFailed = nil }))
+            TextField("25m tea, a link, a to-do, or a tool’s name", text: Binding(get: { text }, set: { new in
+                // A field that has just been put away still reports its text once more.
+                guard state.line != nil else { return }
+                state.line = new
+                state.lineFailed = nil
+            }))
                 .textFieldStyle(.plain)
                 .font(.system(size: 15, weight: .medium))
                 .focused($focused)
@@ -175,9 +180,9 @@ private struct CommandLine: View {
                 let what = switch input { case .duration(let s): Fmt.short(s); default: "until " + input.endDate(after: .now).formatted(date: .omitted, time: .shortened) }
                 return name.isEmpty ? "Timer, \(what)" : "\(name), \(what)"
             }())
-        case .link(let url): ("pip.enter", "Float \(url.host() ?? "link")")
+        case .link(let url): ("pip.enter", "Open \(url.host() ?? "link")")
         case .tool(let id): NotchController.place(id).map { ($0.symbol, "Open \($0.name)") }
-        case .note: ("note.text", "Keep as a note")
+        case .note: ("note.text", "Save as a note")
         case .todo(_, let at): ("checklist", at.map { "To-do, " + PlanTool.when($0) } ?? "Add to-do")
         }
     }

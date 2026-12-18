@@ -38,6 +38,19 @@ enum Motion {
     /// Panel content resizing (timer list growing).
     static var layout: Animation { spring(0.3, bounce: 0.1) }
 
+    /// The same springs as numbers, for what Core Animation plays. Reduced Motion keeps a short fade.
+    static func tuned(_ duration: Double, _ bounce: Double) -> Spring {
+        switch mode {
+        case .bouncy: Spring(duration: duration, bounce: min(0.45, bounce + (AppStyle.current(Pref.style) == .animated ? 0.1 : 0)))
+        case .calm: Spring(duration: duration, bounce: min(bounce, 0.08))
+        case .reduced: Spring(duration: 0.14, bounce: 0)
+        }
+    }
+    /// Opening and closing the notch, at the speeds set in it (1 is normal, 2 twice as fast).
+    static var pour: Spring { NotchOpening.now == .pour ? tuned(0.48 / speed(Pref.notchOpenSpeed), 0.04) : tuned(0.4 / speed(Pref.notchOpenSpeed), 0.22) }
+    static var drain: Spring { tuned(0.2 / speed(Pref.notchCloseSpeed), 0) }
+    private static func speed(_ key: String) -> Double { min(2, max(0.5, Pref.double(key))) }
+
     // The notch: slow and damped to look at, but every value retargets, so a click never waits.
     static var notchOpen: Animation {
         guard moves else { return .easeOut(duration: 0.14) }

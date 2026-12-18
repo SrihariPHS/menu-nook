@@ -24,6 +24,8 @@ UserDefaults.standard.setVolatileDomain(
         Pref.clipboardShow: true, Pref.clipboardKeep: "large", Pref.clipboardWatch: "often",
     ], forName: UserDefaults.argumentDomain)
 var issues = 0
+/// ONLY="island hover" runs just those parts of the notch checks, and nothing before them.
+let only = (ProcessInfo.processInfo.environment["ONLY"] ?? "").split(separator: " ").map(String.init)
 func check(_ value: Bool, _ label: String) {
     print(value ? "PASS" : "FAIL", label)
     if !value { issues += 1 }
@@ -259,8 +261,9 @@ func checkNotchPages(_ model: AppModel, _ screen: NSScreen) async {
     // Clear parts of the window belong to what's behind it.
     await wait(0.3)
     let hood = NSPoint(x: frame.midX, y: frame.maxY - notch.state.size.height + 8), clear = NSPoint(x: frame.midX, y: frame.minY + 40)
-    check(NSWindow.windowNumber(at: hood, belowWindowWithWindowNumber: 0) == w.windowNumber &&
-          NSWindow.windowNumber(at: clear, belowWindowWithWindowNumber: 0) != w.windowNumber, "Clicks pass through where nothing is drawn")
+    if CGSessionCopyCurrentDictionary().map({ ($0 as NSDictionary)["CGSSessionScreenIsLocked"] != nil }) == true { print("SKIP Click-through, behind a lock screen") }
+    else { check(NSWindow.windowNumber(at: hood, belowWindowWithWindowNumber: 0) == w.windowNumber &&
+          NSWindow.windowNumber(at: clear, belowWindowWithWindowNumber: 0) != w.windowNumber, "Clicks pass through where nothing is drawn") }
     keyPress(w, 53, "\u{1B}")
     await wait(0.5)
     check(!notch.isOpen && sheet(notch) == nil, "Escape on Home puts the notch away")
@@ -343,6 +346,10 @@ func checkMedia(_ model: AppModel, _ screen: NSScreen) async {
         timers.stopAll()
         tool.closeAll()
     }
+    // On a camera display this is the floating island, so the notch opens from there too.
+    let prefs = UserDefaults.standard, usual = prefs.volatileDomain(forName: UserDefaults.argumentDomain)
+    prefs.setVolatileDomain(usual.merging([Pref.preferIsland: true]) { $1 }, forName: UserDefaults.argumentDomain)
+    defer { prefs.setVolatileDomain(usual, forName: UserDefaults.argumentDomain) }
     notch.configureIslands(on: [screen], mode: "activity")
     await wait(0.25)
     check(island() == nil, "Activity mode keeps an idle screen clear")
@@ -382,7 +389,7 @@ func checkMedia(_ model: AppModel, _ screen: NSScreen) async {
     check(movie.player.rate == 0 && player.video.paused && !notch.isOpen, "Island pauses a movie in one click")
     click(media, CGPoint(x: 37, y: 16))
     await wait(0.4)
-    check(movie.watchingTime && notch.isOpen, "Expanding the island starts its timeline")
+    check(!movie.watchingTime && notch.isOpen, "Opening Home from the island follows no timeline, since it shows none")
     notch.hide()
     await wait(0.38)
     check(!movie.watchingTime && movie.watchingPlayback, "Collapsing the island releases its timeline")
@@ -481,15 +488,14 @@ func checkNotchAndDrops() async {
               "The camera stays covered at \(progress)")
     }
     tool.close(id)
-    await checkMedia(model, screen)
-    await checkNotchPages(model, screen)
-    await checkAttached(model, screen)
-    await checkIsland(model, screen)
-    await checkStatusPaste(model, screen)
-    await checkCameraHover(model, screen)
-    await checkShelfGestures(model, screen)
-    await checkParking(model, screen)
-    await checkClipboardPanel(model)
+    let parts: [(String, () async -> Void)] = [
+        ("media", { await checkMedia(model, screen) }), ("pages", { await checkNotchPages(model, screen) }),
+        ("attached", { await checkAttached(model, screen) }), ("island", { await checkIsland(model, screen) }),
+        ("status", { await checkStatusPaste(model, screen) }), ("hover", { await checkCameraHover(model, screen) }),
+        ("shelf", { await checkShelfGestures(model, screen) }), ("parking", { await checkParking(model, screen) }),
+        ("clipboard", { await checkClipboardPanel(model) }),
+    ]
+    for (name, run) in parts where only.isEmpty || only.contains(name) { await run() }
 }
 
 /// Dragging onto the closed camera and the open notch.
@@ -498,8 +504,8 @@ func checkParking(_ model: AppModel, _ screen: NSScreen) async {
     let notch = model.notch, tool = model.tool("float") as! FloatTool
     notch.hide(animated: false)
     guard let gap = screen.nookCutout else { return print("SKIP No hardware camera") }
-    guard let camera = NSApp.windows.first(where: { $0.isVisible && $0.frame == gap && $0.level == .nookShelf }),
-          let receiver = camera.contentView else { return check(false, "Camera drop receiver is mounted") }
+    guard let camera = NSApp.windows.first(where: { $0.isVisible && $0.frame.insetBy(dx: -1, dy: -1).contains(gap) && $0.frame.width < gap.width + 3 && $0.level == .nookShelf }),
+          let receiver = camera.contentView else { return check(false, "Camera drop receiver is mounted: \(gap) in \(NSApp.windows.filter { $0.level == .nookShelf }.map { ($0.frame, $0.isVisible) })") }
     let document = root.appending(path: "clip.srt"), movie = root.appending(path: "clip.mp4")
     let drag = DragInfo()
     drag.draggingDestinationWindow = camera
@@ -736,6 +742,7 @@ func checkPlayerOptions(_ c: FloatController) async {
 }
 
 Task { @MainActor in
+    if !only.isEmpty { await checkNotchAndDrops(); print("\(issues) failed"); exit(issues == 0 ? 0 : 1) }
     check(MenuBarSections.smallLength >= 20, "Menu bar divider has room for a comfortable target")
     check(StatusItemController.folderIcon.isTemplate && StatusItemController.openIcon.isTemplate, "Menu icons follow system contrast")
     check(!(MenuBarTool().menu()?.items.contains { $0.title == "Show Hidden Icons" } ?? true), "Inactive divider omits the reveal action")

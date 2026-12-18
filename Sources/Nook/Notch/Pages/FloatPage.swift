@@ -39,7 +39,7 @@ struct FloatPage: View {
                 Text("That isn’t a link Nook can open.").font(.system(size: 12, weight: .medium)).foregroundStyle(.orange).transition(.blurFade)
             }
             if !feeds, let copied, text.isEmpty, let host = URL(string: copied)?.host() {
-                BigTile(title: "Float what you copied", detail: host) { open(copied) } icon: { Image(systemName: "doc.on.clipboard.fill").font(.system(size: 18, weight: .semibold)) }
+                BigTile(title: "Open the link you copied", detail: host) { open(copied) } icon: { Image(systemName: "doc.on.clipboard.fill").font(.system(size: 18, weight: .semibold)) }
                     .transition(.blurFade)
             }
             if !bookmarks.isEmpty {
@@ -48,8 +48,8 @@ struct FloatPage: View {
                         ForEach(bookmarks, id: \.self) { b in
                             HoodButton(title: b.title, symbol: FloatURL.symbol(for: b.url), label: true) { open(b.url) }
                                 .contextMenu {
-                                    Button("Float as a page") { tool.open(b.url, kind: .web) }
-                                    Button("Float as a video") { tool.open(b.url, kind: .video) }
+                                    Button("Open as a page") { tool.open(b.url, kind: .web) }
+                                    Button("Open as a video") { tool.open(b.url, kind: .video) }
                                     Button("Remove", role: .destructive) { tool.removeBookmark(b) }
                                 }
                         }
@@ -58,7 +58,7 @@ struct FloatPage: View {
                 .scrollIndicators(.hidden).frame(height: 32)
             }
             if windows.isEmpty, !feeds, tool.previews.windows.isEmpty {
-                Text("Drag a video or link up to the notch and it plays in its own small window.")
+                Text("Links and videos open in a small window that stays on top.")
                     .font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.78))
             } else if !windows.isEmpty {
                 ScrollView {
@@ -100,7 +100,7 @@ struct FloatPage: View {
 
     private func feed(_ site: FeedSite, _ title: String) -> some View {
         let w = tool.state.windows.first { $0.site == site && $0.kind == .web }
-        return BigTile(title: title, detail: w == nil ? (site == .x ? "Your timeline" : "Ideas for you") : w!.hidden ? "Pick up where you left off" : "Open now") {
+        return BigTile(title: title, detail: w == nil ? (site == .x ? "Your timeline" : "Ideas for you") : w!.hidden ? "Hidden, click to show" : "Open now") {
             let from = AppModel.shared.notch.anchor
             AppModel.shared.notch.hide()
             tool.showFeed(site, from: from)
@@ -185,7 +185,7 @@ private struct MusicDeck: View {
                 .background(app.tint.mix(with: .black, by: 0.1), in: .rect(cornerRadius: 17, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
                 Text(track ?? app.rawValue).font(.system(size: 16, weight: .semibold)).lineLimit(1).contentTransition(.opacity)
-                Text(problem ?? artist ?? (running ? "Ready when you are" : "Not open")).font(.system(size: 12.5, weight: .medium)).foregroundStyle(problem == nil ? .white.opacity(0.78) : .orange).lineLimit(1)
+                Text(problem ?? artist ?? (running ? "Nothing playing" : "Not open")).font(.system(size: 12.5, weight: .medium)).foregroundStyle(problem == nil ? .white.opacity(0.78) : .orange).lineLimit(1)
             }
             Spacer(minLength: 0)
             if running {
@@ -230,6 +230,17 @@ private struct MusicDeck: View {
 private struct VideoDeck: View {
     let video: FloatController
     var body: some View {
+        VStack(spacing: 4) {
+            controls
+            // Follows the film only while this page is on screen.
+            VideoTimeline(c: video).frame(height: 28)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8).well(radius: 18)
+        .onAppear { video.watchFromNotch(true) }
+        .onDisappear { video.watchFromNotch(false) }
+    }
+
+    private var controls: some View {
         HStack(spacing: 10) {
             Image(systemName: "pip.fill").font(.system(size: 17, weight: .semibold)).frame(width: 30)
             Text(video.state.title.isEmpty ? "Floating video" : video.state.title).font(.system(size: 13, weight: .semibold)).lineLimit(1).privacySensitive()
@@ -237,6 +248,6 @@ private struct VideoDeck: View {
             HoodButton(title: video.video.muted ? "Unmute" : "Mute", symbol: video.video.muted ? "speaker.slash.fill" : "speaker.wave.2.fill") { video.toggleMute() }
             HoodButton(title: video.video.paused ? "Play" : "Pause", symbol: video.video.paused ? "play.fill" : "pause.fill", filled: true) { video.togglePlay() }
         }
-        .padding(.horizontal, 12).frame(height: 50).well(radius: 18)
+        .frame(height: 34)
     }
 }

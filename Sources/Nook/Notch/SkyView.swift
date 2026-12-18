@@ -2,25 +2,20 @@ import MetalKit
 import NookCore
 import SwiftUI
 
-/// A small live sky. It moves while the pointer is about and for a few seconds after, then its
-/// drift eases to a stop and the GPU is left alone. The glass that follows the pointer is the lens
-/// from Muggleee/liquid-glass (MIT), rewritten for Metal: a distance field that bends the scene
-/// behind it, with red, green and blue bent by slightly different amounts.
+/// A small live sky. It drifts for a few seconds after it appears, then eases to a stop and the
+/// GPU is left alone.
 struct SkyView: NSViewRepresentable {
     let scene: SkyScene
-    /// Pointer in unit coordinates, or nil when it is elsewhere.
-    let pointer: CGPoint?
     var moves = true
 
     func makeNSView(context: Context) -> SkyMetalView { SkyMetalView() }
-    func updateNSView(_ view: SkyMetalView, context: Context) { view.update(scene, pointer: pointer, moves: moves) }
+    func updateNSView(_ view: SkyMetalView, context: Context) { view.update(scene, moves: moves) }
     static func dismantleNSView(_ view: SkyMetalView, coordinator: ()) { view.stop() }
 }
 
 private struct SkyUniforms {
     var size: SIMD2<Float> = .zero
-    var pointer: SIMD2<Float> = .init(0.7, 0.4)
-    var time: Float = 0, lens: Float = 0, sun: Float = 1, travel: Float = 0.5
+    var time: Float = 0, sun: Float = 1, travel: Float = 0.5
     var cloud: Float = 0.2, rain: Float = 0, snow: Float = 0, flash: Float = 0
 }
 
@@ -57,7 +52,6 @@ private enum SkyPipeline {
 final class SkyMetalView: NSView {
     private var uniforms = SkyUniforms()
     private var target = SkyScene()
-    private var goal: SIMD2<Float>?
     private var moves = true
     private var link: CADisplayLink?
     private var last: CFTimeInterval = 0
@@ -78,17 +72,18 @@ final class SkyMetalView: NSView {
         l.device = SkyPipeline.device
         l.pixelFormat = .bgra8Unorm
         l.framebufferOnly = true
-        l.maximumDrawableCount = 2
+        // Three, or the main thread waits for the screen to give one back.
+        l.maximumDrawableCount = 3
+        l.allowsNextDrawableTimeout = true
         l.isOpaque = true
         l.backgroundColor = .clear
         return l
     }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-    func update(_ scene: SkyScene, pointer: CGPoint?, moves: Bool) {
-        let aim = pointer.map { SIMD2(Float($0.x), Float($0.y)) }
-        let changed = scene != target || aim != goal || moves != self.moves
-        (target, goal, self.moves) = (scene, aim, moves)
+    func update(_ scene: SkyScene, moves: Bool) {
+        let changed = scene != target || moves != self.moves
+        (target, self.moves) = (scene, moves)
         if !settled { apply(1) }
         if changed || link == nil { wake() }
     }
@@ -105,7 +100,8 @@ final class SkyMetalView: NSView {
     }
     override func layout() {
         super.layout()
-        let scale = window?.backingScaleFactor ?? 2
+        // Cloud and glow hold nothing finer than this, and it halves the pixels shaded.
+        let scale = min(1.4, window?.backingScaleFactor ?? 2)
         metal?.contentsScale = scale
         metal?.drawableSize = CGSize(width: max(1, bounds.width * scale), height: max(1, bounds.height * scale))
         wake()
@@ -121,7 +117,7 @@ final class SkyMetalView: NSView {
         guard link == nil, window != nil else { return }
         last = CACurrentMediaTime()
         let l = displayLink(target: self, selector: #selector(step(_:)))
-        l.preferredFrameRateRange = CAFrameRateRange(minimum: 24, maximum: 60, preferred: 60)
+        l.preferredFrameRateRange = CAFrameRateRange(minimum: 20, maximum: 30, preferred: 30)
         l.add(to: .main, forMode: .common)
         link = l
     }
@@ -132,19 +128,15 @@ final class SkyMetalView: NSView {
         let now = CACurrentMediaTime()
         let dt = Float(min(0.05, now - last))
         last = now
-        let live = moves && (goal != nil || now < awakeUntil)
+        let live = moves && now < awakeUntil
         speed += ((live ? 1 : 0) - speed) * min(1, dt * 1.6)
         uniforms.time += dt * speed
-        if let goal { uniforms.pointer += (goal - uniforms.pointer) * min(1, dt * 9) }
-        uniforms.lens += ((goal != nil ? 1 : 0) - uniforms.lens) * min(1, dt * 7)
         apply(settled ? min(1, dt * 2) : 1)
         settled = true
         let beat = fmodf(uniforms.time * 0.21, 1)
         uniforms.flash = target.storm && moves ? max(0, 1 - beat * 22) * 0.8 : 0
         draw()
-        if !live, speed < 0.02, uniforms.lens < 0.01 { stop() }
-        // Drifting cloud needs no more than 30 frames; the lens follows a hand.
-        l.preferredFrameRateRange = goal != nil ? .init(minimum: 30, maximum: 60, preferred: 60) : .init(minimum: 20, maximum: 30, preferred: 30)
+        if !live, speed < 0.02 { stop() }
     }
 
     private func draw() {
@@ -168,7 +160,7 @@ final class SkyMetalView: NSView {
 nonisolated private let skyShader = """
 #include <metal_stdlib>
 using namespace metal;
-struct U { float2 size, pointer; float time, lens, sun, travel, cloud, rain, snow, flash; };
+struct U { float2 size; float time, sun, travel, cloud, rain, snow, flash; };
 struct V { float4 p [[position]]; float2 uv; };
 vertex V skyVertex(uint i [[vertex_id]]) {
   float2 q = float2((i << 1) & 2, i & 2); V o; o.p = float4(q * 2 - 1, 0, 1); o.uv = float2(q.x, 1 - q.y); return o;
@@ -233,18 +225,8 @@ static float3 sky(float2 uv, constant U &u) {
   return c + u.flash * float3(.55,.62,.85) * (1 - uv.y * .5);
 }
 fragment float4 skyFragment(V in [[stage_in]], constant U &u [[buffer(0)]]) {
-  float aspect = u.size.x / u.size.y;
   float2 uv = in.uv;
   float3 c = sky(uv, u);
-  // Muggleee's lens: st / sd grows towards the rim, so the edge bends hard and the middle barely.
-  float2 st = (uv - u.pointer) * float2(aspect, 1) / .692;
-  float r = .30 * u.lens, sd = length(st) - r;
-  if (u.lens > .01 && sd < .004) {
-    float2 bend = mix(float2(0), normalize(st + 1e-5) / min(sd, -.006), length(st)) * .0062;
-    bend = clamp(bend, -.34, .34);
-    float3 glass = float3(sky(uv + bend * 1.22, u).r, sky(uv + bend, u).g, sky(uv + bend * .78, u).b);
-    c = mix(c, glass, smoothstep(.0, .010, -sd));
-  } else if (u.lens > .01) { c *= 1 - .20 * u.lens * smoothstep(.15, 0.0, sd); }
   // Keep the words legible, then a fine grain so the gradient never bands.
   c *= 1 - .34 * smoothstep(.42, 1.0, uv.y);
   c += (hash(in.p.xy + fract(u.time)) - .5) * .022;

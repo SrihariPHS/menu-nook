@@ -229,13 +229,15 @@ final class BookTool: NookTool {
 
     func tileSwipe(drag: CGFloat) {
         dragging = true
-        self.drag = drag
+        // Eased towards the fingers, not set to them: a fast swipe arrives in big jumps, and the
+        // spring turns those into one movement whose speed carries on into the release.
+        withAnimation(Motion.moves ? .interactiveSpring(duration: 0.16, extraBounce: 0) : nil) { self.drag = drag }
     }
 
     /// A release commits the selection and clears the drag in the same update.
     func tileSwipeEnded(drag: CGFloat, flick: CGFloat) {
         let push = abs(drag) > 36 ? drag : abs(flick) > 4 ? flick : 0
-        withAnimation(Motion.notchSection) {
+        withAnimation(Motion.moves ? .spring(duration: 0.5, bounce: 0) : Motion.notchSection) {
             dragging = false
             self.drag = 0
             if push != 0 { step(push < 0 ? 1 : -1) }
@@ -262,7 +264,7 @@ final class BookTool: NookTool {
             return
         }
         cancelPendingRead()
-        withAnimation(animated ? Motion.notchSection : nil) {
+        withAnimation(animated ? (fromShelf && Motion.moves ? .spring(duration: 0.5, bounce: 0) : Motion.notchSection) : nil) {
             if !fromShelf { direction = 0 }
             state.currentID = id
         }

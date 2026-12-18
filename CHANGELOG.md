@@ -6,7 +6,12 @@ Install or update: `curl -fsSL https://raw.githubusercontent.com/SrihariPHS/menu
 
 - The notch is rebuilt: black at the camera melting into clear glass, with Home, a page for every tool and a strip to move between them.
 - Set a timer on a glass dial, type anything into the open notch, and drop files on it to float, park or AirDrop them.
-- New: weather on Home, volume and brightness by the camera, a Look page, Clean, and a choice of Pour or Bloom to open.
+- The notch opens and closes faster, and both speeds, the wait before each and swipe-to-close are yours to set under Customise.
+- Clicks land everywhere on the notch, it stays out of the way of other apps' menus, and swipes keep working when the pointer stays still.
+- Arrow keys work as soon as the pointer is in the notch: left and right change page, up and down move within it, Return acts.
+- Your clipboard is on Home. Scroll through it and stop on a clip to copy it. Choose how many clips to keep, from 10 to 1,000.
+- Plainer words throughout, and Awake is down to how long and whether the screen stays on.
+- New: weather on Home, volume and brightness by the camera, a Customise page, Clean, and a choice of Pour or Bloom to open.
 - Awake, Inbox, Timer, Plan, Speak and Clipboard have new pages. Saver and Apps are gone.
 
 - Type in Quick Actions or press ⌘F to search tools and saved app shortcuts. Search understands terms like phone, mail and video.

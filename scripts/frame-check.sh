@@ -47,7 +47,7 @@ check() {  # $1 = label the log must start with, $2 = name for the contact sheet
         want == "notch open" {
             p = $col["progress"]
             if (n == 1) { top = $col["top"]; width = $col["width"] }
-            if ($col["top"] != top || $col["width"] != width || p < previous - 0.001) bad = 1
+            if ($col["top"] != top || $col["width"] != width || p < previous - 0.02) bad = 1  # a soft landing may settle back a touch
             if (p > 0 && p < 0.99) intermediate++
             previous = p
             motion = $col["motion"]

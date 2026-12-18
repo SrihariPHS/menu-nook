@@ -27,13 +27,10 @@ nonisolated struct HoodShape: Shape {
         p.addCurve(to: CGPoint(x: right, y: top + f), control1: CGPoint(x: right + f * (1 - k), y: top), control2: CGPoint(x: right, y: top + f * (1 - k)))
         p.addLine(to: CGPoint(x: right, y: bottom - r))
         p.addCurve(to: CGPoint(x: right - r, y: bottom), control1: CGPoint(x: right, y: bottom - r * (1 - k)), control2: CGPoint(x: right - r * (1 - k), y: bottom))
-        if hood.sag > 0.01 {
-            let mid = rect.midX, reach = (w - 2 * r) * 0.22, low = bottom + hood.sag
-            p.addCurve(to: CGPoint(x: mid, y: low), control1: CGPoint(x: right - r - reach, y: bottom), control2: CGPoint(x: mid + reach, y: low))
-            p.addCurve(to: CGPoint(x: left + r, y: bottom), control1: CGPoint(x: mid - reach, y: low), control2: CGPoint(x: left + r + reach, y: bottom))
-        } else {
-            p.addLine(to: CGPoint(x: left + r, y: bottom))
-        }
+        // Always two curves, flat when there is no sag: Core Animation can only blend like with like.
+        let mid = rect.midX, reach = (w - 2 * r) * 0.22, low = bottom + hood.sag
+        p.addCurve(to: CGPoint(x: mid, y: low), control1: CGPoint(x: right - r - reach, y: bottom), control2: CGPoint(x: mid + reach, y: low))
+        p.addCurve(to: CGPoint(x: left + r, y: bottom), control1: CGPoint(x: mid - reach, y: low), control2: CGPoint(x: left + r + reach, y: bottom))
         p.addCurve(to: CGPoint(x: left, y: bottom - r), control1: CGPoint(x: left + r * (1 - k), y: bottom), control2: CGPoint(x: left, y: bottom - r * (1 - k)))
         p.addLine(to: CGPoint(x: left, y: top + f))
         p.addCurve(to: CGPoint(x: left - f, y: top), control1: CGPoint(x: left, y: top + f * (1 - k)), control2: CGPoint(x: left - f * (1 - k), y: top))
@@ -42,101 +39,29 @@ nonisolated struct HoodShape: Shape {
     }
 }
 
-/// Solid black at the camera, so the seam with the housing never shows, easing into clear glass.
-/// No colour, shadow or drawn edge of its own: the glass already bends light at its rim, and
-/// anything added there reads as a fringe.
-struct HoodSurface: View {
-    let hood: Hood
-    let floating: Bool
-    let strip: CGFloat
-    /// 0 while it is only the camera, 1 open: the glass arrives with the size.
-    let presence: CGFloat
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceTransparency) private var opaque
-
-    @AppStorage(Pref.notchGlass) private var clearness = 0.7
+enum HoodSurface {
     /// How dark the glass stays at the foot: at its clearest, still enough for white text on white.
     static func foot(_ clearness: Double) -> Double { 0.72 - 0.56 * min(1, max(0, clearness)) }
+}
 
-    var body: some View {
-        let shape = HoodShape(hood: hood, floating: floating)
-        let solid = opaque || contrast == .increased
-        let clear = solid ? 0 : (1 - Self.foot(clearness)) * presence
-        let start = min(0.9, strip / max(hood.height, 1))
-        ZStack(alignment: .top) {
-            if !solid, presence > 0.02 { Color.clear.glassEffect(.clear, in: shape) }
-            LinearGradient(stops: [
-                .init(color: .black, location: 0), .init(color: .black, location: start),
-                // Eased by hand: a straight ramp shows a band where it begins.
-                .init(color: .black.opacity(1 - clear * 0.10), location: start + (1 - start) * 0.12),
-                .init(color: .black.opacity(1 - clear * 0.45), location: start + (1 - start) * 0.34),
-                .init(color: .black.opacity(1 - clear * 0.85), location: start + (1 - start) * 0.62),
-                .init(color: .black.opacity(1 - clear), location: 1)
-            ], startPoint: .top, endPoint: .bottom)
-            .frame(height: hood.height + hood.sag)
-            .clipShape(shape)
-            if contrast == .increased { shape.stroke(.white.opacity(0.7 * presence), lineWidth: 1.5) }
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+/// Home's parts settle in one after another as the glass runs down past them. No blur: that is
+/// drawn by the CPU at every step.
+struct Arrive: ViewModifier {
+    let order: Int
+    @Environment(\.arrived) private var arrived
+
+    func body(content: Content) -> some View {
+        let here = arrived || !Motion.moves
+        content
+            .opacity(here ? 1 : 0)
+            .offset(y: here ? 0 : -22)
+            .animation(arrived ? Motion.spring(0.5, bounce: 0.12).delay(0.16 + 0.055 * Double(order)) : nil, value: arrived)
     }
 }
 
 extension EnvironmentValues {
-    /// How far the hood has opened, 0…1 (a little past 1 as it lands).
-    @Entry var hoodProgress: CGFloat = 1
-}
-
-/// Drives the hood from one animated progress and one animated size, frame by frame.
-struct HoodDriver<Content: View>: View, Animatable {
-    var progress: CGFloat
-    var size: CGSize
-    let rest: CGSize
-    @ViewBuilder let content: (Hood, CGFloat) -> Content
-
-    var animatableData: AnimatablePair<CGFloat, AnimatablePair<CGFloat, CGFloat>> {
-        get { .init(progress, .init(size.width, size.height)) }
-        set { progress = newValue.first; size = CGSize(width: newValue.second.first, height: newValue.second.second) }
-    }
-
-    var body: some View {
-        if FrameProbe.isRecording { FrameProbe.values["notch"] = progress }
-        return content(Hood.at(progress, rest: rest, open: size, opening: NotchOpening.now), progress).environment(\.hoodProgress, progress)
-    }
-}
-
-/// Home's parts settle in one after another, each sharpening as it drops into place.
-struct Arrive: ViewModifier {
-    let order: Int
-    @Environment(\.hoodProgress) private var progress
-
-    func body(content: Content) -> some View {
-        let shown = Hood.contentOpacity(progress, order: order, opening: NotchOpening.now)
-        content
-            .opacity(shown)
-            .blur(radius: Motion.moves ? 10 * (1 - shown) : 0)
-            .scaleEffect(Motion.moves ? 0.94 + 0.06 * shown : 1, anchor: .top)
-            .offset(y: Motion.moves ? -22 * (1 - shown) : 0)
-    }
-}
-
-/// Pages trade places with a short slide and a blur, so the swap reads as one surface refocusing.
-struct PageShift: ViewModifier {
-    let amount: CGFloat
-    let travel: CGFloat
-    func body(content: Content) -> some View {
-        content.opacity(1 - abs(amount)).blur(radius: Motion.moves ? 9 * abs(amount) : 0).offset(x: Motion.moves ? travel * amount : 0)
-    }
-}
-
-extension AnyTransition {
-    static func page(_ direction: CGFloat) -> AnyTransition {
-        .asymmetric(
-            insertion: .modifier(active: PageShift(amount: 1, travel: 26 * direction), identity: PageShift(amount: 0, travel: 0))
-                .animation(Motion.page.delay(Motion.moves ? 0.07 : 0)),
-            removal: .modifier(active: PageShift(amount: 1, travel: -18 * direction), identity: PageShift(amount: 0, travel: 0))
-                .animation(.easeOut(duration: 0.15)))
-    }
+    /// The notch has opened far enough for its parts to come in.
+    @Entry var arrived = true
 }
 
 /// A lighter part of the same glass, evenly lit, so its edge looks the same on every side.

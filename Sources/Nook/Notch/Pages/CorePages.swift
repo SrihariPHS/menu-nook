@@ -33,7 +33,7 @@ struct TimerPage: View {
                     LensPicker(options: TimerTool.InputMode.allCases.map { ($0, $0.label) }, selection: mode)
                     WellField(prompt: tool.inputMode.placeholder, symbol: "timer", text: $text, focus: $focused, submit: submit)
                         .modifier(Shake(amount: shakes))
-                    Text(hint ?? "Add a name after it, like “45m stretch”.")
+                    Text(hint ?? "Type a time, and a name if you like: “45m stretch”.")
                         .font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(hint == nil ? 0.7 : 1))
                         .contentTransition(.opacity).padding(.horizontal, 4)
                     Spacer(minLength: 0)
@@ -57,7 +57,7 @@ struct TimerPage: View {
             if Pref.bool(Pref.planUpNext), let plan = AppModel.shared.tool("plan") as? PlanTool, let next = plan.upNext {
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Up next, \(PlanTool.when(next.remindAt!))").font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.78))
+                        Text("Next to-do, \(PlanTool.when(next.remindAt!))").font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.78))
                         Text(next.title).font(.system(size: 14, weight: .semibold)).lineLimit(1).privacySensitive()
                     }
                     Spacer(minLength: 4)
@@ -98,17 +98,14 @@ private struct RunningTimer: View {
             HStack(spacing: 14) {
                 Text(done ? "Done" : Fmt.clock(left))
                     .lettered(28).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
-                    .contentTransition(Motion.moves ? .numericText(countsDown: true) : .opacity)
-                    .animation(Motion.tick, value: Int(left))
                     .opacity(paused ? 0.6 : 1)
                     .frame(width: 122, alignment: .leading)
                 VStack(alignment: .leading, spacing: 2) {
-                    TextField("Name it", text: $name).textFieldStyle(.plain).font(.system(size: 13.5, weight: .semibold))
+                    TextField("Add a name", text: $name).textFieldStyle(.plain).font(.system(size: 13.5, weight: .semibold))
                         .focused($naming).onSubmit(rename)
                     Text(detail).font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.78)).lineLimit(1)
                 }
                 LevelLines(value: done ? 1 : timer.progress(at: context.date), count: 13, tall: 24).frame(width: 110)
-                    .animation(timer.state == .running ? .linear(duration: 1) : Motion.page, value: timer.progress(at: context.date))
                 HStack(spacing: 6) {
                     if done {
                         HoodButton(title: "Start again", symbol: "arrow.counterclockwise", filled: true) { tool.restart(timer.id) }
@@ -153,6 +150,8 @@ struct PlanPage: View {
     @AppStorage(Pref.planDraft) private var text = ""
     @FocusState private var focused: Bool
     @AppStorage(Pref.wisdomInPlan) private var wisdomInPlan = true
+    /// The row the arrows are on.
+    @State private var picked: UUID?
 
     private var rows: [PlanItem] { tool.tab == .todo ? tool.todos : tool.notes }
     private var tab: Binding<PlanItem.Kind?> {
@@ -166,7 +165,7 @@ struct PlanPage: View {
             HStack(spacing: 10) {
                 LensPicker(options: [(.todo, open > 0 ? "To-dos  \(open)" : "To-dos"), (.note, notes > 0 ? "Notes  \(notes)" : "Notes")], selection: tab)
                     .frame(width: 216)
-                WellField(prompt: tool.tab == .todo ? "Call mum tomorrow 4pm" : "Jot a note", symbol: tool.tab == .todo ? "plus" : "square.and.pencil", text: $text, focus: $focused) {
+                WellField(prompt: tool.tab == .todo ? "Call mum tomorrow 4pm" : "Write a note", symbol: tool.tab == .todo ? "plus" : "square.and.pencil", text: $text, focus: $focused) {
                     if tool.add(text, kind: tool.tab) != nil { text = ""; Haptic.tick(major: false) }
                 }
                 if let at {
@@ -188,7 +187,7 @@ struct PlanPage: View {
                     .padding(.horizontal, 6).padding(.top, 4)
                     .contextMenu {
                         Button("Keep as a note") { wisdom.keep(line) }
-                        Button("Hide the line of the day") { wisdomInPlan = false }
+                        Button("Hide the quote of the day") { wisdomInPlan = false }
                     }
             }
         }
@@ -197,6 +196,17 @@ struct PlanPage: View {
         .overlay(alignment: .bottom) { undo }
         .animation(Motion.page, value: at)
         .animation(Motion.page, value: tool.undo?.id)
+        .animation(Motion.hover, value: picked)
+        .onChange(of: tool.tab) { picked = nil }
+        .pageKeys("plan", move: { by in
+            guard !rows.isEmpty else { return }
+            let now = rows.firstIndex { $0.id == picked }
+            picked = rows[min(max(now.map { $0 + by } ?? 0, 0), rows.count - 1)].id
+        }, enter: {
+            guard let item = rows.first(where: { $0.id == picked }) else { return false }
+            if item.kind == .todo { tool.toggleDone(item.id); Haptic.tick(major: true) } else { tool.toggleExpanded(item.id) }
+            return true
+        })
         .modifier(TakesTyping(focus: $focused))
     }
 
@@ -222,7 +232,11 @@ struct PlanPage: View {
         ScrollViewReader { reader in
             ScrollView {
                 VStack(spacing: 8) {
-                    ForEach(rows) { PlanRow(tool: tool, item: $0).transition(.blurFade) }
+                    ForEach(rows) { item in
+                        PlanRow(tool: tool, item: item)
+                            .background(.white.opacity(picked == item.id ? 0.12 : 0), in: .rect(cornerRadius: 18, style: .continuous))
+                            .transition(.blurFade)
+                    }
                     if tool.tab == .todo, FinishedTodos.current(Pref.planFinished) == .keep, tool.items.contains(where: { $0.kind == .todo && $0.isDone }) {
                         HoodButton(title: "Clear finished", symbol: "checkmark", label: true) { tool.clearFinished() }
                     }
@@ -230,6 +244,7 @@ struct PlanPage: View {
                 .animation(Motion.layout, value: rows.map(\.id))
             }
             .scrollBounceBehavior(.basedOnSize)
+            .onChange(of: picked) { if let picked { withAnimation(Motion.page) { reader.scrollTo(picked) } } }
             .onAppear { if let id = tool.expanded, rows.contains(where: { $0.id == id }) { reader.scrollTo(id, anchor: .top) } }
         }
         .frame(maxHeight: 360).fixedSize(horizontal: false, vertical: true)
@@ -237,8 +252,8 @@ struct PlanPage: View {
 
     private var empty: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(tool.tab == .todo ? "Nothing to do" : "No notes yet").titled(18)
-            Text(tool.tab == .todo ? "Type above. A time in it becomes a reminder." : "Jot anything, or have Nook bring it back so it sticks.")
+            Text(tool.tab == .todo ? "No to-dos" : "No notes yet").titled(18)
+            Text(tool.tab == .todo ? "Type one above. Add a time to get a reminder." : "Write one above. Nook can remind you of it later.")
                 .font(.system(size: 12.5, weight: .medium)).foregroundStyle(.white.opacity(0.78))
         }
         .padding(16).frame(maxWidth: .infinity, alignment: .leading).well(radius: 18)
@@ -279,9 +294,9 @@ struct SpeakPage: View {
                 Spacer(minLength: 16)
                 HStack(spacing: 8) {
                     HoodButton(title: "Answer", symbol: "mic.fill", filled: true, label: true) { if let prompt { tool.ask(prompt, focus: true) } }
-                    HoodButton(title: "Another", symbol: "arrow.trianglehead.clockwise", label: true) { withAnimation(Motion.page) { prompt = tool.question(not: prompt) } }
+                    HoodButton(title: "Another question", symbol: "arrow.trianglehead.clockwise", label: true) { withAnimation(Motion.page) { prompt = tool.question(not: prompt) } }
                     Spacer()
-                    HoodButton(title: on ? "Every \(Fmt.short(Double(every) * 60))" : "Off through the day", symbol: on ? "bell.fill" : "bell.slash", label: true) { tool.setSchedule(!on) }
+                    HoodButton(title: on ? "Asks every \(Fmt.short(Double(every) * 60))" : "Reminders off", symbol: on ? "bell.fill" : "bell.slash", label: true) { tool.setSchedule(!on) }
                 }
             }
             .padding(16).frame(maxWidth: .infinity, minHeight: 148, alignment: .leading).well(radius: 22)
@@ -294,6 +309,8 @@ struct SpeakPage: View {
         }
         .frame(width: 580)
         .onAppear { if prompt == nil { prompt = tool.question() } }
+        .pageKeys("speak", move: { _ in withAnimation(Motion.page) { prompt = tool.question(not: prompt) } },
+                  enter: { if let prompt { tool.ask(prompt, focus: true) }; return prompt != nil })
     }
 }
 

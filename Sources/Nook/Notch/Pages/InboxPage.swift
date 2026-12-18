@@ -99,7 +99,7 @@ struct InboxPage: View {
         VStack(spacing: 9) {
             Image(systemName: box.failed ? "lock.fill" : "envelope.open.fill").font(.system(size: 26))
                 .symbolEffect(.pulse, isActive: box.loading && Motion.moves)
-            Text(box.loading ? "Asking Mail…" : box.failed ? "Mail didn’t let Nook in" : box.rows == nil ? "See who’s written" : show == .unread ? "All read" : show == .live ? "Nobody’s going live" : "Nothing new")
+            Text(box.loading ? "Getting your mail…" : box.failed ? "Nook isn’t allowed to read Mail" : box.rows == nil ? "Show new mail here" : show == .unread ? "No unread mail" : show == .live ? "No one is going live" : "No new mail")
                 .font(.system(size: 14.5, weight: .semibold))
             if !box.loading, box.rows == nil || box.failed {
                 Text(box.failed ? "Allow Nook under System Settings → Privacy & Security → Automation." : "Nook reads the eight newest senders and subjects from Apple Mail. Messages stay in Mail.")

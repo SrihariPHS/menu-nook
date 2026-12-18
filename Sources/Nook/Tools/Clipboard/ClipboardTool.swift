@@ -145,8 +145,8 @@ final class ClipboardTool: NookTool {
         saveSoon()
     }
 
-    /// Puts a clip back on the clipboard (it moves to the top), then closes the folder if set.
-    func copy(_ clip: Clip) {
+    /// Puts a clip on the clipboard and leaves the history in its order.
+    func put(_ clip: Clip) {
         let pb = NSPasteboard.general
         pb.clearContents()
         if let text = clip.text {
@@ -157,6 +157,11 @@ final class ClipboardTool: NookTool {
             pb.writeObjects([picture])
         }
         lastChange = pb.changeCount
+    }
+
+    /// Puts a clip back on the clipboard (it moves to the top), then closes the folder if set.
+    func copy(_ clip: Clip) {
+        put(clip)
         if let i = history.clips.firstIndex(where: { $0.id == clip.id }) {
             var next = history
             var moved = next.clips.remove(at: i)
@@ -262,9 +267,10 @@ nonisolated enum ClipboardWatch: String, Choice {
 }
 
 nonisolated enum ClipboardKeep: String, Choice {
-    case small, medium, large
+    // Small, medium and large are the names it had with three sizes.
+    case ten, quarter, small, hundred, medium, half, large
     var label: String { "\(count) clips" }
-    var count: Int { [50, 200, 1000][Self.allCases.firstIndex(of: self)!] }
+    var count: Int { [10, 25, 50, 100, 200, 500, 1000][Self.allCases.firstIndex(of: self)!] }
 }
 
 nonisolated enum ClipboardAfter: String, Choice {
@@ -275,15 +281,17 @@ nonisolated enum ClipboardAfter: String, Choice {
 private struct ClipboardSettingsPage: View {
     @AppStorage(Pref.clipSyncControls) private var syncControls = true
     @AppStorage(Pref.clipboardShow) private var show = true
+    @AppStorage(Pref.clipboardFlip) private var flip = true
 
     var body: some View {
         Form {
             Section {
                 Toggle("Keep a clipboard history", isOn: $show)
-                ChoicePicker("Keep", key: Pref.clipboardKeep, ClipboardKeep.self)
+                ChoicePicker("Keep the newest", key: Pref.clipboardKeep, ClipboardKeep.self, segmented: false)
+                Toggle("Scrolling to a clip on Home copies it", isOn: $flip)
                 ChoicePicker("Choosing a clip", key: Pref.clipboardAfter, ClipboardAfter.self, segmented: false)
             } footer: {
-                Note("Everything you copy, newest first, like Maccy. Type to search; click, Return or ⌘1–9 to copy one back. Hover a clip to see all of it and which app it came from. Use the pin to keep an item, or right-click to delete. Password managers' copies are never kept. Also: nook clipboard list.")
+                Note("Everything you copy, newest first, like Maccy. Type to search; click, Return or ⌘1–9 to copy one back. Hover a clip to see all of it and which app it came from. Use the pin to keep an item, or right-click to delete. Password managers' copies are never kept. With a lower limit, the oldest go the next time you copy something; pinned ones always stay. Also: nook clipboard list.")
             }
             Section {
                 ChoicePicker("Notice copies", key: Pref.clipboardWatch, ClipboardWatch.self, segmented: false)

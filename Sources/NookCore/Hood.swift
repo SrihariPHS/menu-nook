@@ -49,6 +49,10 @@ public enum DialScale {
     /// Minutes: fine at the short end, coarse at the long one.
     public static let minutes: [Int] = Array(1...10) + Array(stride(from: 15, through: 60, by: 5)) + Array(stride(from: 75, through: 180, by: 15))
 
+    /// The marks that carry a number. Past an hour every stop is a quarter, so only the halves do;
+    /// more than that and the numbers run into each other.
+    public static func labelled(_ minutes: Int) -> Bool { minutes < 60 ? minutes == 5 || minutes % 15 == 0 : minutes % 30 == 0 }
+
     public static func index(of minutes: Int) -> Int {
         self.minutes.enumerated().min { abs($0.element - minutes) < abs($1.element - minutes) }!.offset
     }

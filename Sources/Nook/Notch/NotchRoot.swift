@@ -1,130 +1,57 @@
 import NookCore
 import SwiftUI
 
-/// Everything in the notch's window: the hood, the page inside it, and the dock floating below.
-struct NotchRoot: View {
+/// A page laid out at its own size, telling the stage what that is.
+struct PageRoot: View {
+    /// What it measured last, for when it is shown again without a new layout.
+    final class Measured { var size: CGSize? }
     let state: NotchController.State
-    @AppStorage(Pref.notchCompact) private var compact = false
-
-    private var place: NotchController.Place { NotchController.place(state.page) ?? NotchController.home }
+    let id: String
+    let fit: @MainActor (CGSize) -> Void
+    let measured = Measured()
 
     var body: some View {
-        HoodDriver(progress: state.progress, size: state.size, rest: state.rest) { hood, progress in
-            let presence = min(1, max(0, progress * 1.5))
-            let shape = HoodShape(hood: hood, floating: state.floating)
-            ZStack(alignment: .top) {
-                HoodSurface(hood: hood, floating: state.floating, strip: state.strip, presence: presence)
-                ZStack(alignment: .top) {
-                    page.modifier(Carried(progress: progress, rest: state.rest, size: state.size))
-                    StripBar(state: state, place: place)
-                        .frame(width: max(0, hood.width - 24), height: state.strip)
-                        .opacity(Hood.contentOpacity(progress))
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .clipShape(shape)
-                .contentShape(shape)
-                .allowsHitTesting(state.open)
-                CornerPull(state: state)
-                    .frame(width: hood.width, height: max(24, hood.height), alignment: .bottom)
-                    .allowsHitTesting(state.open && progress > 0.9)
-                Dock(state: state, compact: compact)
-                    .modifier(Scaled(scale: state.scale))
-                    .modifier(DockArrival(progress: progress))
-                    .offset(y: hood.height + NotchController.dockGap)
-                    .allowsHitTesting(state.open && state.page != "drop")
-                    .opacity(state.page == "drop" || state.page == "whisper" ? 0 : 1)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        // Shared panels' secondary text is tuned for frosted cards; clear glass needs more.
-        .foregroundStyle(.white, .white.opacity(0.78), .white.opacity(0.6))
-        .environment(\.colorScheme, .dark)
+        content
+            .environment(\.arrived, state.arrived)
+            .modifier(Scaled(scale: state.scale))
+            .padding(.top, state.strip + 6)
+            .padding(.horizontal, 20)
+            .padding(.bottom, 20)
+            .fixedSize()
+            .onGeometryChange(for: CGSize.self, of: \.size) { measured.size = $0; fit($0) }
     }
 
-    private var page: some View {
-        ZStack(alignment: .top) {
-            PageHost(state: state, id: state.page) { content(state.page) }
-                .id(state.page)
-                .transition(.page(state.direction))
-        }
-        .offset(x: state.pull)
-    }
-
-    @ViewBuilder private func content(_ id: String) -> some View {
+    @ViewBuilder private var content: some View {
         switch id {
-        case "home": HomePage(state: state, compact: compact)
+        case "home": HomePage(state: state)
         case "sky": SkyPage()
         case "look": LookPage(state: state)
         case "drop": DropPage(state: state)
         case "tray": TrayPage(tray: AppModel.shared.notch.tray)
         case "media": MediaPage()
         case "whisper": WhisperPage(state: state)
-        default: ToolPage(state: state, id: id)
+        default: if let tool = AppModel.shared.tool(id) { tool.notchPage() }
         }
     }
 }
 
-/// While it opens, the page travels with the glass: run down with Pour, grown with Bloom. Its edge
-/// never cuts across something that has arrived early.
-private struct Carried: ViewModifier {
-    let progress: CGFloat
-    let rest: CGSize, size: CGSize
-
-    func body(content: Content) -> some View {
-        let way = NotchOpening.now, hood = Hood.at(min(1, progress), rest: rest, open: size, opening: way), moves = Motion.moves
-        content
-            .scaleEffect(moves && way == .bloom ? max(0.1, hood.width / max(size.width, 1)) : 1, anchor: .top)
-            .offset(y: moves && way == .pour ? min(0, hood.height - size.height) : 0)
-    }
+/// The dock with room under it for the names that appear on hover.
+struct DockShelf: View {
+    let state: NotchController.State
+    @AppStorage(Pref.notchCompact) private var compact = false
+    var body: some View { Dock(state: state, compact: compact).modifier(Scaled(scale: state.scale)) }
 }
 
-/// Lays a page out at its own size and tells the hood what that is.
-private struct PageHost<Content: View>: View {
+// The menu bar's height either side of the camera: where you are on the left, the few things that
+// apply everywhere on the right.
+
+struct StripLead: View {
+    static let width: CGFloat = 340
     let state: NotchController.State
-    let id: String
-    @ViewBuilder let content: () -> Content
 
     var body: some View {
-        content()
-            .modifier(Scaled(scale: state.scale))
-            .padding(.top, state.strip + 6)
-            .padding(.horizontal, 20)
-            .padding(.bottom, 20)
-            .fixedSize()
-            .onGeometryChange(for: CGSize.self, of: \.size) { AppModel.shared.notch.fit(id, $0) }
-            .modifier(PageArrival(staggers: id == "home"))
-    }
-}
-
-/// Home staggers its own parts; other pages arrive whole.
-private struct PageArrival: ViewModifier {
-    let staggers: Bool
-    func body(content: Content) -> some View {
-        if staggers { content } else { content.arrive(0) }
-    }
-}
-
-private struct DockArrival: ViewModifier {
-    let progress: CGFloat
-    func body(content: Content) -> some View {
-        let shown = Hood.contentOpacity(progress - 0.07)
-        content
-            .opacity(shown)
-            .blur(radius: Motion.moves ? 6 * (1 - shown) : 0)
-            .scaleEffect(Motion.moves ? 0.86 + 0.14 * shown : 1, anchor: .top)
-            .offset(y: Motion.moves ? -26 * (1 - shown) : 0)
-    }
-}
-
-/// The menu bar's height either side of the camera: where you are on the left, the few things
-/// that apply everywhere on the right. Pressing the camera and pulling down sets a timer.
-private struct StripBar: View {
-    let state: NotchController.State
-    let place: NotchController.Place
-
-    var body: some View {
-        let notch = AppModel.shared.notch
-        HStack(spacing: 0) {
+        let notch = AppModel.shared.notch, place = NotchController.place(state.page) ?? NotchController.home
+        let room = min(Self.width, max(90, (state.size.width - state.rest.width) / 2 - 16))
             HStack(spacing: 7) {
                 if state.page != "home" {
                     Button { notch.back() } label: {
@@ -149,26 +76,11 @@ private struct StripBar: View {
                 Spacer(minLength: 0)
             }
             .padding(.leading, 8)
-            .frame(maxWidth: .infinity)
-            PullHandle().frame(width: state.floating ? 60 : max(60, state.rest.width))
-                .accessibilityHidden(true)
-            HStack(spacing: 2) {
-                Spacer(minLength: 0)
-                strip("magnifyingglass", "Type anything  ⌘F") { notch.beginLine("") }
-                strip("slider.horizontal.3", "Change how it looks") { notch.select(state.page == "look" ? "home" : "look") }
-                strip("gearshape.fill", "Settings  ⌘,") { notch.activate("settings") }
-                strip(state.pinned ? "pin.fill" : "pin", state.pinned ? "Stays open. Click to let it close by itself" : "Keep open") {
-                    state.pinned.toggle()
-                }
-            }
-            .padding(.trailing, 4)
-            .frame(maxWidth: .infinity)
-        }
-        .animation(Motion.page, value: state.page)
-    }
-
-    private func strip(_ symbol: String, _ help: String, action: @escaping () -> Void) -> some View {
-        StripButton(symbol: symbol, help: help, action: action)
+            .frame(width: room)
+            .transaction(value: room) { $0.animation = nil }
+            .frame(width: Self.width, alignment: .leading)
+            .frame(maxHeight: .infinity)
+            .animation(Motion.page, value: state.page)
     }
 
     private static var greeting: String {
@@ -178,6 +90,31 @@ private struct StripBar: View {
         case 17..<22: "Good evening"
         default: "Good night"
         }
+    }
+}
+
+struct StripTail: View {
+    static let width: CGFloat = 140
+    let state: NotchController.State
+
+    var body: some View {
+        let notch = AppModel.shared.notch
+            HStack(spacing: 2) {
+                Spacer(minLength: 0)
+                strip("magnifyingglass", "Type a timer, to-do, link or tool  ⌘F") { notch.beginLine("") }
+                strip("slider.horizontal.3", "Customise the notch") { notch.select(state.page == "look" ? "home" : "look") }
+                strip("gearshape.fill", "Settings  ⌘,") { notch.activate("settings") }
+                strip(state.pinned ? "pin.fill" : "pin", state.pinned ? "Stays open. Click to let it close by itself" : "Keep open") {
+                    state.pinned.toggle()
+                }
+            }
+            .padding(.trailing, 4)
+            .frame(width: Self.width)
+            .frame(maxHeight: .infinity)
+    }
+
+    private func strip(_ symbol: String, _ help: String, action: @escaping () -> Void) -> some View {
+        StripButton(symbol: symbol, help: help, action: action)
     }
 }
 
@@ -201,10 +138,7 @@ private struct StripButton: View {
 }
 
 /// The camera itself: click to pin or close, pull to take a timer.
-struct PullHandle: NSViewRepresentable {
-    func makeNSView(context: Context) -> Handle { Handle() }
-    func updateNSView(_ view: Handle, context: Context) {}
-
+enum PullHandle {
     final class Handle: NSView {
         private var pull = CameraPull()
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -240,16 +174,6 @@ struct CameraPull {
         session.end()
         AppModel.shared.notch.endTimerDrag()
         return false
-    }
-}
-
-/// A tool's own panel, in place.
-private struct ToolPage: View {
-    let state: NotchController.State
-    let id: String
-
-    var body: some View {
-        if let tool = AppModel.shared.tool(id) { tool.notchPage() }
     }
 }
 

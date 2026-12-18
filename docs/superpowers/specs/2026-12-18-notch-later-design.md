@@ -51,13 +51,25 @@ Ask before starting, and don't open a pull request unless asked.
 
 **For:** a timer or song you can see without unlocking.
 
-- First answer one question, and report back before building: can a third-party window appear above the macOS
-  lock screen using public API? Expected answer: no. Apps that do it use private SkyLight calls.
-- If only private API works, stop. It can break with any macOS update and could expose private content.
-  Offer the alternative: a WidgetKit widget for the desktop and Notification Centre, showing the timer and the
-  next to-do. That needs an app extension, so it needs an Xcode project and an app group, which the Swift
-  package build doesn't have today. Cost that before starting.
+What exists today (checked 18 December 2026):
+
+- iPhone and iPad have lock screen widgets. I found no public API that puts a third-party widget on
+  a Mac's lock screen, and no statement from Apple either way.
+- Apps that do it ([WidgetScreen](https://widgetscreen.app/),
+  [BetterMacWidgets](https://bettermacwidgets.de/lock-screen-widgets)) draw their own window above the
+  lock screen with private SkyLight calls. It works, and any macOS update can break it.
+- macOS 27.3 is reported to let Mac apps show
+  [Live Activities in the menu bar](https://www.ideaxecution.com/live-activities-macos-27-3-menu-bar-app/).
+  Not confirmed with Apple's own documentation, and it needs a widget extension.
+
+**When this is picked up:** report back before building. Check first whether 27.3's Live Activities reach the
+lock screen; prefer them if so. If only private API works, it is a decision to ask about, not to take: it can
+break with any macOS update and could expose private content. The other way round it is a WidgetKit widget for the
+desktop and Notification Centre, showing the timer and the next to-do. Widgets and Live Activities both need an app
+extension, so an Xcode project and an app group, which the Swift package build doesn't have today. Cost that first.
+
 - Whatever appears on a locked Mac must hide titles and names by default.
+- Nothing may tick behind a sleeping display.
 
 ## 4. Other apps' notifications
 

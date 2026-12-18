@@ -73,6 +73,8 @@ scripts/make-signing-cert.sh  # once per Mac: a fixed signing identity, so macOS
 scripts/energy-check.sh 30    # CPU, idle wakeups and memory at idle (target: 0 wakeups/s)
 scripts/release.sh 1.2.0 "notes"  # build universal, push the app to the dist branch, notes to CHANGELOG.md (apps self-update)
 scripts/install.sh            # what friends run (curl … | bash): installs the newest build from the dist branch
+scripts/notch-check.sh        # presses, swipes, types and times the real notch in an isolated copy; safe to run any time
+scripts/float-check.sh        # floating windows, typing, drops and the island (ONLY="pages island" for parts of it)
 scripts/frame-check.sh        # frame-by-frame: folder, panels, app folders, cards, reader zoom (fails on jumps, clipping, choppiness)
 ```
 
@@ -127,6 +129,15 @@ dropped on the tile), `perform(_:)` (commands inside the app), `start()`, `willT
 - **Interruptible motion.** Anything can be clicked again mid-animation. Use springs (they
   retarget), never keyframes for repeatable interactions; guard deferred work with the latest
   intent or a token; let overlapping enter/exit views share a ZStack so layout doesn't jump.
+- **The notch moves in Core Animation, not SwiftUI.** `NotchHost` (`Notch/NotchStage.swift`) works out a
+  move once and plays it as keyframes, so nothing in the app runs per frame. Each page is its own hosting
+  view, kept while the notch is in use. Two things follow. Where clicks land comes from what the app has
+  drawn, not from what is animating, so anything pressable must stand on `floor`. And a page must report
+  its size through `PageRoot`, or the hood won't fit it. Run `scripts/notch-check.sh` after touching either.
+- **Keys in the notch.** ← and → always change page. Give a page its own ↑, ↓ and Return with
+  `.pageKeys("id", move:enter:)`; without it they scroll its list.
+- **Say what it is.** Labels name the thing or the action in plain words ("Choose your city", "Turn off").
+  No metaphors, no jokes, nothing that needs a second read.
 - **In the notch**, `notchPage()` (`Notch/Pages/ToolPages.swift`) picks a tool's page. Build it from
   `.well()`, `HoodButton`, `LensPicker`, `WellField`, `LevelLines`, `.lettered()` and `.titled()`, in
   white only: no tints, borders or shadows, and never `glassEffect` inside the notch (glass on glass

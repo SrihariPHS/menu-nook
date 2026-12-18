@@ -13,6 +13,10 @@ nonisolated struct ToolInk: ShapeStyle {
     var notch: Color = .white
     init(_ tint: Color, notch: Color = .white) { self.tint = tint; self.notch = notch }
     func resolve(in environment: EnvironmentValues) -> Color { environment.panelWidth > 400 ? notch : tint }
+    /// Second and third lines in panels both places share: grey on the folder's card, and bright
+    /// enough to read over clear glass.
+    static let quiet = ToolInk(Color(nsColor: .secondaryLabelColor), notch: .white.opacity(0.8))
+    static let faint = ToolInk(Color(nsColor: .tertiaryLabelColor), notch: .white.opacity(0.66))
 }
 
 extension View {
@@ -99,86 +103,71 @@ struct LensPicker<Value: Hashable>: View {
     }
 }
 
-/// An on/off setting as a small glass tile.
-struct SwitchTile: View {
-    let title: String, symbol: String
-    @Binding var on: Bool
-    @State private var over = false
-
-    var body: some View {
-        Button { withAnimation(Motion.hover) { on.toggle() } } label: {
-            VStack(alignment: .leading, spacing: 7) {
-                Image(systemName: symbol).font(.system(size: 15, weight: .semibold)).frame(height: 18)
-                    .foregroundStyle(.white.opacity(on ? 1 : 0.6))
-                Text(title).font(.system(size: 11.5, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.85)
-                    .foregroundStyle(.white.opacity(on ? 1 : 0.7))
+/// An on/off setting in the notch's own white.
+struct HoodSwitch: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Button { withAnimation(Motion.spring(0.3, bounce: 0.2)) { configuration.isOn.toggle() }; Haptic.tick(major: false) } label: {
+            HStack(spacing: 10) {
+                Capsule().fill(.white.opacity(configuration.isOn ? 0.92 : 0.2)).frame(width: 38, height: 23)
+                    .overlay(alignment: configuration.isOn ? .trailing : .leading) {
+                        Circle().fill(configuration.isOn ? .black : .white).padding(3.5)
+                    }
+                configuration.label.font(.system(size: 13, weight: .semibold))
             }
-            .padding(10).frame(maxWidth: .infinity, alignment: .leading)
-            .well(radius: 15, lit: on || over)
         }
-        .buttonStyle(SoftPress(scale: 0.95))
-        .notchHover { over = $0 }
-        .accessibilityAddTraits(on ? .isSelected : [])
-        .accessibilityValue(on ? "On" : "Off")
+        .buttonStyle(SoftPress(scale: 0.97))
+        .accessibilityRepresentation { Toggle(isOn: configuration.$isOn) { configuration.label } }
     }
 }
 
 // MARK: Awake
 
-/// One question: how long should the Mac stay up? Everything that can answer it by itself is a
-/// tile underneath.
+/// Two things: how long to keep the Mac awake, and whether the screen stays on too. The rules that
+/// keep it awake by themselves live in Settings.
 struct AwakePage: View {
     let tool: AwakeTool
     @AppStorage(Pref.awakeScreen) private var screen = true
-    @AppStorage(Pref.awakeLid) private var lid = false
-    @AppStorage(Pref.awakeWhileCharging) private var charging = false
-    @AppStorage(Pref.awakeWhileDisplay) private var display = false
-    @AppStorage(Pref.awakeWhileDownloading) private var downloading = false
 
-    private static let lengths: [(value: Int, label: String)] = [(15, "15m"), (30, "30m"), (60, "1h"), (120, "2h"), (240, "4h"), (480, "8h"), (0, "∞")]
+    private static let lengths: [(value: Int, label: String)] = [(15, "15 min"), (30, "30 min"), (60, "1 hour"), (120, "2 hours"), (240, "4 hours"), (480, "8 hours"), (0, "Always")]
 
     var body: some View {
-        let awake = tool.reason != nil
+        let awake = tool.reason != nil, low = tool.blockedBatteryPercent != nil
         VStack(spacing: 14) {
-            HStack(spacing: 16) {
-                ZStack {
-                    Image(systemName: awake ? "cup.and.heat.waves.fill" : "moon.zzz.fill")
-                        .font(.system(size: 34, weight: .medium))
-                        .contentTransition(Motion.moves ? .symbolEffect(.replace) : .opacity)
-                }
-                .frame(width: 70, height: 62)
+            HStack(spacing: 14) {
+                Image(systemName: awake ? "cup.and.heat.waves.fill" : "moon.zzz.fill")
+                    .font(.system(size: 30, weight: .medium))
+                    .contentTransition(Motion.moves ? .symbolEffect(.replace) : .opacity)
+                    .frame(width: 56, height: 54)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.system(size: 22, weight: .semibold)).contentTransition(.opacity)
-                    Text(detail).font(.system(size: 12.5, weight: .medium)).foregroundStyle(.white.opacity(0.78)).lineLimit(2)
+                    Text(title).font(.system(size: 20, weight: .semibold)).contentTransition(.opacity)
+                    Text(detail).font(.system(size: 12.5, weight: .medium)).foregroundStyle(.white.opacity(0.78)).lineLimit(2).contentTransition(.opacity)
                 }
                 Spacer(minLength: 0)
-                if let session = tool.state.manual {
-                    if let until = session.until {
-                        // Counts in minutes, and only while this page is on screen.
-                        TimelineView(.periodic(from: session.started, by: 60)) { context in
-                            Text(Fmt.minutes(max(0, until.timeIntervalSince(context.date))))
-                                .font(.system(size: 22, weight: .semibold)).monospacedDigit()
-                        }
-                    }
-                    HoodButton(title: "Let it sleep", symbol: "moon.fill", filled: true, label: true) { withAnimation(Motion.page) { tool.end() } }
+                if tool.state.manual != nil {
+                    HoodButton(title: "Turn off", symbol: "xmark", filled: true, label: true) { withAnimation(Motion.page) { tool.end() } }
                 }
             }
             LensPicker(options: Self.lengths, selection: chosen)
-                .disabled(tool.blockedBatteryPercent != nil)
-                .opacity(tool.blockedBatteryPercent == nil ? 1 : 0.45)
+                .disabled(low).opacity(low ? 0.45 : 1)
             HStack(spacing: 8) {
-                SwitchTile(title: "Screen stays on", symbol: "display", on: $screen)
-                SwitchTile(title: "Lid closed", symbol: "laptopcomputer", on: Binding(get: { lid && tool.lidHelperInstalled }, set: { on in
-                    // Needs a one-time administrator approval, which Settings explains first.
-                    if tool.lidHelperInstalled { lid = on } else { AppModel.shared.notch.activate("settings") }
-                }))
-                SwitchTile(title: "While charging", symbol: "bolt.fill", on: $charging)
-                SwitchTile(title: "With a display", symbol: "display.2", on: $display)
-                SwitchTile(title: "Downloading", symbol: "arrow.down.circle.fill", on: $downloading)
+                Toggle("Keep the screen on too", isOn: $screen).toggleStyle(HoodSwitch())
+                Spacer(minLength: 0)
+                HoodButton(title: "Automatic rules…", symbol: "gearshape.fill", label: true) { AppModel.shared.notch.activate("settings") }
             }
+            .padding(.leading, 4)
         }
-        .frame(width: 590)
+        .frame(width: 570)
         .animation(Motion.page, value: awake)
+        .pageKeys("awake", move: step)
+    }
+
+    /// Up is longer, down is shorter, and past the shortest is off.
+    private func step(_ by: Int) {
+        guard tool.blockedBatteryPercent == nil else { return }
+        let now = chosen.wrappedValue.flatMap { v in Self.lengths.firstIndex { $0.value == v } }
+        let next = (now ?? -1) - by
+        if next < 0 { if tool.state.manual != nil { withAnimation(Motion.page) { tool.end() } } }
+        else if next < Self.lengths.count { withAnimation(Motion.page) { chosen.wrappedValue = Self.lengths[next].value } }
     }
 
     private var chosen: Binding<Int?> {
@@ -194,21 +183,21 @@ struct AwakePage: View {
     }
 
     private var title: String {
-        if tool.blockedBatteryPercent != nil { return "Resting, battery’s low" }
-        if tool.assertionFailed { return "macOS said no" }
-        return tool.reason == nil ? "Free to sleep" : "Wide awake"
+        if tool.blockedBatteryPercent != nil { return "Off, battery is low" }
+        if tool.assertionFailed { return "Couldn’t keep the Mac awake" }
+        return tool.reason == nil ? "Keep this Mac awake" : "Staying awake"
     }
 
     private var detail: String {
-        if let percent = tool.blockedBatteryPercent { return "At \(percent)%. Plug in, or lower the limit in Settings." }
+        if let percent = tool.blockedBatteryPercent { return "Battery is at \(percent)%. Plug in, or change the limit in Settings." }
         switch tool.reason {
-        case nil: return tool.manualStoppedForBattery ? "Low battery ended the last session." : "Pick how long to keep it up."
-        case .manual(let until): return until.map { "Until " + $0.formatted(date: Calendar.current.isDateInToday($0) ? .omitted : .abbreviated, time: .shortened) } ?? "Until you say otherwise."
-        case .app(let name): return "Because \(name) is open."
-        case .schedule: return "On your schedule."
-        case .charging: return "Because it’s plugged in."
-        case .display: return "Because a display is connected."
-        case .download: return "Until the download finishes."
+        case nil: return tool.manualStoppedForBattery ? "It turned off because the battery got low." : "Choose for how long. It’s off now, so the Mac sleeps as usual."
+        case .manual(let until): return until.map { "Until " + $0.formatted(date: Calendar.current.isDateInToday($0) ? .omitted : .abbreviated, time: .shortened) } ?? "Until you turn it off"
+        case .app(let name): return "While \(name) is open (automatic rule)"
+        case .schedule: return "On your schedule (automatic rule)"
+        case .charging: return "While it’s plugged in (automatic rule)"
+        case .display: return "While a display is connected (automatic rule)"
+        case .download: return "While a file downloads (automatic rule)"
         }
     }
 }
@@ -231,7 +220,7 @@ struct WisdomPage: View {
             }
             HStack(spacing: 8) {
                 if writing {
-                    WellField(prompt: "A line of your own", symbol: "pencil", text: $text, focus: $focused) {
+                    WellField(prompt: "Write your own quote", symbol: "pencil", text: $text, focus: $focused) {
                         if let added = tool.add(text, source: "You") { withAnimation(Motion.page) { line = added } }
                         text = ""
                         withAnimation(Motion.page) { writing = false }
@@ -250,19 +239,20 @@ struct WisdomPage: View {
                         NSPasteboard.general.setString("\(line.text)\n— \(line.attribution)", forType: .string)
                         AppModel.shared.notch.confirm("Copied")
                     }
-                    HoodButton(title: "Never show this one", symbol: "hand.thumbsdown") {
+                    HoodButton(title: "Never show this again", symbol: "hand.thumbsdown") {
                         tool.hide(line)
                         withAnimation(Motion.page) { self.line = tool.fresh(not: line) }
                     }
                     Spacer()
                     HoodButton(title: "Write your own", symbol: "pencil") { withAnimation(Motion.page) { writing = true } }
-                    HoodButton(title: on ? "Every \(Fmt.short(Double(every) * 60))" : "Off through the day", symbol: on ? "bell.fill" : "bell.slash", label: true) { tool.setSchedule(!on) }
+                    HoodButton(title: on ? "Shows every \(Fmt.short(Double(every) * 60))" : "Reminders off", symbol: on ? "bell.fill" : "bell.slash", label: true) { tool.setSchedule(!on) }
                 }
             }
             .frame(height: 36)
         }
         .frame(width: 560)
         .onAppear { if line == nil { line = tool.fresh() } }
+        .pageKeys("wisdom", move: { _ in if let line { withAnimation(Motion.page) { self.line = tool.fresh(not: line) } } })
     }
 }
 
@@ -314,7 +304,7 @@ struct TandemPage: View {
                 Image(systemName: "macbook.and.iphone").font(.system(size: 30, weight: .medium)).frame(width: 60)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(url == nil ? "Tandem isn’t on this Mac" : running ? "Tandem is running" : "Tandem is ready").font(.system(size: 20, weight: .semibold))
-                    Text(problem ?? "Your phone and this Mac, side by side.").font(.system(size: 12.5, weight: .medium)).foregroundStyle(.white.opacity(problem == nil ? 0.68 : 1))
+                    Text(problem ?? "Share files and the clipboard between your phone and this Mac.").font(.system(size: 12.5, weight: .medium)).foregroundStyle(.white.opacity(problem == nil ? 0.68 : 1))
                 }
                 Spacer()
                 if let url {
@@ -327,10 +317,10 @@ struct TandemPage: View {
                 }
             }
             HStack(spacing: 10) {
-                tile("All devices", "Phones and Macs, paired", "rectangle.connected.to.line.below", url != nil) {
+                tile("Devices", "See what is connected", "rectangle.connected.to.line.below", url != nil) {
                     if NSWorkspace.shared.open(Companion.tandemHome) { AppModel.shared.notch.hide() } else { problem = "Your browser couldn’t open Tandem." }
                 }
-                tile("Settings", "Setup, and MiniCast", "slider.horizontal.3", true) { AppModel.shared.notch.activate("settings") }
+                tile("Settings", "Set up Tandem and MiniCast", "slider.horizontal.3", true) { AppModel.shared.notch.activate("settings") }
             }
         }
         .frame(width: 520)

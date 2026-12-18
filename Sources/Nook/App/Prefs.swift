@@ -22,7 +22,11 @@ nonisolated enum Pref {
     static let notchScale = "notch.scale"                    // Double 0.85…1.2
     static let notchGlass = "notch.glass"                    // Double 0…1: how clear the glass is
     static let notchHidden = "notch.hiddenTiles"             // comma-separated Home tiles left out
-    static let notchHoverDelay = "notch.hoverDelay"
+    static let notchHoverDelay = "notch.hoverDelay"          // Double seconds at the camera before it opens
+    static let notchLeaveDelay = "notch.leaveDelay"          // Double seconds after the pointer leaves before it closes
+    static let notchOpenSpeed = "notch.openSpeed"            // Double 0.5…2, 1 is normal
+    static let notchCloseSpeed = "notch.closeSpeed"          // Double 0.5…2, 1 is normal
+    static let notchSwipeClose = "notch.swipeClose"          // Bool: two fingers up puts it away
     static let hideNookIcon = "notch.hideMenuIcon"
     static let notchCompact = "notch.compact"
     static let island = "notch.island"                        // activity, always or never
@@ -51,6 +55,7 @@ nonisolated enum Pref {
     static let clipboardWatch = "clipboard.watch"             // ClipboardWatch
     static let clipboardKeep = "clipboard.keep"               // ClipboardKeep
     static let clipboardAfter = "clipboard.after"             // ClipboardAfter
+    static let clipboardFlip = "clipboard.flipCopies"         // Bool: scrolling to a clip on Home copies it
 
 
     // Stats (system monitor), off until you turn it on
@@ -234,6 +239,7 @@ nonisolated enum Pref {
             clipboardWatch: ClipboardWatch.often.rawValue,
             clipboardKeep: ClipboardKeep.medium.rawValue,
             clipboardAfter: ClipboardAfter.close.rawValue,
+            clipboardFlip: true,
             statsShow: false,
             statsBar: false,
             statsInterval: StatsInterval.normal.rawValue,
@@ -264,7 +270,7 @@ nonisolated enum Pref {
             floatShow: true,
             inboxShow: true,
             notchOpen: "hover", notchOpening: "pour", notchNumbers: "plain", notchCalendar: "wide", notchWeight: "medium", notchScale: 1.0, notchGlass: 0.7, notchHidden: "", island: "always", preferIsland: false, notchActivity: true,
-            notchHoverDelay: 0.11, hideNookIcon: true, notchCompact: false, shortcutNotch: "",
+            notchHoverDelay: 0.08, notchLeaveDelay: 0.12, notchOpenSpeed: 1.0, notchCloseSpeed: 1.0, notchSwipeClose: false, hideNookIcon: true, notchCompact: false, shortcutNotch: "",
             notchPlace: "beside", notchLevels: false, weather: false, cleanShow: true, inboxAllowed: false, clipSyncKeep: false,
             feedsShow: true, "feeds.primary": "x", "float.edgeDrop": true,
             floatCorner: "3",

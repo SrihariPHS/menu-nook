@@ -386,7 +386,8 @@ struct WisdomButton: View {
 }
 
 extension AnyTransition {
-    /// Blur bridges the two lines so a swap reads as one change, not two objects (Emil).
+    /// One thing giving way to another in place. It used to blur, but that is drawn by the CPU on
+    /// every frame; a fade with a breath of scale reads the same.
     static var blurFade: AnyTransition {
         Motion.moves ? .modifier(active: BlurFade(amount: 1), identity: BlurFade(amount: 0)) : .opacity
     }
@@ -394,7 +395,7 @@ extension AnyTransition {
 
 private struct BlurFade: ViewModifier {
     let amount: CGFloat
-    func body(content: Content) -> some View { content.blur(radius: 6 * amount).opacity(1 - amount) }
+    func body(content: Content) -> some View { content.opacity(1 - amount).scaleEffect(1 - 0.04 * amount) }
 }
 
 // MARK: - Settings

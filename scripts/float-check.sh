@@ -52,4 +52,6 @@ codesign --force --sign - NookQA.app
 if [[ -n ${WAIT_IDLE:-} ]]; then
   until (( $(ioreg -c IOHIDSystem | awk '/HIDIdleTime/{print $NF; exit}') / 1000000000 >= WAIT_IDLE )); do sleep 15; done
 fi
+# Windows that move with the display need it awake, even behind a lock screen.
+caffeinate -u -t 5 & caffeinate -d -w $$ &
 NookQA.app/Contents/MacOS/NookQA

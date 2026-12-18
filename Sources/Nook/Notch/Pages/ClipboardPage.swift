@@ -9,7 +9,10 @@ struct ClipboardPage: View {
     @State private var query = ""
     @State private var kind = Kind?.some(.all)
     @State private var selected: UUID?
+    /// Chosen with the arrows, so the list follows; under the pointer it must not.
+    @State private var keyed = false
     @State private var sync = false
+    @AppStorage(Pref.clipboardKeep) private var keep = ClipboardKeep.medium.rawValue
     @FocusState private var focused: Bool
 
     enum Kind: CaseIterable, Hashable {
@@ -27,8 +30,10 @@ struct ClipboardPage: View {
         }
     }
 
+    private var shownClips: [Clip] { tool.history.matching(query).filter { (kind ?? .all).holds($0) } }
+
     var body: some View {
-        let clips = tool.history.matching(query).filter { (kind ?? .all).holds($0) }
+        let clips = shownClips
         let current = clips.first { $0.id == selected } ?? clips.first
         VStack(spacing: 10) {
             HStack(spacing: 8) {
@@ -42,12 +47,22 @@ struct ClipboardPage: View {
             if sync {
                 SyncControls().padding(14).frame(maxWidth: .infinity, alignment: .leading).well(radius: 18).transition(.blurFade)
             }
-            LensPicker(options: Kind.allCases.map { ($0, $0.label) }, selection: $kind)
+            HStack(spacing: 8) {
+                LensPicker(options: Kind.allCases.map { ($0, $0.label) }, selection: $kind)
+                Menu {
+                    Picker("Keep the newest", selection: $keep) { ForEach(ClipboardKeep.allCases) { Text($0.label).tag($0.rawValue) } }
+                } label: {
+                    Text("Keep \((ClipboardKeep(rawValue: keep) ?? .medium).count)").font(.system(size: 12.5, weight: .semibold)).monospacedDigit()
+                        .padding(.horizontal, 13).frame(height: 36).well(radius: 18)
+                }
+                .menuStyle(.button).buttonStyle(SoftPress()).menuIndicator(.hidden).fixedSize()
+                .help("How many clips to keep. Pinned ones always stay.")
+            }
             HStack(spacing: 10) {
                 if clips.isEmpty {
                     VStack(spacing: 7) {
                         Image(systemName: "doc.on.clipboard").font(.system(size: 26))
-                        Text(query.isEmpty ? "Copy something and it’s kept here" : "Nothing matches “\(query)”").font(.system(size: 13, weight: .semibold))
+                        Text(query.isEmpty ? "Nothing copied yet. Copies show up here." : "Nothing matches “\(query)”").font(.system(size: 13, weight: .semibold))
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity).well(radius: 20)
                 } else {
@@ -60,6 +75,11 @@ struct ClipboardPage: View {
         .frame(width: 640)
         .onAppear { tool.panelVisible(true); focused = true }
         .onDisappear { tool.panelVisible(false) }
+        .pageKeys("clipboard", move: { _ = move($0, shownClips) }, enter: {
+            guard let clip = shownClips.first(where: { $0.id == selected }) ?? shownClips.first else { return false }
+            copy(clip)
+            return true
+        })
         .onChange(of: query) { selected = nil }
         .onChange(of: kind) { selected = nil }
     }
@@ -82,7 +102,7 @@ struct ClipboardPage: View {
                 .padding(6)
             }
             .scrollBounceBehavior(.basedOnSize)
-            .onChange(of: selected) { if NSApp.currentEvent?.type == .keyDown, let selected { reader.scrollTo(selected) } }
+            .onChange(of: selected) { if keyed, let selected { reader.scrollTo(selected) } }
         }
         .well(radius: 20)
     }
@@ -90,7 +110,9 @@ struct ClipboardPage: View {
     private func move(_ by: Int, _ clips: [Clip]) -> KeyPress.Result {
         guard !clips.isEmpty else { return .ignored }
         let i = clips.firstIndex { $0.id == selected } ?? 0
+        keyed = true
         selected = clips[min(max(i + by, 0), clips.count - 1)].id
+        DispatchQueue.main.async { keyed = false }
         return .handled
     }
 

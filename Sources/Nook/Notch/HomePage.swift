@@ -5,9 +5,12 @@ import SwiftUI
 /// Home: the sky and the day, a timer under your fingers, the book you're in, and what's next.
 struct HomePage: View {
     let state: NotchController.State
-    let compact: Bool
+    @AppStorage(Pref.notchCompact) private var compact = false
     @AppStorage(Pref.weather) private var weather = false
     @AppStorage(Pref.notchHidden) private var hidden = ""
+
+    private var clips: ClipboardTool? { shows(.clipboard) ? (AppModel.shared.tool("clipboard") as? ClipboardTool).flatMap { $0.showsTile ? $0 : nil } : nil }
+    private var tray: Bool { shows(.tray) }
 
     private func shows(_ tile: HomeTile) -> Bool { !hidden.split(separator: ",").contains(Substring(tile.rawValue)) }
 
@@ -22,12 +25,20 @@ struct HomePage: View {
             if shows(.book), let book = model.tool("book") as? BookTool {
                 BookZone(tool: book).frame(width: compact ? 138 : 150).arrive(2)
             }
-            if !compact, shows(.next) || shows(.tray) {
+            if !compact, shows(.next) || shows(.tray) || clips != nil {
                 VStack(spacing: 10) {
-                    if shows(.next) { NextZone().frame(maxHeight: .infinity) }
-                    if shows(.tray) { TrayZone(tray: model.notch.tray).frame(height: shows(.next) ? 58 : nil) }
+                    if shows(.next) {
+                        HStack(spacing: 10) {
+                            NextZone()
+                            // The clipboard has its usual place, so kept files wait beside the to-do.
+                            if tray, clips != nil, !model.notch.tray.items.files.isEmpty { TrayZone(tray: model.notch.tray, small: true).frame(width: 60).transition(.blurFade) }
+                        }
+                        .frame(maxHeight: .infinity)
+                    }
+                    if let clips { ClipZone(tool: clips).frame(height: shows(.next) || tray ? 84 : nil) }
+                    if tray, clips == nil || !shows(.next) { TrayZone(tray: model.notch.tray).frame(height: shows(.next) ? 58 : nil) }
                 }
-                .frame(width: 186).arrive(3)
+                .frame(width: 232).arrive(3)
             }
         }
         .frame(height: 184)
@@ -38,13 +49,12 @@ struct HomePage: View {
 
 private struct SkyZone: View {
     let weather: Bool
-    @State private var pointer: CGPoint?
     private var store: WeatherStore { .shared }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
         Button { AppModel.shared.notch.select("sky") } label: {
-            SkyView(scene: store.scene, pointer: Motion.moves ? pointer : nil, moves: Motion.moves)
+            SkyView(scene: store.scene, moves: Motion.moves)
                 .overlay(alignment: .topLeading) {
                     if weather, let r = store.report {
                         VStack(alignment: .leading, spacing: -1) {
@@ -67,12 +77,6 @@ private struct SkyZone: View {
                 .clipShape(shape)
         }
         .buttonStyle(SoftPress(scale: 0.97))
-        .onContinuousHover(coordinateSpace: .local) { phase in
-            switch phase {
-            case .active(let p): pointer = CGPoint(x: p.x / 184, y: p.y / 184)
-            case .ended: pointer = nil
-            }
-        }
         .accessibilityElement(children: .combine)
         .accessibilityHint("Opens the weather")
         .help(weather ? "Weather" : "Add your city’s weather")
@@ -86,13 +90,12 @@ struct SkyPage: View {
     @State private var found: [WeatherPlace]?
     @State private var searching = false
     @State private var choosing = false
-    @State private var pointer: CGPoint?
     private var store: WeatherStore { .shared }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
         ZStack(alignment: .topLeading) {
-            SkyView(scene: store.scene, pointer: Motion.moves ? pointer : nil, moves: Motion.moves)
+            SkyView(scene: store.scene, moves: Motion.moves)
             Group {
                 if weather, store.place != nil, !choosing { report.transition(.blurFade) } else { chooser.transition(.blurFade) }
             }
@@ -100,9 +103,6 @@ struct SkyPage: View {
         }
         .frame(width: 620, height: 236)
         .clipShape(shape)
-        .onContinuousHover(coordinateSpace: .local) { phase in
-            if case .active(let p) = phase { pointer = CGPoint(x: p.x / 620, y: p.y / 236) } else { pointer = nil }
-        }
         .animation(Motion.page, value: choosing)
         .onAppear { if weather { store.refreshIfStale() } }
     }
@@ -114,11 +114,11 @@ struct SkyPage: View {
                     Button { choosing = true } label: {
                         Label(store.place?.name ?? "", systemImage: "location.fill").font(.system(size: 13, weight: .semibold))
                     }
-                    .buttonStyle(SoftPress()).help("Choose another place")
+                    .buttonStyle(SoftPress()).help("Change city")
                     if let r = store.report {
                         Text(WeatherStore.degrees(r.temperature)).font(.system(size: 56, weight: .semibold)).contentTransition(.numericText())
                     } else {
-                        Text(store.failed ? "No connection" : "Looking up…").font(.system(size: 22, weight: .semibold)).padding(.top, 14)
+                        Text(store.failed ? "No connection" : "Getting the weather…").font(.system(size: 22, weight: .semibold)).padding(.top, 14)
                     }
                 }
                 Spacer()
@@ -156,20 +156,21 @@ struct SkyPage: View {
 
     private var chooser: some View {
         VStack(alignment: .leading, spacing: 11) {
-            Text("Which sky is yours?").font(.system(size: 22, weight: .semibold))
-            Text("Nook asks Open-Meteo for this place’s weather when you open the notch. No account, and nothing in the background.")
+            Text(weather ? "Change city" : "Choose your city").font(.system(size: 22, weight: .semibold))
+            Text("Your city is saved. Its weather comes from Open-Meteo, and is only checked when you open the notch.")
                 .font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.86)).frame(width: 400, alignment: .leading)
             HStack(spacing: 8) {
                 TextField("City", text: $query).textFieldStyle(.plain).font(.system(size: 14, weight: .medium))
                     .padding(.horizontal, 13).frame(width: 230, height: 32).background(.black.opacity(0.36), in: .capsule)
                     .onSubmit(search)
-                HoodButton(title: searching ? "Looking" : "Find", symbol: "magnifyingglass", filled: true, label: true, action: search)
+                HoodButton(title: searching ? "Searching" : "Search", symbol: "magnifyingglass", filled: true, label: true, action: search)
+                if weather, store.place != nil { HoodButton(title: "Cancel", symbol: "chevron.left", label: true) { choosing = false } }
                 if weather {
                     HoodButton(title: "Turn off", symbol: "xmark", label: true) { weather = false; store.choose(nil); choosing = false }
                 }
             }
             if let found {
-                if found.isEmpty { Text("No place by that name.").font(.system(size: 12, weight: .medium)) }
+                if found.isEmpty { Text("No city found with that name. Check the spelling.").font(.system(size: 12, weight: .medium)) }
                 HStack(spacing: 7) {
                     ForEach(found.prefix(4)) { place in
                         Button { weather = true; store.choose(place); choosing = false } label: {
@@ -272,7 +273,7 @@ private struct NextZone: View {
         let open = plan?.todos.filter { !$0.isDone }.count ?? 0
         VStack(alignment: .leading, spacing: 5) {
             HStack {
-                Text(open == 0 ? "Plan" : "Next").font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.78))
+                Text(open == 0 ? "To-dos" : "Next to-do").font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.78))
                 Spacer()
                 if open > 1 { Text("\(open)").font(.system(size: 11, weight: .bold)).foregroundStyle(.white.opacity(0.78)).contentTransition(.numericText()) }
             }
@@ -292,8 +293,8 @@ private struct NextZone: View {
                 .id(item.id)
                 .transition(.blurFade)
             } else {
-                Text("Nothing waiting").font(.system(size: 13, weight: .semibold))
-                Text("Just start typing").font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.78))
+                Text("No to-dos").font(.system(size: 13, weight: .semibold))
+                Text("Start typing to add one").font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.78))
             }
             Spacer(minLength: 0)
             if let event {
@@ -305,7 +306,7 @@ private struct NextZone: View {
                 .font(.system(size: 11, weight: .semibold)).lineLimit(1)
             }
         }
-        .padding(12)
+        .padding(.horizontal, 12).padding(.vertical, 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .contentShape(.rect)
         .onTapGesture { AppModel.shared.notch.select("plan") }
@@ -320,6 +321,7 @@ private struct NextZone: View {
 /// Files waiting in the tray, fanned; drag one straight out.
 private struct TrayZone: View {
     let tray: NotchController.Tray
+    var small = false
     @State private var over = false
 
     var body: some View {
@@ -328,7 +330,7 @@ private struct TrayZone: View {
             if files.isEmpty {
                 Image(systemName: "tray.and.arrow.down").font(.system(size: 17, weight: .medium))
                     .frame(width: 38)
-                Text("Drag files here").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.8))
+                Text("Drop files here to keep them handy").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.8))
             } else {
                 ZStack {
                     ForEach(Array(files.prefix(3).enumerated().reversed()), id: \.element) { i, file in
@@ -338,14 +340,14 @@ private struct TrayZone: View {
                     }
                 }
                 .frame(width: 44)
-                VStack(alignment: .leading, spacing: 1) {
+                if !small { VStack(alignment: .leading, spacing: 1) {
                     Text(files[0].lastPathComponent).font(.system(size: 12, weight: .semibold)).truncationMode(.middle).lineLimit(1).privacySensitive()
                     Text(files.count == 1 ? "In the tray" : "and \(files.count - 1) more").font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.78))
-                }
+                } }
             }
-            Spacer(minLength: 0)
+            if !small { Spacer(minLength: 0) }
         }
-        .padding(.horizontal, 11)
+        .padding(.horizontal, small ? 0 : 11)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .contentShape(.rect)
         .onTapGesture { AppModel.shared.notch.select("tray") }
@@ -357,7 +359,7 @@ private struct TrayZone: View {
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { AppModel.shared.notch.select("tray") }
-        .help("Tray")
+        .help(files.isEmpty ? "Tray" : "Tray, \(files.count) kept. Drag one out, or click to see them all")
     }
 }
 

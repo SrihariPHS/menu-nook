@@ -111,6 +111,18 @@ final class Hotkeys {
         return true
     }
 
+    private var borrowed: [EventHotKeyRef] = []
+    /// Takes the four bare arrow keys while `action` is set, and gives them back on nil.
+    func arrows(_ action: (@MainActor (UInt16) -> Void)?) {
+        guard (action != nil) != !borrowed.isEmpty else { return }
+        borrowed.forEach { UnregisterEventHotKey($0) }
+        borrowed.removeAll()
+        for code in UInt32(123)...126 {
+            Self.actions[200 + code] = action.map { act in { act(UInt16(code)) } }
+            if action != nil, let ref = Self.register(Shortcut(keyCode: code, modifiers: [], display: ""), id: 200 + code) { borrowed.append(ref) }
+        }
+    }
+
     private static func register(_ s: Shortcut, id: UInt32) -> EventHotKeyRef? {
         var ref: EventHotKeyRef?
         let hotKeyID = EventHotKeyID(signature: OSType(0x4E4F_4F4B), id: id) // 'NOOK'
