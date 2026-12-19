@@ -115,8 +115,8 @@ final class WeatherStore {
 }
 
 extension WeatherReport {
-    func weekday(_ day: Day) -> String {
-        var style = Date.FormatStyle.dateTime.weekday(.abbreviated)
+    func weekday(_ day: Day, short: Bool = true) -> String {
+        var style = Date.FormatStyle.dateTime.weekday(short ? .abbreviated : .wide)
         style.timeZone = calendar.timeZone
         return day.at.formatted(style)
     }

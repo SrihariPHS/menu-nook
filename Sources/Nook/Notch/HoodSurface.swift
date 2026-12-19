@@ -44,24 +44,7 @@ enum HoodSurface {
     static func foot(_ clearness: Double) -> Double { 0.72 - 0.56 * min(1, max(0, clearness)) }
 }
 
-/// Home's parts settle in one after another as the glass runs down past them. No blur: that is
-/// drawn by the CPU at every step.
-struct Arrive: ViewModifier {
-    let order: Int
-    @Environment(\.arrived) private var arrived
-
-    func body(content: Content) -> some View {
-        let here = arrived || !Motion.moves
-        content
-            .opacity(here ? 1 : 0)
-            .offset(y: here ? 0 : -22)
-            .animation(arrived ? Motion.spring(0.5, bounce: 0.12).delay(0.16 + 0.055 * Double(order)) : nil, value: arrived)
-    }
-}
-
 extension EnvironmentValues {
-    /// The notch has opened far enough for its parts to come in.
-    @Entry var arrived = true
     /// Shown to be arranged, not used.
     @Entry var previewing = false
 }
@@ -93,7 +76,6 @@ private struct Rounded: ViewModifier {
 extension View {
     func rounded(_ radius: CGFloat) -> some View { modifier(Rounded(radius: radius)) }
     func well(radius: CGFloat = 18, lit: Bool = false) -> some View { modifier(Well(radius: radius, lit: lit)) }
-    func arrive(_ order: Int) -> some View { modifier(Arrive(order: order)) }
 }
 
 /// Compresses on press and springs back past its size before settling.
@@ -107,20 +89,99 @@ struct SoftPress: ButtonStyle {
     }
 }
 
+/// A button, for anything there are many of. The system's own costs a hundred kilobytes each, a page has dozens, and
+/// this does the same for next to nothing: it presses, lets go if you slide off it, repeats where asked, and is a
+/// button to VoiceOver. With Keyboard Navigation on in System Settings it is the system's, so Tab still finds it.
+struct Press<Label: View>: View {
+    private let action: @MainActor () -> Void, label: Label
+    private var scale: CGFloat = 0.93
+    @GestureState private var down = false
+    @State private var size = CGSize.zero
+    @State private var again: Task<Void, Never>?
+    @State private var repeated = false
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.buttonRepeatBehavior) private var repeats
+
+    init(action: @escaping @MainActor () -> Void, @ViewBuilder label: () -> Label) { (self.action, self.label) = (action, label()) }
+    init(_ title: String, action: @escaping @MainActor () -> Void) where Label == Text { (self.action, self.label) = (action, Text(title)) }
+
+    func buttonStyle(_ style: SoftPress) -> Press { var copy = self; copy.scale = style.scale; return copy }
+
+    var body: some View {
+        if NSApp.isFullKeyboardAccessEnabled { Button(action: action) { label }.buttonStyle(SoftPress(scale: scale)) } else { light }
+    }
+
+    private var light: some View {
+        label
+            .contentShape(.rect)
+            .scaleEffect(down && Motion.moves ? scale : 1)
+            .animation(down ? .spring(duration: 0.12, bounce: 0) : Motion.rebound, value: down)
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+            .gesture(DragGesture(minimumDistance: 0).updating($down) { v, down, _ in down = on(v) }.onEnded { v in
+                if on(v), !repeated { action() }
+                repeated = false
+            }, isEnabled: enabled)
+            // The first click counts when another app is in front, as it does on a system button.
+            .allowsWindowActivationEvents(true)
+            .onChange(of: down) { if repeats == .enabled { hold() } }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { if enabled { action() } }
+    }
+
+    /// Still on it, with a little room to spare, and not being dragged somewhere.
+    private func on(_ v: DragGesture.Value) -> Bool {
+        CGRect(origin: .zero, size: size).insetBy(dx: -8, dy: -8).contains(v.location)
+    }
+
+    private func hold() {
+        again?.cancel()
+        guard down else { return }
+        again = Task {
+            try? await Task.sleep(for: .seconds(0.4))
+            while !Task.isCancelled, enabled { repeated = true; action(); try? await Task.sleep(for: .seconds(0.08)) }
+        }
+    }
+}
+
+/// A symbol that can change. The new one comes in as the old one goes, as two pictures: changed in place, even without an
+/// animation of its own, a symbol is drawn on the GPU from inside the app, which costs forty megabytes the first time.
+struct Glyph: View {
+    let name: String
+    init(_ name: String) { self.name = name }
+    var body: some View {
+        ZStack { Image(systemName: name).id(name).transition(Motion.moves ? .modifier(active: Gone(on: true), identity: Gone(on: false)) : .opacity) }
+    }
+    private struct Gone: ViewModifier {
+        let on: Bool
+        func body(content: Content) -> some View { content.scaleEffect(on ? 0.55 : 1).blur(radius: on ? 4 : 0).opacity(on ? 0 : 1) }
+    }
+}
+
 /// The small round and pill buttons used across the notch.
 struct HoodButton: View {
     let title: String
     let symbol: String
     var filled = false
     var label = false
+    /// A key that presses it, which only the system's button can have.
+    var key: KeyboardShortcut?
     let action: () -> Void
     @State private var over = false
 
     var body: some View {
-        Button(action: action) {
+        face
+            .background { if let key { Button("", action: action).keyboardShortcut(key).opacity(0).accessibilityHidden(true) } }
+            .notchHover { over = $0 }
+            .animation(Motion.hover, value: over)
+            .accessibilityLabel(title)
+            .help(title)
+    }
+
+    private var face: some View {
+        Press(action: action) {
             HStack(spacing: 6) {
-                Image(systemName: symbol).font(.system(size: 12, weight: .semibold))
-                    .contentTransition(Motion.moves ? .symbolEffect(.replace) : .opacity)
+                Glyph(symbol).font(.system(size: 12, weight: .semibold))
                 if label { Text(title).font(.system(size: 12, weight: .semibold)).lineLimit(1) }
             }
             .foregroundStyle(filled ? .black : .white)
@@ -132,9 +193,5 @@ struct HoodButton: View {
             .contentShape(.capsule)
         }
         .buttonStyle(SoftPress(scale: 0.88))
-        .notchHover { over = $0 }
-        .animation(Motion.hover, value: over)
-        .accessibilityLabel(title)
-        .help(title)
     }
 }

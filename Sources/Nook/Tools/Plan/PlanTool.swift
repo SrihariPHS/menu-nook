@@ -15,10 +15,9 @@ final class PlanTool: NookTool {
     var tint: Color { .green }
 
     private(set) var items: [PlanItem] = []
-    var tab: PlanItem.Kind = .todo
-    /// Today instead of a list. What Plan opens on when there is something today.
-    var today = true
-    func show(_ kind: PlanItem.Kind) { today = false; tab = kind }
+    /// Which of the page's two boxes typing goes to.
+    private(set) var tab: PlanItem.Kind = .todo
+    func show(_ kind: PlanItem.Kind) { tab = kind }
     /// The row that's open in place.
     var expanded: UUID?
     /// Just ticked: kept in place for a moment so you see the tick before it moves.
@@ -395,7 +394,7 @@ final class PlanTool: NookTool {
             }
             notch.reveal(id, typing: cmd.args.isEmpty)
             return
-        case "today": notch.reveal(id); today = true; return
+        case "today": notch.reveal(id); show(.todo); return
         case "about": Remind.about(Remind.inFront(), when: cmd.args.joined(separator: " ")); return
         case "add", "todo": add(cmd.args.joined(separator: " "), kind: .todo); return
         case "note": add(cmd.args.joined(separator: " "), kind: .note); return

@@ -29,6 +29,7 @@ struct MenuBarPage: View {
                     }
                 }
             }
+            if let stuck = tool.stuck { Label("macOS wouldn’t move \(stuck). Hold ⌘ and drag it in the menu bar.", systemImage: "exclamationmark.triangle.fill").font(.system(size: 12.5, weight: .semibold)).transition(.blurFade) }
             HStack(spacing: 8) {
                 HoodButton(title: "Show them in the menu bar", symbol: "eye", label: true) { AppModel.shared.notch.hide(); tool.show(all: true, reason: .hotkey) }
                 Spacer(minLength: 0)

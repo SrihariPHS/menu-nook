@@ -47,7 +47,7 @@ enum Motion {
     }
     /// Opening and closing the notch, at the speeds set in it (1 is normal, 2 twice as fast).
     static var pour: Spring { NotchOpening.now == .pour ? tuned(0.48 / speed(Pref.notchOpenSpeed), 0.04) : tuned(0.4 / speed(Pref.notchOpenSpeed), 0.22) }
-    static var drain: Spring { tuned(0.2 / speed(Pref.notchCloseSpeed), 0) }
+    static var drain: Spring { tuned(0.28 / speed(Pref.notchCloseSpeed), 0) }
     private static func speed(_ key: String) -> Double { min(2, max(0.5, Pref.double(key))) }
 
     // The notch: slow and damped to look at, but every value retargets, so a click never waits.
@@ -59,6 +59,10 @@ enum Motion {
     /// One page becoming another, and Book's shelf sliding along.
     static var page: Animation { moves ? spring(0.46, bounce: 0.06) : .easeOut(duration: 0.12) }
     static var notchSection: Animation { page }
+    /// What is being replaced, gone before its replacement can be read.
+    static var leave: Animation { .easeOut(duration: 0.1) }
+    /// A highlight or a word changing where it is. A spring's long tail can't be seen in a fade, but every frame of it is drawn.
+    static var fade: Animation { .easeOut(duration: 0.14) }
     /// Something under the pointer waking up.
     static var hover: Animation { .spring(duration: 0.26, bounce: 0) }
     /// A pressed control letting go: a visible rebound with a soft landing.

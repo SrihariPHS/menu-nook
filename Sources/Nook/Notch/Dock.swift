@@ -33,7 +33,7 @@ private struct Finder: View {
     @State private var over = false
     var body: some View {
         let here = state.page == "all"
-        Button { AppModel.shared.notch.activate("all") } label: {
+        Press { AppModel.shared.notch.activate("all") } label: {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").font(.system(size: 13, weight: .semibold))
                 Text(state.numbers && number < 10 ? "All tools  ⌘\(number)" : "Type anything").font(.system(size: 12.5, weight: .semibold)).lineLimit(1).contentTransition(.opacity)
@@ -47,7 +47,7 @@ private struct Finder: View {
         .buttonStyle(SoftPress(scale: 0.96))
         .notchHover { over = $0; AppModel.shared.notch.pointed(at: $0 ? "all" : nil) }
         .contextMenu { MenuLines(menu: ToolMenus.strip("all")) }
-        .animation(Motion.hover, value: over).animation(Motion.page, value: here)
+        .animation(Motion.fade, value: over).animation(Motion.fade, value: here)
         .help("Every tool, and whatever you type  ⌘F")
         .accessibilityLabel("All tools").accessibilityHint("Type an app, a timer, a to-do or a question")
         .accessibilityAddTraits(here ? .isSelected : [])
@@ -87,7 +87,7 @@ private struct DockTile: View {
         ZStack {
             shape.fill(.white.opacity(here ? 0.22 : over ? 0.14 : 0))
             VStack(spacing: 2) {
-                Image(systemName: place.symbol).font(.system(size: side * (named ? 0.42 : 0.46), weight: .medium)).contentTransition(Motion.moves ? .symbolEffect(.replace) : .opacity)
+                Glyph(place.symbol).font(.system(size: side * (named ? 0.42 : 0.46), weight: .medium))
                     .frame(height: named ? side * 0.62 : nil)
                 if named {
                     Text(state.numbers && number < 10 ? "⌘\(number)" : place.name).font(.system(size: 10.5, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8).contentTransition(.opacity)
@@ -132,8 +132,8 @@ private struct DockTile: View {
         }
         .notchHover { over = $0; AppModel.shared.notch.pointed(at: $0 ? place.id : nil) }
         .animation(pressed ? .spring(duration: 0.1, bounce: 0) : Motion.rebound, value: pressed)
-        .animation(Motion.hover, value: over)
-        .animation(Motion.page, value: here)
+        .animation(named ? Motion.fade : Motion.hover, value: over)
+        .animation(Motion.fade, value: here)
         .accessibilityElement()
         .accessibilityLabel(place.name)
         .accessibilityAddTraits(here ? [.isButton, .isSelected] : .isButton)

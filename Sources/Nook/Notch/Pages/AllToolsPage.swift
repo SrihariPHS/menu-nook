@@ -20,6 +20,8 @@ struct AllToolsPage: View {
 
     private var tools: [String] { Self.groups.flatMap(\.1).filter(Strip.isOn) }
 
+    @State private var again: [Finding] = []
+
     var body: some View {
         let _ = state.arranged, _ = AppList.shared.apps
         let typed = !state.query.trimmingCharacters(in: .whitespaces).isEmpty, found = typed ? Finding.find(state.query) : []
@@ -46,16 +48,22 @@ struct AllToolsPage: View {
                 line(name) { ForEach(ids, id: \.self) { ToolChip(id: $0, lit: picked == $0) } }
             }
             Spacer(minLength: 0)
+            // What you opened this way last is one click away; before that, what to try.
+            if again.count > 1 {
+                line("Again") { ForEach(again) { f in Press { f.act() } label: { RecentChip(finding: f) }.buttonStyle(SoftPress(scale: 0.95)) } }
+            } else {
             line("Try typing") {
                 ForEach(Self.examples.prefix(4), id: \.self) { text in
-                    Button { AppModel.shared.notch.beginLine(text) } label: {
+                    Press { AppModel.shared.notch.beginLine(text) } label: {
                         Text(text).font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.85)).padding(.horizontal, 11).frame(height: 28).background(.white.opacity(0.07), in: .capsule)
                     }
                     .buttonStyle(SoftPress(scale: 0.95))
                 }
             }
+            }
         }
         .animation(Motion.hover, value: picked)
+        .onChange(of: AppList.shared.apps.count, initial: true) { again = Finding.recent(4) }
     }
 
     private func line(_ title: String, @ViewBuilder _ content: () -> some View) -> some View {
@@ -110,11 +118,11 @@ private struct ToolChip: View {
     @State private var over = false
     var body: some View {
         let notch = AppModel.shared.notch, on = Strip.isOn(id), badge = id == "book" || !on ? nil : AppModel.shared.tool(id)?.badge
-        Button {
+        Press {
             if on { notch.activate(id) } else { withAnimation(Motion.layout) { Strip.set(id, true) }; notch.select(id) }
         } label: {
             HStack(spacing: 7) {
-                Image(systemName: ToolCard.symbol(id)).font(.system(size: 13, weight: .medium)).frame(width: 18)
+                Glyph(ToolCard.symbol(id)).font(.system(size: 13, weight: .medium)).frame(width: 18)
                 Text(ToolCard.name(id)).font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
                 if badge != nil { Circle().fill(.white).frame(width: 5, height: 5) }
             }
@@ -131,15 +139,27 @@ private struct ToolChip: View {
     }
 }
 
+private struct RecentChip: View {
+    let finding: Finding
+    var body: some View {
+        HStack(spacing: 7) {
+            if let art = finding.art { ArtIcon(image: art, size: 18) } else if let site = finding.site { SiteMark(site: site, size: 13) } else { Glyph(finding.symbol).font(.system(size: 12, weight: .medium)) }
+            Text(finding.title).font(.system(size: 12, weight: .semibold)).lineLimit(1).truncationMode(.tail)
+        }
+        .padding(.horizontal, 10).frame(height: 28).frame(maxWidth: 124).fixedSize(horizontal: true, vertical: false)
+        .background(.white.opacity(0.12), in: .capsule)
+    }
+}
+
 private struct FoundRow: View {
     let finding: Finding, lit: Bool, height: CGFloat
     let over: () -> Void, act: () -> Void
     var body: some View {
-        Button(action: act) {
+        Press(action: act) {
             HStack(spacing: 12) {
                 Group {
                     if let art = finding.art { ArtIcon(image: art, size: 26) } else if let site = finding.site { SiteMark(site: site, size: 18) }
-                    else { Image(systemName: finding.symbol).font(.system(size: 15, weight: .medium)) }
+                    else { Glyph(finding.symbol).font(.system(size: 15, weight: .medium)) }
                 }
                 .frame(width: 28)
                 Text(finding.title).font(.system(size: 14, weight: .semibold)).lineLimit(1).layoutPriority(1)
@@ -180,6 +200,7 @@ struct Finding: Identifiable {
         habits.chose(f.id, for: typed)
         try? store.save(habits)
     }
+    static func recent(_ most: Int) -> [Finding] { habits.recent(most).compactMap { pick in find(pick.typed).first { $0.id == pick.id } } }
     static func forget() { habits = TypedHabits(); try? store.save(habits) }
 
     /// What can be done without opening its tool first.

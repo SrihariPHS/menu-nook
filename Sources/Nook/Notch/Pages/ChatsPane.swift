@@ -125,7 +125,7 @@ private struct PeopleStrip: View {
                         }
                         .transition(.blurFade)
                 }
-                Button(action: add) {
+                Press(action: add) {
                     VStack(spacing: 5) {
                         Image(systemName: "plus").font(.system(size: 17, weight: .semibold)).frame(width: 44, height: 44).background(.white.opacity(adding ? 0.24 : 0.12), in: .circle)
                         Text("Add").font(.system(size: 11, weight: .semibold))
@@ -255,7 +255,7 @@ private struct Composer: View {
         HStack(spacing: 6) {
             FileThumb(file: URL(fileURLWithPath: path), side: 20)
             Text((path as NSString).lastPathComponent).font(.system(size: 11.5, weight: .semibold)).lineLimit(1).truncationMode(.middle).frame(maxWidth: 150)
-            Button { chats.edit(person.id) { $0.files.removeAll { $0 == path } } } label: { Image(systemName: "xmark").font(.system(size: 9, weight: .heavy)).frame(width: 18, height: 18).contentShape(.circle) }
+            Press { chats.edit(person.id) { $0.files.removeAll { $0 == path } } } label: { Image(systemName: "xmark").font(.system(size: 9, weight: .heavy)).frame(width: 18, height: 18).contentShape(.circle) }
                 .buttonStyle(SoftPress(scale: 0.8)).accessibilityLabel("Remove the file")
         }
         .padding(.leading, 5).padding(.trailing, 4).frame(height: 28).background(.white.opacity(0.12), in: .capsule)
@@ -274,7 +274,7 @@ private struct ChatRow: View {
     let chat: Conversation
     @State private var over = false
     var body: some View {
-        Button { let id = Chats.shared.person(for: chat); withAnimation(Motion.page) { Chats.shared.choose(id) } } label: {
+        Press { let id = Chats.shared.person(for: chat); withAnimation(Motion.page) { Chats.shared.choose(id) } } label: {
             HStack(spacing: 10) {
                 Face(name: chat.name, size: 30)
                 VStack(alignment: .leading, spacing: 1) {
@@ -320,7 +320,7 @@ private struct PersonForm: View {
             Wrap(gap: 6) {
                 ForEach(Self.choices, id: \.self) { service in
                     let on = form.service == service
-                    Button { withAnimation(Motion.hover) { form.service = service; problem = nil } } label: {
+                    Press { withAnimation(Motion.hover) { form.service = service; problem = nil } } label: {
                         HStack(spacing: 6) {
                             ServiceMark(person: Person(name: "", service: service, handle: ""), size: 17)
                             Text(service.name).font(.system(size: 12, weight: .semibold))

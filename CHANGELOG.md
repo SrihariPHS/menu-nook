@@ -10,22 +10,33 @@ Install or update: `curl -fsSL https://raw.githubusercontent.com/SrihariPHS/menu
 - The gear opens the settings for the page you're on, right there: its shortcut, what shows beside the camera, and the few things people change. “All settings” has the rest, in one window with a sidebar.
 - Music shows the real app's icon, has the volume, and can be only Spotify or only Music.
 - Point at what shows beside the camera and that opens: a question, a timer, files waiting. Each side is only as wide as what is in it, so words aren't cut off.
-- Join a call from your calendar: beside the camera, in Plan and Today, or type “join”.
+- Join a call from your calendar: beside the camera, in Plan, or type “join”.
 - Choose where sound plays, on the Music page or by typing the name of your speakers or headphones.
 - Undo, or ⌘Z, brings back a clip, a timer, a person, a book or finished to-dos you took away.
 - Connected apps: Flick, ClipSync and Tandem still work by themselves. Nook can install Flick and ClipSync, or ask once to connect one you already have.
 - Copy between your Mac and your phone on the same network with ClipSync. Scan a code; there's nothing to install on the phone, and ClipSync now comes inside Nook, so there's nothing to install or update on the Mac either.
-- A new welcome that shows each thing working, then lets you try it.
+- A new welcome. It shows each thing working, then sets Nook up with you: your tools, your Home, your city, how it opens, mail, calendar and the apps it works with.
+- For the first few days Nook reminds you, one at a time, about things you haven't set up. Turn it off from the reminder, in Settings or with `nook tips off`.
+- Plan is one page: to-dos on the left, notes on the right, and you can type either at once. Finished to-dos are out of the way, the quote is gone, and today's calendar is in the same list.
+- Weather is easier to read: now on the left, what to expect in a sentence, the hours ahead, and a row for each day.
+- All your running timers are on Home and the Timer page, each with pause and stop.
+- The notch closes in one smooth movement into the camera. Choose how far the pointer goes before it closes, and how long it waits.
+- The pin keeps Nook open while you use other apps. Clicking inside no longer turns it on by itself.
+- Choosing which menu bar icons are shown or hidden works on macOS 27, and starts with everything shown.
+- Play Spotify or Music without opening its window. If Nook opened it, it quits again once it has been paused for a while.
+- Copying words or a colour from the screen gets out of the way of macOS's permission question, and offers to open Nook again once you've allowed it.
+- Nook uses far less memory: about 12 MB when it starts, under 40 MB with any page or Settings open, and half the processor time when you swipe. A PDF takes more while it is open and gives it back when you close it.
+- One thing gives way to the next cleanly, without both sets of words showing at once.
+- The first click always counts, lists included, whatever app is in front.
 - Quick View is now called Websites, Float is Videos, and Wisdom is Quotes. Old names still find them.
 - Websites such as WhatsApp no longer bring up a keychain password box.
 - Clicking a finished timer's notification goes to the to-do it was for.
-- Flick in the notch: ask or talk, see what it's doing, stop it and answer its questions without its own window. Off until you turn it on, and Flick looks the way it always has when you turn it off.
-- Tandem is built in. Your phone and other computers open in their own Nook windows instead of a browser. It uses no battery until you turn it on or choose a device, and turns itself off after 15 minutes unused.
+- Flick comes out of the notch as its own small pill, below the camera or to its left: what it's doing, what it heard, its answer, and a line to type on. Off until you turn it on, and Flick looks the way it always has when you turn it off.
+- Tandem is built in. Your phone and other computers open in their own Nook windows instead of a browser. It uses no battery until you turn it on or choose a device, and turns itself off after 5 minutes unused.
 - ClipSync 2: share copies with Macs, Windows and Linux through one computer, encrypted. Sharing turns itself off after 4 hours without a copy.
 - Write to people from Inbox. Add someone once with the app you use for them, then click and type. Nook keeps what you typed until you send it, and opens the right chat in Messages, WhatsApp, Telegram, Teams, Instagram, Messenger or your email.
 - Unread counts for your chat apps, and your newest Messages with quick replies if you turn that on.
 - “Remind me about this” for the page, file, message or clip in front of you, at a time or when you're next in that app. The to-do takes you back to it.
-- Today, in Plan: what's late and due, your calendar, studying and unread messages in one list.
 - Study, in Timer: rounds of focus with breaks, and how long you studied today. Quotes and questions wait while you focus.
 - Clipboard finds pictures by the words in them, copies several together or in another case, shows one app's clips, copies words or a colour from the screen, and can paste straight into the app you're in.
 - Right-click works on Home, the strip, clips, files, mail and pages, and Nook is under Services in other apps.

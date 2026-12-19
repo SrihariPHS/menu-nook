@@ -1,5 +1,4 @@
 import NookCore
-import ServiceManagement
 import SwiftUI
 
 /// First run. Each step shows one thing by doing it, then you can. `nook tour` shows it again.
@@ -14,18 +13,23 @@ enum Welcome {
         (notch.state.step, notch.state.touring, notch.state.tried) = (0, true, [])
         notch.select("welcome")
     }
-    static func finish() {
+    /// Over, or skipped. `to` is the page you chose to start with.
+    static func finish(to page: String? = nil) {
+        let first = !Pref.bool(Pref.onboarded)
         UserDefaults.standard.set(true, forKey: Pref.onboarded)
         ConnectPrompt.settled()
         AppModel.shared.notch.state.touring = false
-        AppModel.shared.notch.back()
+        if let page { AppModel.shared.notch.select(page) } else { AppModel.shared.notch.back() }
+        if first { Tips.shared.begin() }
     }
 }
 
 struct WelcomePage: View {
     @Bindable var state: NotchController.State
-    static let steps = 6
-    private static let wide: CGFloat = 620, tall: CGFloat = 330
+    static let steps = 10
+    /// The first few show what Nook does; from here on you set it up.
+    static let setup = 4
+    private static let wide: CGFloat = 640, tall: CGFloat = 346
 
     private var place: String { state.floating ? "island" : "camera" }
     private var last: Bool { state.step == Self.steps - 1 }
@@ -39,7 +43,11 @@ struct WelcomePage: View {
                 case 2: step("Websites in small windows", "Keep a chat, a feed or a video beside your work instead of buried in browser tabs.") { SitesDemo() }
                 case 3: step("Books that keep your place", "Drop a PDF on the \(place) to add it. Close it any time and it opens at the same page.") { BookDemo() }
                 case 4: step("What will you use most?", "Your picks sit in the strip under Nook. Everything else is still there when you type its name.") { Uses() }
-                default: step("You’re ready", "The gear at the top right has the settings for whatever page you’re on. These apps work with Nook too, if you want them.") { Finishing() }
+                case 5: step("Choose your Home", "Home is what you see first. You can move, resize or swap anything on it later.") { HomeChoices() }
+                case 6: step("Make it yours", "It changes as you choose. All of this and more is in Settings.") { MakeItYours() }
+                case 7: step("Worth a minute now", "These need your OK or a choice from you first. Skip any you don’t want.") { WorthSettingUp() }
+                case 8: step("Apps that work with Nook", "Each one is its own app. Connect it and you can use it from the \(place) too. All of them are optional.") { OtherApps() }
+                default: step("You’re ready", "Start with one of these, or just close it and get on with your day.") { FirstThings() }
                 }
             }
             .frame(width: Self.wide, height: Self.tall, alignment: .topLeading)
@@ -47,11 +55,14 @@ struct WelcomePage: View {
                 HStack(spacing: 6) {
                     ForEach(0..<Self.steps, id: \.self) { i in
                         Capsule().fill(.white.opacity(i == state.step ? 0.95 : 0.3)).frame(width: i == state.step ? 20 : 7, height: 7)
+                            .padding(.leading, i == Self.setup ? 9 : 0)
                     }
                 }
                 .accessibilityElement().accessibilityLabel("Step \(state.step + 1) of \(Self.steps)")
+                Text(state.step < Self.setup ? "What it does" : last ? "" : "Setting it up").font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.75)).padding(.leading, 8).contentTransition(.opacity)
                 Spacer()
-                if !last { HoodButton(title: "Skip", symbol: "forward.end.fill", label: true, action: Welcome.finish) }
+                if state.step < Self.setup { HoodButton(title: "Skip to setup", symbol: "forward.end.fill", label: true) { withAnimation(Motion.page) { state.step = Self.setup } } }
+                else if !last { HoodButton(title: "Skip", symbol: "forward.end.fill", label: true) { Welcome.finish() } }
                 if state.step > 0 { HoodButton(title: "Back", symbol: "chevron.left", label: true) { turn(-1) } }
                 HoodButton(title: last ? "Start using Nook" : "Next", symbol: last ? "checkmark" : "chevron.right", filled: true, label: true) { last ? Welcome.finish() : turn(1) }
             }
@@ -80,7 +91,7 @@ struct WelcomePage: View {
 private struct OpeningDemo: View {
     private enum Beat: Int, CaseIterable { case away, over, left, pulled }
     private static let says: [(String, String, String)] = [("cursorarrow.rays", "Point at it to open", "Move up to the camera from any app. Move away and it closes."),
-                                                           ("pin.fill", "Click to keep it open", "Click the camera, or anything inside. Esc closes it."),
+                                                           ("pin.fill", "Pin it to keep it open", "The pin is at the top right. Esc closes Nook any time."),
                                                            ("arrow.down.to.line", "Pull down for a timer", "Press on the camera and drag down to a time.")]
     @State private var beat = Beat.away
     private var now: Int { beat == .pulled ? 2 : 0 }
@@ -91,7 +102,7 @@ private struct OpeningDemo: View {
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(Array(Self.says.enumerated()), id: \.offset) { i, line in
                     HStack(alignment: .top, spacing: 13) {
-                        Image(systemName: line.0).font(.system(size: 17, weight: .medium)).frame(width: 24, height: 22)
+                        Glyph(line.0).font(.system(size: 17, weight: .medium)).frame(width: 24, height: 22)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(line.1).font(.system(size: 14.5, weight: .semibold))
                             Text(line.2).font(.system(size: 12.5, weight: .medium)).foregroundStyle(.white.opacity(0.8)).fixedSize(horizontal: false, vertical: true)
@@ -162,7 +173,7 @@ private struct TypingDemo: View {
                 Image(systemName: "magnifyingglass").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white.opacity(0.85))
                 HStack(spacing: 2) {
                     Text(text).font(.system(size: 18, weight: .medium))
-                    Capsule().fill(.white).frame(width: 2, height: 22).phaseAnimator([1.0, 0.25]) { $0.opacity($1) } animation: { _ in .easeInOut(duration: 0.55) }
+                    Capsule().fill(.white).frame(width: 2, height: 22)
                 }
                 Spacer()
             }
@@ -170,7 +181,7 @@ private struct TypingDemo: View {
             ForEach(found) { f in
                 HStack(spacing: 12) {
                     Group {
-                        if let art = f.art { ArtIcon(image: art, size: 28) } else if let site = f.site { SiteMark(site: site, size: 19) } else { Image(systemName: f.symbol).font(.system(size: 16, weight: .medium)) }
+                        if let art = f.art { ArtIcon(image: art, size: 28) } else if let site = f.site { SiteMark(site: site, size: 19) } else { Glyph(f.symbol).font(.system(size: 16, weight: .medium)) }
                     }
                     .frame(width: 30)
                     Text(f.title).font(.system(size: 14.5, weight: .semibold)).lineLimit(1)
@@ -180,15 +191,12 @@ private struct TypingDemo: View {
                 }
                 .padding(.horizontal, 14).frame(height: 44)
                 .background(.white.opacity(f.id == found.first?.id ? 0.14 : 0), in: .rect(cornerRadius: 15, style: .continuous))
-                .transition(.blurFade)
             }
             Spacer(minLength: 0)
-            Text(meaning).font(.system(size: 15, weight: .semibold)).id(meaning).transition(.blurFade)
+            ZStack(alignment: .leading) { Text(meaning).font(.system(size: 15, weight: .semibold)).id(meaning).transition(.blurFade) }.animation(Motion.page, value: meaning)
             Label(done ? "You’ve got it" : "Your turn. Start typing now, and press Esc to come back here", systemImage: done ? "checkmark.circle.fill" : "keyboard")
-                .font(.system(size: 12.5, weight: .medium)).foregroundStyle(.white.opacity(0.82)).contentTransition(Motion.moves ? .symbolEffect(.replace) : .opacity)
+                .font(.system(size: 12.5, weight: .medium)).foregroundStyle(.white.opacity(0.82))
         }
-        .animation(Motion.page, value: found.map(\.id))
-        .animation(Motion.page, value: meaning)
         .accessibilityElement(children: .combine)
         .task {
             while !Task.isCancelled {
@@ -222,7 +230,7 @@ private struct SitesDemo: View {
         HStack(alignment: .top, spacing: 26) {
             LazyVGrid(columns: Array(repeating: GridItem(.fixed(88), spacing: 10), count: 3), spacing: 10) {
                 ForEach(Array(Self.sites.enumerated()), id: \.element) { i, s in
-                    Button {
+                    Press {
                         let from = AppModel.shared.notch.anchor
                         AppModel.shared.notch.state.tried.insert("site")
                         (AppModel.shared.tool("float") as? FloatTool)?.showFeed(s, from: from)
@@ -452,12 +460,12 @@ private struct Uses: View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 10) {
             ForEach(Self.all, id: \.title) { use in
                 let on = use.tools.allSatisfy(shown.contains)
-                Button {
+                Press {
                     Haptic.tick(major: false)
                     withAnimation(Motion.layout) { for id in use.tools { if on { Strip.drop(id) } else { Strip.set(id, true); Strip.add(id) } } }
                 } label: {
                     VStack(alignment: .leading, spacing: 3) {
-                        HStack { Image(systemName: use.symbol).font(.system(size: 19, weight: .medium)); Spacer(); Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.system(size: 17, weight: .medium)).opacity(on ? 1 : 0.35).contentTransition(Motion.moves ? .symbolEffect(.replace) : .opacity) }
+                        HStack { Glyph(use.symbol).font(.system(size: 19, weight: .medium)); Spacer(); Glyph(on ? "checkmark.circle.fill" : "circle").font(.system(size: 17, weight: .medium)).opacity(on ? 1 : 0.35) }
                         Spacer(minLength: 0)
                         Text(use.title).font(.system(size: 13, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.85)
                         Text(use.detail).font(.system(size: 11, weight: .medium)).opacity(0.75).lineLimit(1).minimumScaleFactor(0.85)
@@ -470,26 +478,5 @@ private struct Uses: View {
                 .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
             }
         }
-    }
-}
-
-/// Opens at login, and the other apps Nook works with.
-private struct Finishing: View {
-    @State private var login = SMAppService.mainApp.status == .enabled
-    @State private var failed = false
-    var body: some View {
-        VStack(spacing: 8) {
-            Toggle(failed ? "macOS didn’t allow that. Try System Settings, Login Items." : "Open Nook when I log in", isOn: Binding(get: { login }, set: set))
-                .toggleStyle(HoodRowSwitch()).font(.system(size: 14, weight: .semibold)).padding(.horizontal, 14).frame(height: 48).well(radius: 18)
-            ForEach(ConnectedApp.allCases) { ConnectCard(app: $0, roomy: false) }
-        }
-    }
-    private func set(_ on: Bool) {
-        UserDefaults.standard.set(on, forKey: Pref.loginItem)
-        do {
-            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
-            failed = false
-        } catch { failed = true }
-        login = SMAppService.mainApp.status == .enabled
     }
 }

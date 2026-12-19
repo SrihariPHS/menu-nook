@@ -354,7 +354,7 @@ final class LiveCenter {
             case .flick:
                 // `paused` here means there is nothing to stop, only something to look at.
                 let link = FlickLink.shared, s = link.state
-                guard link.stage == .on, s.active else { continue }
+                guard link.stage == .on, s.active, !FlickPill.shared.out else { continue }
                 let waits = !s.access.isEmpty, going = s.working || s.call
                 let title = waits ? s.access : going ? "Flick: " + s.phase : s.paused ? "Flick is paused" : s.failed ? "Flick couldn’t finish" : "Flick has finished"
                 out.append(LiveItem(id: "flick", kind: kind, title: title, text: waits ? "Allow?" : s.working ? "Working" : s.call ? (s.muted ? "Muted" : "Listening") : s.paused ? "Paused" : "Done",
@@ -529,7 +529,7 @@ final class LiveCenter {
         case .files: return "tray"
         case .flick: return "flick"
         case .unread: UserDefaults.standard.set("chats", forKey: Pref.inboxTab); return "inbox"
-        case .event: plan?.today = true; return "plan"
+        case .event: return "plan"
         case .reminder, .word:
             plan?.show(item.kind == .word ? .note : .todo)
             if plan?.expanded != item.plan { plan?.expanded = item.plan }
@@ -820,15 +820,14 @@ struct LiveFace: View {
                 .padding(.trailing, full && (item.action != nil || !item.undo) ? 2 : 11)
                 .transition(.opacity)
                 if full, let action = item.action {
-                    Button { LiveCenter.shared.act(item) } label: {
-                        Image(systemName: action.symbol).font(.system(size: 11, weight: .bold)).foregroundStyle(.black)
-                            .contentTransition(Motion.moves ? .symbolEffect(.replace) : .opacity)
+                    Press { LiveCenter.shared.act(item) } label: {
+                        Glyph(action.symbol).font(.system(size: 11, weight: .bold)).foregroundStyle(.black)
                             .frame(width: size - 7, height: size - 7).background(.white.opacity(0.92), in: .circle).frame(width: size, height: size)
                     }
                     .buttonStyle(SoftPress(scale: 0.84)).help(action.name).accessibilityLabel(action.name).transition(.blurFade)
                 }
                 if full, !item.undo {
-                    Button { LiveCenter.shared.dismiss(item) } label: {
+                    Press { LiveCenter.shared.dismiss(item) } label: {
                         Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.white.opacity(0.8)).frame(width: size - 6, height: size).contentShape(.rect)
                     }
                     .buttonStyle(SoftPress(scale: 0.8)).help(hides).accessibilityLabel(hides).transition(.blurFade)
@@ -905,7 +904,7 @@ struct LiveFace: View {
         .frame(width: size - 7, height: size - 7)
     }
     private func symbol(_ name: String, _ share: CGFloat) -> some View {
-        Image(systemName: name).font(.system(size: size * share, weight: .semibold)).contentTransition(Motion.moves ? .symbolEffect(.replace) : .opacity)
+        Glyph(name).font(.system(size: size * share, weight: .semibold))
     }
 }
 

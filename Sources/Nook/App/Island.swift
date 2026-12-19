@@ -539,10 +539,10 @@ struct IslandPill: View {
                     if let timer {
                         timerLine(timer)
                     } else if status.video == nil, let item = status.item, item.timer == nil {
-                        Image(systemName: item.symbol)
+                        Glyph(item.symbol)
                         Text(item.text.isEmpty ? item.title : item.text).truncationMode(.tail)
                     } else {
-                        Image(systemName: status.video == nil ? "square.grid.2x2.fill" : "pip")
+                        Glyph(status.video == nil ? "square.grid.2x2.fill" : "pip")
                             .foregroundStyle(tint.gradient)
                             .shadow(color: tint.opacity(0.38), radius: 5)
                         Text(status.video == nil ? "Nook" : "Float")
@@ -572,9 +572,8 @@ struct IslandPill: View {
                         status.video?.togglePlay()
                     }
                 } label: {
-                    Image(systemName: paused ? "play.fill" : "pause.fill")
+                    Glyph(paused ? "play.fill" : "pause.fill")
                         .font(.system(size: 11, weight: .bold))
-                        .contentTransition(Motion.moves ? .symbolEffect(.replace) : .opacity)
                         .background {
                             if attached {
                                 ZStack {

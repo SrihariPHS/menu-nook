@@ -436,6 +436,7 @@ private struct PasteAccess: View {
 struct AppIcon: View {
     let bundle: String?
     @MainActor private static var cache: [String: NSImage] = [:]
+    @MainActor static func rest() { cache = [:] }
 
     var body: some View {
         if let bundle, let icon = Self.icon(bundle) {

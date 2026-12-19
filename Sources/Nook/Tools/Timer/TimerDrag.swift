@@ -198,13 +198,32 @@ private struct Bump: ViewModifier {
     }
 }
 
-/// Blurring two black shapes together and cutting the result at half strength joins them with a
-/// neck that thins as they part: the camera lets go of a drop. Past its reach the neck breaks.
+/// A drop on a neck that thins as it is pulled: the camera lets go of it. Past its reach the neck breaks.
 private struct DropletView: View {
     let model: DragOverlayModel
     let camera: CGRect
     let bumpScale: CGFloat
     let tint: Color
+
+    /// The camera, the drop, and the neck between them: wide where it leaves the camera, thinning to nothing.
+    private func drop(_ at: CGPoint, _ stretch: CGFloat, _ home: CGPoint) -> Path {
+        let blob = CGRect(x: at.x - 54, y: at.y - 25, width: 108, height: 50), drop = Path(roundedRect: blob, cornerRadius: 25, style: .circular)
+        let body = Path(roundedRect: camera.insetBy(dx: 2, dy: 0), cornerRadius: 10).union(drop)
+        guard stretch < 1 else { return body }
+        let top = camera.maxY - 6, foot = blob.minY + 12, hold = 1 - stretch, wide = min(camera.width / 2 - 8, 60), thin = 4 + 22 * hold * hold
+        guard foot > top else { return body }
+        let neck = Path { p in
+            let y = top + (foot - top) * 0.5, x = (home.x + at.x) / 2
+            p.move(to: CGPoint(x: home.x - wide, y: top))
+            p.addCurve(to: CGPoint(x: x - thin, y: y), control1: CGPoint(x: home.x - wide * 0.45, y: top + 3), control2: CGPoint(x: x - thin, y: y - (y - top) * 0.55))
+            p.addCurve(to: CGPoint(x: at.x - 34, y: foot), control1: CGPoint(x: x - thin, y: y + (foot - y) * 0.6), control2: CGPoint(x: at.x - 22, y: foot - 5))
+            p.addLine(to: CGPoint(x: at.x + 34, y: foot))
+            p.addCurve(to: CGPoint(x: x + thin, y: y), control1: CGPoint(x: at.x + 22, y: foot - 5), control2: CGPoint(x: x + thin, y: y + (foot - y) * 0.6))
+            p.addCurve(to: CGPoint(x: home.x + wide, y: top), control1: CGPoint(x: x + thin, y: y - (y - top) * 0.55), control2: CGPoint(x: home.x + wide * 0.45, y: top + 3))
+            p.closeSubpath()
+        }
+        return body.union(neck)
+    }
 
     var body: some View {
         let reach: CGFloat = 210
@@ -214,23 +233,7 @@ private struct DropletView: View {
         let at = model.visible || !Motion.moves ? model.current : home
         ZStack(alignment: .topLeading) {
             if Motion.moves {
-                Canvas { context, _ in
-                    context.addFilter(.alphaThreshold(min: 0.5, color: .black))
-                    context.addFilter(.blur(radius: 11))
-                    context.drawLayer { layer in
-                        layer.fill(Path(roundedRect: camera.insetBy(dx: 2, dy: 0), cornerRadius: 10), with: .color(.black))
-                        if stretch < 1 {
-                            // The neck: wide where it leaves the camera, thinning to nothing.
-                            let thick = 30 * (1 - stretch) + 9
-                            var neck = Path()
-                            neck.move(to: CGPoint(x: home.x, y: home.y))
-                            neck.addLine(to: at)
-                            layer.stroke(neck, with: .color(.black), style: .init(lineWidth: thick, lineCap: .round))
-                        }
-                        let size = CGSize(width: 108, height: 50)
-                        layer.fill(Path(roundedRect: CGRect(x: at.x - size.width / 2, y: at.y - size.height / 2, width: size.width, height: size.height), cornerRadius: 25), with: .color(.black))
-                    }
-                }
+                drop(at, stretch, home).fill(.black)
                 .allowsHitTesting(false)
             }
             Text(model.label)

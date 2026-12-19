@@ -29,7 +29,7 @@ struct ClipZone: View {
                 if copied { Image(systemName: "checkmark").font(.system(size: 9.5, weight: .bold)).transition(.blurFade) }
                 Spacer(minLength: 0)
                 if copied, replaced != nil {
-                    Button("Undo") { undo() }.buttonStyle(SoftPress(scale: 0.9)).foregroundStyle(.white).transition(.blurFade)
+                    Press("Undo") { undo() }.buttonStyle(SoftPress(scale: 0.9)).foregroundStyle(.white).transition(.blurFade)
                         .help("Put back what was on the clipboard")
                 } else if clips.count > 1, over || target > 0 {
                     Text("\(min(target, clips.count - 1) + 1) of \(clips.count)").monospacedDigit().lineLimit(1).transition(.opacity)
@@ -158,7 +158,7 @@ private struct ClipWheel: View, Animatable {
                     AppIcon(bundle: clip.bundle).frame(width: 16, height: 16)
                     Text(clip.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                     Spacer(minLength: 0)
-                    if clip.text == nil || clip.isLink { Image(systemName: clip.symbol).font(.system(size: 10, weight: .semibold)).foregroundStyle(.white.opacity(0.6)) }
+                    if clip.text == nil || clip.isLink { Glyph(clip.symbol).font(.system(size: 10, weight: .semibold)).foregroundStyle(.white.opacity(0.6)) }
                 }
                 .padding(.horizontal, 12).frame(height: row)
                 // The one you are on sits under the heading, the older ones wait below it.

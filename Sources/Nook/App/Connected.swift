@@ -155,7 +155,7 @@ struct ConnectCard: View {
         HStack(spacing: 14) {
             Group {
                 if let icon = app.icon { ArtIcon(image: icon, size: roomy ? 46 : 36).saturation(state == .missing ? 0 : 1) }
-                else { Image(systemName: app.symbol).font(.system(size: roomy ? 25 : 20, weight: .medium)) }
+                else { Glyph(app.symbol).font(.system(size: roomy ? 25 : 20, weight: .medium)) }
             }
             .frame(width: roomy ? 50 : 38)
             VStack(alignment: .leading, spacing: 3) {

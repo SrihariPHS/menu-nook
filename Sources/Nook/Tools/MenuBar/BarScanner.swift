@@ -91,16 +91,18 @@ enum BarScanner {
             for group in agentGroups(agent.processIdentifier, nook: input.nook) {
                 if Task.isCancelled { return result }
                 guard let frame = frame(of: group), let child = children(group).first else { continue }
-                if role(child) == kAXApplicationRole as String {
-                    var pid: pid_t = 0
-                    AXUIElementGetPid(child, &pid)
+                var pid: pid_t = 0
+                AXUIElementGetPid(child, &pid)
+                // What another app put there still belongs to that app. Up to macOS 27.1 it was listed as the app
+                // itself, since 27.2 as its button, so go by whose it is rather than by what it is called.
+                if pid != agent.processIdentifier {
                     if pid == me { result.ownFrames.append(frame); continue }
                     guard let app = running[pid] else { continue }
                     let bundle = app.bundleIdentifier ?? app.bundleURL?.path ?? "pid\(pid)"
                     let index = onBar[pid, default: 0]
                     onBar[pid] = index + 1
                     let key = MenuBarLayout.key(bundleID: bundle, index: index)
-                    result.elements[key] = group
+                    result.elements[key] = role(child) == kAXApplicationRole as String ? group : child
                     result.items.append(BarItem(key: key, name: app.localizedName ?? bundle, pid: pid, appURL: app.bundleURL, frame: frame, movable: true))
                 } else if let extra = firstExtra(in: child), let ident = string(extra, kAXIdentifierAttribute) {
                     result.elements[ident] = extra

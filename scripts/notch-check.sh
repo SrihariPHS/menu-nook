@@ -8,7 +8,7 @@
 #   CONFIG=release PARTS=cost scripts/notch-check.sh    CPU as the app you install would use it
 #   MINUTES=10 SECS=800 PARTS=web scripts/notch-check.sh   what open and put-away websites use (online)
 #   TANDEM_WEB=~/Projects/Tandem/node/web PARTS=tandem scripts/notch-check.sh   Tandem's windows, with a stand-in (needs ffmpeg)
-#   PARTS=flick scripts/notch-check.sh      Flick's page, with a stand-in for Flick
+#   PARTS=flick scripts/notch-check.sh      Flick's pill, with a stand-in for Flick
 #   OUT=/tmp/pages PARTS=draw scripts/notch-check.sh    draws each page to a file
 set -euo pipefail
 root=${0:A:h}/..; root=${root:A}; w=$root/.build/notch-check; mkdir -p $w/runs
@@ -35,6 +35,8 @@ python3 - <<'P'
 import re
 p='Sources/Nook/Notch/HoodSurface.swift'; s=open(p).read()
 s=s.replace("        configuration.label\n            .contentShape(.rect)","        configuration.label\n            .modifier(QAProbe(pressed: configuration.isPressed))\n            .contentShape(.rect)",1)
+assert "        label\n            .contentShape(.rect)" in s
+s=s.replace("        label\n            .contentShape(.rect)","        label\n            .modifier(QAProbe(pressed: down))\n            .contentShape(.rect)",1)
 s=s.replace("        .buttonStyle(SoftPress(scale: 0.88))","        .buttonStyle(SoftPress(scale: 0.88)).environment(\\.qaLabel, title)",1); open(p,'w').write(s)
 p='Sources/Nook/Notch/Pages/ToolPages.swift'; s=open(p).read()
 s=s.replace(".buttonStyle(SoftPress(scale: 0.94))",".buttonStyle(SoftPress(scale: 0.94)).environment(\\.qaLabel, option.label)",1); open(p,'w').write(s)
@@ -49,9 +51,12 @@ s=s.replace(".buttonStyle(SoftPress(scale: 0.86))",".buttonStyle(SoftPress(scale
 p='Sources/Nook/Notch/NotchRoot.swift'; s=open(p).read()
 s=s.replace('.buttonStyle(SoftPress(scale: 0.92)).help("Put it back','.buttonStyle(SoftPress(scale: 0.92)).environment(\\.qaLabel, "Undo").help("Put it back',1)
 s=s.replace('.buttonStyle(SoftPress()).accessibilityLabel(state.page == "options"','.buttonStyle(SoftPress()).environment(\\.qaLabel, "Back to Home").accessibilityLabel(state.page == "options"',1); open(p,'w').write(s)
+p='Sources/Nook/Tools/Flick/FlickPill.swift'; s=open(p).read()
+s=s.replace('.buttonStyle(SoftPress(scale: 0.84))','.buttonStyle(SoftPress(scale: 0.84)).environment(\\.qaLabel, name)').replace('.buttonStyle(SoftPress(scale: 0.92))','.buttonStyle(SoftPress(scale: 0.92)).environment(\\.qaLabel, words)'); open(p,'w').write(s)
 p='Sources/Nook/App/Hotkeys.swift'; s=open(p).read()
 s=s.replace("func arrows(_ action: (@MainActor (UInt16) -> Void)?) {","func arrows(_ action: (@MainActor (UInt16) -> Void)?) {\n        if true { return }"); open(p,'w').write(s)
 p='Sources/Nook/Notch/NotchStage.swift'; s=open(p).read()
+s=s.replace("    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }\n}\n\nstruct HostedRoot","    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }\n    override func layout() { let t = CACurrentMediaTime(); super.layout(); let k = String(describing: Content.self); qaLayouts[k, default: (0, 0)].0 += 1; qaLayouts[k, default: (0, 0)].1 += CACurrentMediaTime() - t }\n}\n\nstruct HostedRoot",1); assert "qaLayouts" in s
 s=s.replace("    // MARK: Pages\n","    var qaShown: Hosted<PageRoot>? { shown }\n    var qaParts: [(String, NSView)] { [(\"glass\", glass), (\"shade\", shade), (\"pages\", pages), (\"lead\", lead), (\"tail\", tail), (\"dock\", dock), (\"c0\", corners[0]), (\"c1\", corners[1])] }\n    var qaFloor: CGRect { floor.path?.boundingBox ?? .zero }\n    var qaPath: CGPath? { (mask.presentation() ?? mask).path }\n    // MARK: Pages\n",1); open(p,'w').write(s)
 P
 swift build -c ${CONFIG:-debug} --product Nook -Xswiftc -Xfrontend -Xswiftc -warn-long-expression-type-checking=1200 > build.log 2>&1 || { grep error: build.log | sort -u | head -30; exit 1; }
@@ -80,7 +85,7 @@ fi
 bad=0; pids=()
 run() { local code r=$(mktemp -d $w/runs/XXXXXX); cd $r; cp -R $A Check.app
   plutil -replace CFBundleIdentifier -string app.nook.NotchCheck.$1 Check.app/Contents/Info.plist; codesign --force --sign - Check.app 2>/dev/null
-  PART=$1 perl -e "alarm ${SECS:-110}; exec @ARGV" $r/Check.app/Contents/MacOS/NotchCheck > log 2>&1 && code=0 || code=$?; print "== $1"; grep -v 'buttons$' log || true; rm -rf $r/Check.app; return $code }
+  MallocSpaceEfficient=1 PART=$1 perl -e "alarm ${SECS:-110}; exec @ARGV" $r/Check.app/Contents/MacOS/NotchCheck > log 2>&1 && code=0 || code=$?; print "== $1"; grep -v 'buttons$' log || true; rm -rf $r/Check.app; return $code }
 # A few at a time: timings mean little on a busy Mac.
 # The pretend menu closes every open notch, as a real one would, so it runs by itself.
 batches=("arrows swipes acts map" "reach routes" "cost" "motion press" "settings logic" "live wings" "hand" "menu"); [[ -n ${PARTS:-} ]] && batches=("$PARTS")

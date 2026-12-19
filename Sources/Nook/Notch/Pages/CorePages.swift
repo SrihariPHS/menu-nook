@@ -15,11 +15,13 @@ struct Types: ViewModifier {
     var always = true
     /// What is already typed there. Taking focus selects it, and the next key would wipe it.
     var draft: (@MainActor () -> String)?
+    /// Whether it is the field this page types into, when it has more than one.
+    var here = true
     /// The page it is on. Pages are kept while you are on another, and must leave the keyboard there.
     @Environment(\.pageID) private var page
     private struct Turn: Equatable { let focus: Int, here: Bool }
     func body(content: Content) -> some View {
-        let state = AppModel.shared.notch.state, turn = Turn(focus: state.focus, here: page.map { $0 == state.page } ?? true)
+        let state = AppModel.shared.notch.state, turn = Turn(focus: state.focus, here: here && page.map { $0 == state.page } ?? true)
         content.task(id: turn) {
             guard turn.here else { focus.wrappedValue = false; return }
             guard always || turn.focus > 0 else { return }
@@ -210,140 +212,151 @@ private struct RunningTimer: View {
 
 // MARK: Plan
 
+/// What to do on the left, what to keep on the right. Both can be typed into at once: nothing to choose first.
 struct PlanPage: View {
     @Bindable var tool: PlanTool
     @AppStorage(Pref.planDraft) private var text = ""
-    @FocusState private var focused: Bool
-    @AppStorage(Pref.wisdomInPlan) private var wisdomInPlan = true
+    @AppStorage(Pref.planNoteDraft) private var note = ""
+    @AppStorage(Pref.planAgenda) private var calendar = false
+    @FocusState private var doing: Bool
+    @FocusState private var noting: Bool
     /// The row the arrows are on.
     @State private var picked: UUID?
+    @State private var showsDone = false
 
-    private enum Tab: Hashable { case today, todo, note }
-    private var rows: [PlanItem] { tool.today ? Plan.today(tool.items, now: .now) : tool.tab == .todo ? tool.todos : tool.notes }
-    private var here: Tab { tool.today ? .today : tool.tab == .todo ? .todo : .note }
-    private var tab: Binding<Tab?> {
-        Binding(get: { here }, set: { new in withAnimation(Motion.page) { if new == .today { tool.today = true } else { tool.show(new == .note ? .note : .todo) } }; focused = true })
-    }
+    private static let left: CGFloat = 384, right: CGFloat = 268, tall: CGFloat = 330
+
+    private var open: [PlanItem] { tool.todos.filter { !$0.isDone || tool.settling.contains($0.id) } }
+    private var done: [PlanItem] { tool.todos.filter { $0.isDone && !tool.settling.contains($0.id) } }
 
     var body: some View {
-        let at = text.isEmpty ? nil : PlanInput.parse(text, now: .now).remindAt
-        let open = tool.items.count { $0.kind == .todo && !$0.isDone }, notes = tool.items.count { $0.kind == .note }
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
-                LensPicker(options: [(Tab.today, "Today"), (.todo, open > 0 ? "To-dos  \(open)" : "To-dos"), (.note, notes > 0 ? "Notes  \(notes)" : "Notes")], selection: tab)
-                    .frame(width: 276)
-                WellField(prompt: here == .note ? "Write a note" : "Call mum \(here == .today ? "4pm" : "tomorrow 4pm")", symbol: here == .note ? "square.and.pencil" : "plus", text: $text, focus: $focused) {
-                    if let new = tool.add(text, kind: here == .note ? .note : .todo) {
-                        // Added from Today without a time, it lands in To-dos: go there, so it doesn't seem lost.
-                        if tool.today, !rows.contains(where: { $0.id == new.id }) { withAnimation(Motion.page) { tool.show(.todo) } }
-                        text = ""
-                        Haptic.tick(major: false)
-                    }
+        let todos = open, notes = tool.notes
+        HStack(alignment: .top, spacing: 16) {
+            VStack(alignment: .leading, spacing: 10) {
+                let at = text.isEmpty ? nil : PlanInput.parse(text, now: .now).remindAt
+                WellField(prompt: "Add a to-do, like “call mum 4pm”", symbol: "plus", text: $text, focus: $doing, tag: at.map(PlanTool.when)) {
+                    if tool.add(text, kind: .todo) != nil { text = ""; Haptic.tick(major: false) }
                 }
-                if let at {
-                    Label(PlanTool.when(at), systemImage: "bell.fill").labelStyle(TightLabel())
-                        .font(.system(size: 12, weight: .semibold)).foregroundStyle(.black).fixedSize()
-                        .padding(.horizontal, 11).frame(height: 30).background(.white.opacity(0.92), in: .capsule)
-                        .transition(.blurFade)
+                .modifier(Types(focus: $doing, always: false, here: tool.tab == .todo))
+                column(todos.isEmpty && tool.links.agenda.isEmpty && !showsDone ? "Nothing to do" : nil) { todoRows(todos) }
+            }
+            .frame(width: Self.left)
+            VStack(alignment: .leading, spacing: 10) {
+                WellField(prompt: "Write a note", symbol: "square.and.pencil", text: $note, focus: $noting) {
+                    if tool.add(note, kind: .note) != nil { note = ""; Haptic.tick(major: false) }
                 }
+                .modifier(Types(focus: $noting, always: false, here: tool.tab == .note))
+                column(notes.isEmpty ? "No notes yet" : nil) { ForEach(notes) { row($0) } }
             }
-            if here == .todo, !tool.links.agenda.isEmpty { agenda }
-            Group {
-                if here == .today { TodayView(tool: tool, picked: picked) } else if rows.isEmpty { empty } else { list }
-            }
-            .id(here)
-            .transition(.blurFade)
-            if wisdomInPlan, let wisdom = AppModel.shared.tool("wisdom") as? WisdomTool, let line = wisdom.today {
-                (Text(line.text).font(.system(size: 13, weight: .medium, design: .serif)) + Text("   \(line.attribution)").font(.system(size: 11.5, weight: .medium)))
-                    .foregroundStyle(.white.opacity(0.78)).fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 6).padding(.top, 4)
-                    .contextMenu {
-                        Button("Keep as a note") { wisdom.keep(line) }
-                        Button("Hide the quote of the day") { wisdomInPlan = false }
-                    }
-            }
+            .frame(width: Self.right)
         }
-        .frame(width: 600)
-        .environment(\.panelWidth, 600)
+        .environment(\.panelWidth, 500)
         .overlay(alignment: .bottom) { undo }
-        .animation(Motion.page, value: at)
         .animation(Motion.page, value: tool.undo?.id)
         .animation(Motion.hover, value: picked)
-        .onChange(of: here) { picked = nil }
         .pageKeys("plan", move: { by in
+            let rows = todos + notes
             guard !rows.isEmpty else { return }
             let now = rows.firstIndex { $0.id == picked }
             picked = rows[min(max(now.map { $0 + by } ?? 0, 0), rows.count - 1)].id
         }, enter: {
-            guard let item = rows.first(where: { $0.id == picked }) else { return false }
+            guard let item = tool.items.first(where: { $0.id == picked }) else { return false }
             if item.kind == .todo { tool.toggleDone(item.id); Haptic.tick(major: true) } else { tool.toggleExpanded(item.id) }
             return true
         })
-        .modifier(TakesTyping(focus: $focused))
     }
 
-    private var agenda: some View {
-        VStack(spacing: 0) {
-            ForEach(tool.links.agenda) { event in
-                HStack(spacing: 8) {
-                Button { PlanLinks.openInCalendar(event) } label: {
-                    HStack(spacing: 10) {
-                        Capsule().fill(event.color).frame(width: 4, height: 16)
-                        Text(event.start <= .now ? "Now" : Fmt.time(event.start)).monospacedDigit().foregroundStyle(.white.opacity(0.78)).frame(width: 66, alignment: .leading)
-                        Text(event.title).lineLimit(1).privacySensitive()
-                        Spacer(minLength: 0)
-                    }
-                    .font(.system(size: 13, weight: .semibold)).padding(.leading, 14).frame(height: event.joinsNow == nil ? 30 : 42).contentShape(.rect)
-                }
-                .buttonStyle(SoftPress(scale: 0.98))
-                if let join = event.joinsNow { HoodButton(title: "Join", symbol: "video.fill", filled: true, label: true) { PlanLinks.join(join) } }
-                }
-                .padding(.trailing, event.joinsNow == nil ? 14 : 6)
-            }
-        }
-        .padding(.vertical, 6).well(radius: 18)
-    }
-
-    private var list: some View {
-        ScrollViewReader { reader in
+    private func column<Rows: View>(_ empty: String?, @ViewBuilder _ rows: () -> Rows) -> some View {
+        let rows = rows()
+        return ScrollViewReader { reader in
             ScrollView {
-                VStack(spacing: 8) {
-                    ForEach(rows) { item in
-                        PlanRow(tool: tool, item: item)
-                            .background(.white.opacity(picked == item.id ? 0.12 : 0), in: .rect(cornerRadius: 18, style: .continuous))
-                            .transition(.blurFade)
-                    }
-                    if tool.tab == .todo, FinishedTodos.current(Pref.planFinished) == .keep, tool.items.contains(where: { $0.kind == .todo && $0.isDone }) {
-                        HoodButton(title: "Clear finished", symbol: "checkmark", label: true) { tool.clearFinished() }
-                    }
+                VStack(alignment: .leading, spacing: 2) {
+                    if let empty { Text(empty).font(.system(size: 13, weight: .medium)).foregroundStyle(.white.opacity(0.7)).padding(.horizontal, 10).padding(.vertical, 8) }
+                    rows
                 }
-                .animation(Motion.layout, value: rows.map(\.id))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .animation(Motion.layout, value: tool.items.map(\.id) + Array(tool.settling))
+                .animation(Motion.layout, value: showsDone)
             }
-            .scrollBounceBehavior(.basedOnSize)
+            .scrollBounceBehavior(.basedOnSize).scrollIndicators(.never)
             .onChange(of: picked) { if let picked { withAnimation(Motion.page) { reader.scrollTo(picked) } } }
-            .onAppear { if let id = tool.expanded, rows.contains(where: { $0.id == id }) { reader.scrollTo(id, anchor: .top) } }
+            .onAppear { if let id = tool.expanded { reader.scrollTo(id, anchor: .top) } }
         }
-        .frame(maxHeight: 360).fixedSize(horizontal: false, vertical: true)
+        .frame(minHeight: 150, maxHeight: Self.tall, alignment: .top).fixedSize(horizontal: false, vertical: true)
     }
 
-    private var empty: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(tool.tab == .todo ? "No to-dos" : "No notes yet").titled(18)
-            Text(tool.tab == .todo ? "Type one above. Add a time to get a reminder." : "Write one above. Nook can remind you of it later.")
-                .font(.system(size: 12.5, weight: .medium)).foregroundStyle(.white.opacity(0.78))
+    private func row(_ item: PlanItem) -> some View {
+        PlanRow(tool: tool, item: item, picked: picked == item.id).transition(.blurFade)
+    }
+
+    @ViewBuilder private func todoRows(_ todos: [PlanItem]) -> some View {
+        let end = Calendar.current.startOfDay(for: .now).addingTimeInterval(86_400)
+        let today = todos.filter { $0.remindAt.map { $0 < end } ?? false }, rest = todos.filter { item in !today.contains { $0.id == item.id } }
+        let events = tool.links.agenda
+        if !today.isEmpty || !events.isEmpty {
+            heading("Today")
+            ForEach(events) { EventRow(event: $0).transition(.blurFade) }
+            ForEach(today) { row($0) }
+            if !rest.isEmpty { heading("To do").padding(.top, 8) }
         }
-        .padding(16).frame(maxWidth: .infinity, alignment: .leading).well(radius: 18)
+        ForEach(rest) { row($0) }
+        let finished = done
+        if !finished.isEmpty || !calendar {
+            HStack(spacing: 16) {
+                if !finished.isEmpty {
+                    quiet(showsDone ? "Hide finished" : "\(finished.count) finished") { showsDone.toggle() }
+                    if showsDone { quiet("Clear") { tool.clearFinished(); showsDone = false } }
+                }
+                if !calendar { quiet("Show my calendar") { calendar = true } }
+            }
+            .padding(.horizontal, 10).padding(.top, 8)
+            if showsDone { ForEach(finished) { row($0) } }
+        }
+    }
+    private func heading(_ words: String) -> some View {
+        Text(words).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.white.opacity(0.7)).padding(.horizontal, 10).padding(.vertical, 3)
+    }
+    private func quiet(_ words: String, _ act: @escaping () -> Void) -> some View {
+        Press(action: act) { Text(words).font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.7)).frame(height: 24).contentShape(.rect) }.buttonStyle(SoftPress(scale: 0.96))
     }
 
     @ViewBuilder private var undo: some View {
         if let gone = tool.undo {
             HStack(spacing: 10) {
                 Text("Deleted “\(gone.title)”").lineLimit(1).truncationMode(.middle)
-                Button("Undo") { tool.restoreUndo() }.buttonStyle(SoftPress()).fontWeight(.bold)
+                Press("Undo") { tool.restoreUndo() }.buttonStyle(SoftPress()).fontWeight(.bold)
             }
             .font(.system(size: 12.5, weight: .semibold)).foregroundStyle(.black)
             .padding(.horizontal, 15).frame(height: 32).background(.white.opacity(0.94), in: .capsule)
             .transition(.blurFade)
+        }
+    }
+}
+
+/// Something in your calendar today. A press opens it, and calls can be joined from here.
+private struct EventRow: View {
+    let event: AgendaEvent
+    @State private var over = false
+    var body: some View {
+        HStack(spacing: 8) {
+            Press { PlanLinks.openInCalendar(event) } label: {
+                HStack(spacing: 10) {
+                    Capsule().fill(event.color).frame(width: 4, height: 18).frame(width: 20)
+                    Text(event.title).font(.system(size: 14, weight: .medium)).lineLimit(1)
+                    Spacer(minLength: 4)
+                    Text(event.start <= .now ? "Now" : Fmt.time(event.start)).font(.system(size: 12, weight: .medium)).monospacedDigit().foregroundStyle(.white.opacity(0.74))
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(SoftPress(scale: 0.98)).privacySensitive()
+            if let join = event.join { HoodButton(title: "Join", symbol: "video.fill", filled: event.joinsNow != nil, label: true) { PlanLinks.join(join) } }
+        }
+        .padding(.leading, 10).padding(.trailing, event.join == nil ? 10 : 4).frame(height: 36)
+        .background(.white.opacity(over ? 0.08 : 0), in: .rect(cornerRadius: 12, style: .continuous))
+        .notchHover { over = $0 }
+        .contextMenu {
+            Button("Open in Calendar") { PlanLinks.openInCalendar(event) }
+            if let join = event.join { Button("Join the call") { PlanLinks.join(join) } }
         }
     }
 }
@@ -361,7 +374,7 @@ struct AlertPage: View {
             if let item = waiting.first ?? last {
                 let card = item.card
                 HStack(spacing: 14) {
-                    Image(systemName: card.symbol).font(.system(size: 25, weight: .semibold)).foregroundStyle(card.tint)
+                    Glyph(card.symbol).font(.system(size: 25, weight: .semibold)).foregroundStyle(card.tint)
                         .frame(width: 46, height: 46).background(.white.opacity(0.1), in: .circle)
                         .symbolEffect(.bounce, value: item.id)
                     VStack(alignment: .leading, spacing: 2) {

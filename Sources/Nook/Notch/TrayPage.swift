@@ -22,7 +22,7 @@ struct FileThumb: View {
                 shape.fill(Color(white: 0.25))
                     .overlay {
                         VStack(spacing: side * 0.05) {
-                            Image(systemName: Self.symbol(file)).font(.system(size: side * 0.36, weight: .medium))
+                            Glyph(Self.symbol(file)).font(.system(size: side * 0.36, weight: .medium))
                             if side > 50, !file.pathExtension.isEmpty {
                                 Text(file.pathExtension.uppercased()).font(.system(size: side * 0.13, weight: .semibold)).opacity(0.7).lineLimit(1)
                             }
@@ -153,7 +153,7 @@ private struct TrayTile: View {
         .background(.white.opacity(selected ? 0.15 : over ? 0.08 : 0), in: .rect(cornerRadius: 16, style: .continuous))
         .overlay(alignment: .topTrailing) {
             if over {
-                Button { withAnimation(Motion.layout) { tray.items.remove(file) } } label: {
+                Press { withAnimation(Motion.layout) { tray.items.remove(file) } } label: {
                     Image(systemName: "xmark").font(.system(size: 9, weight: .heavy)).frame(width: 20, height: 20).background(.black.opacity(0.75), in: .circle)
                 }
                 .buttonStyle(SoftPress(scale: 0.8)).padding(4).accessibilityLabel("Remove from tray").transition(.blurFade)

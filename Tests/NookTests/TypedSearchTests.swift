@@ -23,6 +23,9 @@ struct TypedSearchTests {
         #expect(h.choice(for: "w") == nil)
         h.chose("site:whatsapp", for: "whats")
         #expect(h.choice(for: "whatsa") == "site:whatsapp")
+        h.chose("app:Notes", for: "no"); h.chose("app:WhatsApp", for: "wha")
+        #expect(h.recent(2).map(\.id) == ["app:WhatsApp", "app:Notes"])
+        #expect(h.recent(9).map(\.id) == ["app:WhatsApp", "app:Notes", "site:whatsapp"])
         for i in 0..<400 { h.chose("x", for: "k\(i)") }
         #expect(h.picks.count == TypedHabits.most)
     }

@@ -44,7 +44,6 @@ extension NookTool {
         case "inbox": AnyView(InboxPage())
         case "book": AnyView(BookPage(tool: self as! BookTool))
         case "minicast": AnyView(TandemPage())
-        case "flick": AnyView(FlickPage())
         default:
             AnyView(panel().padding(-14).environment(\.panelWidth, id == "stats" ? 560 : id == "mirror" ? 480 : 540).padding(id == "stats" ? 0 : 14))
         }
@@ -57,20 +56,26 @@ struct WellField: View {
     let symbol: String
     @Binding var text: String
     var focus: FocusState<Bool>.Binding
+    /// What Nook read in the words so far, such as a reminder's time.
+    var tag: String?
     var submit: () -> Void = {}
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: symbol).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white.opacity(0.9))
+            Glyph(symbol).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white.opacity(0.9))
             TextField(prompt, text: $text).textFieldStyle(.plain).font(.system(size: 14, weight: .medium)).focused(focus).onSubmit(submit)
+            if let tag {
+                Label(tag, systemImage: "bell.fill").labelStyle(TightLabel()).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.black).fixedSize()
+                    .padding(.horizontal, 9).frame(height: 23).background(.white.opacity(0.92), in: .capsule).transition(.blurFade)
+            }
             if !text.isEmpty {
-                Button { text = "" } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 13)).foregroundStyle(.white.opacity(0.5)) }
+                Press { text = "" } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 13)).foregroundStyle(.white.opacity(0.5)) }
                     .buttonStyle(SoftPress(scale: 0.8)).accessibilityLabel("Clear").transition(.opacity)
             }
         }
         .padding(.horizontal, 13).frame(height: 36)
         .well(radius: 18, lit: focus.wrappedValue)
-        .animation(Motion.hover, value: text.isEmpty)
+        .animation(Motion.hover, value: text.isEmpty).animation(Motion.page, value: tag)
     }
 }
 
@@ -84,7 +89,7 @@ struct LensPicker<Value: Hashable>: View {
         HStack(spacing: 2) {
             ForEach(options, id: \.value) { option in
                 let on = selection == option.value
-                Button { withAnimation(Motion.spring(0.36, bounce: 0.18)) { selection = option.value } } label: {
+                Press { withAnimation(Motion.spring(0.36, bounce: 0.18)) { selection = option.value } } label: {
                     Text(option.label).font(.system(size: 12.5, weight: .semibold)).monospacedDigit()
                         .foregroundStyle(on ? .black : .white.opacity(0.78))
                         .frame(maxWidth: .infinity).frame(height: 30)
@@ -108,7 +113,7 @@ struct LensPicker<Value: Hashable>: View {
 /// An on/off setting in the notch's own white.
 struct HoodSwitch: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
-        Button { withAnimation(Motion.spring(0.3, bounce: 0.2)) { configuration.isOn.toggle() }; Haptic.tick(major: false) } label: {
+        Press { withAnimation(Motion.spring(0.3, bounce: 0.2)) { configuration.isOn.toggle() }; Haptic.tick(major: false) } label: {
             HStack(spacing: 10) {
                 Capsule().fill(.white.opacity(configuration.isOn ? 0.92 : 0.2)).frame(width: 38, height: 23)
                     .overlay(alignment: configuration.isOn ? .trailing : .leading) {
@@ -118,7 +123,7 @@ struct HoodSwitch: ToggleStyle {
             }
         }
         .buttonStyle(SoftPress(scale: 0.97))
-        .accessibilityRepresentation { Toggle(isOn: configuration.$isOn) { configuration.label } }
+        .accessibilityAddTraits(.isToggle).accessibilityValue(configuration.isOn ? "On" : "Off")
     }
 }
 
@@ -136,9 +141,8 @@ struct AwakePage: View {
         let awake = tool.reason != nil, low = tool.blockedBatteryPercent != nil
         VStack(spacing: 14) {
             HStack(spacing: 14) {
-                Image(systemName: awake ? "cup.and.heat.waves.fill" : "moon.zzz.fill")
+                Glyph(awake ? "cup.and.heat.waves.fill" : "moon.zzz.fill")
                     .font(.system(size: 30, weight: .medium))
-                    .contentTransition(Motion.moves ? .symbolEffect(.replace) : .opacity)
                     .frame(width: 56, height: 54)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.system(size: 20, weight: .semibold)).contentTransition(.opacity)
@@ -321,7 +325,7 @@ struct TandemPage: View {
             if installed, !devices.isEmpty {
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10) {
                     ForEach(devices) { d in
-                        BigTile(title: d.name, detail: d.detail) { service.open(d) } icon: { Image(systemName: d.symbol).font(.system(size: 19, weight: .medium)) }
+                        BigTile(title: d.name, detail: d.detail) { service.open(d) } icon: { Glyph(d.symbol).font(.system(size: 19, weight: .medium)) }
                             .help(d.status?.isEmpty == false ? d.status! : service.state == .on ? "Show \(d.name) in a window" : "Turn Tandem on and show \(d.name)")
                     }
                 }
@@ -403,7 +407,7 @@ struct BigTile<Icon: View>: View {
     @State private var over = false
 
     var body: some View {
-        Button(action: action) {
+        Press(action: action) {
             HStack(spacing: 12) {
                 icon().foregroundStyle(.white.opacity(0.9)).frame(width: 30)
                 VStack(alignment: .leading, spacing: 2) {

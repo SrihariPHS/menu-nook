@@ -13,36 +13,42 @@ private extension ContainerValues {
 /// Sections as quiet panels, each row with its name on the left and its control on the right.
 struct HoodForm: FormStyle {
     var gap: CGFloat = 24
+    /// Builds only the sections in view, for the settings window's long pages.
+    var lazy = false
     func makeBody(configuration: Configuration) -> some View {
-        VStack(alignment: .leading, spacing: gap) {
-            Group(sections: configuration.content) { sections in
-                ForEach(sections) { section in
-                    VStack(alignment: .leading, spacing: 8) {
-                        if !section.header.isEmpty {
-                            section.header.font(.system(size: 13, weight: .semibold)).foregroundStyle(.white.opacity(0.78)).padding(.leading, 16)
-                                .accessibilityAddTraits(.isHeader)
-                        }
-                        if !section.content.isEmpty {
-                            VStack(alignment: .leading, spacing: 0) {
-                                ForEach(section.content) { row in
-                                    let note = row.containerValues.isNote, alone = section.content.count == 1
-                                    row.frame(maxWidth: .infinity, minHeight: note ? 0 : 42, alignment: .leading)
-                                        .padding(.horizontal, 16).padding(.bottom, note ? 10 : 0).padding(.top, note ? (alone ? 9 : 1) : 0)
-                                        .transition(.blurFade)
-                                }
-                            }
-                            .padding(.vertical, 5)
-                            .well(radius: 20)
-                        }
-                        if !section.footer.isEmpty { section.footer.padding(.horizontal, 16) }
-                    }
-                }
-            }
+        Group {
+            if lazy { LazyVStack(alignment: .leading, spacing: gap) { sections(configuration) } } else { VStack(alignment: .leading, spacing: gap) { sections(configuration) } }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .font(.system(size: 13, weight: .medium))
         .hoodControls()
         .disclosureGroupStyle(HoodDisclosure())
+    }
+
+    private func sections(_ configuration: Configuration) -> some View {
+        Group(sections: configuration.content) { sections in
+            ForEach(sections) { section in
+                VStack(alignment: .leading, spacing: 8) {
+                    if !section.header.isEmpty {
+                        section.header.font(.system(size: 13, weight: .semibold)).foregroundStyle(.white.opacity(0.78)).padding(.leading, 16)
+                            .accessibilityAddTraits(.isHeader)
+                    }
+                    if !section.content.isEmpty {
+                        VStack(alignment: .leading, spacing: 0) {
+                            ForEach(section.content) { row in
+                                let note = row.containerValues.isNote, alone = section.content.count == 1
+                                row.frame(maxWidth: .infinity, minHeight: note ? 0 : 42, alignment: .leading)
+                                    .padding(.horizontal, 16).padding(.bottom, note ? 10 : 0).padding(.top, note ? (alone ? 9 : 1) : 0)
+                                    .transition(.blurFade)
+                            }
+                        }
+                        .padding(.vertical, 5)
+                        .well(radius: 20)
+                    }
+                    if !section.footer.isEmpty { section.footer.padding(.horizontal, 16) }
+                }
+            }
+        }
     }
 }
 
@@ -66,7 +72,7 @@ struct HoodRow: LabeledContentStyle {
 struct HoodRowSwitch: ToggleStyle {
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
-        Button { withAnimation(Motion.spring(0.3, bounce: 0.2)) { configuration.isOn.toggle() } } label: {
+        Press { withAnimation(Motion.spring(0.3, bounce: 0.2)) { configuration.isOn.toggle() } } label: {
             HStack(spacing: 12) {
                 configuration.label.multilineTextAlignment(.leading)
                 Spacer(minLength: 8)
@@ -76,7 +82,7 @@ struct HoodRowSwitch: ToggleStyle {
         }
         .buttonStyle(SoftPress(scale: 0.99))
         .opacity(enabled ? 1 : 0.4)
-        .accessibilityRepresentation { Toggle(isOn: configuration.$isOn) { configuration.label } }
+        .accessibilityAddTraits(.isToggle).accessibilityValue(configuration.isOn ? "On" : "Off")
     }
 }
 
@@ -120,7 +126,7 @@ struct HoodTextField: TextFieldStyle {
 private struct HoodDisclosure: DisclosureGroupStyle {
     func makeBody(configuration: Configuration) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Button { withAnimation(Motion.layout) { configuration.isExpanded.toggle() } } label: {
+            Press { withAnimation(Motion.layout) { configuration.isExpanded.toggle() } } label: {
                 HStack {
                     configuration.label
                     Spacer()
@@ -236,7 +242,7 @@ struct AccentPicker: View {
         LabeledContent(title) {
             HStack(spacing: 10) {
                 ForEach(Accent.allCases) { accent in
-                    Button { raw = accent.rawValue } label: {
+                    Press { raw = accent.rawValue } label: {
                         Circle().fill(accent.color).frame(width: 18, height: 18)
                             .overlay { Circle().strokeBorder(.white.opacity(raw == accent.rawValue ? 0.95 : 0), lineWidth: 2).padding(-4) }
                     }

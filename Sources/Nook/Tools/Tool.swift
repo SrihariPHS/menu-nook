@@ -59,7 +59,7 @@ struct ToolGlyph: View {
     let size: CGFloat
 
     var body: some View {
-        Image(systemName: tool.symbol).font(.system(size: size, weight: .medium))
+        Glyph(tool.symbol).font(.system(size: size, weight: .medium))
     }
 }
 

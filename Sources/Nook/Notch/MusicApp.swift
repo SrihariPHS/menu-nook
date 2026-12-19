@@ -105,11 +105,13 @@ final class MusicModel {
     private(set) var playing: Bool?
     private(set) var running = false
     private(set) var problem: String?
+    /// Opening out of sight, to play.
+    private(set) var starting = false
     @ObservationIgnored private var busy = false
 
     var symbol: String { playing == true ? "pause.fill" : playing == false ? "play.fill" : "playpause.fill" }
     var line: String {
-        problem ?? artist ?? (running ? "Nothing playing" : app.url != nil ? "Not open" : "Not on this Mac")
+        problem ?? artist ?? (starting ? "Starting…" : running ? "Nothing playing" : app.url != nil ? "Not open" : "Not on this Mac")
     }
     /// What the button does while the app isn't running.
     var opens: String { app.url != nil ? "Open" : "Play in browser" }
@@ -136,6 +138,21 @@ final class MusicModel {
         playing = state.lowercased() == "playing"
         track = stopped || name?.isEmpty == true ? nil : name
         artist = stopped || by?.isEmpty == true ? nil : by
+    }
+
+    /// Plays without opening its window.
+    func playQuietly() {
+        guard !starting, app.url != nil else { return }
+        let asked = app
+        (starting, problem) = (true, nil)
+        Task {
+            let result = await QuietPlayer.shared.play(asked)
+            starting = false
+            guard asked == app else { return }
+            refresh()
+            if result == .denied { problem = "Allow Nook under Privacy → Automation" }
+            if result == .unavailable { problem = "\(asked.rawValue) didn’t answer. Open it once to sign in" }
+        }
     }
 
     func open() {
@@ -172,5 +189,72 @@ struct FollowsMusic: ViewModifier {
     }
     private func changed(_ note: Notification) -> Bool {
         (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier == model.app.bundleID
+    }
+}
+
+/// Plays without the player's window: Nook opens it out of sight, presses play, and quits it again once
+/// it has been silent for a while. Only ever the one Nook opened, and not once you have gone to it yourself.
+final class QuietPlayer {
+    static let shared = QuietPlayer()
+    private var mine: (app: MusicApp, pid: pid_t)?
+    private var ears: [NSObjectProtocol] = []
+    private var timer: DispatchSourceTimer?
+
+    /// Opens it hidden and plays. `.unavailable` if it never answered.
+    func play(_ app: MusicApp) async -> MusicApp.Response {
+        guard let url = app.url else { return .unavailable }
+        let quiet = NSWorkspace.OpenConfiguration()
+        (quiet.activates, quiet.hides, quiet.addsToRecentItems) = (false, true, false)
+        guard let process = try? await NSWorkspace.shared.openApplication(at: url, configuration: quiet) else { return .unavailable }
+        mine = (app, process.processIdentifier)
+        listen(to: app)
+        rest(false)
+        let pid = process.processIdentifier
+        for _ in 0..<24 {
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !process.isTerminated else { return .unavailable }
+            // Some show their window anyway while they start.
+            if !process.isActive, !process.isHidden { process.hide() }
+            guard process.isFinishedLaunching else { continue }
+            let said = await Task.detached(priority: .userInitiated) { MusicApp.send(.play, url: url, pid: pid) }.value
+            if said != .unavailable { return said }
+        }
+        return .unavailable
+    }
+
+    private func listen(to app: MusicApp) {
+        ears.forEach { DistributedNotificationCenter.default().removeObserver($0); NSWorkspace.shared.notificationCenter.removeObserver($0) }
+        let pid = mine?.pid
+        ears = [DistributedNotificationCenter.default().addObserver(forName: app.notification, object: nil, queue: .main) { [weak self] note in
+            let going = (note.userInfo?["Player State"] as? String)?.lowercased() == "playing"
+            MainActor.assumeIsolated { self?.rest(going) }
+        }] + [NSWorkspace.didActivateApplicationNotification, NSWorkspace.didTerminateApplicationNotification].map { name in
+            NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                let who = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.processIdentifier
+                // It's yours now, or gone.
+                if who == pid { MainActor.assumeIsolated { self?.letGo() } }
+            }
+        }
+    }
+    private func letGo() {
+        timer?.cancel()
+        (mine, timer) = (nil, nil)
+        ears.forEach { DistributedNotificationCenter.default().removeObserver($0); NSWorkspace.shared.notificationCenter.removeObserver($0) }
+        ears = []
+    }
+    private func rest(_ playing: Bool) {
+        timer?.cancel()
+        timer = nil
+        guard let mine, let end = OnDemand.ends(after: Pref.int(Pref.musicUnused, 15), inUse: playing, from: .now) else { return }
+        let t = DispatchSource.makeTimerSource(queue: .main)
+        t.schedule(wallDeadline: .now() + end.timeIntervalSinceNow, leeway: .seconds(20))
+        t.setEventHandler { [weak self] in
+            MainActor.assumeIsolated {
+                if let p = mine.app.process, p.processIdentifier == mine.pid, !p.isActive { p.terminate() }
+                self?.letGo()
+            }
+        }
+        t.resume()
+        timer = t
     }
 }

@@ -53,9 +53,8 @@ struct BookSettingsPage: View {
             if let tool {
                 Section("Quick read") {
                     HStack(spacing: 12) {
-                        Image(systemName: tool.readerOpen ? "book.fill" : "book.closed.fill")
+                        Glyph(tool.readerOpen ? "book.fill" : "book.closed.fill")
                             .font(.title2)
-                            .contentTransition(Motion.moves ? .symbolEffect(.replace) : .opacity)
                             .frame(width: 40, height: 46).background(.white.opacity(0.1), in: .rect(cornerRadius: 12, style: .continuous))
                         VStack(alignment: .leading, spacing: 3) {
                             Text(tool.state.current?.title ?? "Choose your first PDF").font(.headline).lineLimit(1)

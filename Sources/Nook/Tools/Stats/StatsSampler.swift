@@ -48,7 +48,7 @@ nonisolated final class StatsSampler: @unchecked Sendable {
     private var disk: (UInt64, UInt64)?
     private var net: (UInt64, UInt64)?
     private var procs: [pid_t: ProcessReader.Totals] = [:]
-    private var lastAt: Date?
+    private var lastAt: Date?, tempsAt: Date?
     private var procsAt: Date?
     private var powerReader: PowerReader?
     private var power: PowerReader {
@@ -93,8 +93,12 @@ nonisolated final class StatsSampler: @unchecked Sendable {
         s.totalUp = Double(n.up)
 
         if needs.sensors {
-            s.temps = SensorReader.temperatures()
-            s.fans = SMC.fans()
+            // Asking every temperature sensor is by far the dearest thing here, and they change slowly.
+            if tempsAt.map({ now.timeIntervalSince($0) >= 9 }) ?? true {
+                s.temps = SensorReader.temperatures()
+                s.fans = SMC.fans()
+                tempsAt = now
+            }
             s.power = power.read()
         }
         if needs.slow || s.volumes.isEmpty {

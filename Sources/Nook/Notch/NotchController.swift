@@ -53,11 +53,11 @@ final class NotchController: NSObject {
         var open = false
         /// The animated target, 0 shut and 1 open.
         var progress: CGFloat = 0
-        /// Open, and the page's parts may come in.
-        var arrived = false
         /// The whole hood, camera strip included.
         var size = CGSize(width: 780, height: 232)
+        /// What it grows out of, and how far that is off the camera's middle.
         var rest = CGSize(width: 180, height: 32)
+        var lean: CGFloat = 0
         var strip: CGFloat = 32
         var floating = false
         /// Everything but the camera's strip is drawn this much larger or smaller.
@@ -65,7 +65,10 @@ final class NotchController: NSObject {
         /// A corner is in someone's hand, so the size follows it without easing.
         var sizing = false
         /// How far from the canvas's middle the camera is (screens aren't always symmetric).
+        /// Kept open by the pin, or by something waiting for an answer.
         var pinned = false
+        /// Clicked into, or opened with the keyboard. It takes more than a slip of the pointer to close it.
+        var held = false
         var keyboard = false
         var hovered: String?
         /// What is typed on All tools, why it couldn't be done, and the page it was typed from.
@@ -216,6 +219,7 @@ final class NotchController: NSObject {
     /// What shows by the camera makes way for the open notch, and comes back after it.
     private func bridge() {
         islands?.cover(on: screen)
+        FlickPill.shared.covered(state.open)
         edge?.updateBridge()
     }
 
@@ -288,11 +292,35 @@ final class NotchController: NSObject {
         cancelHover()
         guard state.open else { return }
         armArrows()
-        after(grace ?? min(2, max(0, Pref.double(Pref.notchLeaveDelay)))) { [weak self] in self?.hideIfOutside() }
+        guard !state.pinned else { return }
+        // Not far enough yet: watch until it is, or it comes back.
+        guard strayed else { return follow() }
+        after(grace ?? Self.patience) { [weak self] in self?.hideIfOutside() }
     }
+    private static var patience: Double { min(2, max(0, Pref.double(Pref.notchLeaveDelay))) }
+
+    /// How far past the edge the pointer may go: as far as you chose, and further once you have clicked into it.
+    private var reach: CGFloat { max(CGFloat(min(300, max(0, Pref.double(Pref.notchLeaveDistance)))), state.held ? 60 : 0) }
+    private var strayed: Bool { !NotchLayout.hoverHit(NSEvent.mouseLocation, in: hotRect?.insetBy(dx: -reach, dy: -reach)) }
+    /// Watches the pointer only while it is just outside the open notch.
+    private var following: [Any] = []
+    private func follow() {
+        guard following.isEmpty else { return }
+        var away = false
+        let look: @MainActor () -> Void = { [weak self] in
+            guard let self, state.open else { return }
+            guard strayed != away else { return }
+            away.toggle()
+            if away { after(Self.patience) { [weak self] in self?.hideIfOutside() } } else { pending?.cancel() }
+        }
+        if let m = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved, handler: { _ in MainActor.assumeIsolated { look() } }) { following.append(m) }
+        if let m = NSEvent.addLocalMonitorForEvents(matching: .mouseMoved, handler: { e in MainActor.assumeIsolated { look() }; return e }) { following.append(m) }
+    }
+    private func unfollow() { following.forEach(NSEvent.removeMonitor); following = [] }
 
     /// The pointer is in the open notch.
     func inside() {
+        unfollow()
         cancelHover()
         armArrows()
     }
@@ -315,13 +343,18 @@ final class NotchController: NSObject {
     @ObservationIgnored var picking = false
 
     private func hideIfOutside(click: Bool = false) {
-        guard state.open, !picking, state.page != "alert", timerDrag == nil, beforeDrag == nil, click || (!state.pinned && state.query.isEmpty) else { return }
+        guard state.open, !picking, state.page != "alert", click || state.page != "welcome", timerDrag == nil, beforeDrag == nil else { return }
+        // The pin keeps it open whatever you click. What arrives by itself still goes with a click elsewhere.
+        guard click ? !state.pinned || Self.quiet.contains(state.page) : !state.pinned && state.query.isEmpty && !writing else { return }
         let p = NSEvent.mouseLocation
         guard !NotchLayout.hoverHit(p, in: hotRect), host?.holds(p) != true, !NotchLayout.hoverHit(p, in: panel?.screen?.nookCutout),
               islands?.activityButtonRect?.contains(p) != true,
               AppModel.shared.status.buttonRect?.contains(p) != true else { return }
         hide()
     }
+
+    /// In the middle of typing something: the pointer drifting off isn't a reason to take it away.
+    private var writing: Bool { typing && (panel?.firstResponder as? NSTextView)?.string.isEmpty == false }
 
     private func after(_ delay: Double, _ action: @escaping @MainActor () -> Void) {
         pending?.cancel()
@@ -360,7 +393,7 @@ final class NotchController: NSObject {
     func clickLauncher(on screen: NSScreen?) {
         let keyboard = NSApp.currentEvent?.type == .keyDown
         if isOpen, screen == nil || self.screen == screen {
-            if state.pinned { hide(animated: !keyboard) } else { pin() }
+            if state.held || state.pinned { hide(animated: !keyboard) } else { pin() }
         } else {
             show(on: screen, keyboard: keyboard, takeFocus: true)
         }
@@ -388,15 +421,18 @@ final class NotchController: NSObject {
 
     // MARK: Pages
 
+    /// Takes the keyboard.
     func pin() {
         cancelHover()
-        state.pinned = true
+        state.held = true
         panel?.makeKey()
         armArrows()
     }
 
     /// Everything that opens a tool, from the dock, a shortcut, the CLI or another tool, ends here.
     func select(_ id: String, focusInput: Bool = false, keyboard: Bool = false) {
+        // Flick comes out of the camera as its own pill instead of opening a page.
+        if id == "flick" { return FlickPill.shared.open() }
         guard Self.place(id) != nil else { return }
         if !state.open { show(keyboard: keyboard, takeFocus: true) }
         pin()
@@ -409,7 +445,7 @@ final class NotchController: NSObject {
     /// Opens a tool with the keyboard, from a shortcut, a menu, a command or another tool.
     func reveal(_ id: String, typing: Bool = false) { select(id, focusInput: typing, keyboard: typing) }
     /// The same, or closes it when it is what you are looking at.
-    func flip(_ id: String) { if state.open, state.page == id { hide() } else { select(id, keyboard: true) } }
+    func flip(_ id: String) { if id == "flick" { FlickPill.shared.open(toggling: true) } else if state.open, state.page == id { hide() } else { select(id, keyboard: true) } }
     /// Done here: what you asked for happens somewhere else.
     func putAway() { if state.open { hide() } }
 
@@ -447,7 +483,7 @@ final class NotchController: NSObject {
         switch id {
         case "task": select("plan", focusInput: true, keyboard: keyboard); (model.tool("plan") as? PlanTool)?.show(.todo)
         case "note": select("plan", focusInput: true, keyboard: keyboard); (model.tool("plan") as? PlanTool)?.show(.note)
-        case "today": select("plan", keyboard: keyboard); (model.tool("plan") as? PlanTool)?.today = true
+        case "today": select("plan", keyboard: keyboard); (model.tool("plan") as? PlanTool)?.show(.todo)
         case "settings":
             guard state.open, !Self.quiet.contains(state.page), !["welcome", "drop"].contains(state.page) else { return model.settings.show() }
             // Again puts it back.
@@ -556,7 +592,7 @@ final class NotchController: NSObject {
     }
 
     /// Pages that arrive by themselves.
-    static let quiet: Set = ["whisper", "ask", "alert", "remind"]
+    static let quiet: Set = ["whisper", "ask", "alert", "remind", "tip"]
 
     @Observable final class Ringing {
         struct Item: Identifiable { let id = UUID(), at = Date.now; let card: Alerts.Card; let act: (String) -> Void }
@@ -602,7 +638,7 @@ final class NotchController: NSObject {
     }
     func answered(_ text: String, symbol: String) {
         if state.open, Self.quiet.contains(state.page) {
-            if let beforeQuestion { go(to: beforeQuestion) } else { go(to: "home"); after(1.6) { [weak self] in self?.hideIfOutside() }; state.pinned = false }
+            if let beforeQuestion { go(to: beforeQuestion) } else { go(to: "home"); after(1.6) { [weak self] in self?.hideIfOutside() }; (state.pinned, state.held) = (false, false) }
         }
         beforeQuestion = nil
         confirm(text, symbol: symbol)
@@ -816,7 +852,7 @@ final class NotchController: NSObject {
             if !keyboard { turnedAt = NSEvent.mouseLocation }
             return
         }
-        let ids = Self.places.map(\.id)
+        let ids = Self.places.map(\.id).filter { $0 != "flick" }
         let i = (ids.firstIndex(of: state.at) ?? 0) + by
         guard ids.indices.contains(i) else {
             // Nothing further: lean that way and settle back.
@@ -853,8 +889,10 @@ final class NotchController: NSObject {
             if !momentum, let catcher { catcher.action?(event); return true }
             return momentum
         }
-        let point = place ?? event.locationInWindow, hit = host.hitTest(point)
+        // Looking for what is under the fingers walks the whole page, so only as they land.
+        let point = place ?? event.locationInWindow
         if event.phase == .began {
+            let hit = host.hitTest(point)
             momentum = false
             endSwipe(cancelled: true)
             let p = NSEvent.mouseLocation
@@ -867,7 +905,7 @@ final class NotchController: NSObject {
             let claimed = !still && (catcher?.sideways == true || Self.scrollsSideways(hit))
             swipe = swipeTile != nil || (!claimed && state.query.isEmpty && swipeAvailable) ? SectionSwipe() : nil
         }
-        let free = Pref.bool(Pref.notchSwipeClose) && !Self.scrollsVertically(hit) && state.query.isEmpty && swipeAvailable
+        let free = Pref.bool(Pref.notchSwipeClose) && state.query.isEmpty && swipeAvailable && !Self.scrollsVertically(host.hitTest(point))
         if upward.update(with: event, eligible: free, toward: .up) {
             endSwipe(cancelled: true)
             closeBySwipe()
@@ -905,7 +943,7 @@ final class NotchController: NSObject {
         guard move.horizontal else { return }
         let by = cancelled ? 0 : move.step
         if let tile { tile.tileSwipeEnded(drag: by == 0 ? 0 : move.distance, flick: CGFloat(-by * 6)); return }
-        let ids = Self.places.map(\.id)
+        let ids = Self.places.map(\.id).filter { $0 != "flick" }
         if by != 0, ids.indices.contains((ids.firstIndex(of: state.page) ?? 0) + by) { step(by) }
         host?.pull(0, animated: true)
     }
@@ -933,7 +971,7 @@ final class NotchController: NSObject {
         token += 1
         let wasOpen = state.open, fresh = panel == nil
         if !wasOpen {
-            state.pinned = false
+            (state.pinned, state.held) = (false, false)
             (state.query, state.failed, state.origin) = ("", nil, nil)
             state.notice = nil
             state.hovered = nil
@@ -944,7 +982,7 @@ final class NotchController: NSObject {
         state.open = true
         state.keyboard = keyboard
         retire?.cancel()
-        if fresh { mount(on: s) }
+        if fresh { mount(on: s) } else if !wasOpen { measureRest(on: s) }
         host?.turn(animated: wasOpen)
         if panel?.isVisible == false { panel?.orderFrontRegardless() }
         bridge()
@@ -963,7 +1001,7 @@ final class NotchController: NSObject {
                 host?.open(true, Motion.pour)
             }
         }
-        if !state.pinned { after(5) { [weak self] in self?.hideIfOutside() } }
+        if !state.pinned, !state.held { after(5) { [weak self] in self?.hideIfOutside() } }
         AppList.shared.refresh()
         listen(in: 0.3)
     }
@@ -1013,18 +1051,23 @@ final class NotchController: NSObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
+    /// It grows out of whatever is there, and goes back into it: the bare camera, the camera and its wings, or
+    /// the island. Asked again each time, because that changes while the notch is open.
+    private func measureRest(on s: NSScreen) {
+        let cutout = s.nookConnection, island = islands?.frame(on: s), top = cutout == nil ? s.visibleFrame.maxY - 6 : s.frame.maxY
+        state.rest = island.map { CGSize(width: $0.width, height: cutout == nil ? $0.height : top - $0.minY) } ?? cutout.map(\.size) ?? NotchLayout.islandSize
+        state.lean = island.map { $0.midX - (cutout?.midX ?? s.frame.midX) } ?? 0
+    }
+
     private func mount(on s: NSScreen) {
         let cutout = s.nookConnection
-        let island = islands?.frame(on: s)
         let mid = cutout?.midX ?? s.frame.midX
         let top = cutout == nil ? s.visibleFrame.maxY - 6 : s.frame.maxY
         let size = CGSize(width: min(Self.canvas.width, s.frame.width), height: min(Self.canvas.height, top - s.visibleFrame.minY))
         state.floating = cutout == nil
         state.scale = CGFloat(min(1.2, max(0.85, Pref.double(Pref.notchScale))))
         state.strip = cutout.map(\.height) ?? 38
-        // It grows out of whatever is there: the bare camera, the camera and its wings, or the island.
-        state.rest = island.map { CGSize(width: $0.width, height: cutout == nil ? $0.height : top - $0.minY) }
-            ?? cutout.map(\.size) ?? NotchLayout.islandSize
+        measureRest(on: s)
         let w = FloatingPanel()
         w.setFrame(NSRect(x: (mid - size.width / 2).rounded(), y: top - size.height, width: size.width, height: size.height), display: false)
         w.onScroll = { [weak self] in self?.scroll($0) == true }
@@ -1065,7 +1108,7 @@ final class NotchController: NSObject {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 let p = event.window?.convertPoint(toScreen: event.locationInWindow) ?? NSEvent.mouseLocation
-                if event.window === self.panel, NotchLayout.hoverHit(p, in: self.hotRect) || self.host?.holds(p) == true { if !self.state.pinned { self.pin() } }
+                if event.window === self.panel, NotchLayout.hoverHit(p, in: self.hotRect) || self.host?.holds(p) == true { if !self.state.held { self.pin() } }
                 else { self.hideIfOutside(click: true) }
             }
             return event
@@ -1083,7 +1126,7 @@ final class NotchController: NSObject {
     private var menus: [NSObjectProtocol] = []
     private var ownMenu = false
     @objc private func menuOpened() {
-        guard state.open, state.page != "alert", !ownMenu, Self.menuIsOpen else { return }
+        guard state.open, state.page != "alert", !state.pinned, !ownMenu, Self.menuIsOpen else { return }
         hide()
     }
 
@@ -1105,7 +1148,8 @@ final class NotchController: NSObject {
         noticeWork?.cancel()
         QuickLook.close()
         state.open = false
-        state.pinned = false
+        (state.pinned, state.held) = (false, false)
+        unfollow()
         counting?.cancel()
         state.numbers = false
         if state.page == "home" || Strip.all.contains(state.page) { last = state.page }
@@ -1117,6 +1161,7 @@ final class NotchController: NSObject {
             host?.open(false, nil)
             return shut()
         }
+        if let home { measureRest(on: home) }
         let id = token
         host.open(false, Motion.drain)
         DispatchQueue.main.asyncAfter(deadline: .now() + host.settles) { [weak self] in
@@ -1143,11 +1188,20 @@ final class NotchController: NSObject {
         retireLater(12)
     }
 
+    /// Gives its memory back now instead of in a moment, when something bigger is about to open.
+    func letGo() {
+        guard !state.open else { return }
+        retire?.cancel()
+        DispatchQueue.main.async { [weak self] in self?.unmount() }
+    }
+
     private func unmount() {
         guard !state.open else { return }
         panel?.contentView = nil
         panel = nil
         keys = [:]
+        IconCache.rest()
+        AppList.shared.rest()
         // Once the window's own memory has gone back too.
         DispatchQueue.main.async { DispatchQueue.global(qos: .utility).async { _ = malloc_zone_pressure_relief(nil, 0) } }
     }

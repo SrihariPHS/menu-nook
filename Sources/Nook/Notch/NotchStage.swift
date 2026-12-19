@@ -46,7 +46,7 @@ final class NotchHost: NSView {
     private var prefs: NSObjectProtocol?
     private var leaving = 0, retired = 0
 
-    private var progress = Flow(0), width: Flow, height: Flow
+    private var progress = Flow(0), width: Flow, height: Flow, gather = Flow(0)
     /// How wide the shade is laid: the hood's own width, or both while it goes from one to another.
     /// Left any wider it would keep clicks from the app beside the notch.
     private var spread: CGFloat = 0
@@ -89,10 +89,10 @@ final class NotchHost: NSView {
         let page = Hosted(PageRoot(state: state, id: id) { [weak self] size in self?.fit(id, size) })
         page.frame = bounds
         made[id] = page
-        // Home and the last few stay built; keeping every page you ever opened costs more than making one.
+        // Home and the page before this one stay built; keeping every page you ever opened costs more than making one.
         recent.removeAll { $0 == id }
         recent.append(id)
-        while recent.count > 4, let old = recent.first(where: { $0 != "home" && $0 != shownID && $0 != id }) {
+        while recent.count > 2, let old = recent.first(where: { $0 != "home" && $0 != shownID && $0 != id }) {
             recent.removeAll { $0 == old }
             made[old]?.removeFromSuperview()
             made[old] = nil
@@ -167,7 +167,6 @@ final class NotchHost: NSView {
     func rest() {
         shown?.removeFromSuperview()
         (shown, shownID) = (nil, "")
-        state.arrived = false
     }
 
     /// A page reports how big it is; the hood flows to fit it.
@@ -202,9 +201,6 @@ final class NotchHost: NSView {
     /// Opens or shuts. Nil moves there at once.
     func open(_ on: Bool, _ spring: Spring?) {
         state.progress = on ? 1 : 0
-        if on {
-            if spring == nil { state.arrived = true } else { DispatchQueue.main.async { [state] in state.arrived = true } }
-        }
         flow(spring, opening: true)
     }
 
@@ -212,12 +208,14 @@ final class NotchHost: NSView {
     private(set) var settles = 0.0
 
     private func flow(_ spring: Spring?, opening: Bool = false) {
-        let now = CACurrentMediaTime()
+        let now = CACurrentMediaTime(), on = state.progress > 0
         func send(_ f: inout Flow, _ to: CGFloat) {
             guard f.target != to else { return }
             if let spring { f.go(to, spring, at: now) } else { f.jump(to) }
         }
         spread = spring == nil ? state.size.width : max(spread, state.size.width)
+        // Quick, and done while the hood is still wide, where it makes no difference to the shape.
+        if opening, let spring { gather.go(on ? 0 : 1, on ? spring : Motion.tuned(0.12, 0), at: now) } else if opening { gather.jump(on ? 0 : 1) }
         send(&progress, state.progress); send(&width, state.size.width); send(&height, state.size.height)
         place()
         guard let spring else {
@@ -232,7 +230,7 @@ final class NotchHost: NSView {
         let frames = (0...count).map { i in
             let t = now + Double(i) / 60, p = i == count ? progress.target : progress.value(t)
             let size = CGSize(width: i == count ? width.target : width.value(t), height: i == count ? height.target : height.value(t))
-            return look(p, size, way)
+            return look(p, size, way, gather: i == count ? gather.target : gather.value(t))
         }
         let length = Double(count) / 60
         func run(_ layer: CALayer?, _ path: String, _ values: [Any]) -> CAAnimation {
@@ -279,10 +277,12 @@ final class NotchHost: NSView {
         var edge: CGFloat, page: CATransform3D, dock: CATransform3D
     }
 
-    private func look(_ p: CGFloat, _ size: CGSize, _ way: Hood.Opening) -> Look {
-        let h = Hood.at(p, rest: state.rest, open: size, opening: way), moves = Motion.moves
+    private func look(_ p: CGFloat, _ size: CGSize, _ way: Hood.Opening, gather: CGFloat) -> Look {
+        let h = Hood.at(p, rest: state.rest, open: size, opening: way, gather: gather), moves = Motion.moves
         let mid = bounds.midX, top = bounds.height, end = state.size
-        var flip = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: top)
+        // What is beside the camera isn't always as wide on both sides, so it sets off from, and comes home to, where that is.
+        let off = state.lean * (1 - min(1, max(0, (h.width - state.rest.width) / max(1, size.width - state.rest.width))))
+        var flip = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: off, ty: top)
         let path = HoodShape(hood: h, floating: state.floating).path(in: CGRect(origin: .zero, size: bounds.size)).cgPath.copy(using: &flip)!
         let depth = h.height + h.sag, start = min(0.9, state.strip / max(h.height, 1))
         func scale(_ s: CGFloat, about y: CGFloat, drop: CGFloat) -> CATransform3D {
@@ -321,7 +321,7 @@ final class NotchHost: NSView {
         // Room under it for the names that appear on hover.
         let shelf = (NotchController.dockHeight + 44) * state.scale
         dock.frame = NSRect(x: 0, y: top - size.height - NotchController.dockGap - shelf, width: bounds.width, height: shelf)
-        let now = look(progress.target, size, NotchOpening.now)
+        let now = look(progress.target, size, NotchOpening.now, gather: gather.target)
         mask.frame = bounds; rim.frame = bounds
         floor.frame = bounds
         let ground = CGMutablePath()
@@ -471,6 +471,8 @@ struct HostedRoot<Content: View>: View {
             // Shared panels' secondary text is tuned for frosted cards; clear glass needs more.
             .foregroundStyle(.white, .white.opacity(0.78), .white.opacity(0.6))
             .environment(\.colorScheme, .dark)
+            // Nook is never the app in front, and every first click in it must still count, lists included.
+            .allowsWindowActivationEvents(true)
     }
 }
 

@@ -101,7 +101,7 @@ private struct Sign: View {
     var text: String?
     var body: some View {
         VStack(spacing: 2) {
-            Image(systemName: symbol).font(.system(size: 16, weight: .medium)).frame(height: 19).contentTransition(Motion.moves ? .symbolEffect(.replace) : .opacity)
+            Glyph(symbol).font(.system(size: 16, weight: .medium)).frame(height: 19)
             if let text { Text(text).font(.system(size: 11, weight: .semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8).contentTransition(.numericText()) }
         }
     }
@@ -124,6 +124,8 @@ struct TimerTile: View {
                         Text(words).lettered(small ? 16 : min(number, 28)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.5).opacity(paused ? 0.6 : 1)
                     }
                     if !small {
+                        let others = tool.going.count - 1
+                        if others > 0, tall || size.width >= 170 { Text("+\(others)").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.78)).fixedSize().help("\(others) more running") }
                         if !tall { Spacer(minLength: 0) }
                         HoodButton(title: paused ? "Resume timer" : "Pause timer", symbol: paused ? "play.fill" : "pause.fill", filled: true) { paused ? tool.resume(timer.id) : tool.pause(timer.id) }
                         if size.width >= 190 || size.height >= 150 { HoodButton(title: "End timer", symbol: "stop.fill") { tool.stop(timer.id) } }
@@ -180,7 +182,7 @@ struct ClipTile: View {
             if size.width < 110 { Sign(symbol: "doc.on.clipboard", text: tool.history.clips.isEmpty ? nil : "\(tool.history.clips.count)") }
             else {
                 HStack(spacing: 8) {
-                    Image(systemName: clip?.symbol ?? "doc.on.clipboard").font(.system(size: 14, weight: .medium)).frame(width: 20)
+                    Glyph(clip?.symbol ?? "doc.on.clipboard").font(.system(size: 14, weight: .medium)).frame(width: 20)
                     Text(clip?.title ?? "Nothing copied yet").font(.system(size: 13, weight: .semibold)).lineLimit(1).privacySensitive()
                 }
             }
@@ -228,7 +230,7 @@ struct WeekTile: View {
         }
     }
     private func icon(_ code: Int) -> some View {
-        Image(systemName: SkyScene.symbol(code, night: false)).symbolRenderingMode(.multicolor).font(.system(size: 14)).frame(height: 17)
+        Glyph(SkyScene.symbol(code, night: false)).symbolRenderingMode(.multicolor).font(.system(size: 14)).frame(height: 17)
     }
 }
 
@@ -275,7 +277,7 @@ struct SitesTile: View {
                 ForEach(Array(stride(from: 0, to: sites.count, by: across)), id: \.self) { start in
                     GridRow {
                         ForEach(sites[start..<min(sites.count, start + across)], id: \.self) { site in
-                            Button { FeedsTool.open(site) } label: { SiteMark(site: site, size: 19).frame(maxWidth: .infinity, maxHeight: .infinity) }
+                            Press { FeedsTool.open(site) } label: { SiteMark(site: site, size: 19).frame(maxWidth: .infinity, maxHeight: .infinity) }
                                 .buttonStyle(SoftPress(scale: 0.84)).accessibilityLabel(site.name).help(site.name)
                         }
                     }
@@ -301,8 +303,7 @@ struct AwakeTile: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             } else {
                 HStack(spacing: 9) {
-                    Image(systemName: on ? "cup.and.heat.waves.fill" : "moon.zzz.fill").font(.system(size: 17, weight: .medium)).frame(width: 24)
-                        .contentTransition(Motion.moves ? .symbolEffect(.replace) : .opacity)
+                    Glyph(on ? "cup.and.heat.waves.fill" : "moon.zzz.fill").font(.system(size: 17, weight: .medium)).frame(width: 24)
                     Text(on ? "Staying awake" : "Sleeps as usual").font(.system(size: 13, weight: .semibold)).lineLimit(1).contentTransition(.opacity)
                     Spacer(minLength: 0)
                     flip

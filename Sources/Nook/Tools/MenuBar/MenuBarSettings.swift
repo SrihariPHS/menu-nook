@@ -42,6 +42,7 @@ struct MenuBarSettingsPage: View {
                         ForEach(movable) { item in
                             ItemRow(tool: tool, item: item, always: always)
                         }
+                        if let stuck = tool.stuck { Note("macOS wouldn’t move \(stuck). Hold ⌘ and drag it in the menu bar instead.") }
                         HStack {
                             Button("Refresh") { tool.refreshList() }
                             Button("Arrange") { tool.arrange() }.disabled(movable.isEmpty)
@@ -118,7 +119,7 @@ private struct ItemRow: View {
                     if let url = item.appURL {
                         Image(nsImage: IconCache.app(url.path)).resizable().scaledToFit()
                     } else {
-                        Image(systemName: item.systemSymbol).foregroundStyle(.secondary)
+                        Glyph(item.systemSymbol).foregroundStyle(.secondary)
                     }
                 }
                 .frame(width: 20, height: 20)

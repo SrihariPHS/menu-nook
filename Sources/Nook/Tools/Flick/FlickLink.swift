@@ -2,7 +2,7 @@ import AppKit
 import NookCore
 import SwiftUI
 
-/// Nook's side of Flick. Flick listens, thinks and acts; this shows it in the notch and passes back what you press.
+/// Nook's side of Flick. Flick listens, thinks and acts; `FlickPill` draws it and passes back what you press.
 /// They talk over a socket in your own Library folder. Flick says when something changes, so nothing here asks.
 @Observable
 final class FlickLink {
@@ -12,12 +12,12 @@ final class FlickLink {
         /// `old` is a Flick from before it could be shown here. `asking` waits for you to allow Nook in Flick.
         case missing, off, opening, old, asking, refused, on
     }
-    private(set) var stage = Stage.off
+    private(set) var stage = Stage.off { didSet { if stage != oldValue { FlickPill.shared.changed() } } }
     private(set) var state = FlickState()
     /// How loud it hears you, 0 to 1.
     private(set) var level = 0.0
     /// What is in the box. It stays if the notch closes.
-    var text = "" { didSet { if text != oldValue, !settling { number += 1; begin() } } }
+    var text = "" { didSet { if text != oldValue, !settling { number += 1 } } }
     /// When it quits for not being used.
     private(set) var ends: Date?
 
@@ -28,10 +28,10 @@ final class FlickLink {
     @ObservationIgnored private var lines = LineReader()
     @ObservationIgnored private var tries = 0
     @ObservationIgnored private var round = 0
+    /// What you press and type now is meant for Flick, not for the app it is working in.
     @ObservationIgnored private var showing = false
     @ObservationIgnored private var ears: [NSObjectProtocol] = []
     @ObservationIgnored private var rest: DispatchSourceTimer?
-    @ObservationIgnored private var asked = ""
 
     nonisolated static let identifiers = ["local.srihari.Flick", "dev.flickpreview.Flick"]
     /// As much as Flick takes at once.
@@ -42,6 +42,17 @@ final class FlickLink {
         pretend ? nil : running?.bundleURL ?? identifiers.lazy.compactMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }.first
             ?? [URL(filePath: "/Applications"), URL.homeDirectory.appending(path: "Applications")].map { $0.appending(path: "Flick.app") }
             .first { Bundle(url: $0)?.bundleIdentifier.map(identifiers.contains) == true }
+    }
+    static var title: String {
+        switch shared.stage {
+        case .missing: "Flick isn’t on this Mac"
+        case .off: "Flick is closed"
+        case .opening: "Opening Flick…"
+        case .old: "Flick needs an update"
+        case .asking: "Allow Nook in Flick"
+        case .refused: "Nook isn’t allowed in Flick"
+        case .on: "Flick is open"
+        }
     }
     static var icon: NSImage? { identifiers.lazy.compactMap(AppArt.icon).first }
     private static var path: String {
@@ -77,16 +88,7 @@ final class FlickLink {
         }
         hear(NSWorkspace.didLaunchApplicationNotification) { $0.find() }
         hear(NSWorkspace.didTerminateApplicationNotification) { $0.drop(to: .off) }
-        watchPage()
         find()
-    }
-
-    /// Whether its page is the one in front of you.
-    private func watchPage() {
-        guard !ears.isEmpty else { return }
-        let now = AppModel.shared.notch.state
-        let on = withObservationTracking { now.open && now.page == "flick" } onChange: { Task { @MainActor in self.watchPage() } }
-        if on != showing { appeared(on) }
     }
 
     /// Looks for Flick, a few times over while it starts.
@@ -114,6 +116,13 @@ final class FlickLink {
         NSWorkspace.shared.openApplication(at: app, configuration: quiet) { _, error in
             if error != nil { Task { @MainActor in self.drop(to: .off) } }
         }
+    }
+    /// Flick asks once each time it opens, so to be asked again it has to open again.
+    func askAgain() {
+        guard let app = Self.running else { return turnOn() }
+        app.terminate()
+        stage = .opening
+        Task { for _ in 0..<40 where Self.running != nil { try? await Task.sleep(for: .milliseconds(100)) }; turnOn() }
     }
     func turnOff() {
         if stage == .on { send(["do": "quit"]) } else { Self.running?.terminate() }
@@ -174,8 +183,8 @@ final class FlickLink {
         ends = nil
         level = 0
         state = FlickState()
-        permission()
         stage = new == .off && Self.url == nil && !Self.pretend ? .missing : new
+        FlickPill.shared.changed()
     }
 
     func send(_ d: [String: Any]) {
@@ -205,7 +214,7 @@ final class FlickLink {
         }
         guard stage == .on else { return }
         if let loud = d["level"] as? Double { level = loud }
-        if let how = d["show"] as? String { show(toggling: how == "toggle") }
+        if let how = d["show"] as? String { FlickPill.shared.open(toggling: how == "toggle") }
         if let new = d["state"] as? [String: Any] { took(FlickState(new)) }
     }
 
@@ -215,60 +224,23 @@ final class FlickLink {
         guard new != was else { return }
         state = new
         if !new.call { level = 0 }
-        permission()
-        // Its work is done and you weren't looking.
-        if was.working, !new.working, new.unread, !new.call, !showing, new.access.isEmpty {
-            byItself = !AppModel.shared.notch.isOpen
-            AppModel.shared.notch.showWhisper("flick", stays: false)
-        }
-        // Out of the way of what it is about to do.
-        if !was.working, new.working, new.tuck, showing {
-            // A quick one may already be done.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in if let self, state.working, state.access.isEmpty, showing { AppModel.shared.notch.hide() } }
-        }
+        FlickPill.shared.changed()
         doze()
-    }
-
-    private func show(toggling: Bool) {
-        let notch = AppModel.shared.notch
-        if toggling, showing { notch.hide() } else { notch.select("flick", focusInput: true, keyboard: true) }
-    }
-
-    /// Asks for you, wherever you are. Return doesn't answer it: it may have been meant for something else.
-    private func permission() {
-        guard state.accessKey != asked || showing else { return }
-        Alerts.clear("flick")
-        asked = state.accessKey
-        guard !asked.isEmpty, !showing else { return }
-        let key = asked
-        Alerts.card(.init(symbol: "hand.raised.fill", tint: .white, title: state.access, subtitle: "Flick is waiting for your answer",
-                          actions: [.init(id: "deny", title: "Don’t allow"), .init(id: "allow", title: "Allow")], tag: "flick")) { [weak self] id in self?.answer(id == "allow", key: key) }
     }
 
     // MARK: What you do
 
-    func appeared(_ on: Bool) {
+    /// Tells Flick whether your clicks and keys are for it, so it doesn't take them for you wanting the Mac back.
+    func front() {
+        let on = FlickPill.shared.front
+        guard on != showing else { return }
         showing = on
         send(["do": "front", "on": on])
-        if on { if !byItself { seen() }; permission() } else { (byItself, begun) = (false, false) }
         if !on, !text.isEmpty { send(["do": "draft", "text": String(text.prefix(Self.longest)), "number": number]) }
         doze()
     }
-    /// It came down by itself, so you may not have read it yet.
-    @ObservationIgnored private var byItself = false
-    func seen() {
-        byItself = false
-        if showing, state.unread { act("seen") }
-    }
-    /// You're about to ask for something: Flick notes which app you're in. Once each time the page opens.
-    @ObservationIgnored private var begun = false
-    func begin() {
-        let notch = AppModel.shared.notch
-        guard showing, !begun, notch.owns(NSApp.keyWindow) else { return }
-        begun = true
-        act("opened")
-        seen()
-    }
+    /// You have seen what it said.
+    func seen() { if state.unread, stage == .on { act("seen") } }
     var canSend: Bool { stage == .on && state.canSubmit && (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !state.attachment.isEmpty) }
     func submit() {
         guard canSend else { return }

@@ -61,7 +61,7 @@ a notch get a small floating island instead.
   Optional, off until you turn it on: to-dos sync both ways with a “Nook” list in Apple
   Reminders (so they're on your phone), timed ones go on a “Nook” calendar, and Plan can show
   what's left of today's calendar.
-  - **Today** puts what is late, what is due, your calendar, studying and unread messages in one list.
+  - To-dos and notes are side by side. What is late or due today, and your calendar, come first; finished ones are behind one button.
   - **Remind me about this** keeps a page, file, message or anything you copied with a time, or with
     “when I'm next in Safari”, and opens it again from the to-do. Type `remind me about this tomorrow 4pm`,
     give it a shortcut, or right-click. With Accessibility allowed Nook takes the page or file itself; without it, the app.
@@ -153,12 +153,13 @@ a notch get a small floating island instead.
     by password managers are never sent.
   - Sharing turns itself off after 4 hours without a copy. Two Macs running Nook can also pair directly.
 - **Tandem** shows your phone or another computer in its own Nook window, with no browser. It is off, and uses no battery,
-  until you turn it on or choose a device. It turns itself off after 15 minutes without a screen open; choose 1 hour, 4 hours
+  until you turn it on or choose a device. It turns itself off after 5 minutes without a screen open; choose 15 minutes, 1 hour, 4 hours
   or never in its settings. **Add a device** sets up another one. Needs the separate Tandem app.
   If Tandem starts when you log in, **Only when I need it** changes that.
-- **Flick** controls this Mac by talking or typing. Connect it under **Connected apps** and it becomes a page in the notch:
-  ask, talk, attach a file, see what it's doing, stop it. Its questions come down from the notch, and Return never answers
-  them. While it works it waits beside the camera. ⌘→ and ⌘. open it there. Turn it off and Flick goes back to its own
+- **Flick** controls this Mac by talking or typing. Connect it under **Connected apps** and its pill comes out of the notch
+  when you call it or it has something to say: ask, talk, attach a file, see what it's doing, stop it. It is only as big as
+  what it has to say, and goes back in when it's done. Choose below the camera or to its left. Return never answers its
+  questions. Turn it off and Flick goes back to its own
   window. Needs the separate [Flick](https://github.com/SrihariPHS/Flick) app, which asks once before it lets Nook in.
 - The older MiniCast viewer (view only, for a MiniCast Host on another Mac) is at the bottom of Tandem's settings.
   - The standalone app controls remain available in Settings. The CLI status commands below
@@ -231,7 +232,7 @@ nook clipboard sync --json    # reports ClipSync status without reading clipboar
 nook clipboard sync on        # connect to the computer Nook is paired with; also off
 nook tandem on                # also off, status --json, devices --json, add, app
 nook tandem open "Pixel"      # that phone or computer in its own window
-nook tandem unused 1h         # turn off after this long without use; 15m, never
+nook tandem unused 1h         # turn off after this long without use; 5m, never
 nook flick on                 # show Flick in the notch; off, status --json, stop, quit, unused 1h
 nook flick ask open my downloads  # fills Flick's box; you press Return
 nook help

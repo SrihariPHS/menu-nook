@@ -58,7 +58,7 @@ struct StatsPanel: View {
                     withAnimation(Motion.pop) { tool.tab = t }
                 } label: {
                     HStack(spacing: 4) {
-                        Image(systemName: t.symbol).font(.system(size: 11, weight: .semibold))
+                        Glyph(t.symbol).font(.system(size: 11, weight: .semibold))
                         if on { Text(t.label).font(.system(size: 11, weight: .semibold, design: .rounded)).fixedSize() }
                     }
                     .foregroundStyle(on ? AnyShapeStyle(ToolInk(.primary, notch: .black)) : AnyShapeStyle(.secondary))
@@ -178,7 +178,7 @@ struct StatsPanel: View {
             Text(title).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.78))
             Text(StatsFormat.pct(v)).lettered(30).monospacedDigit().padding(.top, 2)
             // It changes every two seconds, so it only moves when there is something to see, and briefly.
-            LevelLines(value: v, count: 13, tall: 26).animation(Motion.hover, value: (v * 26).rounded()).padding(.top, 6)
+            LevelLines(value: v, count: 13, tall: 26).animation(Motion.fade, value: (v * 26).rounded()).padding(.top, 6)
             Text(sub ?? " ").font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.78)).lineLimit(1).minimumScaleFactor(0.8).padding(.top, 7)
         }
         .padding(13).frame(maxWidth: .infinity, alignment: .leading).well(radius: 18)
@@ -279,7 +279,7 @@ struct StatsPanel: View {
                 Card {
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
-                            Image(systemName: v.path == "/" ? "internaldrive.fill" : "externaldrive.fill").foregroundStyle(ToolInk.quiet)
+                            Glyph(v.path == "/" ? "internaldrive.fill" : "externaldrive.fill").foregroundStyle(ToolInk.quiet)
                             Text(v.name).font(.system(size: 12.5, weight: .semibold))
                             Spacer()
                             Text(StatsFormat.pct(v.used / max(v.total, 1))).font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
@@ -458,7 +458,7 @@ struct StatsPanel: View {
                 ForEach(s.bluetooth) { d in
                     Card {
                         HStack {
-                            Image(systemName: btSymbol(d.name)).foregroundStyle(ToolInk.quiet).frame(width: 18)
+                            Glyph(btSymbol(d.name)).foregroundStyle(ToolInk.quiet).frame(width: 18)
                             Text(d.name).font(.system(size: 12.5, weight: .medium)).lineLimit(1)
                             Spacer()
                             HStack(spacing: 8) {
@@ -506,7 +506,7 @@ private struct Ring: View {
                     
             }
             .frame(width: size, height: size)
-            .animation(Motion.tick, value: value)
+            .animation(Motion.fade, value: value)
             if let caption {
                 Text(caption).font(.system(size: 10, weight: .medium)).foregroundStyle(ToolInk.quiet).lineLimit(1).minimumScaleFactor(0.8)
             }
@@ -529,7 +529,7 @@ private struct PressureGauge: View {
             .frame(width: 50, height: 50)
             .frame(width: 56, height: 32, alignment: .top)
             .padding(.top, 8)
-            .animation(Motion.tick, value: level)
+            .animation(Motion.fade, value: level)
             Text(level >= 4 ? "Critical" : level >= 2 ? "Warning" : "Normal").font(.system(size: 10, weight: .medium)).foregroundStyle(ToolInk.quiet)
             Text("Pressure").font(.system(size: 9)).foregroundStyle(ToolInk.faint)
         }
@@ -584,24 +584,24 @@ private struct Spark: View {
     var max: Double?
     var color: Color
 
+    private func line(in size: CGSize) -> Path {
+        let top = Swift.max(max ?? (values.max() ?? 1) * 1.15, 0.0001), step = size.width / CGFloat(StatsHistory.length - 1)
+        let x0 = size.width - step * CGFloat(values.count - 1)
+        return Path { p in p.addLines(values.enumerated().map { CGPoint(x: x0 + step * CGFloat($0), y: size.height * (1 - CGFloat(Swift.min($1 / top, 1)))) }) }
+    }
     var body: some View {
-        Canvas { ctx, size in
-            guard values.count > 1 else { return }
-            let top = Swift.max(max ?? (values.max() ?? 1) * 1.15, 0.0001)
-            let step = size.width / CGFloat(StatsHistory.length - 1)
-            let x0 = size.width - step * CGFloat(values.count - 1)
-            var line = Path()
-            for (i, v) in values.enumerated() {
-                let p = CGPoint(x: x0 + step * CGFloat(i), y: size.height * (1 - CGFloat(Swift.min(v / top, 1))))
-                i == 0 ? line.move(to: p) : line.addLine(to: p)
+        GeometryReader { g in
+            if values.count > 1 {
+                let line = line(in: g.size)
+                Path { p in
+                    p.addPath(line)
+                    p.addLine(to: CGPoint(x: g.size.width, y: g.size.height))
+                    p.addLine(to: CGPoint(x: line.boundingRect.minX, y: g.size.height))
+                    p.closeSubpath()
+                }
+                .fill(color.opacity(0.17))
+                line.stroke(color, lineWidth: 1.3)
             }
-            var fill = line
-            fill.addLine(to: CGPoint(x: size.width, y: size.height))
-            fill.addLine(to: CGPoint(x: x0, y: size.height))
-            fill.closeSubpath()
-            ctx.fill(fill, with: .linearGradient(Gradient(colors: [color.opacity(0.35), color.opacity(0.04)]),
-                                                 startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)))
-            ctx.stroke(line, with: .color(color), lineWidth: 1.3)
         }
         .background(.primary.opacity(0.043), in: .rect(cornerRadius: 8, style: .continuous))
         .clipShape(.rect(cornerRadius: 8, style: .continuous))
@@ -613,26 +613,22 @@ private struct DualSpark: View {
     var down: [Double]
     var up: [Double]
 
+    private func side(_ values: [Double], _ sign: CGFloat, _ top: Double, _ size: CGSize) -> Path {
+        guard values.count > 1 else { return Path() }
+        let mid = size.height / 2, step = size.width / CGFloat(StatsHistory.length - 1), x0 = size.width - step * CGFloat(values.count - 1)
+        return Path { p in
+            p.move(to: CGPoint(x: x0, y: mid))
+            for (i, v) in values.enumerated() { p.addLine(to: CGPoint(x: x0 + step * CGFloat(i), y: mid - sign * (mid - 1) * CGFloat(Swift.min(v / top, 1)))) }
+            p.addLine(to: CGPoint(x: size.width, y: mid))
+            p.closeSubpath()
+        }
+    }
     var body: some View {
-        Canvas { ctx, size in
+        GeometryReader { g in
             let top = Swift.max((down + up).max() ?? 0, 1024)
-            let mid = size.height / 2
-            let step = size.width / CGFloat(StatsHistory.length - 1)
-            func draw(_ values: [Double], _ color: Color, _ sign: CGFloat) {
-                guard values.count > 1 else { return }
-                let x0 = size.width - step * CGFloat(values.count - 1)
-                var p = Path()
-                p.move(to: CGPoint(x: x0, y: mid))
-                for (i, v) in values.enumerated() {
-                    p.addLine(to: CGPoint(x: x0 + step * CGFloat(i), y: mid - sign * (mid - 1) * CGFloat(Swift.min(v / top, 1))))
-                }
-                p.addLine(to: CGPoint(x: size.width, y: mid))
-                p.closeSubpath()
-                ctx.fill(p, with: .color(color.opacity(0.55)))
-            }
-            draw(up, .red, 1)
-            draw(down, .blue, -1)
-            ctx.fill(Path(CGRect(x: 0, y: mid - 0.25, width: size.width, height: 0.5)), with: .color(.secondary.opacity(0.4)))
+            side(up, 1, top, g.size).fill(.red.opacity(0.55))
+            side(down, -1, top, g.size).fill(.blue.opacity(0.55))
+            Rectangle().fill(.secondary.opacity(0.4)).frame(height: 0.5).position(x: g.size.width / 2, y: g.size.height / 2)
         }
         .background(.primary.opacity(0.043), in: .rect(cornerRadius: 8, style: .continuous))
         .clipShape(.rect(cornerRadius: 8, style: .continuous))
@@ -651,7 +647,7 @@ private struct CoreBars: View {
                     RoundedRectangle(cornerRadius: 2.5).fill(color).frame(height: Swift.max(2, 26 * v))
                 }
                 .frame(height: 26)
-                .animation(Motion.tick, value: v)
+                .animation(Motion.fade, value: v)
                 .help("Core \(i + 1) (\(efficiency.contains(i) ? CPUReader.names.1 : CPUReader.names.0)): \(StatsFormat.pct(v))")
             }
         }
@@ -672,7 +668,7 @@ private struct SegmentBar: View {
             .background(.primary.opacity(0.102))
             .clipShape(.capsule)
         }
-        .animation(Motion.tick, value: parts.map(\.0))
+        .animation(Motion.fade, value: parts.map(\.0))
     }
 }
 
@@ -681,7 +677,7 @@ private struct Rate: View {
     var label: String?
     var body: some View {
         HStack(spacing: 5) {
-            Image(systemName: symbol).font(.system(size: 10, weight: .bold)).foregroundStyle(color).frame(width: 14)
+            Glyph(symbol).font(.system(size: 10, weight: .bold)).foregroundStyle(color).frame(width: 14)
             if let label { Text(label).font(.system(size: 10.5)).foregroundStyle(ToolInk.quiet) }
             Text(Sys.rate(value)).font(.system(size: 12, weight: .semibold, design: .rounded).monospacedDigit())
         }
@@ -714,7 +710,7 @@ private struct BatteryGlyph: View {
                         .frame(width: Swift.max(2, (w * 0.9 - 4) * level))
                         .padding(2)
                     if charging || plugged {
-                        Image(systemName: charging ? "bolt.fill" : "powerplug.fill")
+                        Glyph(charging ? "bolt.fill" : "powerplug.fill")
                             .font(.system(size: h * 0.55, weight: .bold))
                             .foregroundStyle(.white)
                             .frame(maxWidth: .infinity)
@@ -724,7 +720,7 @@ private struct BatteryGlyph: View {
                 RoundedRectangle(cornerRadius: 1).fill(.secondary).frame(width: w * 0.05, height: h * 0.4)
             }
         }
-        .animation(Motion.tick, value: level)
+        .animation(Motion.fade, value: level)
     }
 }
 

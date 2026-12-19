@@ -94,7 +94,6 @@ struct ReaderView: View {
                                                                          : "Lock open while you work (⌘L)") {
                 controller.setLocked(!model.locked)
             }
-            .contentTransition(.symbolEffect(.replace))
         }
         .padding(4)
         .glassEffect(.regular, in: .capsule)
@@ -235,7 +234,7 @@ struct ReaderView: View {
 
     private func icon(_ symbol: String, _ help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol)
+            Glyph(symbol)
                 .font(.system(size: 12, weight: .semibold))
                 .frame(width: 28, height: 28)
                 .contentShape(.circle)

@@ -35,9 +35,11 @@ nonisolated enum Pref {
     static let feedSites = "feeds.sites"                     // comma-separated FeedSites, in order
     static let mediaApp = "media.app"                        // MusicApp you used last
     static let musicPlayer = "music.player"                  // MusicPlayer: either, or only one of them
+    static let musicUnused = "music.unused"                  // Int minutes: quits a player Nook opened once it has been silent this long
     static let musicVolume = "music.volume"                  // Bool: a volume slider on the Music page
     static let notchType = "notch.type"                      // Bool: takes the keyboard when it opens under the pointer
     static let notchHoverDelay = "notch.hoverDelay"          // Double seconds at the camera before it opens
+    static let notchLeaveDistance = "notch.leaveDistance"    // Double points past the edge before it closes
     static let notchLeaveDelay = "notch.leaveDelay"          // Double seconds after the pointer leaves before it closes
     static let notchOpenSpeed = "notch.openSpeed"            // Double 0.5…2, 1 is normal
     static let notchCloseSpeed = "notch.closeSpeed"          // Double 0.5…2, 1 is normal
@@ -61,6 +63,11 @@ nonisolated enum Pref {
     static let liveWords = "live.words"                      // LiveWords
     static let liveLead = "live.lead"                        // LiveLead: minutes before a to-do is due
     static let notchLevels = "notch.levels"                  // Bool: volume and brightness by the camera
+    static let tips = "tips.on"                              // Bool: for the first days, reminders about what isn't set up
+    static let tipsNext = "tips.next"                        // Double: when the next is due, since 1970; 0 is never
+    static let tipsShown = "tips.shown"                      // Int
+    static let tipsLast = "tips.last"                        // Tip
+    static let tipsSeen = "tips.answered"                    // comma-separated Tip
     static let weather = "weather.on"                        // Bool: weather for a place you chose
     static let cleanShow = "clean.show"
     static let inboxAllowed = "inbox.allowed"                 // Bool: macOS let Nook read Mail before
@@ -85,6 +92,7 @@ nonisolated enum Pref {
     static let inboxShow = "inbox.show"
     static let miniCastShow = "miniCastShow"
     static let flickShow = "flick.show"
+    static let flickPlace = "flick.place"                     // FlickPlace
     static let flickUnused = "flick.unused"                   // Int minutes before Nook quits it, 0 never
     static let tandemUnused = "tandem.unused"                 // Int minutes before it turns itself off, 0 never
     static let tandemOurs = "tandem.ours"                     // Bool: Nook turned it on, so Nook turns it off
@@ -126,6 +134,7 @@ nonisolated enum Pref {
     static let menuBarScroll = "menubar.scroll"               // Bool: scrolling in the menu bar
     static let menuBarRehide = "menubar.rehide"               // RehideMode
     static let menuBarRehideAfter = "menubar.rehideAfter"     // Double seconds, for RehideMode.timed
+    static let menuBarFresh = "menubar.fresh"                 // Bool: the old automatic hiding has been cleared
     static let menuBarNew = "menubar.new"                     // NewIcons: where icons Nook hasn't seen go
     static let menuBarKeep = "menubar.keep"                   // Bool: move icons macOS misplaces back where you put them
 
@@ -202,7 +211,9 @@ nonisolated enum Pref {
     static let planBanner = "plan.alert.banner"               // Bool
     static let planUpNext = "plan.upNext"                     // Bool
     static let planSnooze = "plan.snoozeMinutes"              // Int
+    static let screenAsked = "screen.asked"                   // Bool: macOS has been asked to let Nook read the screen
     static let planDraft = "plan.draft"                       // String: the add line, kept across quits
+    static let planNoteDraft = "plan.noteDraft"               // String: the same for a note
     static let planReminders = "plan.link.reminders"          // Bool: to-dos synced with Apple Reminders (opt-in)
     static let planRemindersAlarm = "plan.link.remindersAlarm" // Bool: Reminders alerts too (other devices)
     static let planCalendar = "plan.link.calendar"            // Bool: timed to-dos on Apple Calendar (opt-in)
@@ -232,7 +243,6 @@ nonisolated enum Pref {
     static let wisdomBooks = "wisdom.books"                   // Bool
     static let wisdomSaved = "wisdom.saved"                   // Bool
     static let wisdomStay = "wisdom.stay"                     // WisdomStay
-    static let wisdomInPlan = "wisdom.inPlan"                 // Bool: line of the day at the top of Plan
 
     // Advanced: efficiency
     static let ringSteps = "advanced.ringSteps"               // RingSteps
@@ -282,12 +292,12 @@ nonisolated enum Pref {
             ringSteps: RingSteps.smooth.rawValue,
             precision: Precision.exact.rawValue,
             useAI: true,
-            readerMemory: ReaderMemory.keep.rawValue,
+            readerMemory: ReaderMemory.free.rawValue,
             mirrorShow: false,
             mirrorFlip: false,
             mirrorSaveTo: MirrorSaveTo.pictures.rawValue,
             clipboardShow: true,
-            miniCastShow: false, flickShow: false, flickUnused: 0, tandemUnused: 15, clipSyncUnused: 240,
+            miniCastShow: false, flickShow: false, flickUnused: 0, flickPlace: FlickPlace.below.rawValue, tandemUnused: 5, clipSyncUnused: 240,
             clipboardWatch: ClipboardWatch.often.rawValue,
             clipboardKeep: ClipboardKeep.medium.rawValue,
             clipboardAfter: ClipboardAfter.close.rawValue,
@@ -321,14 +331,14 @@ nonisolated enum Pref {
             "float.autoVideo": true,
             floatShow: true,
             inboxShow: true,
-            musicPlayer: MusicPlayer.either.rawValue, musicVolume: true, notchType: true,
+            musicPlayer: MusicPlayer.either.rawValue, musicVolume: true, musicUnused: 15, notchType: true,
             notchOpen: "hover", notchOpening: "pour", notchNumbers: "plain", notchCalendar: "wide", notchWeight: "medium", notchScale: 1.0, notchGlass: 0.7, island: "always", preferIsland: false, notchActivity: true,
-            notchHoverDelay: 0.08, notchLeaveDelay: 0.12, notchOpenSpeed: 1.0, notchCloseSpeed: 1.0, notchSwipeClose: false, shortcutNotch: Shortcut(keyCode: 45, modifiers: [.command, .option], display: "N").stored,
+            notchHoverDelay: 0.08, notchLeaveDelay: 0.12, notchLeaveDistance: 20, notchOpenSpeed: 1.0, notchCloseSpeed: 1.0, notchSwipeClose: false, shortcutNotch: Shortcut(keyCode: 45, modifiers: [.command, .option], display: "N").stored,
             notchHome: HomeTile.standard, notchHomeSizes: "", notchHomeHeight: 184.0, notchGrid: "", notchRows: 0.0, notchStrip: "", notchStripHidden: "", notchStripSize: 34.0, notchStripPicks: "", notchStripNames: true,
             notchTiles: 0.10, notchCorners: 1.0, notchStart: NotchStart.home.rawValue, feedSites: FeedSite.first.map(\.rawValue).joined(separator: ","),
             liveKinds: LiveKind.standard, liveShape: LiveShape.dot.rawValue, liveDial: LiveDial.both.rawValue, liveMorph: LiveMorph.drip.rawValue, liveSize: 1.0, liveColour: true, liveSide: LiveSide.right.rawValue, liveTimers: LiveTimers.next.rawValue,
             livePicks: "", liveCharge: LiveCharge.moment.rawValue, liveWords: LiveWords.due.rawValue, liveLead: LiveLead.half.rawValue,
-            notchPlace: "beside", notchLevels: false, weather: false, cleanShow: true, inboxAllowed: false, inboxTab: "chats", studyFocus: 1500.0, studyRest: 300.0, studyRounds: 4, chatHistory: false, chatDirect: false, clipSyncKeep: false,
+            notchPlace: "beside", notchLevels: false, weather: false, tips: true, cleanShow: true, inboxAllowed: false, inboxTab: "chats", studyFocus: 1500.0, studyRest: 300.0, studyRounds: 4, chatHistory: false, chatDirect: false, clipSyncKeep: false,
             feedsShow: true, "float.edgeDrop": true,
             floatCorner: "3",
             floatPinNew: true,
@@ -400,7 +410,6 @@ nonisolated enum Pref {
             wisdomBooks: true,
             wisdomSaved: true,
             wisdomStay: WisdomStay.fade.rawValue,
-            wisdomInPlan: true,
             shortcutWisdom: "",
             planStartMinutes: 25,
             planFinished: FinishedTodos.nextDay.rawValue,
@@ -496,7 +505,7 @@ nonisolated enum WisdomStay: String, Choice {
 
 nonisolated enum FinishedTodos: String, Choice {
     case nextDay, keep
-    var label: String { self == .nextDay ? "Hide the next day" : "Keep until cleared" }
+    var label: String { self == .nextDay ? "Forget the next day" : "Keep until I clear them" }
 }
 
 nonisolated enum MotionMode: String, Choice {

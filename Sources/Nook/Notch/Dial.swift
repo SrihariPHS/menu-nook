@@ -48,12 +48,18 @@ struct TimerZone: View {
     private var stop: Int { dial.stop }
     private var minutes: Int { DialScale.minutes[stop] }
 
+    /// Setting another while some are running.
+    @State private var another = false
+    private var shown: NookTimer? { sets || another ? nil : tool.soonest }
+
     var body: some View {
-        let timer = sets ? nil : tool.soonest
+        let timer = shown, all = tool.going
         ZStack {
-            if let timer { running(timer).transition(.blurFade) } else { setting.transition(.blurFade) }
+            if timer != nil, all.count > 1 { several(all).transition(.blurFade) }
+            else if let timer { running(timer).transition(.blurFade) } else { setting.transition(.blurFade) }
         }
-        .animation(Motion.page, value: timer?.id)
+        .animation(Motion.page, value: timer?.id).animation(Motion.page, value: all.count > 1)
+        .onChange(of: all.isEmpty) { if all.isEmpty { another = false } }
         .notchHover { over = $0 }
         .onChange(of: begin == nil, initial: true) { _, plain in if !plain, let length { position = CGFloat(DialScale.index(of: max(1, length.wrappedValue))) } }
         .onChange(of: minutes) { if begin != nil { length?.wrappedValue = minutes } }
@@ -62,19 +68,22 @@ struct TimerZone: View {
 
     /// Up is longer, down is shorter.
     private func turned(_ by: Int) {
-        if let timer = sets ? nil : tool.soonest {
+        if let timer = shown {
             guard timer.owner == nil, !timer.repeats, by < 0 || timer.remaining(at: .now) > 60 else { return }
             tool.extend(timer.id, by: Double(-by) * 60)
         } else { settle(stop - by) }
     }
 
     private func entered() -> Bool {
-        if let timer = sets ? nil : tool.soonest {
+        if let timer = shown {
             timer.state == .paused ? tool.resume(timer.id) : tool.pause(timer.id)
         } else { start() }
         return true
     }
-    private func start() { if let begin { begin(minutes) } else { tool.add(seconds: Double(minutes) * 60) } }
+    private func start() {
+        if let begin { begin(minutes) } else { tool.add(seconds: Double(minutes) * 60) }
+        another = false
+    }
 
     private var setting: some View {
         VStack(spacing: 0) {
@@ -85,7 +94,11 @@ struct TimerZone: View {
                     .animation(dial.quick ? nil : Motion.tick, value: minutes)
                 Text("min").font(.system(size: 15, weight: .medium)).foregroundStyle(.white.opacity(0.78))
                 Spacer(minLength: 4)
-                Button(action: start) {
+                if !sets, another, !tool.going.isEmpty {
+                    HoodButton(title: "Back to the timers running", symbol: "xmark") { withAnimation(Motion.page) { another = false } }
+                        .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 13 }.transition(.blurFade)
+                }
+                Press(action: start) {
                     Image(systemName: "play.fill").font(.system(size: 15, weight: .bold)).foregroundStyle(.black)
                         .frame(width: 42, height: 42)
                         .background(.white.opacity(0.92), in: .circle)
@@ -124,13 +137,7 @@ struct TimerZone: View {
                             .font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.78)).lineLimit(1)
                     }
                     Spacer(minLength: 0)
-                    if timer.owner == nil, !timer.repeats {
-                        Button { tool.extend(timer.id, by: 300) } label: {
-                            Text("+5").font(.system(size: 12, weight: .semibold))
-                                .frame(width: 30, height: 30).background(.white.opacity(0.12), in: .circle)
-                        }
-                        .buttonStyle(SoftPress(scale: 0.86)).accessibilityLabel("Add five minutes").help("Add five minutes")
-                    }
+                    HoodButton(title: "Set another timer", symbol: "plus") { withAnimation(Motion.page) { another = true } }
                     HoodButton(title: paused ? "Resume timer" : "Pause timer", symbol: paused ? "play.fill" : "pause.fill", filled: true) {
                         paused ? tool.resume(timer.id) : tool.pause(timer.id)
                     }
@@ -143,6 +150,39 @@ struct TimerZone: View {
                 DialTicks(position: DialTicks.position(minutes: left), lit: !paused, countdown: true)
                     .frame(height: 84)
             }
+        }
+    }
+
+    /// Everything that's running, soonest first, each with its own buttons.
+    private func several(_ timers: [NookTimer]) -> some View {
+        VStack(spacing: 6) {
+            HStack {
+                Text("\(timers.count) timers").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.78)).contentTransition(.numericText())
+                Spacer(minLength: 4)
+                HoodButton(title: "New timer", symbol: "plus", label: true) { withAnimation(Motion.page) { another = true } }
+            }
+            .padding(.leading, 4)
+            ScrollView {
+                VStack(spacing: 4) {
+                    ForEach(timers) { timer in
+                        let paused = timer.state == .paused
+                        HStack(spacing: 6) {
+                            CountdownLabel(timer: timer, compact: false, preview: false) { _, label in
+                                Text(label).lettered(23).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6).opacity(paused ? 0.55 : 1)
+                            }
+                            .layoutPriority(1)
+                            Text(timer.name.isEmpty ? "" : timer.name).font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.78)).lineLimit(1)
+                            Spacer(minLength: 0)
+                            HoodButton(title: paused ? "Resume" : "Pause", symbol: paused ? "play.fill" : "pause.fill") { paused ? tool.resume(timer.id) : tool.pause(timer.id) }
+                            HoodButton(title: "End timer", symbol: "xmark") { tool.stop(timer.id) }
+                        }
+                        .padding(.leading, 11).padding(.trailing, 5).frame(height: 38).background(.white.opacity(0.07), in: .rect(cornerRadius: 13, style: .continuous))
+                        .transition(.blurFade)
+                    }
+                }
+                .animation(Motion.layout, value: timers.map(\.id))
+            }
+            .scrollBounceBehavior(.basedOnSize).scrollIndicators(.never)
         }
     }
 
@@ -287,18 +327,30 @@ struct LevelLines: View, Animatable {
     var tall: CGFloat = 30
     var animatableData: CGFloat { get { value } set { value = newValue } }
 
+    /// Plain shapes. A `Canvas` draws on the GPU from inside the app, which costs tens of megabytes the first time.
     var body: some View {
-        Canvas { context, size in
-            let pitch = size.width / CGFloat(count), width = pitch * 0.5, at = value * CGFloat(count) - 0.5
-            for i in 0..<count {
-                let d = CGFloat(i) - at, crest = value <= 0 ? 0 : exp(-d * d / 3.2)
-                let full = min(1, max(0, 0.5 - d)), height = tall * (0.30 + 0.10 * full + 0.60 * crest)
-                context.fill(Path(roundedRect: CGRect(x: (CGFloat(i) + 0.5) * pitch - width / 2, y: (size.height - height) / 2, width: width, height: height), cornerRadius: width / 2),
-                             with: .color(.white.opacity(0.26 + 0.70 * full)))
+        let at = value * CGFloat(count) - 0.5, filling = Int((at + 0.5).rounded(.down))
+        GeometryReader { g in
+            ZStack {
+                lines(0..<count, at, g.size).fill(.white.opacity(0.26))
+                // Over the faint ones; together they come to the dial's white.
+                lines(0..<max(0, min(count, filling)), at, g.size).fill(.white.opacity(0.946))
+                lines(filling..<filling + 1, at, g.size).fill(.white.opacity(0.946 * min(1, max(0, 0.5 + at - CGFloat(filling)))))
             }
         }
         .frame(height: tall)
         .accessibilityHidden(true)
+    }
+
+    private func lines(_ which: Range<Int>, _ at: CGFloat, _ size: CGSize) -> Path {
+        let pitch = size.width / CGFloat(count), width = pitch * 0.5
+        return Path { p in
+            for i in which where (0..<count).contains(i) {
+                let d = CGFloat(i) - at, crest = value <= 0 ? 0 : exp(-d * d / 3.2)
+                let full = min(1, max(0, 0.5 - d)), height = tall * (0.30 + 0.10 * full + 0.60 * crest)
+                p.addRoundedRect(in: CGRect(x: (CGFloat(i) + 0.5) * pitch - width / 2, y: (size.height - height) / 2, width: width, height: height), cornerSize: CGSize(width: width / 2, height: width / 2))
+            }
+        }
     }
 }
 

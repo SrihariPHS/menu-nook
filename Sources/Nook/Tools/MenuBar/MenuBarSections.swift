@@ -197,7 +197,8 @@ final class MenuBarSections {
     private func trueFrame(_ item: NSStatusItem?) -> CGRect? {
         guard let w = (item?.button?.window?.frame).map(Self.fromTop) else { return nil }
         if let best = BarScanner.ownFrames.first(where: { abs($0.minX - w.minX) <= 2 && abs($0.midY - w.midY) < w.height / 2 }) {
-            return best
+            // Stretched, it claims to run on past the screen. Only where it starts means anything.
+            return CGRect(x: best.minX, y: best.minY, width: min(best.width, 30), height: best.height)
         }
         // Not drawn (a stretched divider sits in macOS's « overflow): only its left edge counts.
         return CGRect(x: w.minX, y: w.minY, width: min(w.width, 30), height: w.height)

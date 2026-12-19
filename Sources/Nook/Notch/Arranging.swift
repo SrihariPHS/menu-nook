@@ -98,7 +98,7 @@ struct Arrangeable: ViewModifier {
                 }
                 .overlay(alignment: .topLeading) {
                     if removable, board.remove != nil, board.held == nil {
-                        Button { board.remove?(id) } label: {
+                        Press { board.remove?(id) } label: {
                             Image(systemName: "minus").font(.system(size: 10 / board.zoom, weight: .bold)).foregroundStyle(.black)
                                 .frame(width: 18 / board.zoom, height: 18 / board.zoom).background(.white.opacity(0.92), in: .circle)
                                 .padding(5 / board.zoom).contentShape(.rect)

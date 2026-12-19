@@ -129,8 +129,7 @@ struct VideoChrome: View {
 
     private func playerButton(_ symbol: String, _ label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 13, weight: .semibold))
-                .contentTransition(Motion.moves ? .symbolEffect(.replace) : .opacity)
+            Glyph(symbol).font(.system(size: 13, weight: .semibold))
                 .frame(width: 30, height: 30).contentShape(.circle)
         }
         .buttonStyle(PressableStyle(scale: 0.90))

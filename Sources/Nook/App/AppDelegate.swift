@@ -59,6 +59,7 @@ final class AppModel {
         updater.start()
         Welcome.startIfFirstRun()
         ConnectPrompt.start()
+        Tips.shared.start()
         reopenIfJustRestarted()
         keepLoginItem()
     }
@@ -120,6 +121,7 @@ final class AppModel {
         case "quit": NSApp.terminate(nil)
         case "update": Task { await updater.check(userAsked: true) }
         case "tour": Welcome.start()
+        case "tips": Tips.shared.perform(cmd)
         case "debug" where cmd.action == "status" && UserDefaults.standard.bool(forKey: "debugFrames"):
             let w = status.buttonWindow
             let lines = ["nook frame=\(w?.frame ?? .zero) onscreen=\(w?.occlusionState.contains(.visible) ?? false)"]

@@ -5,6 +5,15 @@ import SwiftUI
 enum IconCache {
     private static var cache: [String: NSImage] = [:]
 
+    /// Pictures are only worth keeping while something shows them.
+    static func rest() {
+        cache = [:]
+        AppArt.rest()
+        Brand.rest()
+        AppIcon.rest()
+        SkyPaintView.rest()
+    }
+
     static func app(_ path: String) -> NSImage {
         if let hit = cache[path] { return hit }
         let icon = NSWorkspace.shared.icon(forFile: path)

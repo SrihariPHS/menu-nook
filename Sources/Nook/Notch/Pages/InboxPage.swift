@@ -151,7 +151,7 @@ private struct MailPane: View {
     private var empty: some View {
         let problem = box.problem(tab), loading = box.loading(tab), asked = box.rows(tab) != nil
         return VStack(spacing: 9) {
-            Image(systemName: problem == .denied ? "lock.fill" : problem != nil ? "exclamationmark.circle.fill" : "envelope.open.fill").font(.system(size: 26))
+            Glyph(problem == .denied ? "lock.fill" : problem != nil ? "exclamationmark.circle.fill" : "envelope.open.fill").font(.system(size: 26))
                 .symbolEffect(.pulse, isActive: loading && Motion.moves)
             Text(loading ? "Getting your mail…" : problem.map(Self.title) ?? (!asked ? "Show new mail here" : tab == .unread ? "No unread mail" : tab == .live ? "No one is going live" : "No new mail"))
                 .font(.system(size: 14.5, weight: .semibold))
@@ -188,7 +188,7 @@ private struct MailRow: View {
     private var name: String { message.sender.split(separator: "<").first.map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "\" ")) } ?? message.sender }
 
     var body: some View {
-        Button { MailBox.open(message.messageID) } label: {
+        Press { MailBox.open(message.messageID) } label: {
             HStack(spacing: 10) {
                 Face(name: name, size: 30)
                 VStack(alignment: .leading, spacing: 1) {
@@ -227,7 +227,7 @@ struct PlaceTile<Icon: View>: View {
     let action: () -> Void
     @State private var over = false
     var body: some View {
-        Button(action: action) {
+        Press(action: action) {
             HStack(spacing: 9) {
                 icon().foregroundStyle(.white.opacity(0.94)).frame(width: 24, height: 24)
                 Text(title).font(.system(size: 12.5, weight: .semibold)).lineLimit(1)

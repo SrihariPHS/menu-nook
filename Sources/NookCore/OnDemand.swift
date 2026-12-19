@@ -3,7 +3,7 @@ import Foundation
 /// Helpers that run only while they are wanted: when they should stop, and who else is using them.
 public enum OnDemand {
     /// How long something may sit unused, in minutes. 0 is until you turn it off.
-    public static let choices: [(minutes: Int, label: String)] = [(15, "15 minutes"), (60, "1 hour"), (240, "4 hours"), (0, "Never")]
+    public static let choices: [(minutes: Int, label: String)] = [(5, "5 minutes"), (15, "15 minutes"), (60, "1 hour"), (240, "4 hours"), (0, "Never")]
 
     /// When it stops, or nil while it is in use or meant to stay on.
     public static func ends(after minutes: Int, inUse: Bool, from now: Date) -> Date? {

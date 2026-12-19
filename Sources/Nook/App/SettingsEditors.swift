@@ -58,7 +58,7 @@ enum SettingsPage {
             case .tools: Strip.keys + [Pref.notchStripSize]
             case .camera: [Pref.notchActivity, Pref.liveKinds, Pref.liveShape, Pref.liveDial, Pref.liveMorph, Pref.liveSize, Pref.liveColour, Pref.liveSide, Pref.liveSides, Pref.notchPlace, Pref.liveTimers, Pref.livePicks, Pref.liveSkips, Pref.liveCharge, Pref.liveWords, Pref.liveLead, Pref.notchLevels]
             case .look: [Pref.notchNumbers, Pref.notchCalendar, Pref.notchWeight, Pref.notchGlass, Pref.notchTiles, Pref.notchCorners, Pref.notchLooks, Pref.motion, Pref.accent]
-            case .opening: [Pref.notchOpen, Pref.notchStart, Pref.notchOpening, Pref.notchOpenSpeed, Pref.notchCloseSpeed, Pref.notchHoverDelay, Pref.notchLeaveDelay, Pref.notchSwipeClose, Pref.notchType, Pref.island, Pref.preferIsland, "float.edgeDrop"]
+            case .opening: [Pref.notchOpen, Pref.notchStart, Pref.notchOpening, Pref.notchOpenSpeed, Pref.notchCloseSpeed, Pref.notchHoverDelay, Pref.notchLeaveDelay, Pref.notchLeaveDistance, Pref.notchSwipeClose, Pref.notchType, Pref.island, Pref.preferIsland, "float.edgeDrop"]
             }
         }
         func reset() {
@@ -102,7 +102,7 @@ private struct Chip: View {
     let label: String, symbol: String
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: symbol).font(.system(size: 12, weight: .semibold))
+            Glyph(symbol).font(.system(size: 12, weight: .semibold))
             Text(label).font(.system(size: 12, weight: .semibold))
             Image(systemName: "plus").font(.system(size: 9.5, weight: .bold)).foregroundStyle(.white.opacity(0.7))
         }
@@ -268,7 +268,7 @@ struct ArrangeTools: View {
 
     private func face(_ id: String, _ wide: CGFloat) -> some View {
         VStack(spacing: 4) {
-            Image(systemName: ToolCard.symbol(id)).font(.system(size: 17, weight: .medium)).frame(height: 22)
+            Glyph(ToolCard.symbol(id)).font(.system(size: 17, weight: .medium)).frame(height: 22)
             if named { Text(NotchController.made(id)?.name ?? id).font(.system(size: 10.5, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.7) }
         }
         .frame(width: wide, height: 56)
@@ -334,7 +334,7 @@ struct ClosedSettings: View {
         HStack(spacing: 6) {
             ForEach(kinds) { kind in
                 HStack(spacing: 6) {
-                    Image(systemName: kind.symbol).font(.system(size: 12, weight: .semibold))
+                    Glyph(kind.symbol).font(.system(size: 12, weight: .semibold))
                     if kinds.count < 5 || picked == kind { Text(kind.label).font(.system(size: 12, weight: .semibold)).fixedSize() }
                 }
                 .foregroundStyle(picked == kind ? .black : .white)
@@ -575,7 +575,7 @@ struct LookSettings: View {
     private func keep(_ looks: [NotchLook]) { data = (try? JSONEncoder().encode(looks)) ?? Data() }
 
     private func look(_ l: NotchLook, on: Bool) -> some View {
-        Button { withAnimation(Motion.page) { l.wear() } } label: {
+        Press { withAnimation(Motion.page) { l.wear() } } label: {
             HStack(spacing: 8) {
                 let letters = Lettering(rawValue: l.numbers) ?? .plain
                 Text("27").font(.system(size: 17, weight: (LetterWeight(rawValue: l.weight) ?? .medium).weight, design: letters.design)).fontWidth(letters == .wide ? .expanded : .standard)
@@ -612,6 +612,7 @@ struct OpeningSettings: View {
     @AppStorage(Pref.notchCloseSpeed) private var closeSpeed = 1.0
     @AppStorage(Pref.notchHoverDelay) private var hoverDelay = 0.08
     @AppStorage(Pref.notchLeaveDelay) private var leaveDelay = 0.12
+    @AppStorage(Pref.notchLeaveDistance) private var distance = 20.0
     @AppStorage(Pref.notchSwipeClose) private var swipeClose = false
     @AppStorage(Pref.notchType) private var type = true
 
@@ -624,9 +625,10 @@ struct OpeningSettings: View {
             EditRow("Closing speed", times(closeSpeed)) { LineSlider(name: "Closing speed", value: $closeSpeed, range: 0.5...2, detents: 15) }
             Group {
                 EditRow("Wait to open", seconds(hoverDelay)) { LineSlider(name: "Wait to open", value: $hoverDelay, range: 0...0.5, detents: 25) }
-                EditRow("Wait to close", seconds(leaveDelay)) { LineSlider(name: "Wait to close", value: $leaveDelay, range: 0...1, detents: 25) }
             }
             .opacity(mode == "hover" ? 1 : 0.4).disabled(mode != "hover")
+            EditRow("Closes when", distance < 1 ? "You leave it" : "\(Int(distance)) away") { LineSlider(name: "How far the pointer goes before it closes", value: $distance, range: 0...200, detents: 20) }
+            EditRow("Wait to close", seconds(leaveDelay)) { LineSlider(name: "Wait to close", value: $leaveDelay, range: 0...1.5, detents: 30) }
             EditRow("Typing") { LensPicker(options: [(true, "As soon as it opens"), (false, "After a click")], selection: Binding(get: { type }, set: { type = $0 ?? true })) }
             EditRow("Swipe up") { LensPicker(options: [(false, "Does nothing"), (true, "Closes the notch")], selection: Binding(get: { swipeClose }, set: { swipeClose = $0 ?? false })) }
             EditRow("Shortcut") { HStack { HoodRecorder(key: Pref.shortcutNotch); Spacer(minLength: 0) } }

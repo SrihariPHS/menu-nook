@@ -136,6 +136,18 @@ public struct WeatherReport: Codable, Equatable, Sendable {
         return (days ?? []).filter { calendar.startOfDay(for: $0.at) >= today }
     }
 
+    /// How likely rain still is that day, and what to draw for it. Rain that has already fallen today, or that
+    /// probably won't come, isn't what you want to know.
+    public func ahead(_ day: Day, at now: Date) -> (rain: Int, code: Int) {
+        var rain = day.rain ?? (day.code >= 51 ? 100 : 0), code = day.code
+        if calendar.isDate(day.at, inSameDayAs: now) {
+            let left = hours.filter { $0.at > now.addingTimeInterval(-3600) && calendar.isDate($0.at, inSameDayAs: day.at) }
+            if !left.isEmpty { rain = left.compactMap(\.rain).max() ?? 0; code = rain >= 30 ? left.max { ($0.rain ?? 0) < ($1.rain ?? 0) }!.code : self.code }
+        }
+        if code >= 51, rain < 30 { code = 2 }
+        return (rain, code)
+    }
+
     /// From now on when it's today, else every second hour from 6 am.
     public func hours(on day: Day?, at now: Date, count: Int = 10) -> [Hour] {
         guard let day, !calendar.isDate(day.at, inSameDayAs: now) else {

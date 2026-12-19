@@ -14,6 +14,8 @@ var dom: [String: Any] = [
     Pref.planAgenda: false, Pref.planReminders: false, Pref.planCalendar: false, Pref.floatRestore: false, Pref.speakSchedule: false, Pref.wisdomSchedule: false,
     Pref.onboarded: true, Pref.weather: true, Pref.clipboardWatch: "switching", "float.edgeDrop": false]
 if mine { dom[Pref.notchNumbers] = "wide"; dom[Pref.notchCalendar] = "serif"; dom[Pref.notchScale] = 1.13 }
+let filming = ProcessInfo.processInfo.environment["PART"] == "film"  // As a new Nook comes.
+if filming { dom[Pref.notchOpen] = "hover"; dom[Pref.miniCastShow] = false }
 UserDefaults.standard.setVolatileDomain(dom, forName: UserDefaults.argumentDomain)
 @MainActor func wait(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
 var good = 0, bad = 0
@@ -27,7 +29,7 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
 @MainActor func aim(_ p: CGPoint) -> NSPoint { let w = Aim.stage ?? Q.win, q = NSPoint(x: p.x, y: w.frame.height - p.y); qaPointer = w.convertPoint(toScreen: q); return q }
 @MainActor func mouse(_ t: NSEvent.EventType, _ p: CGPoint) { NSApp.postEvent(NSEvent.mouseEvent(with: t, location: aim(p), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: (Aim.stage ?? Q.win).windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!, atStart: false) }
 @MainActor func click(_ p: CGPoint) async { mouse(.leftMouseDown, p); await wait(0.05); mouse(.leftMouseUp, p); await wait(0.06) }
-@MainActor func key(_ code: UInt16, _ chars: String = "") { NSApp.postEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: Q.win.windowNumber, context: nil, characters: chars, charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code)!, atStart: false) }
+@MainActor func key(_ code: UInt16, _ chars: String = "") { NSApp.postEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: (Aim.stage ?? Q.win).windowNumber, context: nil, characters: chars, charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code)!, atStart: false) }
 /// One scroll event as the trackpad sends it. Delivered to the window, as the window server would.
 @MainActor func scroll(_ dx: Double, _ dy: Double, _ phase: Int64, momentum: Int64 = 0) {
     let e = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: Int32(dy), wheel2: Int32(dx), wheel3: 0)!
@@ -63,7 +65,7 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         "daily": ["time": days.map { start + Double($0) * 86400 }, "weather_code": [3, 61, 0, 2, 95, 71, 45], "sunrise": days.map { start + Double($0) * 86400 + 20000 }, "sunset": days.map { start + Double($0) * 86400 + 72000 },
                   "temperature_2m_max": [22, 31, -5, 24, 19, 28, 40], "temperature_2m_min": [18, 17, -12, 14, 12, 16, 25], "precipitation_probability_max": [80, 100, 0, 10, 95, 60, 5], "uv_index_max": [9, 3, 12, 1, 4, 6, 11], "wind_speed_10m_max": [20, 112, 8, 15, 60, 9, 22]]]
     let report = WeatherReport.parse(try! JSONSerialization.data(withJSONObject: json), now: .now)
-    try? JSONStore<WeatherStore.Saved>.appSupport("weather").save(.init(place: WeatherPlace(name: "Testville", region: "Nowhere", latitude: 0, longitude: 0), report: report, hidden: nil))
+    try? JSONStore<WeatherStore.Saved>.appSupport("weather").save(.init(place: WeatherPlace(name: filming ? "Sydney" : "Testville", region: "Nowhere", latitude: 0, longitude: 0), report: report, hidden: nil))
 }
 @MainActor func run() async {
     try? FileManager.default.createDirectory(atPath: "Nook", withIntermediateDirectories: true); sampleWeather()
@@ -86,9 +88,9 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         check("\(where_): page in place", abs(Q.host.qaOffset) < 0.5, "offset \(Q.host.qaOffset)")
     }
     // The live items never need the keyboard, so that part can run while someone is typing.
-    if !["live", "wings", "hand", "paint", "logic", "web"].contains(part) { notch.show(on: screen, takeFocus: true); await wait(1.2) }
+    if !["memory", "live", "wings", "hand", "paint", "logic", "web"].contains(part) { notch.show(on: screen, takeFocus: true); await wait(1.2) }
     // A longer strip than a new Nook has, so more of it is tried.
-    if part != "settings", ProcessInfo.processInfo.environment["DEMO"] == nil { UserDefaults.standard.set("timer,plan,clipboard,book,media,float,awake,stats,inbox,minicast", forKey: Pref.notchStripPicks) }
+    if part != "settings", !filming, ProcessInfo.processInfo.environment["DEMO"] == nil { UserDefaults.standard.set("timer,plan,clipboard,book,media,float,awake,stats,inbox,minicast", forKey: Pref.notchStripPicks) }
     let ids = NotchController.places.map(\.id)
     switch part {
     case "press":
@@ -230,7 +232,7 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         }
         // The settings window's own pages, in a panel, so nothing comes forward over what you are doing.
         let settings = SettingsModel(), box = FloatingPanel(); box.setFrame(NSRect(origin: NSPoint(x: 60, y: 60), size: SettingsView.size), display: false)
-        box.contentView = NSHostingView(rootView: SettingsView(model: settings)); box.orderFrontRegardless(); box.makeKey(); notch.undo.begin()
+        box.contentView = NSHostingView(rootView: SettingsView(model: settings).allowsWindowActivationEvents(true)); box.orderFrontRegardless(); box.makeKey(); notch.undo.begin()
         var top = 0.0
         // Where the editor starts under the page's heading, and the middle of it.
         func turn(_ id: String, _ y: Double) async { Aim.stage = box; settings.go(id); top = y; await wait(0.9) }
@@ -412,7 +414,7 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         Remind.save(PlanAbout(title: "Essay", url: "https://example.com/e"), title: "Essay", at: .now + 3600); await wait(0.7); check("then back to your page", state.page == "plan" && plan.items.contains { $0.about?.title == "Essay" }, state.page)
         Remind.about(PlanAbout(title: "Never mind")); await wait(0.7); key(53, "\u{1b}"); await wait(0.7); check("Esc leaves it and adds nothing", state.page == "plan" && !plan.items.contains { $0.title == "Never mind" }, state.page)
         Remind.about(PlanAbout(title: "Soon"), when: "in 20m"); await wait(0.4); check("with a time it doesn't ask", state.page == "plan" && plan.items.contains { $0.title == "Soon" && $0.remindAt != nil })
-        plan.today = true; await wait(0.7); fits("today"); timer.inputMode = .study; notch.select("timer"); await wait(0.8); fits("study"); timer.inputMode = .once
+        plan.show(.todo); await wait(0.7); fits("plan"); timer.inputMode = .study; notch.select("timer"); await wait(0.8); fits("study"); timer.inputMode = .once
         // Writing to someone, without sending anything.
         _ = Chats.shared.add("Sam Lee", .whatsapp, "+61400000001"); let sam = Chats.shared.people[0].id
         notch.select("home"); await wait(0.5); notch.beginLine("text sam lee on my way"); notch.commitLine(); await wait(0.9)
@@ -515,62 +517,66 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         check("and nothing is left running", await until(3) { !Procs.all().contains { Procs.path($0).contains("ython") && Procs.responsible($0) == Procs.responsible(getpid()) && Procs.started($0) ?? 0 > UInt64((Date().timeIntervalSince1970 - 60) * 1e6) && kill($0, 0) == 0 && TandemService.listening } })
         _ = await service.turnOn(); check("and on again", service.state == .on); await service.turnOff(); check("and off by hand", service.state == .off && !TandemService.listening)
     case "flick":
-        // Flick's page and what it does by the camera, with a stand-in: no model, no microphone, nothing on this Mac controlled.
-        let link = FlickLink.shared, d = UserDefaults.standard, env = ProcessInfo.processInfo.environment
+        // Flick's pill, with a stand-in: no model, no microphone, nothing on this Mac controlled.
+        notch.hide(); await wait(0.6)
+        let link = FlickLink.shared, pill = FlickPill.shared, d = UserDefaults.standard, env = ProcessInfo.processInfo.environment
         func log() -> [[String: Any]] { ((try? String(contentsOfFile: env["FLICK_LOG"]!, encoding: .utf8)) ?? "").split(separator: "\n").compactMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] } }
         func last(_ what: String) -> [String: Any]? { log().last { $0["do"] as? String == what } }
         func until(_ s: Double, _ yes: () -> Bool) async -> Bool { let t = CACurrentMediaTime(); while CACurrentMediaTime() - t < s { if yes() { return true }; await wait(0.03) }; return yes() }
-        func photo(_ name: String) async { guard let out = env["OUT"] else { return }; let p = Process(); p.executableURL = URL(filePath: "/usr/sbin/screencapture"); p.arguments = ["-x", "-l\(Q.win.windowNumber)", out + "/flick-\(name).png"]; try? p.run(); while p.isRunning { await wait(0.02) } }
-        /// The live button by that name, pressed where it is drawn.
+        var window: NSWindow? { NSApp.windows.first { $0.title == "Flick in Nook" && $0.isVisible } }
+        func photo(_ name: String) async { guard let out = env["OUT"], let w = window else { return }; let p = Process(); p.executableURL = URL(filePath: "/usr/sbin/screencapture"); p.arguments = ["-x", "-o", "-l\(w.windowNumber)", out + "/flick-\(name).png"]; try? p.run(); while p.isRunning { await wait(0.02) } }
         func press(_ label: String) async -> Bool {
-            guard let b = QAProbe.live.values.first(where: { $0.label == label && $0.enabled && $0.frame.width > 0 }) else { print("no button", label, state.open, state.page, QAProbe.live.values.map(\.label)); return false }
+            Aim.stage = window; defer { Aim.stage = nil }
+            guard window != nil, let b = QAProbe.live.values.first(where: { $0.label == label && $0.enabled && $0.frame.width > 0 }) else { print("no button", label, pill.out, QAProbe.live.values.map(\.label)); return false }
             let n = b.presses; await click(CGPoint(x: b.frame.midX, y: b.frame.midY)); await wait(0.1); return b.presses > n
         }
-        func type(_ s: String) async { for c in s { key(0, String(c)); await wait(0.02) } }
+        func type(_ s: String) async { Aim.stage = window; for c in s { key(0, String(c)); await wait(0.02) }; Aim.stage = nil }
+        func enter() { Aim.stage = window; key(36, "\r"); Aim.stage = nil }
         dom[Pref.notchActivity] = true; UserDefaults.standard.setVolatileDomain(dom, forName: UserDefaults.argumentDomain)
         LiveCenter.shared.start(); link.start()
         check("off until asked for", !Strip.isOn("flick") && link.stage == .off && log().isEmpty && !NotchController.places.contains { $0.id == "flick" })
         Strip.set("flick", true); check("turning it on finds Flick", await until(3) { link.stage == .on && link.state.ready }, "\(link.stage)"); check("in the strip", NotchController.places.contains { $0.id == "flick" })
-        check("nothing by the camera while idle", !LiveCenter.shared.items.contains { $0.kind == .flick })
-        notch.select("flick", focusInput: true, keyboard: true); await wait(0.9); await photo("ready")
-        check("Flick hears its page is open", last("front")?["on"] as? Bool == true); check("and that you're about to type", last("opened") != nil)
-        await type("find my notes"); check("typing goes in the box", link.text == "find my notes", link.text); check("nothing sent yet", last("submit") == nil)
-        key(36, "\r"); check("Return sends it", await until(1) { last("submit")?["text"] as? String == "find my notes" }); check("the box empties", await until(1) { link.text.isEmpty }, link.text); check("it's working", await until(1) { link.state.working })
-        check("the notch makes way", await until(1.5) { !state.open }); check("and shows by the camera", await until(1) { LiveCenter.shared.items.contains { $0.kind == .flick && $0.text == "Working" } })
-        check("the answer comes down by itself", await until(4) { state.open && state.page == "flick" && link.state.answer.hasPrefix("**Done") }, "\(state.open) \(state.page)"); check("without taking the keyboard", !Q.win.isKeyWindow || !notch.typing); await wait(0.7); await photo("answer")
-        check("still unread until you look", link.state.unread && last("seen") == nil, "\(log().suffix(6))"); notch.hide(); await wait(0.6); check("so it waits by the camera", LiveCenter.shared.items.contains { $0.kind == .flick && $0.text == "Done" })
-        notch.select("flick"); await wait(0.7); check("looking clears it", await until(1) { !link.state.unread } && !LiveCenter.shared.items.contains { $0.kind == .flick })
-        // A permission, wherever you are.
-        link.text = "allow mail"; notch.hide(); await wait(0.5); notch.select("home"); link.submit(); await wait(0.2)
-        check("it asks over the page you're on", await until(4) { state.page == "alert" && state.open }, state.page); await wait(0.6); await photo("ask"); key(36, "\r"); await wait(0.3); check("Return doesn't answer it", last("answer") == nil && state.page == "alert")
-        check("Allow does", await press("Allow")); check("and names the question", await until(1) { last("answer")?["key"] as? String == "k1" && last("answer")?["allow"] as? Bool == true }); check("then back to your page", await until(1) { state.page != "alert" })
-        link.text = "allow mail"; notch.hide(); await wait(0.6); link.submit(); check("with the notch shut it comes down", await until(4) { state.page == "alert" && state.open }); link.act("stop"); check("and leaves when it's no longer needed", await until(1.5) { !state.open && notch.ringing.items.isEmpty })
-        link.text = "allow mail"; notch.select("home"); link.submit(); _ = await until(4) { state.page == "alert" }; notch.select("flick"); await wait(0.5); check("opening its page instead stays there", state.open && state.page == "flick" && notch.ringing.items.isEmpty && !link.state.access.isEmpty, state.page); link.act("stop"); _ = await until(1) { !link.state.working }
+        await wait(0.4); check("nothing shows while idle", !pill.out && window == nil && !LiveCenter.shared.items.contains { $0.kind == .flick })
+        notch.show(on: screen, takeFocus: true); await wait(0.7); notch.select("flick")
+        for i in 0..<6 { await wait(0.07); await photo("morph\(i)") }
+        check("the notch gives way to the pill", await until(1.5) { !state.open && pill.out && pill.typing }); await wait(0.6); await photo("ready")
+        check("Flick hears you're here", last("front")?["on"] as? Bool == true); check("and that you're about to type", last("opened") != nil)
+        await type("find my notes"); check("typing goes in the line", await until(1) { link.text == "find my notes" }, link.text); check("nothing sent yet", last("submit") == nil); await photo("typing")
+        enter(); check("Return sends it", await until(1) { last("submit")?["text"] as? String == "find my notes" }); check("the line empties", await until(1) { link.text.isEmpty }, link.text); check("it's working", await until(1) { link.state.working })
+        check("it stays, as what Flick is doing", pill.out && !pill.typing); check("without the keyboard", window?.isKeyWindow == false); check("and isn't by the camera as well", !LiveCenter.shared.items.contains { $0.kind == .flick }); await wait(0.5); await photo("working")
+        check("the answer opens under it", await until(4) { pill.out && link.state.answer.hasPrefix("**Done") }); await wait(0.7); await photo("answer")
+        check("it goes by itself", await until(13) { !pill.out }); check("and is gone", await until(1) { window == nil })
+        // Put away while it works, it waits by the camera.
+        link.text = "slow one"; link.submit(); _ = await until(1) { pill.out }; await wait(0.6); pill.close(); check("closed while working, it's by the camera", await until(1.5) { !pill.out && LiveCenter.shared.items.contains { $0.kind == .flick && $0.text == "Working" } })
+        pill.open(); check("and comes back out", await until(1) { pill.out }); pill.stopTyping(); await wait(0.5)
+        check("pause", await press("Pause")); check("says so", await until(1) { link.state.paused }); await wait(0.5); await photo("paused"); check("carry on", await press("Carry on")); check("it does", await until(1) { !link.state.paused })
+        link.text = "slow one"; link.submit(); await wait(0.9); check("stop", await press("Stop")); check("it stops", await until(1) { !link.state.working })
+        // A permission.
+        link.text = "allow mail"; link.submit(); check("it asks in the pill", await until(4) { !link.state.access.isEmpty && pill.out }); await wait(0.6); await photo("ask"); enter(); await wait(0.3); check("Return doesn't answer it", last("answer") == nil)
+        check("Allow does", await press("Allow")); check("and names the question", await until(1) { last("answer")?["key"] as? String == "k1" && last("answer")?["allow"] as? Bool == true })
+        link.text = "allow mail"; link.submit(); _ = await until(4) { !link.state.access.isEmpty }; await wait(0.5); check("don't allow", await press("Don’t allow")); check("is passed on", await until(1) { last("answer")?["allow"] as? Bool == false })
         // A very long request, as from a paste.
-        link.text = "long " + String(repeating: "é word ", count: 3000); let whole = String(link.text.prefix(20_000)); link.submit(); check("a very long request arrives whole", await until(3) { last("submit")?["text"] as? String == whole } && link.stage == .on); _ = await until(4) { !link.state.working && !link.state.answer.isEmpty }; await wait(0.4)
-        // On its own page the question is part of the page.
-        notch.select("flick"); link.text = "allow mail"; link.submit(); await wait(0.6); if !state.open { notch.select("flick") }; check("on its page it asks there", await until(3) { !link.state.access.isEmpty } && state.page == "flick" && notch.ringing.items.isEmpty); await wait(0.6); await photo("permission"); check("don't allow", await press("Don’t allow")); check("is passed on", await until(1) { last("answer")?["allow"] as? Bool == false })
-        // Stop, pause, carry on.
-        await wait(0.5); link.text = "slow one"; link.submit(); await wait(0.9); if !state.open { notch.select("flick"); await wait(0.6) }; await photo("working"); check("pause", await press("Pause")); check("says so", await until(1) { link.state.paused }); await wait(0.5); await photo("paused"); check("carry on", await press("Carry on")); check("it does", await until(1) { !link.state.paused })
-        link.text = "slow one"; link.submit(); await wait(0.9); if !state.open { notch.select("flick"); await wait(0.6) }; check("stop", await press("Stop")); check("it stops", await until(1) { !link.state.working })
+        link.text = "long " + String(repeating: "é word ", count: 3000); let whole = String(link.text.prefix(20_000)); link.submit(); check("a very long request arrives whole", await until(3) { last("submit")?["text"] as? String == whole } && link.stage == .on); _ = await until(4) { !link.state.working && !link.state.answer.isEmpty }; await wait(0.8); await photo("long")
         // Words you are still typing survive what Flick says.
         link.text = "half a thou"; link.send(["do": "pin"]); link.act("seen"); await wait(0.3); check("what you're typing is kept", link.text == "half a thou"); link.text = ""; await wait(0.4)
         // Talking.
-        check("talk", await press("Talk to Flick")); check("the call shows", await until(1) { link.state.call }); await wait(0.6); await photo("call"); check("only then does it ask for the level", last("watch")?["on"] as? Bool == true && link.level > 0.5)
-        check("mute", await press("Mute")); check("muted", await until(1) { link.state.muted }); check("end", await press("End")); check("ended", await until(1) { !link.state.call }); check("and stops listening to the level", await until(3) { last("watch")?["on"] as? Bool == false })
-        link.send(["do": "attach", "path": "/etc/hosts"]); check("a file shows as a chip", await until(1) { link.state.attachment == "hosts" }); await wait(0.5); await photo("file")
-        link.act("detach"); link.text = "long answer please"; link.submit(); await wait(2.6); if !state.open { notch.select("flick") }; await wait(0.8); await photo("long"); check("a long answer keeps to the screen", Q.host.qaDrawn.height < 620, "\(Q.host.qaDrawn)")
-        link.text = "fail"; link.submit(); _ = await until(4) { link.state.failed && state.open }; await wait(0.7); await photo("failed")
+        pill.open(); await wait(0.5); check("talk", await press("Talk to Flick")); check("the call shows", await until(1) { link.state.call && pill.out && !pill.typing }); await wait(0.7); await photo("call"); check("only then does it ask for the level", last("watch")?["on"] as? Bool == true && link.level > 0.5)
+        link.act("mute"); check("muted", await until(1) { link.state.muted }); await wait(0.5); await photo("muted"); link.act("hangup"); check("ended", await until(1) { !link.state.call }); check("and stops listening to the level", await until(3) { last("watch")?["on"] as? Bool == false })
+        pill.open(); link.send(["do": "attach", "path": "/etc/hosts"]); check("a file shows as a chip", await until(1) { link.state.attachment == "hosts" }); await wait(0.7); await photo("file"); link.act("detach")
+        link.text = "fail"; link.submit(); pill.stopTyping(); _ = await until(4) { link.state.failed }; await wait(0.7); await photo("failed"); pill.close(); await wait(0.8)
         // Flick's own shortcut opens and shuts it.
-        notch.hide(); await wait(0.5); link.send(["do": "test-show", "how": "toggle"]); check("its shortcut opens the page", await until(1) { state.open && state.page == "flick" }); link.send(["do": "test-show", "how": "toggle"]); check("and closes it", await until(1) { !state.open })
-        // Commands that a web page could also open only fill the box.
+        link.send(["do": "test-show", "how": "toggle"]); check("its shortcut opens the line", await until(1) { pill.out && pill.typing }); await wait(0.5); link.send(["do": "test-show", "how": "toggle"]); check("and closes it", await until(1) { !pill.out }); await wait(0.7)
+        // The notch and the pill are never both there.
+        pill.open(); await wait(0.5); notch.show(on: screen); check("opening the notch puts it away", await until(1) { !pill.out }); notch.hide(); await wait(0.6)
+        // Commands that a web page could also open only fill the line.
         let sent = log().count { ["submit", "talk", "answer"].contains($0["do"] as? String ?? "") }; model.tool("flick")!.perform(NookCommand(tool: "flick", action: "ask", args: ["delete", "everything"])); await wait(0.8)
-        check("nook flick ask only fills the box", link.text == "delete everything" && state.page == "flick" && log().count { ["submit", "talk", "answer"].contains($0["do"] as? String ?? "") } == sent); link.text = ""
+        check("nook flick ask only fills the line", link.text == "delete everything" && pill.typing && log().count { ["submit", "talk", "answer"].contains($0["do"] as? String ?? "") } == sent); link.text = ""; pill.close(); await wait(0.8)
+        d.set("left", forKey: Pref.flickPlace); pill.open(); for i in 0..<4 { await wait(0.07); await photo("left-morph\(i)") }; await wait(0.7); await photo("left"); pill.close(); await wait(0.8); d.set("below", forKey: Pref.flickPlace)
         // Unused.
-        check("stays open unless asked", link.ends == nil); notch.hide(); await wait(0.5); d.set(15, forKey: Pref.flickUnused); link.doze(); check("the countdown", abs((link.ends?.timeIntervalSinceNow ?? 0) - 900) < 5); notch.select("flick"); await wait(0.5); check("not while you're looking", link.ends == nil); d.set(0, forKey: Pref.flickUnused); link.doze()
+        check("stays open unless asked", link.ends == nil); d.set(15, forKey: Pref.flickUnused); link.doze(); check("the countdown", abs((link.ends?.timeIntervalSinceNow ?? 0) - 900) < 5); pill.open(); await wait(0.5); check("not while you're using it", link.ends == nil); pill.close(); d.set(0, forKey: Pref.flickUnused); link.doze()
         // Turned off here, Flick keeps going in its own window.
-        Strip.set("flick", false); check("turning it off lets go", await until(3) { link.stage == .off } && (try? String(contentsOfFile: env["FLICK_LOG"]!, encoding: .utf8))?.contains("gone") == true && last("quit") == nil, "\(link.stage) \(String(describing: last("quit"))) \((try? String(contentsOfFile: env["FLICK_LOG"]!, encoding: .utf8))?.suffix(60) ?? "")"); check("and leaves the strip", !NotchController.places.contains { $0.id == "flick" })
-        Strip.set("flick", true); check("and comes back", await until(3) { link.stage == .on }); link.turnOff(); check("quitting Flick is noticed", await until(2) { link.stage != .on }); notch.select("flick"); await wait(0.7); await photo("closed")
+        Strip.set("flick", false); check("turning it off lets go", await until(3) { link.stage == .off } && (try? String(contentsOfFile: env["FLICK_LOG"]!, encoding: .utf8))?.contains("gone") == true && last("quit") == nil); check("and leaves the strip", !NotchController.places.contains { $0.id == "flick" })
+        Strip.set("flick", true); check("and comes back", await until(3) { link.stage == .on }); link.turnOff(); check("quitting Flick is noticed", await until(2) { link.stage != .on }); pill.open(); await wait(0.8); await photo("closed"); pill.close()
     case "hub":
         // Two Nooks through the real ClipSync 2 hub, which only passes copies on here and never touches a clipboard.
         let tool = ProcessInfo.processInfo.environment["CLIPSYNC"]!, home = FileManager.default.currentDirectoryPath + "/hub", d = UserDefaults.standard
@@ -687,10 +693,27 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         }
         if wanted("pages") {
             for id in ["inbox", "tray", "clipboard", "wisdom", "awake", "media"] { if id == "tray" { await paint("pages-tray", CGSize(width: 640, height: 240), TrayPage(tray: notch.tray)) } else if let t = model.tool(id) { await paint("pages-" + id, CGSize(width: 680, height: 380), t.notchPage()) } }
-for step in 0..<WelcomePage.steps { state.step = step; await paint("pages-welcome-\(step)", CGSize(width: 660, height: 400), WelcomePage(state: state)) }
             for id in ["home", "sky"] + Strip.all { state.about = id; await paint("pages-options-\(id)", CGSize(width: 540, height: 470), QuickOptions(state: state)) }
             for (n, text) in ["", "whatsapp", "25m tea", "20% of 85", "cal", "set", "call mum tomorrow 4pm"].enumerated() { state.query = text; await paint("pages-all-\(n)", CGSize(width: 680, height: 380), AllToolsPage(state: state)) }
             state.query = ""
+        }
+        if wanted("welcome") {
+            for step in 0..<WelcomePage.steps { state.step = step; await paint("welcome-\(step)", CGSize(width: 680, height: 420), WelcomePage(state: state)) }
+            for tip in Tip.allCases { Tips.shared.preview(tip); await paint("tip-\(tip.rawValue)", CGSize(width: 480, height: 170), TipPage()) }
+        }
+        if wanted("sky") {
+            WeatherStore.shared.choose(WeatherPlace(name: "Sydney", region: "Australia", latitude: -33.87, longitude: 151.21)); for _ in 0..<60 where WeatherStore.shared.report == nil { await wait(0.1) }
+            func sky(_ name: String, _ by: Int) async {
+                let w = NSWindow(contentRect: NSRect(x: -9000, y: -9000, width: 680, height: 360), styleMask: [.borderless], backing: .buffered, defer: false), h = NSHostingView(rootView: SkyPage().frame(width: 680, height: 360).background(Color(white: 0.06)).foregroundStyle(.white).environment(\.colorScheme, .dark))
+                h.sizingOptions = []; w.contentView = h; await wait(0.8); if by > 0 { notch.keys["sky"]?.move(by); await wait(1) }
+                if let rep = h.bitmapImageRepForCachingDisplay(in: h.bounds) { h.cacheDisplay(in: h.bounds, to: rep); try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out + "/\(name).png")) }
+                w.isReleasedWhenClosed = false; w.contentView = nil; w.close()
+            }
+            await sky("sky-now", 0); await sky("sky-tomorrow", 1); await sky("sky-later", 4)
+        }
+        if wanted("timers") {
+            func home(_ name: String) async { let tiles = HomeGrid.tiles("sky:0.4.6,timer:4.10.6,next:14.7.6"); let size = HomeBoard.size(tiles, rows: 6); await paint(name, CGSize(width: size.width + 30, height: size.height + 30), HomeBoard(tiles: tiles, rows: 6, room: 4000)) }
+            await home("timers-1"); timer.add(seconds: 5400, name: "Roast"); await home("timers-2"); timer.add(seconds: 300); timer.add(seconds: 720, name: "Laundry"); await home("timers-4")
         }
         if wanted("new") {
             let chats = Chats.shared
@@ -709,7 +732,7 @@ for step in 0..<WelcomePage.steps { state.step = step; await paint("pages-welcom
             if let plan = model.tool("plan") as? PlanTool, let timers = model.tool("timer") as? TimerTool {
                 plan.add("Call the dentist", kind: .todo, parse: false).map { plan.remind($0.id, at: .now + 3600) }
                 plan.add("Finish the chemistry report", kind: .todo, parse: false).map { i in plan.update(i.id) { $0.about = PlanAbout(title: "Report", url: "file:///etc/hosts") }; plan.remind(i.id, at: .now - 7200) }
-                plan.today = true; await paint("new-today", CGSize(width: 640, height: 440), plan.notchPage())
+                await paint("new-plan", CGSize(width: 700, height: 440), plan.notchPage())
                 timers.inputMode = .study; await paint("new-study", CGSize(width: 670, height: 230), timers.notchPage())
                 timers.study(subject: "Chemistry", plan: StudyPlan(focus: 1500, rest: 300, rounds: 4)); await paint("new-studying", CGSize(width: 670, height: 320), timers.notchPage())
             }
@@ -752,15 +775,28 @@ for step in 0..<WelcomePage.steps { state.step = step; await paint("pages-welcom
         // How much each page keeps, just opened and once it has settled, and what is left after closing.
         func mb() -> Double { Double(Procs.usage(getpid())?.memory ?? 0) / 1_048_576 }
         func parts(_ name: String) {
-            guard ProcessInfo.processInfo.environment["PARTS_OF"] == name else { return }
-            let p = Process(), out = Pipe(); p.executableURL = URL(filePath: "/usr/bin/footprint"); p.arguments = ["\(getpid())"]; p.standardOutput = out; p.standardError = FileHandle.nullDevice; try? p.run()
-            print(String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).split(separator: "\n").prefix(26).joined(separator: "\n"))
+            guard ProcessInfo.processInfo.environment["PARTS_OF"]?.split(separator: " ").contains(where: { $0 == name }) == true else { return }
+            let heap = ProcessInfo.processInfo.environment["HEAP"] != nil
+            let p = Process(), out = Pipe(); p.executableURL = URL(filePath: heap ? "/usr/bin/heap" : "/usr/bin/footprint"); p.arguments = (heap ? ["-s", "--sortBySize"] : []) + ["\(getpid())"]; p.standardOutput = out; p.standardError = FileHandle.nullDevice; try? p.run()
+            print(String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).split(separator: "\n").filter { !heap || $0.hasSuffix("Core") || $0.contains("   ") }.prefix(heap ? 70 : 26).map { $0.prefix(150) }.joined(separator: "\n"))
         }
         notch.hide(); await wait(4); print(String(format: "closed: %.0f MB", mb()))
         for id in ProcessInfo.processInfo.environment["PAGES"]?.split(separator: " ").map(String.init) ?? ["home", "timer", "plan", "clipboard", "inbox", "timer"] {
-            notch.select(id); await wait(0.7); let first = mb(); await wait(3.3); let then = mb(); await wait(6); print(String(format: "%@: %.0f, %.0f after 4 s, %.0f after 10 s", id, first, then, mb())); parts(id); fflush(stdout)
+            if id == "unread" { (model.tool("book") as! BookTool).toggleFromKeyboard() } else if id == "reader" { notch.hide(); if let b = (model.tool("book") as! BookTool).state.records.first { (model.tool("book") as! BookTool).read(b.id) } } else if id.hasPrefix("window:") { notch.hide(); model.settings.show(String(id.dropFirst(7))) } else { model.settings.close(); notch.show(on: screen, takeFocus: true); notch.select(id) }; await wait(0.7); let first = mb(); await wait(3.3); let then = mb(); await wait(6); print(String(format: "%@: %.0f, %.0f after 4 s, %.0f after 10 s", id, first, then, mb())); parts(id); fflush(stdout)
         }
-        notch.hide(); await wait(12); print(String(format: "closed again: %.0f MB", mb()))
+        notch.hide(); await wait(11); print(String(format: "closed: %.0f MB", mb())); await wait(6); print(String(format: "let go: %.0f MB", mb())); fflush(stdout); parts("closed"); await wait(Double(ProcessInfo.processInfo.environment["HOLD"] ?? "0")!)
+    case "film":
+        // The whole welcome as a video, from the notch's own window and nothing else on the screen.
+        guard let out = ProcessInfo.processInfo.environment["OUT"], let film = QAFilm({ NSApp.windows.first { $0.title == "Nook Notch" && $0.isVisible } }, cut: screen.nookCutout?.size ?? .init(width: 180, height: 32), to: URL(fileURLWithPath: out + "/welcome.mp4")) else { check("film", false); break }
+        guard await film.follow(Q.win) else { check("film", false, "no stream"); break }; notch.hide(); await wait(1.2); UserDefaults.standard.set(false, forKey: Pref.onboarded); film.start(); await wait(0.5)
+        Welcome.start(); await wait(9)
+        func next(_ stay: Double) async { _ = await press("Next"); await wait(stay) }
+        func press(_ label: String) async -> Bool { guard let b = QAProbe.live.values.first(where: { $0.label == label && $0.enabled && $0.frame.width > 0 }) else { print("no button", label); return false }; await click(CGPoint(x: b.frame.midX, y: b.frame.midY)); return true }
+        await next(15.5); await next(7.5); await next(9.5); await next(3.2)
+        await next(1.2); UserDefaults.standard.set(HomeChoices.all[2].tiles, forKey: Pref.notchGrid); await wait(1.2); UserDefaults.standard.set(HomeChoices.all[0].tiles, forKey: Pref.notchGrid); await wait(1.2)
+        await next(1.4); notch.resize(to: 1.12, live: false); await wait(1.4); notch.resize(to: 1, live: false); await wait(1.4)
+        await next(3.4); await next(3); await next(3.6)
+        _ = await press("Start using Nook"); await wait(2.4); notch.hide(); await wait(1); await film.end(); check("the film is there", FileManager.default.fileExists(atPath: out + "/welcome.mp4"), film.said)
     case "cost":
         // What it costs to leave each page open and do nothing, and to move about in it.
         func used() -> Double { var r = rusage(); getrusage(RUSAGE_SELF, &r); return Double(r.ru_utime.tv_sec + r.ru_stime.tv_sec) + Double(r.ru_utime.tv_usec + r.ru_stime.tv_usec) / 1e6 }
@@ -772,8 +808,13 @@ for step in 0..<WelcomePage.steps { state.step = step; await paint("pages-welcom
         for part in ["home", "timer", "media"] where only?.contains("settings") ?? true { notch.options(part); await wait(moves.contains("settings") ? 5.5 : 1.8); let p = await percent(2) { await wait(2) }; print(String(format: "open settings %@: %.1f%%", part, p)); check("settings \(part) rests", p < 2.5, "\(p)") }
         if only?.contains("moving") ?? true {
             notch.select("home"); await wait(1.5)
+            qaLayouts = [:]
             print(String(format: "swiping pages: %.0f%%", await percent(3) { for _ in 0..<3 { _ = aim(CGPoint(x: Q.win.frame.width / 2, y: 14)); await swipe(-60, 2); await wait(0.45); await swipe(60, 2); await wait(0.45) } }))
+            func layouts() { print("   laid out:", qaLayouts.sorted { $0.value.1 > $1.value.1 }.map { String(format: "%@ %d× %.0f ms", $0.key, $0.value.0, $0.value.1 * 1000) }.joined(separator: ", ")); qaLayouts = [:] }; layouts()
             print(String(format: "turning the dial: %.0f%%", await percent(2) { if let f = QATiles.dial(in: Q.host.qaShown!) { _ = aim(CGPoint(x: f.midX, y: f.midY)); await swipe(-500, 2, steps: 120) } }))
+            layouts()
+            print(String(format: "opening and closing: %.0f%%", await percent(6) { for _ in 0..<4 { notch.hide(); await wait(0.8); notch.show(on: screen); await wait(0.7) } }))
+            layouts()
             notch.hide(); await wait(3); print(String(format: "closed: %.2f%%", await percent(3) { await wait(3) }))
         }
     case "reach":
@@ -818,7 +859,10 @@ for step in 0..<WelcomePage.steps { state.step = step; await paint("pages-welcom
         for tab in ["Text", "Links", "Pinned", "All"] { await tap(tab); if let b = QAProbe.live.values.first(where: { $0.label == tab }) { check("tab \(tab)", b.presses > 0) } }
         await tap("Copy"); check("copy a clip", qaPasteboard.string(forType: .string)?.hasPrefix("Clip") == true)
         notch.select("plan"); await wait(0.6); notch.rehearse(); await wait(1.6); check("try it comes back", state.open && state.page == "plan", state.page); fits("try it")
-        notch.select("plan"); await wait(0.6); await tap("Notes"); check("notes tab", plan.tab == .note); await tap("To-dos  4"); check("to-do tab", plan.tab == .todo)
+        notch.select("plan"); await wait(0.6); if let item = plan.todos.first(where: { !$0.isDone }) {
+            // Ticked off, it stays a moment so the tick is seen, then leaves the list.
+            plan.toggleDone(item.id); check("a tick is seen", plan.settling.contains(item.id)); await wait(2.6); check("then it leaves the list", !plan.settling.contains(item.id) && plan.todos.contains { $0.id == item.id && $0.isDone }); plan.toggleDone(item.id); await wait(0.5); check("and can be put back", plan.todos.contains { $0.id == item.id && !$0.isDone })
+        } else { check("a to-do to tick", false) }
         await tap("Back to Home"); check("back button", state.page == "home")
 // Typing on any page: the first letter isn't lost, fast ones aren't either, and Esc gives the page back.
         notch.select("plan"); await wait(0.7); key(0, "w"); key(0, "h"); key(0, "a"); await wait(0.05); key(0, "t"); key(0, "s"); key(0, "a"); await wait(0.7)

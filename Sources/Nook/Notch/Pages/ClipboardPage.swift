@@ -183,13 +183,13 @@ private struct ClipRow: View {
     let hover: (Bool) -> Void
     let action: () -> Void
     var body: some View {
-        Button(action: action) {
+        Press(action: action) {
             HStack(spacing: 9) {
                 if chosen { Image(systemName: "checkmark.circle.fill").font(.system(size: 15, weight: .semibold)).frame(width: 18, height: 18).transition(.blurFade) }
                 else { AppIcon(bundle: clip.bundle).frame(width: 18, height: 18).transition(.blurFade) }
                 Text(clip.title).font(.system(size: 12.5, weight: .medium)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                 if clip.pinned { Image(systemName: "pin.fill").font(.system(size: 9.5)) }
-                Image(systemName: clip.symbol).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.white.opacity(0.4))
+                Glyph(clip.symbol).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.white.opacity(0.4))
             }
             .padding(.horizontal, 9).frame(height: 32)
             .background(.white.opacity(chosen ? 0.22 : on ? 0.14 : 0), in: .rect(cornerRadius: 12, style: .continuous))

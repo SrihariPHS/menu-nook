@@ -12,6 +12,7 @@ public struct FlickState: Equatable, Sendable {
     public var question = "", answer = "", reply = "", caption = "", hint = "", attachment = "", outcome = ""
     public var busy = false, quick = false, call = false, paused = false, failed = false, muted = false, hearing = false, listening = false
     public var ready = false, pending = false, canSubmit = false, unread = false, pinned = false, claude = false, fast = false
+    public var preparing = false
     public var onlyNamed = false, videoMode = false, voiceUnmute = true, tuck = true, isPrivate = false
     public var queue = 0, effort = 1
     public var started: Date?, callStarted: Date?
@@ -31,6 +32,7 @@ public struct FlickState: Equatable, Sendable {
         (attachment, outcome, access, accessKey, draft) = (text("attachment"), text("outcome"), text("access"), text("accessKey"), text("draft"))
         (busy, quick, call, paused, failed) = (on("busy"), on("quick"), on("call"), on("paused"), on("failed"))
         (muted, hearing, listening, ready, pending) = (on("muted"), on("hearing"), on("listening"), on("ready"), on("pending"))
+        preparing = on("preparing")
         (canSubmit, unread, pinned, claude, fast) = (on("canSubmit"), on("unread"), on("pinned"), on("claude"), on("fast"))
         (onlyNamed, videoMode, voiceUnmute, tuck, isPrivate) = (on("onlyNamed"), on("videoMode"), on("voiceUnmute", true), on("tuck", true), on("private"))
         (queue, effort, draftNumber) = (d["queue"] as? Int ?? 0, d["effort"] as? Int ?? 1, d["draftNumber"] as? Int ?? 0)

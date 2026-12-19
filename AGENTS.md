@@ -52,6 +52,7 @@ nook awake on 2h                  # keep the Mac awake; also off, toggle, status
 nook tandem on                    # Tandem (your phone and other computers in Nook windows); also off, open <device>, add, devices|status --json, unused 1h
 nook flick on                     # Flick in the notch (off by default); also off, open, stop, quit, status --json, unused 1h, ask <words> (fills the box, never sends)
 nook tour                         # the welcome tour
+nook tips now                     # the next reminder about something not set up; also on, off (they stop by themselves after a few days)
 nook update                       # install the newest version now; nook version
 nook settings timer               # open a Settings window page (energy: battery, CPU and memory switches); `nook notch settings` is the open page's own few
 ```
@@ -116,6 +117,10 @@ dropped on the tile), `perform(_:)` (commands inside the app), `start()`, `willT
   `scripts/energy-check.sh`.
 - **State survives quits.** Keep it in a `JSONStore` (`Sources/NookCore/Support.swift`), save on
   change (debounce rapid changes), and save in `willTerminate()`. Nook treats SIGTERM as a normal quit.
+- **Memory: under 40 MB with any page open.** Check with `PARTS=memory PAGES="plan all window:home" scripts/notch-check.sh`. Three things
+  cost the most. Anything drawn on the GPU from inside the app (`Canvas`, `drawingGroup`, your own Metal, an `Image(systemName:)` whose name or
+  size changes) takes forty megabytes the first time, so use shapes and `Glyph`. A system `Button` takes a hundred kilobytes, so use `Press`
+  for anything there are many of. And two pages at once take twice the room, so let the old one go first.
 - **Motion uses the tokens in `Motion.swift`**, never raw durations: `Motion.pop` to open,
   `Motion.exit` (faster, no bounce) to close, `Motion.press` / `PressableStyle` for presses,
   `Motion.tick` for small value changes. Check `Motion.moves` before scaling or moving anything:
@@ -159,6 +164,10 @@ dropped on the tile), `perform(_:)` (commands inside the app), `start()`, `willT
   tool's settings. Dragging is `LiveHand`.
 - **Settings pages** are plain `Form`s; `App/SettingsKit.swift` draws them. Use `Choose`, `ChoicePicker`, `Nudge` and `Note`, put no
   "show this tool" switch or shortcut row in them (the page above has both), and add the words people search for to `SettingsIndex`.
+- **The first days.** What needs a permission or a choice before it is any use is a case in `Tip` (`Notch/Tips.swift`): the welcome offers it, and one
+  reminder at a time follows up, on the days `FirstDays` says. The welcome is `WelcomePage` (what Nook does) and `WelcomeSetup` (setting it up).
+- **The pin** is the only thing that keeps the notch open while you use other apps (`state.pinned`). Clicking inside is `state.held`, which only
+  lets the pointer go further before it closes.
 - **Haptics** go through `Haptic.tick`, for things moving under the fingers. A click already taps back, so it gets none.
 - **Keys in the notch.** ← and → always change page. Give a page its own ↑, ↓ and Return with
   `.pageKeys("id", move:enter:)`; without it they scroll its list.
@@ -172,7 +181,8 @@ dropped on the tile), `perform(_:)` (commands inside the app), `start()`, `willT
   that's turned on. New places to write go in `MessageService` (`NookCore/People.swift`) with their links and what they carry.
 - **Anything that runs outside Nook is off until asked for and stops by itself.** Follow `TandemService`: started by choosing to use it,
   stopped by one timer once unused (`OnDemand`), left as it was found. Show other apps' pages in a window of Nook's, never in a browser.
-- **Flick** stays its own app: it does the work, and `FlickLink` draws it over a socket it opens (`Notch.swift` in Flick). Nothing that a
+- **Flick** stays its own app: it does the work, `FlickLink` follows it over a socket it opens (`Notch.swift` in Flick), and `FlickPill` draws its
+  own pill coming out of the camera. It has no page in the notch: `select("flick")` brings the pill out. Nothing that a
   `nook://` link can reach may send it a request, start its microphone or allow anything, because web pages can open those links.
 - **Unread counts** come from `Badges.shared.look()`, on opening something or switching apps. macOS sends no event for them, and polling isn't the answer.
 - **Right-click** menus are `ToolMenus` for tools and tiles, `ClipMenu` for clips, and `SendMenu` for “Send to”. Offer `Remind.about(...)` wherever there is something to come back to.

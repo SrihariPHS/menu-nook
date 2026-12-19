@@ -9,6 +9,7 @@ enum Brand: String {
 
     /// A template, so it takes the colour around it.
     @MainActor private static var made: [Brand: NSImage] = [:]
+    @MainActor static func rest() { made = [:] }
     @MainActor var image: NSImage {
         if let done = Self.made[self] { return done }
         let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\"><path d=\"\(Self.path(self))\"/></svg>"
@@ -64,6 +65,7 @@ struct SiteMark: View {
 /// An installed app's own icon, found once. Nil when it isn't on this Mac.
 enum AppArt {
     private static var found: [String: NSImage] = [:]
+    static func rest() { found = [:] }
     static func icon(_ bundle: String) -> NSImage? {
         if let hit = found[bundle] { return hit }
         guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) else { return nil }

@@ -58,6 +58,12 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         if let section { withAnimation(window == nil ? nil : Motion.page) { model.go(section) } }
         if window == nil { AppModel.shared.notch.undo.begin() }
         AppModel.shared.notch.hide(animated: false)
+        AppModel.shared.notch.letGo()
+        // Once the notch has gone, so the two are never in memory together.
+        DispatchQueue.main.async { [weak self] in self?.open() }
+    }
+
+    private func open() {
         let w = window ?? makeWindow()
         if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
         if w.isMiniaturized { w.deminiaturize(nil) }
@@ -126,14 +132,15 @@ struct SettingsView: View {
                 Group {
                     if searched { SearchResults(model: model) } else { SettingsBody(id: model.page) }
                 }
-                .formStyle(HoodForm())
+                .formStyle(HoodForm(lazy: true))
                 .frame(width: SettingsPage.width)
                 .padding(.top, 26).padding(.bottom, 34)
                 .frame(maxWidth: .infinity)
             }
             .id(searched ? "search" : model.page)
             .scrollEdgeEffectStyle(.soft, for: .top)
-            .transition(.blurFade)
+            // The page before it goes at once: two pages at a time cost twice the memory.
+            .transition(.asymmetric(insertion: .blurFade, removal: .identity))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { SettingsGlass().ignoresSafeArea() }
@@ -167,7 +174,7 @@ struct SettingsView: View {
                 .onExitCommand { model.query = ""; searching = false }
             ScrollViewReader { scroller in
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 1) {
+                    LazyVStack(alignment: .leading, spacing: 1) {
                         group(nil, SettingsPlace.nook)
                         group("Connected apps", SettingsPlace.connected)
                         group("Each tool", SettingsPlace.tools)
@@ -193,9 +200,9 @@ private struct SideRow: View {
     let open: () -> Void
     @State private var over = false
     var body: some View {
-        Button(action: open) {
+        Press(action: open) {
             HStack(spacing: 10) {
-                Image(systemName: place.symbol).font(.system(size: 13, weight: .medium)).frame(width: 20)
+                Glyph(place.symbol).font(.system(size: 13, weight: .medium)).frame(width: 20)
                 Text(place.title).font(.system(size: 13, weight: here ? .semibold : .medium)).lineLimit(1)
                 Spacer(minLength: 0)
             }
@@ -361,20 +368,20 @@ struct ToolCard: View {
 
     var body: some View {
         let on = Strip.isOn(id), placed = Strip.shown.contains(id)
-        Button(action: open) {
+        Press(action: open) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .top) {
-                    Image(systemName: Self.symbol(id)).font(.system(size: 19, weight: .medium)).frame(height: 24).opacity(on ? 1 : 0.5)
+                    Glyph(Self.symbol(id)).font(.system(size: 19, weight: .medium)).frame(height: 24).opacity(on ? 1 : 0.5)
                     Spacer()
                     // Its own button, so it flips without opening the card.
-                    Button { withAnimation(Motion.spring(0.3, bounce: 0.2)) { Strip.set(id, !on) } } label: { SwitchMark(on: on).scaleEffect(0.84, anchor: .trailing).padding(6).contentShape(.rect) }
+                    Press { withAnimation(Motion.spring(0.3, bounce: 0.2)) { Strip.set(id, !on) } } label: { SwitchMark(on: on).scaleEffect(0.84, anchor: .trailing).padding(6).contentShape(.rect) }
                         .buttonStyle(SoftPress(scale: 0.92)).padding(-6)
                         .accessibilityLabel(Self.name(id)).accessibilityValue(on ? "On" : "Off").help(on ? "Turn off" : "Turn on")
                 }
                 Spacer(minLength: 8)
                 Text(Self.name(id)).font(.system(size: 14, weight: .semibold)).opacity(on ? 1 : 0.7)
                 Text(Strip.blurb(id)).font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.7)).lineLimit(2, reservesSpace: true).multilineTextAlignment(.leading).padding(.top, 2)
-                Button { withAnimation(Motion.layout) { if placed { Strip.drop(id) } else { Strip.add(id) } } } label: {
+                Press { withAnimation(Motion.layout) { if placed { Strip.drop(id) } else { Strip.add(id) } } } label: {
                     Label(placed ? "In the strip" : "Add to the strip", systemImage: placed ? "checkmark" : "plus").font(.system(size: 11, weight: .semibold)).contentTransition(.opacity)
                         .padding(.horizontal, 9).frame(height: 24).background(.white.opacity(placed ? 0.2 : 0.09), in: .capsule)
                 }
@@ -463,7 +470,7 @@ struct SettingsIndex: Identifiable {
         .init(title: "Tools in the strip", words: "icons order dock hide size", section: "tools"),
         .init(title: "What shows beside the camera", words: "live dots pills timer music charging battery reminders word headphones airpods calendar island closed standby colour size", section: "camera"),
         .init(title: "Glass, corners and letters", words: "look font numbers calendar weight bold clear theme style transparency tiles", section: "look"),
-        .init(title: "Opening and closing", words: "hover click speed delay swipe animation pour grow", section: "opening"),
+        .init(title: "Opening and closing", words: "hover click speed delay wait distance pointer cursor leave away swipe animation pour grow", section: "opening"),
         .init(title: "Weather and city", words: "temperature forecast location", section: "home"),
         .init(title: "Displays and the floating island", words: "external monitor screen", section: "opening"),
         .init(title: "Volume and brightness by the camera", words: "sound levels", section: "camera"),
@@ -471,6 +478,7 @@ struct SettingsIndex: Identifiable {
         .init(title: "Open at login", words: "start startup launch", section: "general"),
         .init(title: "Updates", words: "version install automatically", section: "general"),
         .init(title: "Motion and accent", words: "animation reduce bouncy calm colour", section: "look"),
+        .init(title: "Reminders about things to set up", words: "tips tour help first days suggestions", section: "general"),
         .init(title: "Show the welcome again", words: "tour onboarding introduction", section: "general"),
         .init(title: "Restore default settings", words: "reset clear", section: "general"),
         .init(title: "Memory, CPU and battery use", words: "energy power performance wakeups advanced low thrifty apple intelligence", section: "energy"),
@@ -479,6 +487,8 @@ struct SettingsIndex: Identifiable {
         .init(title: "All shortcuts", words: "keys keyboard hotkeys record", section: "shortcuts"),
         .init(title: "Timer sound, alerts and haptics", words: "banner glow snooze trackpad drag scale", section: "timer"),
         .init(title: "Reader look and library", words: "book pdf page dark sepia fade locked bookmarks", section: "book"),
+        .init(title: "Finished to-dos", words: "done ticked clear forget completed", section: "plan"),
+        .init(title: "Spotify and Music", words: "player play pause quit silent hidden window volume", section: "media"),
         .init(title: "Apple Reminders and Calendar", words: "sync agenda events to-do plan card", section: "plan"),
         .init(title: "Clipboard history", words: "copy paste maccy keep number clips nine", section: "clipboard"),
         .init(title: "Copy between this Mac, your phone and other computers", words: "clipsync share phone iphone android windows linux hub pair qr code clipboard universal", section: "clipsync"),
@@ -493,7 +503,7 @@ struct SettingsIndex: Identifiable {
         .init(title: "Study sessions", words: "pomodoro focus break rounds subject", section: "timer"),
         .init(title: "Messages, people and mail", words: "inbox chats whatsapp telegram instagram imessage text unread reply favourites contacts full disk access gmail", section: "inbox"),
         .init(title: "Tandem, and when it turns off", words: "phone android mirror screen viewer minicast computer remote battery auto unused", section: "tandem"),
-        .init(title: "Flick in the notch, and when it quits", words: "voice talk control computer use agent codex claude ask assistant", section: "flick"),
+        .init(title: "Flick in the notch, and when it quits", words: "voice talk control computer use agent codex claude ask assistant pill below left", section: "flick"),
         .init(title: "Hide other apps’ menu bar icons", words: "bartender ice hidden divider", section: "menubar"),
     ]
 
@@ -517,9 +527,9 @@ private struct SearchResults: View {
         let found = SettingsIndex.find(model.query)
         VStack(spacing: 6) {
             ForEach(found) { item in
-                Button { withAnimation(Motion.page) { model.go(item.section) } } label: {
+                Press { withAnimation(Motion.page) { model.go(item.section) } } label: {
                     HStack(spacing: 13) {
-                        Image(systemName: item.symbol).font(.system(size: 15, weight: .medium)).frame(width: 24)
+                        Glyph(item.symbol).font(.system(size: 15, weight: .medium)).frame(width: 24)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(item.title).font(.system(size: 13.5, weight: .semibold))
                             Text(item.place).font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.7))
@@ -540,6 +550,7 @@ private struct SearchResults: View {
 // MARK: - Nook itself
 
 struct GeneralPage: View {
+    @AppStorage(Pref.tips) private var tips = true
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var loginError: String?
     @State private var confirmReset = false
@@ -561,7 +572,10 @@ struct GeneralPage: View {
                 if let loginError { Note(loginError) }
             }
             UpdatesSection()
-            Section { LabeledContent("Welcome") { Button("Show it again") { Welcome.start() } } }
+            Section {
+                LabeledContent("Welcome") { Button("Show it again") { Welcome.start() } }
+                Toggle("Remind me about things I haven’t set up, for the first few days", isOn: Binding(get: { tips }, set: { on in tips = on; on ? Tips.shared.begin() : Tips.shared.stop() }))
+            }
             Section {
                 Button("Restore default settings…", role: .destructive) { confirmReset = true }
                     .confirmationDialog("Reset Nook’s settings and shortcuts?", isPresented: $confirmReset) {
@@ -625,7 +639,7 @@ struct ShortcutsPage: View {
     private func row(_ symbol: String, _ name: String, _ does: String, _ key: String) -> some View {
         LabeledContent { HoodRecorder(key: key) } label: {
             HStack(spacing: 13) {
-                Image(systemName: symbol).font(.system(size: 15, weight: .medium)).frame(width: 24)
+                Glyph(symbol).font(.system(size: 15, weight: .medium)).frame(width: 24)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(name).font(.system(size: 13, weight: .semibold))
                     Text(does).font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.7))

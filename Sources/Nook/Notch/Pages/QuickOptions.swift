@@ -132,8 +132,10 @@ private struct InboxOptions: View {
 /// Used by the Music page's gear and by its page in Settings.
 struct MusicOptions: View {
     @AppStorage(Pref.musicPlayer) private var player = MusicPlayer.either.rawValue
+    @AppStorage(Pref.musicUnused) private var unused = 15
     var body: some View {
         Choose("Show", selection: $player, options: MusicPlayer.allCases.map { ($0.rawValue, $0.label) })
+        Choose("If Nook opened it, quit it after a pause of", selection: $unused, menu: true, options: OnDemand.choices.map { ($0.minutes, $0.label) })
         Flip("Volume on this page", Pref.musicVolume)
         Flip("Volume by the camera when it changes", Pref.notchLevels)
     }

@@ -12,7 +12,6 @@ struct PageRoot: View {
 
     var body: some View {
         content
-            .environment(\.arrived, state.arrived)
             .environment(\.pageID, id)
             .modifier(Scaled(scale: state.scale))
             .padding(.top, state.strip + 6)
@@ -33,6 +32,7 @@ struct PageRoot: View {
         case "media": MediaPage()
         case "options": QuickOptions(state: state)
         case "whisper": WhisperPage(state: state)
+        case "tip": TipPage()
         case "ask": AskPage()
         case "alert": AlertPage()
         case "remind": RemindPage()
@@ -64,7 +64,7 @@ struct StripLead: View {
         let room = min(Self.width, max(90, (state.size.width - state.rest.width) / 2 - 16))
             HStack(spacing: 7) {
                 if state.page != "home" {
-                    Button { notch.back() } label: {
+                    Press { notch.back() } label: {
                         Image(systemName: "chevron.left").font(.system(size: 11, weight: .bold)).frame(width: 22, height: 24)
                     }
                     .buttonStyle(SoftPress()).accessibilityLabel(state.page == "options" ? "Back" : "Back to Home").help(state.page == "options" ? "Back  Esc" : "Home  Esc")
@@ -84,7 +84,7 @@ struct StripLead: View {
                         .lineLimit(1)
                         .transition(.blurFade)
                     if state.restore != nil {
-                        Button { notch.undoRemoved() } label: { Text("Undo").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.black).padding(.horizontal, 9).frame(height: 20).background(.white.opacity(0.92), in: .capsule) }
+                        Press { notch.undoRemoved() } label: { Text("Undo").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.black).padding(.horizontal, 9).frame(height: 20).background(.white.opacity(0.92), in: .capsule) }
                             .buttonStyle(SoftPress(scale: 0.92)).help("Put it back  ⌘Z").transition(.blurFade)
                     }
                 }
@@ -95,7 +95,7 @@ struct StripLead: View {
             .transaction(value: room) { $0.animation = nil }
             .frame(width: Self.width, alignment: .leading)
             .frame(maxHeight: .infinity)
-            .animation(Motion.page, value: state.page)
+            .animation(Motion.fade, value: state.page)
     }
 
     private static var greeting: String {
@@ -117,8 +117,9 @@ struct StripTail: View {
             HStack(spacing: 2) {
                 Spacer(minLength: 0)
                 strip("gearshape.fill", Strip.all.contains(state.page) ? "\(NotchController.place(state.page)?.name ?? "Nook") settings  ⌘," : "Settings  ⌘,", lit: state.page == "options") { notch.activate("settings") }
-                strip(state.pinned ? "pin.fill" : "pin", state.pinned ? "Stays open. Click to let it close by itself" : "Keep open", lit: state.pinned) {
+                strip(state.pinned ? "pin.fill" : "pin", state.pinned ? "Nook stays open until you click this" : "Keep Nook open while you use other apps", lit: state.pinned) {
                     state.pinned.toggle()
+                    notch.confirm(state.pinned ? "Stays open" : "Closes by itself", symbol: state.pinned ? "pin.fill" : "pin.slash")
                 }
             }
             .padding(.trailing, 4)
@@ -136,9 +137,8 @@ private struct StripButton: View {
     let action: () -> Void
     @State private var over = false
     var body: some View {
-        Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 11.5, weight: .semibold))
-                .contentTransition(Motion.moves ? .symbolEffect(.replace) : .opacity)
+        Press(action: action) {
+            Glyph(symbol).font(.system(size: 11.5, weight: .semibold))
                 .foregroundStyle(.white.opacity(over || lit ? 1 : 0.66))
                 .frame(width: 28, height: 24)
                 .background(.white.opacity(over ? 0.14 : 0), in: .capsule)
@@ -199,7 +199,7 @@ private struct DropPage: View {
             ForEach(DropSpot.spots(state.offers), id: \.spot) { spot, width in
                 let here = state.spot == spot
                 VStack(spacing: 9) {
-                    Image(systemName: spot.symbol)
+                    Glyph(spot.symbol)
                         .font(.system(size: width > 200 ? 34 : 24, weight: .medium))
                         .foregroundStyle(.white.opacity(here ? 1 : 0.8))
                         .symbolEffect(.bounce, options: .speed(1.2), value: here && Motion.moves)

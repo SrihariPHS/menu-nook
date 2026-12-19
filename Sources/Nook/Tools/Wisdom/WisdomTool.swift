@@ -299,7 +299,6 @@ struct WisdomButton: View {
         Button(action: action) {
             Label(title, systemImage: symbol)
                 .font(.system(size: 12, weight: .semibold))
-                .contentTransition(.symbolEffect(.replace))
                 .padding(.horizontal, 11)
                 .padding(.vertical, 6)
                 .background(.quaternary.opacity(0.5), in: .capsule)
@@ -310,9 +309,11 @@ struct WisdomButton: View {
 
 extension AnyTransition {
     /// One thing giving way to another in place. It used to blur, but that is drawn by the CPU on
-    /// every frame; a fade with a breath of scale reads the same.
+    /// every frame; a fade with a breath of scale reads the same. What leaves is out of the way before
+    /// what arrives can be read, so two lots of words are never on top of each other.
     static var blurFade: AnyTransition {
-        Motion.moves ? .modifier(active: BlurFade(amount: 1), identity: BlurFade(amount: 0)) : .opacity
+        let t: AnyTransition = Motion.moves ? .modifier(active: BlurFade(amount: 1), identity: BlurFade(amount: 0)) : .opacity
+        return .asymmetric(insertion: t.animation(Motion.page.delay(0.07)), removal: t.animation(Motion.leave))
     }
 }
 
@@ -332,7 +333,6 @@ struct WisdomSettingsPage: View {
     @AppStorage(Pref.wisdomClassics) private var classics = true
     @AppStorage(Pref.wisdomBooks) private var books = true
     @AppStorage(Pref.wisdomSaved) private var saved = true
-    @AppStorage(Pref.wisdomInPlan) private var inPlan = true
 
     var body: some View {
         Form {
@@ -362,7 +362,6 @@ struct WisdomSettingsPage: View {
                 Note("Book lines come only from pages you've already read, picked on this Mac. Select text in the reader and press ⌘K to keep it.")
             }
             Section {
-                Toggle("Show the line of the day at the top of Plan", isOn: $inPlan)
                 Note("Keep puts a line in Plan as a note that comes back on spaced reminders, so it sticks.")
             } header: {
                 Text("Plan")

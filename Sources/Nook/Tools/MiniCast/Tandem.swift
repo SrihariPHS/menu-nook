@@ -119,7 +119,7 @@ final class TandemService {
     /// Call whenever a screen opens or closes, or the choice changes.
     func rest() {
         guard state == .on else { return arm(nil) }
-        arm(always ? nil : OnDemand.ends(after: Pref.int(Pref.tandemUnused, 15), inUse: TandemScreen.any, from: .now))
+        arm(always ? nil : OnDemand.ends(after: Pref.int(Pref.tandemUnused, 5), inUse: TandemScreen.any, from: .now))
     }
 
     private func arm(_ date: Date?) {
@@ -415,7 +415,7 @@ private struct PhoneKeys: View {
     var body: some View {
         HStack(spacing: 2) {
             ForEach(Key.allCases, id: \.self) { key in
-                Button { press(key) } label: { Image(systemName: key.symbol).font(.system(size: 12, weight: .semibold)).frame(width: 26, height: 24).contentShape(.rect) }
+                Button { press(key) } label: { Glyph(key.symbol).font(.system(size: 12, weight: .semibold)).frame(width: 26, height: 24).contentShape(.rect) }
                     .buttonStyle(.plain).help(key.name).accessibilityLabel(key.name)
             }
         }

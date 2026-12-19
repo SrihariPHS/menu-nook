@@ -408,9 +408,8 @@ private struct MirrorPanel: View {
     /// Small and round in the corner; the arrow becomes a tick once the photo is saved.
     private var saveButton: some View {
         Button(action: takePhoto) {
-            Image(systemName: savedTick ? "checkmark" : "square.and.arrow.down")
+            Glyph(savedTick ? "checkmark" : "square.and.arrow.down")
                 .font(.system(size: 11, weight: .semibold))
-                .contentTransition(.symbolEffect(.replace))
                 .foregroundStyle(.white)
                 .frame(width: 26, height: 26)
                 .glassEffect(.regular.interactive(), in: .circle)

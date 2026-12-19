@@ -52,7 +52,8 @@ enum CLI {
                 day.timeZone = r.calendar.timeZone
                 print("\(place.name)  \(WeatherStore.degrees(r.temperature)) \(SkyScene.words(r.code))  checked \(r.fetched.formatted(date: .omitted, time: .shortened))")
                 for d in r.week(at: .now) {
-                    print("\(d.at.formatted(day))  \(WeatherStore.degrees(d.high)) / \(WeatherStore.degrees(d.low))  \(SkyScene.words(d.code))  rain \(d.rain ?? 0)%")
+                    let ahead = r.ahead(d, at: .now)
+                    print("\(d.at.formatted(day))  \(WeatherStore.degrees(d.high)) / \(WeatherStore.degrees(d.low))  \(SkyScene.words(ahead.code))  rain \(ahead.rain)%")
                 }
                 return 0
             default: return fail("Usage: nook weather [open|list|off|set <city>]")
@@ -60,6 +61,13 @@ enum CLI {
         case "settings": return forward(cmd, "Opened Nook settings.")
         case "quit": return forward(cmd, "Quit Nook.")
         case "tour": return forward(cmd, "Starting the tour.")
+        case "tips":
+            switch cmd.action {
+            case "", "now": return forward(cmd, "Showing the next thing to set up, if there is one.")
+            case "on": return forward(cmd, "Nook will remind you about what isn’t set up, for a few days.")
+            case "off": return forward(cmd, "No more reminders about setting things up.")
+            default: return fail("Usage: nook tips [now|on|off]")
+            }
         case "update": return forward(cmd, "Checking for a newer Nook; it installs and restarts if there is one.")
         case "version", "--version":
             print(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown")
@@ -118,6 +126,7 @@ enum CLI {
           nook weather [open|list|off|set <city>]   weather for the week (Open-Meteo, off until you set a city)
           nook settings [home|tools|camera|look|opening|shortcuts|clipsync|<tool>|general|energy|agents]
           nook tour                                 show the welcome tour again
+          nook tips [now|on|off]                    reminders about what isn’t set up yet, in the first days
           nook update                               install the newest release from GitHub
           nook version
           nook quit

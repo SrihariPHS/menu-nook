@@ -23,11 +23,14 @@ public struct Hood: Equatable, Sendable {
 
     /// `rest`: the camera (or the camera and its wings). `open`: the page's size.
     /// Progress may overshoot 1 on a soft landing; only depth follows it past the end.
-    public static func at(_ progress: CGFloat, rest: CGSize, open: CGSize, opening: Opening = .pour) -> Hood {
+    /// `gather` is for closing: at 1 the width draws in together with the depth. Left to lead, as it does
+    /// while opening, it would end as a long strip along the menu bar.
+    public static func at(_ progress: CGFloat, rest: CGSize, open: CGSize, opening: Opening = .pour, gather: CGFloat = 0) -> Hood {
         let p = max(0, progress), c = min(1, p)
         let pours = opening == .pour
-        let spread = pours ? 1 - pow(1 - c, 2.2) : c
-        let drop = (pours ? c * c * (3 - 2 * c) * 0.55 + c * 0.45 : c) + (p - c)
+        let fall = pours ? c * c * (3 - 2 * c) * 0.55 + c * 0.45 : c, lead = pours ? 1 - pow(1 - c, 2.2) : c
+        let spread = lead + (fall - lead) * min(1, max(0, gather))
+        let drop = fall + (p - c)
         let width = rest.width + (open.width - rest.width) * spread
         let height = max(1, rest.height + (open.height - rest.height) * drop)
         let radius = min(10 + 22 * spread, height * 0.5, width * 0.5)

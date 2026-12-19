@@ -156,7 +156,7 @@ final class MiniCastTool: NookTool {
         switch cmd.action.lowercased() {
         case "status" where cmd.tool == "minicast", "" where cmd.tool == "minicast": return Companion.miniCast.report(json: cmd.json)
         case "", "status", "tandem-status":
-            let on = TandemService.listening, minutes = Pref.int(Pref.tandemUnused, 15)
+            let on = TandemService.listening, minutes = Pref.int(Pref.tandemUnused, 5)
             if cmd.json { return .output("{\"installed\":\(TandemService.installed),\"on\":\(on),\"unusedMinutes\":\(minutes)}") }
             return .output(!TandemService.installed ? "Tandem isn’t on this Mac." : on ? "Tandem is on" : "Tandem is off")
         case "devices":
@@ -206,7 +206,7 @@ final class MiniCastTool: NookTool {
 /// On or off, and when it stops by itself.
 private struct TandemControls: View {
     @State private var service = TandemService.shared
-    @AppStorage(Pref.tandemUnused) private var unused = 15
+    @AppStorage(Pref.tandemUnused) private var unused = 5
     var body: some View {
         Group {
             LabeledContent {

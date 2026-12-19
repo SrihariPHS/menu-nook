@@ -126,4 +126,28 @@ struct SkyTests {
         let even = try report(now: 8, highs: [20, 21, 15])
         #expect(even.outlook(on: even.days?[1], at: time(8)) == .same && even.outlook(on: even.days?[2], at: time(8)) == .cooler(5))
     }
+
+    @Test func rainThatWontComeIsntDrawn() throws {
+        // It rained this morning; by the evening that is over.
+        let r = try report(now: 20, rain: { $0 < 10 ? 90 : 5 })
+        let today = try #require(r.days?[0]), last = try #require(r.days?[2])
+        #expect(r.ahead(today, at: time(20)).rain == 5)
+        #expect(r.ahead(last, at: time(20)) == (80, 61))
+        var unlikely = last; unlikely.rain = 20
+        #expect(r.ahead(unlikely, at: time(20)) == (20, 2))
+    }
+}
+
+struct HoodClosingTests {
+    private let rest = CGSize(width: 180, height: 32), open = CGSize(width: 900, height: 300)
+    /// Closing, it must never be a long strip along the menu bar: wide only while it is also deep.
+    @Test func gathersAsItCloses() {
+        for i in 0...50 {
+            let p = CGFloat(i) / 50, h = Hood.at(p, rest: rest, open: open, gather: 1)
+            let wide = (h.width - rest.width) / (open.width - rest.width), deep = (h.height - rest.height) / (open.height - rest.height)
+            #expect(abs(wide - deep) < 0.02, "at \(p): \(wide) wide, \(deep) deep")
+        }
+        let end = Hood.at(0, rest: rest, open: open, gather: 1)
+        #expect(end.width == rest.width && end.height == rest.height)
+    }
 }

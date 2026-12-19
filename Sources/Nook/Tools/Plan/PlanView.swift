@@ -1,21 +1,14 @@
 import NookCore
 import SwiftUI
 
-/// Small sideways offset with a fade: the list follows the tab you moved to.
-private struct Slide: ViewModifier {
-    var x: CGFloat
-    func body(content: Content) -> some View {
-        content.offset(x: x).opacity(x == 0 ? 1 : 0)
-    }
-}
-
 // MARK: - Row
 
 struct PlanRow: View {
     let tool: PlanTool
     let item: PlanItem
-    @Environment(\.panelWidth) private var width
-    private var notch: Bool { width > 400 }
+    /// The arrow keys are on it.
+    var picked = false
+    @State private var over = false
 
     private var expanded: Bool { tool.expanded == item.id }
     private var settling: Bool { tool.settling.contains(item.id) }
@@ -24,9 +17,9 @@ struct PlanRow: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
                 leading
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 2) {
                     StrikeText(text: item.title.isEmpty ? "Untitled" : item.title, struck: item.kind == .todo && item.isDone, full: expanded)
-                    meta
+                    if !expanded { meta }
                 }
                 Spacer(minLength: 4)
                 trailing
@@ -39,11 +32,12 @@ struct PlanRow: View {
                     .transition(Motion.moves ? .opacity.combined(with: .offset(y: -6)) : .opacity)
             }
         }
-        .padding(.horizontal, notch ? 14 : 10)
-        .padding(.vertical, notch ? 12 : 8)
-        .background(.primary.opacity(notch ? (expanded ? 0.14 : 0.10) : (expanded ? 0.65 : 0.3) * 0.17), in: .rect(cornerRadius: notch ? 18 : 12, style: .continuous))
+        .padding(.horizontal, 10).padding(.vertical, expanded ? 11 : 8)
+        .background(.white.opacity(expanded || picked ? 0.12 : over ? 0.08 : 0), in: .rect(cornerRadius: expanded ? 18 : 12, style: .continuous))
         .opacity(item.kind == .todo && item.isDone && !settling && !expanded ? 0.6 : 1)
+        .notchHover { over = $0 }
         .animation(Motion.pop, value: expanded)
+        .animation(Motion.hover, value: over)
         .contextMenu {
             if let about = item.about, Remind.opens(about) { Button("Open what this is about") { Remind.open(about) } }
             if item.kind == .todo, !item.isDone {
@@ -53,8 +47,11 @@ struct PlanRow: View {
                 }
                 Button("Study this") { (AppModel.shared.tool("timer") as? TimerTool)?.study(subject: item.title, link: item.id) }
             }
+            if item.kind == .note { Button(item.pinned ? "Unpin" : "Keep at the top") { tool.update(item.id) { $0.pinned.toggle() } } }
             Button("Copy") { PlanRow.copy(item) }
             if !item.body.isEmpty { Button("Copy text only") { PlanRow.copy(item, bodyOnly: true) } }
+            Divider()
+            Button("Delete") { tool.delete(item.id) }
         }
     }
 
@@ -71,59 +68,40 @@ struct PlanRow: View {
     }
 
     @ViewBuilder private var leading: some View {
-        if item.kind == .todo {
-            CheckCircle(done: item.isDone) { tool.toggleDone(item.id) }
-        } else {
-            Image(systemName: item.remember != nil ? "brain.head.profile" : (item.pinned ? "pin.fill" : "note.text"))
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(item.pinned || item.remember != nil ? AnyShapeStyle(ToolInk(.green)) : AnyShapeStyle(.secondary))
-                .frame(width: 20, height: 20)
-                .contentTransition(.symbolEffect(.replace))
+        if item.kind == .todo { CheckCircle(done: item.isDone) { tool.toggleDone(item.id) } }
+        else if item.pinned || item.remember != nil {
+            Glyph(item.pinned ? "pin.fill" : "brain.head.profile").font(.system(size: 12, weight: .semibold)).frame(width: 16)
         }
     }
 
+    /// A second line, only when there is something worth saying.
     @ViewBuilder private var meta: some View {
-        let running = item.kind == .todo ? tool.timer?.linked(to: item.id) : nil
-        let bits = item.whenApp != nil || item.about.map(Remind.opens) == true || !item.steps.isEmpty || item.remindAt != nil || !item.body.isEmpty || running != nil
-        if bits {
+        let running = item.kind == .todo ? tool.timer?.linked(to: item.id) : nil, waits = item.whenApp != nil && !item.isDone
+        let about = item.about.flatMap { Remind.opens($0) ? $0 : nil }
+        if running != nil || waits || about != nil || !item.steps.isEmpty || !item.body.isEmpty {
             HStack(spacing: 8) {
                 if let running { Countdown(timer: running) }
-                if let at = item.remindAt, item.reminderLive {
-                    let late = at <= .now
-                    Label(item.kind == .note && late ? "Due to revise" : PlanTool.when(at), systemImage: late ? "bell.badge.fill" : "bell")
-                        .foregroundStyle(late ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.secondary))
-                }
-                if item.whenApp != nil, !item.isDone { Label("Next time in \(item.about?.app ?? "the app")", systemImage: "arrow.uturn.backward").foregroundStyle(.secondary) }
-                if let about = item.about, Remind.opens(about) {
-                    Button { Remind.open(about) } label: { Label(Self.source(about), systemImage: "arrow.up.right") }.buttonStyle(.plain).foregroundStyle(.secondary).help("Open what this is about")
-                }
-                if !item.steps.isEmpty {
-                    Label("\(item.steps.count { $0.done })/\(item.steps.count)", systemImage: "list.bullet")
-                        .foregroundStyle(.secondary)
-                        .contentTransition(.numericText())
-                }
-                if !item.body.isEmpty, !expanded {
-                    // ponytail: only the first line's worth is laid out; long notes stay cheap to draw.
-                    Text(item.body.prefix(160).replacingOccurrences(of: "\n", with: " "))
-                        .lineLimit(1)
-                        .foregroundStyle(ToolInk(.secondary.opacity(0.6), notch: .white.opacity(0.7)))
-                }
+                if waits { Label("Next time in \(item.about?.app ?? "the app")", systemImage: "arrow.uturn.backward") }
+                if let about { Button { Remind.open(about) } label: { Label(Self.source(about), systemImage: "arrow.up.right") }.buttonStyle(.plain).help("Open what this is about") }
+                if !item.steps.isEmpty { Label("\(item.steps.count { $0.done }) of \(item.steps.count)", systemImage: "list.bullet").contentTransition(.numericText()) }
+                // ponytail: only the first line's worth is laid out; long notes stay cheap to draw.
+                if !item.body.isEmpty { Text(item.body.prefix(160).replacingOccurrences(of: "\n", with: " ")) }
             }
-            .font(.system(size: notch ? 11.5 : 11, weight: .medium, design: notch ? .default : .rounded))
+            .lineLimit(1)
+            .foregroundStyle(.white.opacity(0.7))
+            .font(.system(size: 11.5, weight: .medium))
             .labelStyle(TightLabel())
         }
     }
 
     @ViewBuilder private var trailing: some View {
         if item.kind == .note, item.isDue(at: .now) {
-            Button("Revised") { tool.revised(item.id) }
-                .buttonStyle(ChipStyle())
-                .transition(.scale(scale: 0.8).combined(with: .opacity))
+            Button("Revised") { tool.revised(item.id) }.buttonStyle(ChipStyle()).transition(.blurFade)
+        } else if let at = item.remindAt, item.reminderLive {
+            let late = at <= .now
+            Text(PlanTool.when(at)).font(.system(size: 12, weight: .medium)).monospacedDigit().lineLimit(1).fixedSize()
+                .foregroundStyle(late ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.white.opacity(0.74)))
         }
-        Image(systemName: "chevron.down")
-            .font(.system(size: 10, weight: .bold))
-            .foregroundStyle(.tertiary)
-            .rotationEffect(.degrees(expanded ? 180 : 0))
     }
 }
 
@@ -268,9 +246,8 @@ struct PlanDetail: View {
             ForEach(item.steps) { step in
                 HStack(spacing: 8) {
                     Button { tool.toggleStep(item.id, step.id) } label: {
-                        Image(systemName: step.done ? "checkmark.circle.fill" : "circle")
+                        Glyph(step.done ? "checkmark.circle.fill" : "circle")
                             .foregroundStyle(step.done ? AnyShapeStyle(ToolInk(.green)) : AnyShapeStyle(.secondary))
-                            .contentTransition(.symbolEffect(.replace))
                     }
                     .buttonStyle(PressableStyle(scale: 0.85))
                     Text(step.text)
@@ -380,7 +357,6 @@ struct PlanDetail: View {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { withAnimation(Motion.tick) { copied = false } }
             } label: { Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc") }
                 .buttonStyle(ChipStyle())
-                .contentTransition(.symbolEffect(.replace))
                 .help("Copy the title and text")
             Spacer()
             Button(role: .destructive) { tool.delete(item.id) } label: {

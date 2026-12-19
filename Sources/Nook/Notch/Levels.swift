@@ -255,8 +255,7 @@ private struct LevelWings: View {
 
     var body: some View {
         WingShape(shown: model.shown, camera: camera, wing: wing, floating: floating) {
-            Image(systemName: LevelWatch.symbol(model.kind, model.level)).font(.system(size: 14, weight: .semibold))
-                .contentTransition(Motion.moves ? .symbolEffect(.replace) : .opacity)
+            Glyph(LevelWatch.symbol(model.kind, model.level)).font(.system(size: 14, weight: .semibold))
         } right: {
             LevelLines(value: model.level, count: 8, tall: 20).frame(width: wing - 20).animation(Motion.tick, value: model.level)
         }
@@ -330,7 +329,7 @@ struct ActivityWings: View {
                         .opacity(timer.state == .paused ? 0.55 : 1)
                 }
             } else if let video = status.video {
-                Image(systemName: video.video.paused ? "pause.fill" : "play.fill").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.85))
+                Glyph(video.video.paused ? "pause.fill" : "play.fill").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.85))
             } else if let item = status.item {
                 Text(item.text).font(.system(size: 12.5, weight: .semibold)).lineLimit(1).truncationMode(.tail).frame(maxWidth: max(0, right - 20))
             }

@@ -22,10 +22,7 @@ enum ScreenPick {
     static func text() {
         let notch = AppModel.shared.notch
         guard !busy else { return }
-        guard CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() else {
-            notch.tell("Allow Nook under Screen Recording, then try again", symbol: "lock.fill")
-            return
-        }
+        guard CGPreflightScreenCaptureAccess() else { return allow() }
         busy = true
         notch.hide()
         let file = FileManager.default.temporaryDirectory.appending(path: "nook-text-\(UUID().uuidString).png")
@@ -43,6 +40,37 @@ enum ScreenPick {
             slow.cancel()
             if !words.isEmpty { give(words) }
             say(words.isEmpty ? "No words found there" : "Words copied", words.isEmpty ? "text.viewfinder" : "checkmark")
+        }
+    }
+
+    /// macOS asks in a window of its own, once. After that only System Settings can change it, so go there. The notch
+    /// gets out of the way of both first, and macOS lets Nook look only once Nook has been opened again.
+    private static func allow() {
+        let notch = AppModel.shared.notch
+        notch.hide()
+        Alerts.clear("screen")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            let asked = UserDefaults.standard.bool(forKey: Pref.screenAsked)
+            UserDefaults.standard.set(true, forKey: Pref.screenAsked)
+            if CGRequestScreenCaptureAccess() { return text() }
+            if asked { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!) }
+            waitForAccess()
+        }
+    }
+    /// Offers to open Nook again when you come back from System Settings.
+    private static var waiting: NSObjectProtocol?
+    private static func waitForAccess() {
+        let space = NSWorkspace.shared.notificationCenter
+        waiting.map(space.removeObserver)
+        waiting = space.addObserver(forName: NSWorkspace.didDeactivateApplicationNotification, object: nil, queue: .main) { note in
+            guard (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier == "com.apple.systempreferences" else { return }
+            MainActor.assumeIsolated {
+                waiting.map(space.removeObserver)
+                waiting = nil
+                guard !CGPreflightScreenCaptureAccess() else { return AppModel.shared.notch.tell("Ready. Click the button again to copy words", symbol: "text.viewfinder") }
+                Alerts.card(.init(symbol: "text.viewfinder", tint: .white, title: "Turned Nook on?", subtitle: "macOS needs Nook to open again before it can read the screen",
+                                  actions: [.init(id: "later", title: "Not now"), .init(id: "again", title: "Open again", prominent: true)], tag: "screen")) { if $0 == "again" { AppModel.shared.updater.restart() } }
+            }
         }
     }
 

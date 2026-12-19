@@ -97,7 +97,7 @@ private struct FloatRow: View {
     var body: some View {
         let c = tool.controller(w.id)
         HStack(spacing: 10) {
-            Image(systemName: w.kind == .video ? "play.rectangle.fill" : "macwindow").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white.opacity(0.9)).frame(width: 24)
+            Glyph(w.kind == .video ? "play.rectangle.fill" : "macwindow").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white.opacity(0.9)).frame(width: 24)
             VStack(alignment: .leading, spacing: 1) {
                 Text(w.title.isEmpty ? w.url : w.title).font(.system(size: 12.5, weight: .semibold)).lineLimit(1).privacySensitive()
                 Text(w.hidden ? "Hidden" : c?.ghost == true ? "Clicks go through" : (URL(string: w.url)?.host() ?? "On screen")).font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.78)).lineLimit(1)
@@ -160,7 +160,7 @@ private struct VolumeRow: View {
                     Toggle(isOn: Binding(get: { id == sound.device }, set: { _ in Output.use(id) })) { Label(name, systemImage: symbol) }
                 }
             } label: {
-                Image(systemName: now.symbol).font(.system(size: 14, weight: .semibold)).contentTransition(.opacity).frame(width: 34, height: 34).background(.white.opacity(0.12), in: .circle)
+                Glyph(now.symbol).font(.system(size: 14, weight: .semibold)).contentTransition(.opacity).frame(width: 34, height: 34).background(.white.opacity(0.12), in: .circle)
             }
             .menuStyle(.button).buttonStyle(SoftPress()).menuIndicator(.hidden).fixedSize()
             .help("Sound plays on \(now.name)").accessibilityLabel("Where sound plays").accessibilityValue(now.name)
@@ -182,7 +182,8 @@ private struct MusicDeck: View {
                 Text(model.line).font(.system(size: 12.5, weight: .medium)).foregroundStyle(model.problem == nil ? .white.opacity(0.78) : .orange).lineLimit(1)
             }
             Spacer(minLength: 0)
-            if model.running {
+            if model.starting { ProgressView().controlSize(.small).padding(.trailing, 12) }
+            else if model.running {
                 HoodButton(title: "Previous", symbol: "backward.fill") { model.send(.previous) }
                 HoodButton(title: model.playing == true ? "Pause" : "Play", symbol: model.symbol, filled: true) { model.send(.play) }
                 HoodButton(title: "Next", symbol: "forward.fill") { model.send(.next) }
@@ -193,7 +194,8 @@ private struct MusicDeck: View {
                         NSWorkspace.shared.open(URL(string: "https://www.spotify.com/download/mac/")!)
                     }
                 }
-                HoodButton(title: model.opens, symbol: "arrow.up.right", filled: true, label: true) { model.open() }
+                HoodButton(title: model.opens, symbol: "arrow.up.right", filled: model.app.url == nil, label: model.app.url == nil) { model.open() }
+                if model.app.url != nil { HoodButton(title: "Play", symbol: "play.fill", filled: true, label: true) { model.playQuietly() }.help("Plays without opening its window") }
             }
         }
         .padding(12).well(radius: 24)

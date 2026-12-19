@@ -1189,9 +1189,8 @@ struct BarButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol)
+            Glyph(symbol)
                 .font(.system(size: 12, weight: .semibold))
-                .contentTransition(Motion.moves ? .symbolEffect(.replace) : .opacity)
                 .frame(width: 28, height: 28)
                 .background(.white.opacity(over ? 0.14 : 0), in: .circle)
                 .contentShape(.circle)

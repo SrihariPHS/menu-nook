@@ -275,7 +275,7 @@ private struct DeviceRow: View {
     let device: SyncHost.Device
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: device.symbol).font(.system(size: 17, weight: .medium)).frame(width: 26)
+            Glyph(device.symbol).font(.system(size: 17, weight: .medium)).frame(width: 26)
             VStack(alignment: .leading, spacing: 1) {
                 Text(device.name).font(.system(size: 13.5, weight: .semibold)).lineLimit(1)
                 Text(!device.on ? "Paused" : device.here ? "Connected" : device.phone ? "Open the page on your phone to connect" : "Not connected right now").font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.74))

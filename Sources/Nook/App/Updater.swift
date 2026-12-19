@@ -114,6 +114,9 @@ final class Updater {
         return fm.homeDirectoryForCurrentUser.appending(path: "Applications/\(name)")
     }
 
+    /// Quits Nook and opens it again.
+    func restart() { relaunch(Bundle.main.bundleURL) }
+
     /// A tiny shell waits for this process to quit, then opens the new copy.
     private func relaunch(_ app: URL) {
         let p = Process()

@@ -44,6 +44,9 @@ final class MenuBarTool: NookTool {
     @ObservationIgnored private var pendingKeys: Set<String>?
     @ObservationIgnored private var hasPendingArrangement = false
     @ObservationIgnored private var openWork: DispatchWorkItem?
+    /// The icon Nook is moving, and one macOS wouldn't let it move.
+    private(set) var moving: String?
+    private(set) var stuck: String?
     private var lastPlacement: (key: String, section: BarSection)?
     var canUndoPlacement: Bool { lastPlacement != nil }
 
@@ -71,6 +74,11 @@ final class MenuBarTool: NookTool {
         observers.append(ws.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.measureAppMenus() }
         })
+        // Nook used to hide every app's icon when this was turned on. Those weren't your choices, so they start again as shown.
+        if !UserDefaults.standard.bool(forKey: Pref.menuBarFresh) {
+            UserDefaults.standard.set(true, forKey: Pref.menuBarFresh)
+            UserDefaults.standard.removeObject(forKey: Pref.menuBarLayout)
+        }
         if showsTile || Pref.bool(Pref.menuBarHide) { scheduleScan(initial: true) }
     }
 
@@ -415,13 +423,12 @@ final class MenuBarTool: NookTool {
 
     // MARK: Arranging
 
-    /// Hiding just turned on: icons you haven't placed yet go behind the divider; macOS's own
-    /// (Wi-Fi, battery) stay shown.
+    /// Hiding just turned on. Everything stays in view until you choose what to hide.
     private func firstTuck() {
         guard AXIsProcessTrusted() else { return collapse() }
         refresh()
         var w = wanted
-        for item in items where w[item.key] == nil && item.appURL != nil { w[item.key] = .hidden }
+        for item in items where w[item.key] == nil && item.movable { w[item.key] = .shown }
         wanted = w
         arrange()
     }
@@ -470,6 +477,11 @@ final class MenuBarTool: NookTool {
     func arranged() {
         if hasPendingArrangement { return beginArrangement() }
         refresh()
+        if let key = moving {
+            moving = nil
+            // Say where it really is rather than where it was asked to go.
+            if let item = items.first(where: { $0.key == key }), item.frame != nil, let want = wanted[key], section(of: item) != want { stuck = item.name; wanted[key] = section(of: item) }
+        }
         if reason == .arranging { reason = nil }
         collapse()
     }
@@ -493,6 +505,7 @@ final class MenuBarTool: NookTool {
         var w = wanted
         w[key] = section
         wanted = w
+        (moving, stuck) = (key, nil)
         arrange(only: [key])
     }
 
@@ -693,7 +706,7 @@ final class IconMover {
         let sections = tool.sections
         tool.refresh() // true frames first: a divider's own window can't be trusted (see BarScanner)
         let nook = sections.nookRect
-        guard let h = sections.hiddenRect, h.width < 60,
+        guard let h = sections.hiddenRect, sections.level == .all,
               nook != nil || AppModel.shared.status.hiddenForNotch else { return finish() }
         if dividerTries < 3 {
             if let nook, h.midX > nook.midX {

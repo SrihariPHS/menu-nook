@@ -34,6 +34,11 @@ final class TimerTool: NookTool {
 
     /// The timer the menu bar ring shows: soonest running, else most recent paused. Speak's and
     /// Wisdom's schedules are left out: they run all day, and showing them kept the ring redrawing.
+    /// Everything of yours that hasn't finished: what is running, soonest first, then what is paused.
+    var going: [NookTimer] {
+        let mine = timers.filter { $0.owner == nil && $0.state != .finished }
+        return mine.filter { $0.state == .running }.sorted { $0.endDate! < $1.endDate! } + mine.filter { $0.state == .paused }
+    }
     var soonest: NookTimer? {
         let mine = timers.filter { $0.owner == nil }
         return mine.filter { $0.state == .running }.min { $0.endDate! < $1.endDate! }

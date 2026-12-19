@@ -50,6 +50,12 @@ public struct TypedHabits: Codable, Equatable, Sendable {
         while !key.isEmpty { if let id = picks[key] { return id }; key.removeLast() }
         return nil
     }
+    /// What was picked last, newest first, each once, with letters that find it.
+    public func recent(_ most: Int) -> [(id: String, typed: String)] {
+        var seen = Set<String>(), out: [(id: String, typed: String)] = []
+        for key in order.reversed() { if let id = picks[key], seen.insert(id).inserted { out.append((id, key)); if out.count == most { break } } }
+        return out
+    }
 }
 
 /// "12*4.5", "20% of 80", "(3+4)/2".

@@ -25,11 +25,10 @@ private struct SurfaceModifier: ViewModifier {
                 let density = 0.55
                 content
                     .background {
-                        // Rasterize just the static tint. Leave the glass, symbols and text live
-                        // so a spring never repaints the full radial gradient on the CPU.
+                        // A straight gradient is the window server's to draw. `drawingGroup` would draw it on the
+                        // GPU from inside the app, which costs forty megabytes.
                         LinearGradient(colors: [base.opacity(density + 0.13), base.opacity(density)],
                                            startPoint: .top, endPoint: .bottom)
-                        .drawingGroup()
                     }
                     .glassEffect(.regular, in: shape)
             }

@@ -425,7 +425,7 @@ func checkNotchAndDrops() async {
     check(keyBefore === NSApp.keyWindow && !panel.isKeyWindow, "A preview leaves keyboard focus in place")
     notch.clickLauncher(on: screen)
     await wait(0.15)
-    check(panel.isKeyWindow && notch.state.pinned, "A click keeps it open and takes the keyboard")
+    check(panel.isKeyWindow && notch.state.held && !notch.state.pinned, "A click keeps it open and takes the keyboard")
     notch.hide(animated: false)
     for progress in stride(from: CGFloat(0), through: 1, by: 0.125) {
         let hood = Hood.at(progress, rest: CGSize(width: 179, height: 32), open: CGSize(width: 780, height: 232))

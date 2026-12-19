@@ -42,7 +42,7 @@ private struct ShelfTile<Content: View>: View {
     @State private var over = false
 
     var body: some View {
-        Button(action: action) {
+        Press(action: action) {
             content.padding(14).frame(width: 158, height: 146).well(radius: 20, lit: over || picked)
         }
         .buttonStyle(SoftPress(scale: 0.96))

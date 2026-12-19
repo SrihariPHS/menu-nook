@@ -68,7 +68,7 @@ private struct PastAnswer: View {
     let tool: SpeakTool
     @State private var over = false
     var body: some View {
-        Button { tool.review(answer) } label: {
+        Press { tool.review(answer) } label: {
             VStack(alignment: .leading, spacing: 4) {
                 Text(answer.question).font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.78)).lineLimit(1)
                 Text(answer.polished ?? answer.answer).font(.system(size: 13, weight: .semibold)).lineLimit(2).multilineTextAlignment(.leading)
@@ -144,8 +144,7 @@ private struct AnswerView: View {
                     .font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.78)).monospacedDigit()
                     .contentTransition(.numericText()).animation(Motion.tick, value: words)
                 Spacer()
-                HoodButton(title: Pref.bool(Pref.speakCoach) ? "Get feedback" : "Save", symbol: "checkmark", filled: true, label: true) { card.submit() }
-                    .keyboardShortcut(.return, modifiers: .command)
+                HoodButton(title: Pref.bool(Pref.speakCoach) ? "Get feedback" : "Save", symbol: "checkmark", filled: true, label: true, key: KeyboardShortcut(.return, modifiers: .command)) { card.submit() }
                     .disabled(words == 0).opacity(words == 0 ? 0.45 : 1).help("⌘Return")
             }
             .padding(.leading, 4)
@@ -183,8 +182,7 @@ private struct AnswerView: View {
                 if i > 0 { HoodButton(title: "Back", symbol: "chevron.left", label: true) { withAnimation(Motion.page) { session.step = i - 1 } } }
                 HoodButton(title: "Skip these", symbol: "forward.fill", label: true) { card.polish(skip: true) }
                 Spacer()
-                HoodButton(title: "Rewrite it", symbol: "checkmark", filled: true, label: true) { card.polish() }
-                    .keyboardShortcut(.return, modifiers: .command).help("⌘Return")
+                HoodButton(title: "Rewrite it", symbol: "checkmark", filled: true, label: true, key: KeyboardShortcut(.return, modifiers: .command)) { card.polish() }.help("⌘Return")
             }
         }
     }
@@ -256,8 +254,7 @@ private struct AnswerView: View {
                     }
                 }
                 Spacer()
-                HoodButton(title: "Done", symbol: "checkmark", filled: true, label: true) { card.dismiss() }
-                    .keyboardShortcut(.return, modifiers: .command).help("⌘Return")
+                HoodButton(title: "Done", symbol: "checkmark", filled: true, label: true, key: KeyboardShortcut(.return, modifiers: .command)) { card.dismiss() }.help("⌘Return")
             }
         }
         .animation(Motion.page, value: session.phrases.count)
@@ -281,7 +278,7 @@ private struct Saying: View {
     let action: () -> Void
     @State private var over = false
     var body: some View {
-        Button(action: action) {
+        Press(action: action) {
             Text(text).font(.system(size: 13, weight: .semibold)).multilineTextAlignment(.leading)
                 .foregroundStyle(on ? .black : .white).fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 13).padding(.vertical, 9).frame(maxWidth: .infinity, alignment: .leading)

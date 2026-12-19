@@ -44,14 +44,13 @@ struct HomeBoard: View {
     var body: some View {
         let places = HomeGrid.place(tiles, rows: rows), size = Self.size(tiles, rows: rows)
         Spots(rects: places.map(HomeGrid.rect), size: size) {
-            ForEach(Array(places.enumerated()), id: \.element.tile.id) { i, place in
+            ForEach(places, id: \.tile.id) { place in
                 if let tile = HomeTile(rawValue: place.tile.id) {
                     HomeTileView(tile: tile, tiles: tiles, size: HomeGrid.rect(place).size)
                         .frame(width: HomeGrid.rect(place).width, height: HomeGrid.rect(place).height)
                         .clipped()
                         .modifier(TileMenu(tile: tile, on: !previewing))
                         .modifier(Arrangeable(id: tile.rawValue, on: previewing, removable: tiles.count > 1))
-                        .arrive(min(i, 4))
                 }
             }
         }
@@ -128,7 +127,7 @@ private struct SkyZone: View {
 
     var body: some View {
         let report = weather ? store.report : nil, tall = size.height >= 140, wide = size.width >= 140
-        Button { AppModel.shared.notch.select("sky") } label: {
+        Press { AppModel.shared.notch.select("sky") } label: {
             SkyView(scene: store.scene, moves: Motion.moves)
                 .overlay(alignment: tall ? .topLeading : .trailing) {
                     if let r = report, tall || size.width >= 190 {
@@ -182,9 +181,6 @@ private struct SkyZone: View {
 /// The first time, choosing a place.
 struct SkyPage: View {
     @AppStorage(Pref.weather) private var weather = false
-    @State private var query = WeatherStore.guess
-    @State private var found: [WeatherPlace]?
-    @State private var searching = false
     @State private var choosing = false
     /// The day shown; nil is today.
     @State private var picked: Date?
@@ -194,17 +190,26 @@ struct SkyPage: View {
     /// Nil for today, which shows the weather now.
     private var later: WeatherReport.Day? { week.dropFirst().first { $0.at == picked } }
 
+    /// The numbers behind the sentence, for whoever wants them.
+    @State private var more = false
+    private static let tall: CGFloat = 318
+
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
-        ZStack(alignment: .topLeading) {
-            SkyView(scene: later.map(store.scene(on:)) ?? store.scene, moves: Motion.moves)
-            Group {
-                if weather, store.place != nil, !choosing { report.transition(.blurFade) } else { chooser.transition(.blurFade) }
+        Group {
+            if weather, store.place != nil, !choosing {
+                HStack(alignment: .top, spacing: 18) {
+                    now.frame(width: 214, height: Self.tall)
+                    ahead.frame(width: 388, height: Self.tall, alignment: .top)
+                }
+                .transition(.blurFade)
+            } else {
+                ZStack(alignment: .topLeading) {
+                    SkyView(scene: store.scene, moves: Motion.moves)
+                    chooser.padding(18)
+                }
+                .frame(width: 620, height: Self.tall).clipShape(.rect(cornerRadius: 24, style: .continuous)).transition(.blurFade)
             }
-            .padding(18)
         }
-        .frame(width: 620, height: 376)
-        .clipShape(shape)
         .animation(Motion.page, value: choosing)
         .onAppear { picked = nil; if weather { store.refreshIfStale() } }
         .pageKeys("sky") { step in
@@ -220,40 +225,43 @@ struct SkyPage: View {
         withAnimation(Motion.spring(0.36, bounce: 0.18)) { picked = day.at }
     }
 
-    private var report: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 0) {
-                    Button { choosing = true } label: {
-                        Label(store.place?.name ?? "", systemImage: "location.fill").font(.system(size: 13, weight: .semibold))
-                    }
+    /// The day you're looking at: what it's called, how warm, and what it's doing. Nothing else sits on the sky.
+    private var now: some View {
+        let r = store.report, day = later ?? week.first
+        return ZStack(alignment: .topLeading) {
+            SkyView(scene: later.map(store.scene(on:)) ?? store.scene, moves: Motion.moves)
+            VStack(alignment: .leading, spacing: 0) {
+                Press { choosing = true } label: { Label(store.place?.name ?? "", systemImage: "location.fill").labelStyle(TightLabel()).font(.system(size: 12.5, weight: .semibold)).lineLimit(1).contentShape(.rect) }
                     .buttonStyle(SoftPress()).help("Change city")
-                    if let r = store.report {
-                        Text(WeatherStore.degrees(later?.high ?? r.temperature)).font(.system(size: 56, weight: .semibold)).contentTransition(.numericText())
-                    } else {
-                        Text(store.failed ? "No connection" : "Getting the weather…").font(.system(size: 22, weight: .semibold)).padding(.top, 14)
-                    }
-                }
-                Spacer()
-                if let r = store.report {
-                    let day = later ?? week.first
-                    VStack(alignment: .trailing, spacing: 3) {
-                        Text(SkyScene.words(later?.code ?? r.code)).font(.system(size: 16, weight: .semibold))
-                        Text("High \(WeatherStore.degrees(day?.high ?? r.high))  Low \(WeatherStore.degrees(day?.low ?? r.low))")
-                            .font(.system(size: 12.5, weight: .medium)).monospacedDigit()
-                        Text(WeatherStore.words(r.outlook(on: later, at: .now), r.calendar)).font(.system(size: 12.5, weight: .medium))
-                    }
-                    .foregroundStyle(.white.opacity(0.94))
-                    .contentTransition(.opacity)
+                Spacer(minLength: 8)
+                if let r {
+                    Text(later.map(name) ?? "Now").font(.system(size: 17, weight: .semibold)).contentTransition(.opacity)
+                    Text(WeatherStore.degrees(later?.high ?? r.temperature)).font(.system(size: 68, weight: .semibold)).monospacedDigit().contentTransition(.numericText()).padding(.vertical, -5).padding(.leading, -3)
+                    Text(SkyScene.words(later.map { r.ahead($0, at: .now).code } ?? r.code)).font(.system(size: 17, weight: .semibold)).lineLimit(2).contentTransition(.opacity)
+                    Text(later == nil ? "Up to \(WeatherStore.degrees(day?.high ?? r.high)) today" : "Down to \(WeatherStore.degrees(day?.low ?? r.low)) overnight")
+                        .font(.system(size: 12.5, weight: .medium)).foregroundStyle(.white.opacity(0.88)).contentTransition(.opacity).padding(.top, 3)
+                } else {
+                    Text(store.failed ? "No connection" : "Getting the weather…").font(.system(size: 20, weight: .semibold))
                 }
             }
-            Spacer(minLength: 0)
-            if let r = store.report {
-                VStack(spacing: 10) {
-                    details(r)
-                    hours(r)
-                    if !week.isEmpty { days }
+            .padding(17)
+        }
+        .clipShape(.rect(cornerRadius: 24, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+
+    /// What to know first, then the hours, then the days.
+    @ViewBuilder private var ahead: some View {
+        if let r = store.report {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 8) {
+                    Text(WeatherStore.words(r.outlook(on: later, at: .now), r.calendar)).font(.system(size: 17, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.85).contentTransition(.opacity)
+                    Spacer(minLength: 4)
+                    HoodButton(title: more ? "Hours" : "Details", symbol: more ? "clock" : "list.bullet", label: true) { withAnimation(Motion.page) { more.toggle() } }
                 }
+                .frame(height: 30).padding(.leading, 4)
+                ZStack { if more { details(r).transition(.blurFade) } else { hours(r).transition(.blurFade) } }.frame(height: 72)
+                if !week.isEmpty { days }
             }
         }
     }
@@ -262,38 +270,38 @@ struct SkyPage: View {
         let day = later ?? week.first
         var facts: [(String, String)] = []
         if later == nil, let feels = r.feels { facts.append(("Feels like", WeatherStore.degrees(feels))) }
-        if let rain = day?.rain { facts.append(("Chance of rain", "\(rain)%")) }
-        if let wind = later == nil ? r.wind : day?.wind { facts.append((later == nil ? "Wind" : "Wind up to", WeatherStore.speed(wind))) }
-        if later == nil, let humidity = r.humidity { facts.append(("Humidity", "\(humidity)%")) }
-        if let uv = day?.uv { facts.append(("Highest UV", WeatherStore.uv(uv))) }
+        if let wind = later == nil ? r.wind : day?.wind { facts.append(("Wind", WeatherStore.speed(wind))) }
+        if let uv = day?.uv { facts.append(("UV", WeatherStore.uv(uv))) }
         if let rise = day?.sunrise ?? r.sunrise, let set = day?.sunset ?? r.sunset {
-            if later != nil || Date.now < rise { facts.append(("Sunrise", time(rise, r))) }
-            if later != nil || Date.now >= rise { facts.append(("Sunset", time(set, r))) }
+            let early = later != nil || Date.now < rise
+            if early { facts.append(("Sunrise", time(rise, r))) }
+            if later != nil || !early { facts.append(("Sunset", time(set, r))) }
         }
         return HStack(spacing: 0) {
             ForEach(facts, id: \.0) { fact in
-                VStack(spacing: 2) {
-                    Text(fact.0).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.white.opacity(0.85))
-                    Text(fact.1).font(.system(size: 13, weight: .semibold)).monospacedDigit().contentTransition(.numericText())
+                VStack(spacing: 5) {
+                    Text(fact.0).font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.74))
+                    Text(fact.1).font(.system(size: 14, weight: .semibold)).monospacedDigit().contentTransition(.numericText())
                 }
                 .lineLimit(1).fixedSize().frame(maxWidth: .infinity).transition(.opacity)
                 .accessibilityElement(children: .combine)
             }
         }
-        .padding(.vertical, 9).background { panel }
+        .frame(maxHeight: .infinity)
     }
 
     private func hours(_ r: WeatherReport) -> some View {
-        HStack(spacing: 0) {
+        // Every second hour: enough to see it change, few enough to read at a glance.
+        let all = r.hours(on: later, at: .now, count: later == nil ? 12 : 7), some = later == nil ? all.enumerated().filter { $0.offset % 2 == 0 }.map(\.element) : Array(all.dropFirst())
+        return HStack(spacing: 0) {
             // By position, so changing day rolls the numbers instead of swapping the row.
-            ForEach(Array(r.hours(on: later, at: .now).enumerated()), id: \.offset) { _, hour in
+            ForEach(Array(some.prefix(6).enumerated()), id: \.offset) { i, hour in
                 let day = r.days?.last { $0.at <= hour.at }
                 let night = SkyScene.light(at: hour.at, sunrise: day?.sunrise ?? r.sunrise, sunset: day?.sunset ?? r.sunset, calendar: r.calendar).sun < 0
-                VStack(spacing: 4) {
-                    Text(WeatherStore.clock(hour.at, r.calendar)).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.white.opacity(0.85))
-                    symbol(hour.code, night: night)
-                    Text(WeatherStore.degrees(hour.temperature)).font(.system(size: 13, weight: .semibold)).monospacedDigit()
-                    chance(hour.rain)
+                VStack(spacing: 5) {
+                    Text(later == nil && i == 0 ? "Now" : WeatherStore.clock(hour.at, r.calendar)).font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.74))
+                    symbol(hour.code, night: night, size: 19)
+                    Text(WeatherStore.degrees(hour.temperature)).font(.system(size: 14, weight: .semibold)).monospacedDigit()
                 }
                 .contentTransition(.numericText())
                 .frame(maxWidth: .infinity)
@@ -301,56 +309,51 @@ struct SkyPage: View {
                 .accessibilityLabel("\(WeatherStore.clock(hour.at, r.calendar)), \(SkyScene.words(hour.code)), \(WeatherStore.degrees(hour.temperature)), \(hour.rain ?? 0)% chance of rain")
             }
         }
-        .padding(.vertical, 9).background { panel }
     }
 
+    /// One line a day, read left to right: which, what, rain if it's likely, and from how cold to how warm.
     private var days: some View {
-        HStack(spacing: 0) {
+        let low = week.map(\.low).min() ?? 0, span = max(1, (week.map(\.high).max() ?? 1) - low)
+        return VStack(spacing: 0) {
             ForEach(week) { day in
-                let on = day.at == (later?.at ?? week.first?.at)
-                Button { show(day) } label: {
-                    VStack(spacing: 4) {
-                        Text(name(day)).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(on ? 1 : 0.85))
-                        symbol(day.code, night: false)
-                        HStack(spacing: 5) {
-                            Text(WeatherStore.degrees(day.high)).font(.system(size: 13, weight: .semibold))
-                            Text(WeatherStore.degrees(day.low)).font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.75))
+                let on = day.at == (later?.at ?? week.first?.at), (rain, code) = store.report?.ahead(day, at: .now) ?? (0, day.code)
+                Press { show(day) } label: {
+                    HStack(spacing: 0) {
+                        Text(name(day)).font(.system(size: 13, weight: on ? .semibold : .medium)).frame(width: 86, alignment: .leading)
+                        symbol(code, night: false, size: 15).frame(width: 26)
+                        Text(rain >= 30 ? "\(rain)%" : "").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(Color(red: 0.55, green: 0.82, blue: 1)).frame(width: 46)
+                        Text(WeatherStore.degrees(day.low)).foregroundStyle(.white.opacity(0.7)).frame(width: 34, alignment: .trailing)
+                        GeometryReader { g in
+                            let from = (day.low - low) / span * g.size.width, wide = max(5, (day.high - day.low) / span * g.size.width)
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(.white.opacity(0.12))
+                                Capsule().fill(.white.opacity(on ? 0.95 : 0.6)).frame(width: wide).offset(x: from)
+                            }
                         }
-                        .monospacedDigit()
-                        chance(day.rain)
+                        .frame(height: 5).padding(.horizontal, 10)
+                        Text(WeatherStore.degrees(day.high)).fontWeight(.semibold).frame(width: 32, alignment: .leading)
                     }
-                    .frame(maxWidth: .infinity).padding(.vertical, 7)
-                    .background {
-                        if on {
-                            RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white.opacity(0.2)).matchedGeometryEffect(id: "day", in: lens)
-                        }
-                    }
+                    .font(.system(size: 13, weight: .medium)).monospacedDigit()
+                    .padding(.horizontal, 11).frame(height: 27).contentShape(.rect)
+                    .background { if on { RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.white.opacity(0.13)).matchedGeometryEffect(id: "day", in: lens) } }
                 }
-                .buttonStyle(SoftPress(scale: 0.94))
-                .accessibilityLabel("\(name(day)), \(SkyScene.words(day.code)), high \(WeatherStore.degrees(day.high)), low \(WeatherStore.degrees(day.low)), \(day.rain ?? 0)% chance of rain")
-                .accessibilityAddTraits(on ? .isSelected : [])
+                .buttonStyle(SoftPress(scale: 0.98))
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(name(day)), \(SkyScene.words(code)), high \(WeatherStore.degrees(day.high)), low \(WeatherStore.degrees(day.low)), \(rain)% chance of rain")
+                .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
             }
         }
-        .padding(4).background { panel }
     }
 
-    private var panel: some View { RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.black.opacity(0.26)) }
-
-    private func symbol(_ code: Int, night: Bool) -> some View {
-        Image(systemName: SkyScene.symbol(code, night: night)).symbolRenderingMode(.multicolor).font(.system(size: 15)).frame(height: 18)
-    }
-
-    /// Shown once it's worth knowing, with its room kept so the rows stay level.
-    private func chance(_ rain: Int?) -> some View {
-        Text("\(rain ?? 0)%").font(.system(size: 10.5, weight: .semibold)).monospacedDigit().foregroundStyle(.white.opacity(0.85))
-            .opacity((rain ?? 0) >= 20 ? 1 : 0)
+    private func symbol(_ code: Int, night: Bool, size: CGFloat) -> some View {
+        Glyph(SkyScene.symbol(code, night: night)).symbolRenderingMode(.multicolor).font(.system(size: size)).frame(height: size + 3)
     }
 
     private func name(_ day: WeatherReport.Day) -> String {
         guard let calendar = store.report?.calendar else { return "" }
         if calendar.isDate(day.at, inSameDayAs: .now) { return "Today" }
         if day.at == week.dropFirst().first?.at { return "Tomorrow" }
-        return store.report?.weekday(day) ?? ""
+        return store.report?.weekday(day, short: false) ?? ""
     }
 
     private func time(_ d: Date, _ r: WeatherReport) -> String {
@@ -364,43 +367,11 @@ struct SkyPage: View {
             Text(weather ? "Change city" : "Choose your city").font(.system(size: 22, weight: .semibold))
             Text("Your city is saved. Its weather comes from Open-Meteo, and is only checked when you open the notch.")
                 .font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.86)).frame(width: 400, alignment: .leading)
-            HStack(spacing: 8) {
-                TextField("City", text: $query).textFieldStyle(.plain).font(.system(size: 14, weight: .medium))
-                    .padding(.horizontal, 13).frame(width: 230, height: 32).background(.black.opacity(0.36), in: .capsule)
-                    .onSubmit(search)
-                HoodButton(title: searching ? "Searching" : "Search", symbol: "magnifyingglass", filled: true, label: true, action: search)
+            HStack(alignment: .top, spacing: 8) {
+                CityField { choosing = false }
                 if weather, store.place != nil { HoodButton(title: "Cancel", symbol: "chevron.left", label: true) { choosing = false } }
-                if weather {
-                    HoodButton(title: "Turn off", symbol: "xmark", label: true) { weather = false; store.choose(nil); choosing = false }
-                }
+                if weather { HoodButton(title: "Turn off", symbol: "xmark", label: true) { weather = false; store.choose(nil); choosing = false } }
             }
-            if let found {
-                if found.isEmpty { Text("No city found with that name. Check the spelling.").font(.system(size: 12, weight: .medium)) }
-                HStack(spacing: 7) {
-                    ForEach(found.prefix(4)) { place in
-                        Button { weather = true; store.choose(place); choosing = false } label: {
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(place.name).font(.system(size: 12.5, weight: .semibold))
-                                Text(place.region).font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.75))
-                            }
-                            .lineLimit(1).padding(.horizontal, 12).frame(height: 40).background(.black.opacity(0.36), in: .rect(cornerRadius: 12))
-                        }
-                        .buttonStyle(SoftPress())
-                    }
-                }
-                .transition(.blurFade)
-            }
-        }
-    }
-
-    private func search() {
-        let name = query.trimmingCharacters(in: .whitespaces)
-        guard !name.isEmpty, !searching else { return }
-        searching = true
-        Task {
-            let places = await WeatherStore.search(name)
-            searching = false
-            withAnimation(Motion.page) { found = places ?? [] }
         }
     }
 }
@@ -440,7 +411,6 @@ struct BookWords: View {
     let record: BookRecord?
     var label = "Reading"
     var size = CGSize(width: 200, height: 184)
-    @State private var arrived = false
 
     private var percent: String { "\(Int(((record?.progress ?? 0) * 100).rounded()))%" }
 
@@ -448,7 +418,7 @@ struct BookWords: View {
         Group {
             if size.width < 80 {
                 VStack(spacing: 1) {
-                    Image(systemName: record == nil ? "plus" : "book.closed.fill").font(.system(size: 15, weight: .medium))
+                    Glyph(record == nil ? "plus" : "book.closed.fill").font(.system(size: 15, weight: .medium))
                     if record != nil { Text(percent).font(.system(size: 11, weight: .semibold)).monospacedDigit() }
                 }
                 .frame(maxWidth: .infinity)
@@ -459,12 +429,11 @@ struct BookWords: View {
                         Spacer(minLength: 0)
                         if record != nil { Text(percent).font(.system(size: 13, weight: .semibold)).monospacedDigit().fixedSize() }
                     }
-                    if let record { LevelLines(value: arrived ? record.progress : 0).frame(height: size.height < 80 ? 12 : 22) }
+                    if let record { LevelLines(value: record.progress).frame(height: size.height < 80 ? 12 : 22) }
                 }
             } else { whole }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .onAppear { arrived = true }
     }
 
     private var whole: some View {
@@ -480,8 +449,7 @@ struct BookWords: View {
                         Text("\(Fmt.short(left)) left").font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.78)).lineLimit(1).minimumScaleFactor(0.8)
                     }
                 }
-                LevelLines(value: arrived ? record.progress : 0).padding(.top, 6)
-                    .animation(Motion.spring(0.9, bounce: 0.1).delay(Motion.moves ? 0.12 : 0), value: arrived)
+                LevelLines(value: record.progress).padding(.top, 6)
                     .animation(Motion.page, value: record.progress)
             } else {
                 Image(systemName: "plus").font(.system(size: 22, weight: .medium))
@@ -550,10 +518,9 @@ private struct NextZone: View {
 
     private func row(_ item: PlanItem, _ plan: PlanTool, low: Bool, small: Bool) -> some View {
         HStack(alignment: low ? .center : .top, spacing: 8) {
-            Button { plan.toggleDone(item.id); Haptic.tick(major: true) } label: {
-                Image(systemName: item.isDone ? "checkmark.circle.fill" : "circle")
+            Press { plan.toggleDone(item.id); Haptic.tick(major: true) } label: {
+                Glyph(item.isDone ? "checkmark.circle.fill" : "circle")
                     .font(.system(size: 17, weight: .medium))
-                    .contentTransition(Motion.moves ? .symbolEffect(.replace) : .opacity)
             }
             .buttonStyle(SoftPress(scale: 0.8)).accessibilityLabel("Mark \(item.title) done")
             VStack(alignment: .leading, spacing: 2) {
