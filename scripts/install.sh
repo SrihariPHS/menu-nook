@@ -35,4 +35,4 @@ ditto "$work/Nook.app" "$dest"
 if [[ $dest != "$HOME/Applications/Nook.app" ]]; then rm -rf "$HOME/Applications/Nook.app"; fi
 xattr -dr com.apple.quarantine "$dest" 2>/dev/null || true
 open "$dest"
-echo "Nook $(defaults read "$dest/Contents/Info.plist" CFBundleShortVersionString) is in your menu bar (the folder icon)."
+echo "Nook $(defaults read "$dest/Contents/Info.plist" CFBundleShortVersionString) is ready. Point at your Mac's camera to open it, or at the small island on other screens."

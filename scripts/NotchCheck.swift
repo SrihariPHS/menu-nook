@@ -524,7 +524,7 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         func last(_ what: String) -> [String: Any]? { log().last { $0["do"] as? String == what } }
         func until(_ s: Double, _ yes: () -> Bool) async -> Bool { let t = CACurrentMediaTime(); while CACurrentMediaTime() - t < s { if yes() { return true }; await wait(0.03) }; return yes() }
         var window: NSWindow? { NSApp.windows.first { $0.title == "Flick in Nook" && $0.isVisible } }
-        func photo(_ name: String) async { guard let out = env["OUT"], let w = window else { return }; let p = Process(); p.executableURL = URL(filePath: "/usr/sbin/screencapture"); p.arguments = ["-x", "-o", "-l\(w.windowNumber)", out + "/flick-\(name).png"]; try? p.run(); while p.isRunning { await wait(0.02) } }
+        func photo(_ name: String) async { guard let out = env["OUT"], let w = window else { return }; if QAFilm.locked { QAFilm.still(w, to: out + "/flick-\(name).png"); return }; let p = Process(); p.executableURL = URL(filePath: "/usr/sbin/screencapture"); p.arguments = ["-x", "-o", "-l\(w.windowNumber)", out + "/flick-\(name).png"]; try? p.run(); while p.isRunning { await wait(0.02) } }
         func press(_ label: String) async -> Bool {
             Aim.stage = window; defer { Aim.stage = nil }
             guard window != nil, let b = QAProbe.live.values.first(where: { $0.label == label && $0.enabled && $0.frame.width > 0 }) else { print("no button", label, pill.out, QAProbe.live.values.map(\.label)); return false }
@@ -607,6 +607,13 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         a.stop(); b.stop(); check("off is off", !b.active && !b.connected); b.connectHub(); check("no new code needed to come back", await until(4) { b.connected }, b.status)
         b.stop(); b.forget(); check("forgotten", ClipSession.hub == nil); hub.terminate()
     case "logic":
+        // Someone updating from the menu bar folder is shown the welcome once, and told it moved; nobody else is.
+        do {
+            let d = UserDefaults.standard; var bare = dom; bare[Pref.onboarded] = nil; d.setVolatileDomain(bare, forName: UserDefaults.argumentDomain)
+            d.set(true, forKey: Pref.onboarded); d.removeObject(forKey: Pref.carried); Pref.register(); check("coming from the folder shows the welcome", !Pref.bool(Pref.onboarded) && Pref.bool(Pref.movedHere))
+            Welcome.finish(); check("once seen, it's over", Pref.bool(Pref.onboarded) && !Pref.bool(Pref.movedHere)); Pref.register(); check("and stays over", Pref.bool(Pref.onboarded)); notch.hide(animated: false)
+            d.setVolatileDomain(dom, forName: UserDefaults.argumentDomain)
+        }
         // People and what you wrote to them. Nothing is sent or opened.
         let chats = Chats.shared
         check("a bad number is refused", chats.add("Sam", .whatsapp, "nope") != nil && chats.people.isEmpty)
@@ -698,6 +705,7 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
             state.query = ""
         }
         if wanted("welcome") {
+            UserDefaults.standard.set(true, forKey: Pref.movedHere); state.step = 0; await paint("welcome-moved", CGSize(width: 680, height: 420), WelcomePage(state: state)); UserDefaults.standard.removeObject(forKey: Pref.movedHere)
             for step in 0..<WelcomePage.steps { state.step = step; await paint("welcome-\(step)", CGSize(width: 680, height: 420), WelcomePage(state: state)) }
             for tip in Tip.allCases { Tips.shared.preview(tip); await paint("tip-\(tip.rawValue)", CGSize(width: 480, height: 170), TipPage()) }
         }

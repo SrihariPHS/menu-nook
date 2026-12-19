@@ -6,6 +6,7 @@ nonisolated enum Pref {
     // General
     static let updates = "general.updates"                    // UpdateMode
     static let onboarded = "general.onboarded"                // Bool: the tour has run
+    static let movedHere = "general.movedHere"                // Bool: came from the menu bar folder, and hasn't seen the welcome since
     static let carried = "general.carried"                    // Bool: settings from before 1.6 were moved
     static let reopen = "general.reopen"                      // [selected tile, quit time] if quit while open
     static let loginItem = "general.loginItem"                // Bool: you want Nook at login (macOS's own entry can go stale)
@@ -273,6 +274,9 @@ nonisolated enum Pref {
         guard !d.bool(forKey: carried) else { return }
         d.set(true, forKey: carried)
         guard d.bool(forKey: onboarded) else { return }
+        // What they know has moved from the menu bar to the camera, so the welcome runs once more.
+        d.set(false, forKey: onboarded)
+        d.set(true, forKey: movedHere)
         if d.object(forKey: feedSites) == nil {
             let primary = FeedSite(rawValue: string("feeds.primary")) ?? .x
             d.set(([primary] + FeedSite.first.filter { $0 != primary }).map(\.rawValue).joined(separator: ","), forKey: feedSites)

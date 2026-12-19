@@ -17,6 +17,7 @@ enum Welcome {
     static func finish(to page: String? = nil) {
         let first = !Pref.bool(Pref.onboarded)
         UserDefaults.standard.set(true, forKey: Pref.onboarded)
+        UserDefaults.standard.removeObject(forKey: Pref.movedHere)
         ConnectPrompt.settled()
         AppModel.shared.notch.state.touring = false
         if let page { AppModel.shared.notch.select(page) } else { AppModel.shared.notch.back() }
@@ -38,7 +39,7 @@ struct WelcomePage: View {
         VStack(spacing: 12) {
             ZStack(alignment: .topLeading) {
                 switch state.step {
-                case 0: step("Nook lives behind your \(place)", "It stays out of the way until you want it. There is nothing to learn but this:") { OpeningDemo() }
+                case 0: step("Nook lives behind your \(place)", Pref.bool(Pref.movedHere) ? "It has moved here from the menu bar, and the folder is gone. This is all there is to learn:" : "It stays out of the way until you want it. There is nothing to learn but this:") { OpeningDemo() }
                 case 1: step("Type anything", "As soon as Nook opens you can type. It shows what it will do before you press Return.") { TypingDemo(state: state) }
                 case 2: step("Websites in small windows", "Keep a chat, a feed or a video beside your work instead of buried in browser tabs.") { SitesDemo() }
                 case 3: step("Books that keep your place", "Drop a PDF on the \(place) to add it. Close it any time and it opens at the same page.") { BookDemo() }

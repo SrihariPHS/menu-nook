@@ -227,6 +227,8 @@ struct FlickPillView: View {
                     .position(x: rest.midX, y: rest.midY)
                     .opacity(pill.out ? 1 : 0).offset(y: pill.out || !Motion.moves ? 0 : -14)
                     .animation(pill.out ? Motion.spring(0.36, bounce: 0.1).delay(Motion.moves ? 0.13 : 0) : .easeOut(duration: 0.1), value: pill.out)
+                    // Never past the edge of the pill while it is still growing.
+                    .clipShape(shape)
             }
         }
         .animation(pill.out ? Motion.spring(0.5, bounce: 0.2) : Motion.spring(0.34, bounce: 0), value: pill.out)

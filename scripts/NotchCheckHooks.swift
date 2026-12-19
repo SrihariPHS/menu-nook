@@ -81,6 +81,22 @@ nonisolated final class QAFilm: NSObject, SCStreamOutput, @unchecked Sendable {
         look = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in MainActor.assumeIsolated { let w = find(); self?.lock.withLock { self?.window = w.flatMap { $0.isVisible ? (UInt32($0.windowNumber), $0.frame.width) : nil } } } }
         RunLoop.main.add(look!, forMode: .common)
     }
+    static var locked: Bool { (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool == true }
+    /// One picture of a window's own layers, for behind the lock screen. Its glass is missing, so it is on a plain grey.
+    @MainActor static func still(_ window: NSWindow, to path: String) {
+        guard let view = window.contentView, let layer = view.layer, let gpu = MTLCreateSystemDefaultDevice(), let line = gpu.makeCommandQueue() else { return }
+        let k = 2.0, size = view.bounds.size, d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: Int(size.width * k), height: Int(size.height * k), mipmapped: false)
+        (d.usage, d.storageMode) = ([.renderTarget, .shaderRead], .shared)
+        guard let picture = gpu.makeTexture(descriptor: d) else { return }
+        let root = CALayer(), home = layer.superlayer, at = layer.position; root.frame = CGRect(x: 0, y: 0, width: size.width * k, height: size.height * k); root.backgroundColor = CGColor(red: 0.5, green: 0.6, blue: 0.68, alpha: 1)
+        let r = CARenderer(mtlTexture: picture, options: [kCARendererColorSpace: CGColorSpace(name: CGColorSpace.sRGB)!, kCARendererMetalCommandQueue: line])
+        r.layer = root; r.bounds = root.bounds
+        CATransaction.begin(); CATransaction.setDisableActions(true); root.addSublayer(layer); root.sublayerTransform = CATransform3DMakeScale(k, k, 1); layer.position = .init(x: size.width / 2, y: size.height / 2); CATransaction.commit(); CATransaction.flush()
+        r.beginFrame(atTime: CACurrentMediaTime(), timeStamp: nil); r.addUpdate(r.bounds); r.render(); r.endFrame()
+        if let b = line.makeCommandBuffer() { b.commit(); b.waitUntilCompleted() }
+        if let image = CIImage(mtlTexture: picture, options: [.colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!]) { try? CIContext().writePNGRepresentation(of: image, to: URL(fileURLWithPath: path), format: .BGRA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!) }
+        CATransaction.begin(); CATransaction.setDisableActions(true); home?.addSublayer(layer); layer.position = at; CATransaction.commit()
+    }
     /// Behind the lock screen nothing can be filmed, so the window's layers are drawn here instead. The glass is the window
     /// server's and is missing from these, which over a plain backdrop looks the same.
     @MainActor func draw(_ window: NSWindow) -> Bool {
@@ -115,8 +131,7 @@ nonisolated final class QAFilm: NSObject, SCStreamOutput, @unchecked Sendable {
     @MainActor private var settling = 0
     /// That window and nothing else.
     @MainActor func follow(_ window: NSWindow) async -> Bool {
-        let locked = (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool == true
-        if locked { return draw(window) }
+        if Self.locked { return draw(window) }
         guard CGPreflightScreenCaptureAccess() else { return false }
         let id = CGWindowID(window.windowNumber), k = window.backingScaleFactor, size = window.frame.size
         guard let found = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false), let one = found.windows.first(where: { $0.windowID == id }) else { return false }
