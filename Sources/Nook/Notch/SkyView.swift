@@ -23,6 +23,8 @@ final class SkyPaintView: NSView {
     /// The last few, so the same sky is there at once next time.
     private static var kept: [(scene: SkyScene, size: CGSize, made: SkyPaint.Pictures)] = []
     static func rest() { kept = [] }
+    /// Skies being painted right now (the checks wait for none before measuring a page at rest).
+    private(set) static var painting = 0
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -63,8 +65,11 @@ final class SkyPaintView: NSView {
         }
         if let hit = Self.kept.first(where: { $0.scene == scene && $0.size == size }) { return show(hit.made, scene, size) }
         job?.cancel()
+        Self.painting += 1
         job = Task { [weak self] in
-            guard let made = await Self.made(scene, size), !Task.isCancelled, let self else { return }
+            let made = await Self.made(scene, size)
+            Self.painting -= 1
+            guard let made, !Task.isCancelled, let self else { return }
             Self.kept = Array(([(scene, size, made)] + Self.kept).prefix(3))
             show(made, scene, size)
         }

@@ -6,6 +6,7 @@ Install or update: `curl -fsSL https://raw.githubusercontent.com/SrihariPHS/menu
 
 - A much longer welcome that shows each tool working: getting around, timers, to-dos and undo, notes that help you remember, the clipboard, what shows beside the camera, dropping files, and every other tool with a switch to turn it on.
 - An opened note says plainly what Help me remember does: when the note comes back, and the days after that. Fewer buttons on an opened note or to-do, and none of them break across lines.
+- Closing the book reader no longer hands the keyboard to the notch or a floating video: it stays with the app you were in.
 - Starting a timer brings it into view, lights it for a moment and says when it ends.
 - The weather's moving sky no longer jumps or shows an edge when you press Details, and a sky that is no longer needed stops being drawn.
 - The menu bar folder is gone. Everything opens from the notch, or the floating island on other screens.

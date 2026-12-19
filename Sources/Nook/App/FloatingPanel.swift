@@ -30,8 +30,16 @@ class FloatingPanel: NSPanel {
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
     }
 
-    override var canBecomeKey: Bool { true }
+    /// Takes the keyboard only when Nook asks or you click in it. When one of Nook's windows closes (the reader),
+    /// AppKit hands the keyboard to the next one it finds: the notch or a floating video must not take it from the app you're in.
+    var keyOnlyWhenAsked = true
+    private var asked = false
+
+    override var canBecomeKey: Bool { !keyOnlyWhenAsked || asked }
     override var canBecomeMain: Bool { false }
+    override func makeKey() { asked = true; super.makeKey() }
+    override func makeKeyAndOrderFront(_ sender: Any?) { asked = true; super.makeKeyAndOrderFront(sender) }
+    override func resignKey() { super.resignKey(); asked = false }
 
     /// Content for a window Nook sizes itself from the content's size (cards). The hosting
     /// view never resizes the window on its own (by default it does, at once and pinned top-left,
@@ -55,6 +63,7 @@ class FloatingPanel: NSPanel {
 
     /// Nook is never the active app, so AppKit may skip the key-equivalent pass: catch them here too.
     override func sendEvent(_ event: NSEvent) {
+        if [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type) { asked = true }
         if event.type == .scrollWheel, onScroll?(event) == true { return }
         if event.type == .flagsChanged { onModifiersChanged?(event.modifierFlags) }
         if event.type == .keyDown, onKey?(event) == true || command(event) { return }

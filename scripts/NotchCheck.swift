@@ -834,7 +834,7 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         let only = ProcessInfo.processInfo.environment["PAGES"]?.split(separator: " ").map(String.init)
         // The sky drifts for a moment and the dots drip out, then they must be still.
         let moves: Set = ["home", "sky", "settings"]
-        for id in (only ?? (ids + ["sky"])).filter({ !["mirror", "settings", "moving"].contains($0) }) { notch.select(id); await wait(moves.contains(id) ? 5.5 : 1.6); let p = await percent(2) { await wait(2) }; print(String(format: "open %@: %.1f%%", id, p)); check("\(id) rests", p < (id == "stats" ? 5 : 2.5), "\(p)") }  // Stats reads everything again every 2 s while you look
+        for id in (only ?? (ids + ["sky"])).filter({ !["mirror", "settings", "moving"].contains($0) }) { notch.select(id); await wait(moves.contains(id) ? 5.5 : 1.6); for _ in 0..<300 where SkyPaintView.painting > 0 { await wait(0.1) }; let p = await percent(2) { await wait(2) }; print(String(format: "open %@: %.1f%%", id, p)); check("\(id) rests", p < (id == "stats" ? 5 : 2.5), "\(p)") }  // Stats reads everything again every 2 s while you look
         for part in ["home", "timer", "media"] where only?.contains("settings") ?? true { notch.options(part); await wait(moves.contains("settings") ? 5.5 : 1.8); let p = await percent(2) { await wait(2) }; print(String(format: "open settings %@: %.1f%%", part, p)); check("settings \(part) rests", p < 2.5, "\(p)") }
         if only?.contains("moving") ?? true {
             notch.select("home"); await wait(1.5)
@@ -900,7 +900,9 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         // The dial turns at once after a hover, before any click has given the notch the keyboard.
         notch.select("home"); await wait(0.5); notch.hide(); await wait(0.9); notch.show(on: screen); await wait(0.9)
         if state.page == "home", let f = QATiles.dial(in: Q.host.qaShown!) {
-            _ = aim(CGPoint(x: f.midX, y: f.midY)); check("pointing at it is enough to type", Q.win.isKeyWindow || CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown) < 2)
+            // Nook waits for a second without typing elsewhere before it takes the keyboard, so give it that long after any real typing.
+            _ = aim(CGPoint(x: f.midX, y: f.midY)); for _ in 0..<25 where !Q.win.isKeyWindow { await wait(0.1) }
+            check("pointing at it is enough to type", Q.win.isKeyWindow || CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown) < 3)
             UserDefaults.standard.removeObject(forKey: Pref.timerRecent)
             await swipe(-120, 2); await wait(0.8); check("dial swipe stays on Home", state.page == "home", "\(state.page) \(f)")
             notch.pageEnter(); await wait(0.3); let got = timer.timers.first?.duration ?? 0; check("dial turned without a click", got > 0 && got != 1500, "\(got)"); print("dial went to", got / 60); timer.timers.forEach { timer.stop($0.id) }
