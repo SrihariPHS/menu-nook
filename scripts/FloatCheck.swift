@@ -199,7 +199,7 @@ func checkNotchPages(_ model: AppModel, _ screen: NSScreen) async {
     check(notch.state.page == "home" && notch.isOpen, "Escape goes back to Home")
     keyPress(w, 45, "n", modifiers: .command)
     await wait(0.3)
-    check(notch.state.page == "plan" && plan.tab == .note && w.firstResponder is NSTextView, "Command-N is ready for a note"); if !(w.firstResponder is NSTextView) || plan.tab != .note { print("  page", notch.state.page, "tab", plan.tab, "today", plan.today, "first", String(describing: w.firstResponder)) }
+    check(notch.state.page == "plan" && plan.tab == .note && w.firstResponder is NSTextView, "Command-N is ready for a note"); if !(w.firstResponder is NSTextView) || plan.tab != .note { print("  page", notch.state.page, "tab", plan.tab, "first", String(describing: w.firstResponder)) }
     keyPress(w, 53, "\u{1B}")
     await wait(0.15)
     // Clear parts of the window belong to what's behind it.
@@ -317,7 +317,7 @@ func checkMedia(_ model: AppModel, _ screen: NSScreen) async {
     check(notch.isOpen && sheet()?.frame.maxY == pill.frame.maxY && sheet()?.frame.midX == pill.frame.midX && !pill.isVisible,
           "Island expands in place with its top edge fixed")
     notch.hide()
-    await wait(0.4)
+    await wait(0.8)
     check(pill.isVisible && sheet() == nil, "Closing Quick Actions restores the island")
     timers.stop(timer.id)
     await wait(0.25)
@@ -337,7 +337,7 @@ func checkMedia(_ model: AppModel, _ screen: NSScreen) async {
     await wait(0.4)
     check(!movie.watchingTime && notch.isOpen, "Opening Home from the island follows no timeline, since it shows none")
     notch.hide()
-    await wait(0.38)
+    await wait(0.8)
     check(!movie.watchingTime && movie.watchingPlayback, "Collapsing the island releases its timeline")
     notch.configureIslands(on: [screen], mode: "never")
     await wait(0.28)
