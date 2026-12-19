@@ -422,6 +422,74 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         UserDefaults.standard.setVolatileDomain(dom.merging([Pref.notchSwipeClose: true]) { $1 }, forName: UserDefaults.argumentDomain)
         _ = aim(CGPoint(x: Q.win.frame.width / 2 - 350, y: 120)); await swipe(0, -90); await wait(0.6); if state.open { await swipe(0, 90); await wait(0.6) }
         check("swipe closes when switched on", !state.open)
+    case "tandem":
+        // Tandem's window from off to off: the real web files, a made-up phone and computer, a test picture.
+        let d = UserDefaults.standard; d.set(48590, forKey: Pref.tandemPort)
+        let service = TandemService.shared, log = { (try? String(contentsOfFile: ProcessInfo.processInfo.environment["TANDEM_LOG"]!, encoding: .utf8)) ?? "" }
+        let desk = TandemDevice(id: "screen:desk", kind: "screen", name: "Desk", os: "linux"), phone = TandemDevice(id: "phone:p1", kind: "phone", name: "Pixel", os: "android", via: "USB")
+        TandemDevice.remembered = [desk, phone, TandemDevice(id: "screen:old", kind: "screen", name: "Old laptop", os: "mac", status: "Update Tandem there.")]
+        func until(_ s: Double, _ yes: () async -> Bool) async -> Bool { let t = CACurrentMediaTime(); while CACurrentMediaTime() - t < s { if await yes() { return true }; await wait(0.05) }; return false }
+        func js(_ id: String, _ code: String) async -> Any? { try? await TandemScreen.screen(id)?.page?.evaluateJavaScript(code) }
+        func photo(_ name: String, _ w: NSWindow) async { guard let out = ProcessInfo.processInfo.environment["OUT"] else { return }; let p = Process(); p.executableURL = URL(filePath: "/usr/sbin/screencapture"); p.arguments = ["-x", "-l\(w.windowNumber)", out + "/tandem-\(name).png"]; try? p.run(); while p.isRunning { await wait(0.02) } }
+        await service.look(); check("off to begin with", service.state == .off && service.ends == nil)
+        notch.select("minicast"); await wait(1); await photo("page-off", Q.win)
+        let began = CACurrentMediaTime(); service.open(desk)
+        check("choosing a device turns it on", await until(8) { service.state == .on }, "\(service.state) \(service.problem ?? "")")
+        let shown = await until(8) { await js(desk.id, "viewer.gotKey && document.querySelector('#veil').classList.contains('gone')") as? Bool == true }
+        check("its screen appears", shown, log()); print(String(format: "from off to a picture: %.1f s, decoding by %@", CACurrentMediaTime() - began, await js(desk.id, "useWebCodecs ? 'WebCodecs' : 'MediaSource'") as? String ?? "?"))
+        check("the notch makes way", !state.open); check("it stays on while open", service.ends == nil)
+        if let w = TandemScreen.window(desk.id) {
+            await wait(0.8); let s = w.contentLayoutRect.size; check("the window has the screen's shape", abs(s.width / s.height - 1.6) < 0.02, "\(s)"); await photo("desk", w)
+            check("nothing of the website shows", await js(desk.id, "['#bar','#home','#startup','#login'].every(q => getComputedStyle(document.querySelector(q)).display === 'none') && Math.abs(viewer.el.getBoundingClientRect().width - innerWidth) < 3") as? Bool == true)
+            func press(_ code: UInt16, _ chars: String, _ mods: NSEvent.ModifierFlags = []) { for type in [NSEvent.EventType.keyDown, .keyUp] { w.sendEvent(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: mods, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, characters: chars, charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code)!) } }
+            w.makeKey(); press(0, "a"); check("typing reaches it", await until(2) { log().contains("got 2400000000000000" + "0161") }, String(log().suffix(200)))
+            press(53, "\u{1b}"); check("so does Escape", await until(2) { log().contains("got 240035") }, String(log().suffix(200)))
+            w.setFrame(NSRect(x: w.frame.minX, y: w.frame.minY, width: w.frame.width * 0.7, height: w.frame.height * 0.7), display: true); await wait(0.4)
+            check("the picture follows the window", await js(desk.id, "(r => Math.min(Math.abs(r.width - innerWidth), Math.abs(r.height - innerHeight)) < 3 && r.width < innerWidth + 3 && r.height < innerHeight + 3)(viewer.el.getBoundingClientRect())") as? Bool == true)
+        }
+        service.open(phone); check("two at once", await until(8) { await js(phone.id, "viewer.gotKey") as? Bool == true })
+        if let w = TandemScreen.window(phone.id) {
+            await wait(0.8); let s = w.contentLayoutRect.size; check("a phone's window is tall", abs(s.height / s.width - 1200.0 / 540) < 0.03, "\(s)"); await photo("phone", w)
+            _ = await js(phone.id, "setSize(1200, 540)"); await wait(0.8); let t = w.contentLayoutRect.size; check("and turns when the phone does", abs(t.width / t.height - 1200.0 / 540) < 0.03, "\(t)")
+        }
+        service.add(); check("adding a device opens here too", await until(6) { await js("", "document.querySelector('#add').open") as? Bool == true }); if let w = TandemScreen.window("") { await wait(0.5); await photo("add", w); _ = await js("", "document.querySelector('#add').close()"); check("and closes when done", await until(2) { TandemScreen.window("") == nil }) }
+        await service.expire(); check("it doesn't stop under an open screen", service.state == .on && TandemScreen.any)
+        TandemScreen.window(desk.id)?.performClose(nil); check("closing ends the stream", await until(3) { log().contains("closed screen:desk") }); check("still on for the phone", service.ends == nil)
+        TandemScreen.window(phone.id)?.performClose(nil); await wait(0.3); let left = service.ends?.timeIntervalSinceNow ?? 0; check("then the countdown starts", !TandemScreen.any && abs(left - 900) < 5, "\(left)")
+        notch.select("minicast"); await wait(1); await photo("page-on", Q.win)
+        d.set(0, forKey: Pref.tandemUnused); service.rest(); check("never means never", service.ends == nil); d.set(15, forKey: Pref.tandemUnused); service.rest()
+        await service.expire(); check("unused, it turns itself off", service.state == .off && service.ends == nil && service.problem == nil, "\(service.state) \(service.problem ?? "")")
+        check("and nothing is left running", await until(3) { !Procs.all().contains { Procs.path($0).contains("ython") && Procs.responsible($0) == Procs.responsible(getpid()) && Procs.started($0) ?? 0 > UInt64((Date().timeIntervalSince1970 - 60) * 1e6) && kill($0, 0) == 0 && TandemService.listening } })
+        _ = await service.turnOn(); check("and on again", service.state == .on); await service.turnOff(); check("and off by hand", service.state == .off && !TandemService.listening)
+    case "hub":
+        // Two Nooks through the real ClipSync 2 hub, which only passes copies on here and never touches a clipboard.
+        let tool = ProcessInfo.processInfo.environment["CLIPSYNC"]!, home = FileManager.default.currentDirectoryPath + "/hub", d = UserDefaults.standard
+        func clipsync(_ args: String..., wait: Bool = true) -> (Process, String) {
+            let p = Process(), out = Pipe(); p.executableURL = URL(filePath: tool); p.arguments = args; p.environment = ["CLIPSYNC_DIR": home, "HOME": NSHomeDirectory()]
+            if wait { p.standardOutput = out }; p.standardError = FileHandle.nullDevice; try? p.run(); guard wait else { return (p, "") }
+            let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self); p.waitUntilExit(); return (p, text.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        func until(_ s: Double, _ yes: () -> Bool) async -> Bool { let t = CACurrentMediaTime(); while CACurrentMediaTime() - t < s { if yes() { return true }; await wait(0.03) }; return false }
+        d.set(true, forKey: Pref.clipSyncKeep); d.set(true, forKey: Pref.clipboardShow)
+        _ = clipsync("init", "Mini", "127.0.0.1:43999"); var hub = clipsync("run", "--relay", wait: false).0; await wait(0.5)
+        let a = ClipSession(), b = ClipSession(); var got: [String] = [], pictures: [Data] = []; b.receive = { text, png in if let text { got.append(text) }; if let png { pictures.append(png) } }
+        a.pairHub("127.0.0.1:43999", code: "0000 0000 0000 0000 0000"); check("a wrong code is refused", await until(20) { !a.active && !a.connected } && a.status.contains("new code"), a.status)
+        let first = clipsync("invite").1; a.pairHub("127.0.0.1:43999", code: first); check("pairs with a code from the hub", await until(5) { a.connected }, a.status); check("knows its name", a.status == "Sharing through Mini", a.status)
+        a.pairHub("127.0.0.1:43999", code: first); check("each code works once", await until(20) { !a.active }, a.status)
+        let again = clipsync("invite").1; a.pairHub("127.0.0.1:43999", code: again); _ = await until(5) { a.connected }
+        let second = clipsync("invite").1; b.pairHub("127.0.0.1:43999", code: second); check("a second computer joins", await until(5) { b.connected }, b.status); await wait(0.4) // the hub is still writing it down
+        a.share(text: "from here to there ✓"); check("words arrive", await until(3) { got == ["from here to there ✓"] }, "\(got)")
+        func png(_ w: Int, _ h: Int, noisy: Bool) -> Data {
+            let r = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: w, pixelsHigh: h, bitsPerSample: 8, samplesPerPixel: 3, hasAlpha: false, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: w * 3, bitsPerPixel: 24)!
+            if noisy { arc4random_buf(r.bitmapData!, w * h * 3) } else { memset(r.bitmapData!, 90, w * h * 3) }; return r.representation(using: .png, properties: [:])!
+        }
+        let big = png(1000, 1000, noisy: true); let t = CACurrentMediaTime(); a.share(png: big); check("a 3 MB picture arrives whole", await until(8) { pictures == [big] }); print(String(format: "3 MB in %.2f s", CACurrentMediaTime() - t))
+        a.share(text: "  \n "); a.share(png: png(6000, 4100, noisy: false)); a.share(text: "still here"); check("blank copies and huge pictures don't end it", await until(3) { got.last == "still here" } && a.connected)
+        await wait(38); a.share(text: "after a quiet while"); check("stays connected while quiet", await until(3) { got.last == "after a quiet while" }, b.status)
+        hub.terminate(); check("notices the hub has gone", await until(4) { !b.connected }, b.status); hub = clipsync("run", "--relay", wait: false).0
+        check("and comes back by itself", await until(14) { b.connected }, b.status)
+        a.stop(); b.stop(); check("off is off", !b.active && !b.connected); b.connectHub(); check("no new code needed to come back", await until(4) { b.connected }, b.status)
+        b.stop(); b.forget(); check("forgotten", ClipSession.hub == nil); hub.terminate()
     case "logic":
         // People and what you wrote to them. Nothing is sent or opened.
         let chats = Chats.shared
@@ -527,6 +595,11 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
             }
             await paint("new-tandem", CGSize(width: 560, height: 340), TandemPage())
         }
+        if wanted("sharing") {
+            UserDefaults.standard.set(true, forKey: Pref.clipSyncKeep)
+            TandemDevice.remembered = [TandemDevice(id: "a", kind: "screen", name: "Desk", os: "linux"), TandemDevice(id: "b", kind: "phone", name: "Pixel", os: "android", via: "USB")]
+            for (name, view) in [("sharing-clip", AnyView(Form { Section { SyncControls(way: .hub) } }.formStyle(.grouped))), ("sharing-tandem", model.tool("minicast")!.settings()), ("sharing-page", AnyView(TandemPage()))] { await paint(name, CGSize(width: name == "sharing-page" ? 620 : 560, height: name == "sharing-tandem" ? 760 : 420), view) }
+        }
         if wanted("arrange") { await paint("arrange", CGSize(width: 680, height: 390), ArrangeHome(state: state)) }
     case "web":
         // What real sites cost while you look, after you put them away, and once they are let go. Needs the internet. Nothing is signed in.
@@ -575,7 +648,7 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         let only = ProcessInfo.processInfo.environment["PAGES"]?.split(separator: " ").map(String.init)
         // The sky drifts for a moment and the dots drip out, then they must be still.
         let moves: Set = ["home", "sky", "settings"]
-        for id in (only ?? (ids + ["sky"])).filter({ !["mirror", "settings", "moving"].contains($0) }) { notch.select(id); await wait(moves.contains(id) ? 5.5 : 1.6); let p = await percent(2) { await wait(2) }; print(String(format: "open %@: %.1f%%", id, p)); check("\(id) rests", p < 2.5, "\(p)") }
+        for id in (only ?? (ids + ["sky"])).filter({ !["mirror", "settings", "moving"].contains($0) }) { notch.select(id); await wait(moves.contains(id) ? 5.5 : 1.6); let p = await percent(2) { await wait(2) }; print(String(format: "open %@: %.1f%%", id, p)); check("\(id) rests", p < (id == "stats" ? 5 : 2.5), "\(p)")  // Stats reads everything again every 2 s while you look }
         for part in SettingsPage.Part.allCases where only?.contains("settings") ?? true { notch.settings(part); await wait(moves.contains("settings") ? 5.5 : 1.8); let p = await percent(2) { await wait(2) }; print(String(format: "open settings %@: %.1f%%", part.rawValue, p)); check("settings \(part) rests", p < 2.5, "\(p)") }
         if only?.contains("moving") ?? true {
             notch.select("home"); await wait(1.5)

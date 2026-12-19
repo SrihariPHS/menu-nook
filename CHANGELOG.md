@@ -4,6 +4,8 @@ Install or update: `curl -fsSL https://raw.githubusercontent.com/SrihariPHS/menu
 
 ## Unreleased
 
+- Tandem is built in. Your phone and other computers open in their own Nook windows instead of a browser. It uses no battery until you turn it on or choose a device, and turns itself off after 15 minutes unused.
+- ClipSync 2: share copies with Macs, Windows and Linux through one computer, encrypted. Sharing turns itself off after 4 hours without a copy.
 - Write to people from Inbox. Add someone once with the app you use for them, then click and type. Nook keeps what you typed until you send it, and opens the right chat in Messages, WhatsApp, Telegram, Teams, Instagram, Messenger or your email.
 - Unread counts for your chat apps, and your newest Messages with quick replies if you turn that on.
 - “Remind me about this” for the page, file, message or clip in front of you, at a time or when you're next in that app. The to-do takes you back to it.

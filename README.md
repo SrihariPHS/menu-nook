@@ -26,7 +26,7 @@
 - **Connected, opt-in.** Two-way sync with Apple Reminders and Calendar through EventKit. It's
   driven only by change notifications, and the merge rules are pure and unit-tested.
 - **On-device AI.** Apple's on-device model coaches spoken answers and picks lines of wisdom.
-  These features run locally. Web windows connect to the sites you open. ClipSync and MiniCast use the network when you start a session.
+  These features run locally. Web windows connect to the sites you open. ClipSync, Tandem and MiniCast use the network when you start a session.
 
 ## What it is
 
@@ -133,19 +133,22 @@ Open Nook from the camera notch, or a floating island on displays without one.
   The panel shows the active reason, end time and any low-battery limit.
   Closed-lid operation is optional. Review the system-wide permission in Settings → Awake before
   setting it up. Regular sessions work without installing the closed-lid helper.
-- **Clipboard → ClipSync** pairs two Macs, once you turn on **Share what I copy with another Mac** in
+- **Clipboard → ClipSync** pairs two Macs, once you turn on **Share what I copy with another computer** in
   Clipboard's settings. Choose Create code
   in Nook on one Mac and Join on the other. Nook uses the code to encrypt the connection.
   While paired, new text and image copies overwrite the other clipboard and can enter its local
   history. Existing history, files and copies marked as concealed or transient stay out of sync.
   Disconnect when finished. Sharing stops at screen sleep or quit.
-  - Original ClipSync compatibility mode is unencrypted. Use it only on a trusted private network.
-- **Settings → MiniCast** opens a view-only H.264 stream from a MiniCast Host on another Mac.
-  Enter the host’s private IPv4 address and token. Use a trusted network or an encrypted tunnel.
-  The original protocol sends video and the token in cleartext. Close the viewer to disconnect.
-  Choose **Open Tandem** to set up phone or Mac sharing. **All Devices in Browser**
-  opens the local Tandem home. Choose **Add a device → Phone** there for a phone remote.
-  Enable Show MiniCast in the folder for a shortcut. The separate host app controls screen sharing.
+  - **ClipSync** joins a ClipSync 2 hub on a Mac, Windows or Linux computer. Run `clipsync invite` there and enter its
+    address and code in Nook once. Encrypted, with the hub's key remembered in your keychain.
+  - Sharing turns itself off after 4 hours without a copy; change that beside it.
+  - **Older ClipSync** is the first version of the app. It is unencrypted. Use it only on a trusted private network.
+- **Tandem** shows your phone or another computer in its own Nook window, with no browser. It is off, and uses no battery,
+  until you turn it on or choose a device. It turns itself off after 15 minutes without a screen open; choose 1 hour, 4 hours
+  or never in its settings. **Add a device** sets up another one. Needs the separate Tandem app.
+  If Tandem starts when you log in, **Only when I need it** changes that.
+- **Flick**, if you have it, opens and quits from the same page.
+- The older MiniCast viewer (view only, for a MiniCast Host on another Mac) is at the bottom of Tandem's settings.
   - The standalone app controls remain available in Settings. The CLI status commands below
     report those companion processes, independently of pairing or viewing inside Nook.
 - **Clean** locks the keyboard for a minute so you can wipe it. The trackpad still works.
@@ -223,10 +226,10 @@ nook float list --json
 nook float corner top-right 1  # top-left, top-right, bottom-left or bottom-right
 nook awake status --json
 nook clipboard sync --json    # reports ClipSync status without reading clipboard history
-nook minicast status --json
-nook minicast tandem-status --json
-nook minicast open-tandem
-nook minicast devices
+nook clipboard sync on        # connect to the computer Nook is paired with; also off
+nook tandem on                # also off, status --json, devices --json, add, app
+nook tandem open "Pixel"      # that phone or computer in its own window
+nook tandem unused 1h         # turn off after this long without use; 15m, never
 nook help
 ```
 

@@ -7,6 +7,7 @@
 #   PARTS="swipes menu" scripts/notch-check.sh
 #   CONFIG=release PARTS=cost scripts/notch-check.sh    CPU as the app you install would use it
 #   MINUTES=10 SECS=800 PARTS=web scripts/notch-check.sh   what open and put-away websites use (online)
+#   TANDEM_WEB=~/Projects/Tandem/node/web PARTS=tandem scripts/notch-check.sh   Tandem's windows, with a stand-in (needs ffmpeg)
 #   OUT=/tmp/pages PARTS=draw scripts/notch-check.sh    draws each page to a file
 set -euo pipefail
 root=${0:A:h}/..; root=${root:A}; w=$root/.build/notch-check; mkdir -p $w/runs
@@ -21,6 +22,11 @@ grep -rl 'NSPasteboard.general' Sources/Nook | xargs sed -i '' 's/NSPasteboard.g
 grep -rl 'NSEvent.mouseLocation' Sources/Nook | grep -v main.swift | xargs sed -i '' 's/NSEvent.mouseLocation/qaPointer/g'
 sed -i '' 's/NSApp.currentEvent?.type == .scrollWheel/(qaScrolling || NSApp.currentEvent?.type == .scrollWheel)/' Sources/Nook/Notch/Dial.swift
 sed -i '' 's/config.websiteDataStore = .default()/config.websiteDataStore = .nonPersistent()/' Sources/Nook/Tools/Float/FloatWeb.swift
+# Tandem on this Mac is never started, stopped or asked: a stand-in with a test picture takes its place.
+sed -i '' 's/"com.srihari.tandem-node"/"app.nook.no-such-job"/; s|app.appending(path: "Contents/MacOS/tandem-node")|URL(filePath: ProcessInfo.processInfo.environment["TANDEM_NODE"] ?? "/usr/bin/false")|' Sources/Nook/Tools/MiniCast/Tandem.swift
+grep -q no-such-job Sources/Nook/Tools/MiniCast/Tandem.swift; grep -q TANDEM_NODE Sources/Nook/Tools/MiniCast/Tandem.swift
+# Never your saved pairings.
+sed -i '' 's/"app.nook.Nook.clipsync"/"app.nook.NotchCheck.clipsync"/' Sources/Nook/Tools/Clipboard/ClipSession.swift
 # Your own clicks must not let go of what the test is holding.
 sed -i '' 's/if let m = NSEvent.addGlobalMonitorForEvents(matching: held/if false, let m = NSEvent.addGlobalMonitorForEvents(matching: held/' Sources/Nook/Notch/LiveHand.swift
 cp $root/scripts/NotchCheckHooks.swift Sources/Nook/QAHooks.swift
@@ -46,7 +52,7 @@ s=s.replace("    // MARK: Pages\n","    var qaShown: Hosted<PageRoot>? { shown }
 P
 swift build -c ${CONFIG:-debug} --product Nook > build.log 2>&1 || { grep error: build.log | sort -u | head -30; exit 1; }
 mkdir -p $A/Contents/MacOS
-print '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>NotchCheck</string><key>CFBundleIdentifier</key><string>app.nook.NotchCheck</string><key>CFBundleName</key><string>NotchCheck</string><key>CFBundlePackageType</key><string>APPL</string><key>LSUIElement</key><true/></dict></plist>' > $A/Contents/Info.plist
+print '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>NotchCheck</string><key>CFBundleIdentifier</key><string>app.nook.NotchCheck</string><key>CFBundleName</key><string>NotchCheck</string><key>CFBundlePackageType</key><string>APPL</string><key>LSUIElement</key><true/><key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict></dict></plist>' > $A/Contents/Info.plist
 cp .build/${CONFIG:-debug}/Nook $A/Contents/MacOS/NotchCheck; codesign --force --sign - $A 2>/dev/null
 fi; cd $w
 # Stands in for another app's menu.
@@ -57,6 +63,10 @@ w.level = .popUpMenu; w.alphaValue = 0.02; w.orderFrontRegardless()
 DispatchQueue.main.asyncAfter(deadline: .now() + 3) { exit(0) }
 a.run()' > menu.swift; [[ -x menu ]] || swiftc -o menu menu.swift
 export MENU=$w/menu
+if [[ ${PARTS:-} == *tandem* ]]; then
+  export TANDEM_NODE=$w/tandem-node TANDEM_LOG=$w/tandem.log
+  print "#!/bin/sh\nexec python3 $root/scripts/tandem-standin.py 48590 ${TANDEM_WEB:A} $w/tandem.log" > $TANDEM_NODE; chmod +x $TANDEM_NODE
+fi
 bad=0; pids=()
 run() { local code r=$(mktemp -d $w/runs/XXXXXX); cd $r; cp -R $A Check.app
   plutil -replace CFBundleIdentifier -string app.nook.NotchCheck.$1 Check.app/Contents/Info.plist; codesign --force --sign - Check.app 2>/dev/null

@@ -5,16 +5,14 @@ import SwiftUI
 
 /// Only the companion app manages its network, paired devices and permissions.
 enum Companion {
-    case clipSync, miniCast, tandem
-
-    // Tandem's All devices button opens this URL. Its setup screens have no deep links.
-    static let tandemHome = URL(string: "http://localhost:48480")!
+    case clipSync, miniCast, tandem, flick
 
     var name: String {
         switch self {
         case .clipSync: "ClipSync"
         case .miniCast: "MiniCast Host"
         case .tandem: "Tandem"
+        case .flick: "Flick"
         }
     }
 
@@ -23,6 +21,7 @@ enum Companion {
         case .clipSync: "com.srihariphs.clipsync"
         case .miniCast: "com.example.minicast.host"
         case .tandem: "com.srihari.tandem.mac"
+        case .flick: "local.srihari.Flick"
         }
     }
 
@@ -30,6 +29,7 @@ enum Companion {
         switch self {
         case .clipSync: URL(string: "https://github.com/SrihariPHS/clipsync")
         case .miniCast: URL(string: "https://github.com/SrihariPHS/minicast")
+        case .flick: URL(string: "https://github.com/SrihariPHS/Flick")
         case .tandem: nil
         }
     }
@@ -39,6 +39,7 @@ enum Companion {
         case .clipSync: "Launching ClipSync can resume clipboard sharing with saved devices. Use it only on a trusted network. Transfers are unencrypted."
         case .miniCast: "Launching the host can allow paired devices to see or control this Mac. Manage pairing and access in its menu."
         case .tandem: "For USB setup, enable USB debugging, approve this Mac on your phone, then select the phone in Tandem. For Wi-Fi, choose Add wireless phone."
+        case .flick: "Control this Mac by talking or typing."
         }
     }
 
@@ -86,16 +87,7 @@ struct CompanionControls: View {
                 HStack { actions }
                 VStack(alignment: .leading, spacing: 8) { actions }
             }
-            if app == .tandem {
-                if appURL != nil {
-                    Note(app.notice).fixedSize(horizontal: false, vertical: true)
-                } else if !status.isEmpty {
-                    Note("Install Tandem to set up an Android phone on this Mac.")
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Note("To use your phone as a remote, choose Add a device → Phone in the browser. If the page is unavailable, open Tandem first, then reload it.")
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            if app == .tandem { Note(appURL != nil ? app.notice : "Install Tandem to see your phone and other computers here.") }
             if let message { Note(message).fixedSize(horizontal: false, vertical: true) }
         }
         .padding(.vertical, 10)
@@ -112,11 +104,6 @@ struct CompanionControls: View {
                 .disabled(launching)
         } else if !status.isEmpty {
             Button("Check Again") { refresh() }
-        }
-        if app == .tandem {
-            Button("All Devices in Browser") {
-                message = NSWorkspace.shared.open(Companion.tandemHome) ? nil : "Couldn’t open Tandem in your browser."
-            }
         }
         if let guide = app.guide { Link("Setup Guide", destination: guide) }
     }
@@ -166,47 +153,80 @@ final class MiniCastTool: NookTool {
     var tint: Color { .indigo }
     func panel() -> AnyView { AnyView(MiniCastPanel()) }
     func settings() -> AnyView { AnyView(MiniCastSettings()) }
+    func start() { TandemService.shared.start() }
+    func willTerminate() { TandemService.shared.willTerminate() }
+
+    private static let usage = "Usage: nook tandem [status|devices] [--json] | on | off | open <device> | add | unused <15m|1h|never> | app"
     func cli(_ cmd: NookCommand) -> CLIResult {
+        let words = cmd.args.joined(separator: " ")
         switch cmd.action.lowercased() {
-        case "", "status": return Companion.miniCast.report(json: cmd.json)
-        case "tandem-status" where cmd.args.isEmpty: return Companion.tandem.report(json: cmd.json)
-        case "open-tandem" where cmd.args.isEmpty && !cmd.json:
-            guard Companion.tandem.url != nil else { return .failure("Tandem isn’t installed on this Mac.") }
-            return .forward("Opening Tandem.")
-        case "devices" where cmd.args.isEmpty && !cmd.json: return .forward("Opening Tandem All devices in your browser.")
-        default: return .failure("Usage: nook minicast status [--json] | tandem-status [--json] | open-tandem | devices")
+        case "status" where cmd.tool == "minicast", "" where cmd.tool == "minicast": return Companion.miniCast.report(json: cmd.json)
+        case "", "status", "tandem-status":
+            let on = TandemService.listening, minutes = Pref.int(Pref.tandemUnused, 15)
+            if cmd.json { return .output("{\"installed\":\(TandemService.installed),\"on\":\(on),\"unusedMinutes\":\(minutes)}") }
+            return .output(!TandemService.installed ? "Tandem isn’t on this Mac." : on ? "Tandem is on" : "Tandem is off")
+        case "devices":
+            let seen = TandemDevice.remembered
+            if cmd.json { return (try? JSONEncoder().encode(seen)).map { .output(String(decoding: $0, as: UTF8.self)) } ?? .failure("Could not read the devices.") }
+            return .output(seen.isEmpty ? "No devices yet. Turn Tandem on and open its page once." : seen.map { $0.name + "  " + $0.detail }.joined(separator: "\n"))
+        case "unused":
+            guard let m = OnDemand.minutes(words) else { return .failure("Say how long: nook tandem unused 15m, 1h or never") }
+            return .forward(m == 0 ? "Tandem stays on until you turn it off." : "Tandem turns itself off after \(Fmt.short(Double(m) * 60)) without use.")
+        case "open" where !words.isEmpty:
+            guard Self.device(words) != nil else { return .failure("No device called “\(words)”. See nook tandem devices.") }
+            fallthrough
+        case "on", "off", "add", "app", "open", "open-tandem":
+            guard TandemService.installed else { return .failure("Tandem isn’t on this Mac.") }
+            return .forward(["on": "Turning Tandem on.", "off": "Turning Tandem off.", "add": "Opening Add a device."][cmd.action.lowercased()] ?? (words.isEmpty ? "Opening Tandem." : "Opening \(words)."))
+        default: return .failure(Self.usage)
         }
     }
+    static func device(_ words: String) -> TandemDevice? {
+        let all = TandemDevice.remembered, w = words.lowercased()
+        return all.first { $0.name.lowercased() == w || $0.id == words } ?? all.first { $0.name.lowercased().hasPrefix(w) }
+    }
     func perform(_ cmd: NookCommand) {
-        guard cmd.args.isEmpty, !cmd.json else { return }
+        let service = TandemService.shared, words = cmd.args.joined(separator: " ")
         switch cmd.action.lowercased() {
-        case "open-tandem":
-            guard let url = Companion.tandem.url else {
-                showHandoffError("Tandem isn’t installed on this Mac.")
-                return
-            }
-            Task {
-                do { _ = try await NSWorkspace.shared.openApplication(at: url, configuration: .init()) }
-                catch { showHandoffError(error.localizedDescription) }
-            }
-        case "devices":
-            if !NSWorkspace.shared.open(Companion.tandemHome) {
-                showHandoffError("Your default browser couldn’t open Tandem’s All devices page.")
-            }
+        case "on": Task { if await !service.turnOn() { AppModel.shared.folder.open(select: "minicast") } }
+        case "off": Task { await service.look(); await service.turnOff() }
+        case "add": service.add()
+        case "app", "open-tandem": service.setUp()
+        case "unused": if let m = OnDemand.minutes(words) { UserDefaults.standard.set(m, forKey: Pref.tandemUnused); service.rest() }
+        case "open", "devices", "": if let d = Self.device(words), !words.isEmpty { service.open(d) } else { AppModel.shared.folder.open(select: "minicast") }
         default: break
         }
     }
 
     var cliUsage: [String] {
-        ["nook minicast status [--json]            MiniCast Host installation and process status",
-         "nook minicast tandem-status [--json]     Tandem app installation and process status",
-         "nook minicast open-tandem                Open Tandem for Android setup and Mac sharing",
-         "nook minicast devices                    Open Tandem All devices in your browser"]
+        ["nook tandem on|off                       Turn Tandem on or off. It also turns itself off when unused",
+         "nook tandem open <device>                Show a phone or computer in its own window",
+         "nook tandem add                          Add a phone or computer",
+         "nook tandem status|devices [--json]      Is it on, and what it last saw",
+         "nook tandem unused 15m                   Turn off after this long without use: 15m, 1h, never",
+         "nook tandem app                          Open the Tandem app to set up a phone or share this Mac",
+         "nook minicast status [--json]            MiniCast Host installation and process status"]
     }
+}
 
-    private func showHandoffError(_ detail: String) {
-        Alerts.card(.init(symbol: symbol, tint: tint, title: "Couldn’t open Tandem", subtitle: detail,
-                          actions: [.init(id: "dismiss", title: "OK")])) { _ in }
+/// On or off, and when it stops by itself.
+private struct TandemControls: View {
+    @State private var service = TandemService.shared
+    @AppStorage(Pref.tandemUnused) private var unused = 15
+    var body: some View {
+        Group {
+            LabeledContent {
+                Button(service.state == .on ? "Turn off" : service.state == .off ? "Turn on" : "One moment…") { Task { if service.state == .on { await service.turnOff() } else { await service.turnOn() } } }
+                    .disabled(service.state == .starting || service.state == .stopping)
+            } label: { Text(service.state == .on ? "Tandem is on" : "Tandem is off") }
+            Note(service.problem ?? "While it’s off it uses no battery, and other devices can’t reach this Mac through Tandem.")
+            Choose("Turn off when unused for", selection: $unused, options: OnDemand.choices.map { ($0.minutes, $0.label) }).onChange(of: unused) { service.rest() }
+            if TandemService.hasJob {
+                Toggle("Start when I log in", isOn: Binding(get: { service.always }, set: { on in Task { await service.startAtLogin(on) } }))
+                Note("Keeps it on all day, so your phone and other computers can always reach this Mac. Uses a little battery.")
+            }
+        }
+        .task { await service.look() }
     }
 }
 
@@ -215,9 +235,10 @@ private struct MiniCastPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            TandemControls()
             CompanionControls(app: .tandem)
             Divider()
-            DisclosureGroup("Legacy MiniCast Viewer", isExpanded: $showViewer) {
+            DisclosureGroup("MiniCast, the older way", isExpanded: $showViewer) {
                 if showViewer { MiniCastControls().padding(.top, 8) }
             }
         }
@@ -227,12 +248,17 @@ private struct MiniCastPanel: View {
 }
 
 private struct MiniCastSettings: View {
-    @AppStorage(Pref.miniCastShow) private var show = false
+    @State private var old = MiniCastViewer.shared.active
     var body: some View {
         Form {
-            Section("Devices and Phone Setup") { CompanionControls(app: .tandem) }
-            Section("Legacy MiniCast Viewer") { MiniCastControls() }
-            Section("Legacy MiniCast Remote Access") { CompanionControls(app: .miniCast) }
+            Section("Tandem") { if TandemService.installed { TandemControls() } }
+            Section("Set up a phone, or share this Mac") { CompanionControls(app: .tandem) }
+            Section {
+                DisclosureGroup("MiniCast, the older way", isExpanded: $old) {
+                    CompanionControls(app: .miniCast)
+                    MiniCastControls()
+                }
+            }
         }
     }
 }

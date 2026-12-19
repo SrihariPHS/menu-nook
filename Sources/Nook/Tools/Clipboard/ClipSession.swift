@@ -2,12 +2,13 @@ import AppKit
 import ClipSyncCore
 import CryptoKit
 import Network
+import NookCore
 import Security
 import SwiftUI
 
 /// One explicitly paired device, only new copies, no history exchange.
-/// Nook peers use Network.framework PSK TLS. The original ClipSync app has
-/// a separate, explicitly selected plain TCP mode for private networks.
+/// Nook peers use Network.framework PSK TLS. ClipSync 2 is a hub on any computer, joined with its own
+/// encrypted link. The first ClipSync app has a separate, explicitly selected plain TCP mode.
 @Observable
 final class ClipSession {
     static let shared = ClipSession()
@@ -54,21 +55,25 @@ final class ClipSession {
     func forget() {
         UserDefaults.standard.set(false, forKey: Pref.clipSyncKeep)
         Self.pairing = nil
+        Self.hub = nil
         retry?.cancel()
     }
 
     /// Turned on while connected: remember this one. Off: forget it.
     func keep(_ on: Bool) {
-        guard on else { return forget() }
+        // A hub stays paired. Forgetting it is its own button.
+        guard on else { return secure != nil ? UserDefaults.standard.set(false, forKey: Pref.clipSyncKeep) : forget() }
         UserDefaults.standard.set(true, forKey: Pref.clipSyncKeep)
-        if connected { Self.pairing = Pairing(code: key, hosting: hosting, peer: peerName) }
+        if connected, secure == nil { Self.pairing = Pairing(code: key, hosting: hosting, peer: peerName) }
     }
     private(set) var peerName = ""
 
     /// Back to the Mac it was paired with: listens, or waits for it to appear nearby. Bonjour
     /// says when it does, so nothing polls.
     func resume() {
-        guard !active, Pref.bool(Pref.clipSyncKeep), Pref.bool(Pref.clipboardShow), let saved = Self.pairing else { return }
+        guard !active, Pref.bool(Pref.clipSyncKeep), Pref.bool(Pref.clipboardShow) else { return }
+        if Self.hub != nil { return connectHub() }
+        guard let saved = Self.pairing else { return }
         if saved.hosting {
             guard let service = try? NWListener(using: Self.parameters(saved.code, legacy: false)) else { return }
             service.service = .init(name: identity.name, type: "_nookclip._tcp")
@@ -92,6 +97,103 @@ final class ClipSession {
         // 4, 8, 16… seconds, then it waits for the next wake.
         DispatchQueue.main.asyncAfter(deadline: .now() + 2 * pow(2, Double(tries)), execute: work)
     }
+
+    // MARK: A ClipSync 2 hub
+
+    /// The computer that passes copies on, its key, and this Mac's own. Kept in the login keychain.
+    struct Hub: Codable { var address: String, key: Data, name: String, me: Data }
+    private static let hubItem: [String: Any] = item.merging([kSecAttrAccount as String: "hub"]) { _, b in b }
+    private(set) static var hub: Hub? {
+        get {
+            var found: CFTypeRef?
+            guard SecItemCopyMatching(hubItem.merging([kSecReturnData as String: true]) { a, _ in a } as CFDictionary, &found) == errSecSuccess, let data = found as? Data else { return nil }
+            return try? JSONDecoder().decode(Hub.self, from: data)
+        }
+        set {
+            SecItemDelete(hubItem as CFDictionary)
+            if let newValue, let data = try? JSONEncoder().encode(newValue) { SecItemAdd(hubItem.merging([kSecValueData as String: data]) { a, _ in a } as CFDictionary, nil) }
+        }
+    }
+    @ObservationIgnored private var secure: SecureLink?
+    @ObservationIgnored private var pairing: (address: String, me: Curve25519.KeyAgreement.PrivateKey)?
+    @ObservationIgnored private var beat: DispatchSourceTimer?
+
+    /// Joins with the code `clipsync invite` shows. Each code works once, for five minutes.
+    func pairHub(_ address: String, code: String) {
+        guard let at = SecureLink.address(address) else { status = "Enter the computer’s name or address."; return }
+        guard let code = SecureLink.code(code) else { status = "The code has 20 letters and numbers."; return }
+        stop()
+        let me = Curve25519.KeyAgreement.PrivateKey()
+        guard let link = try? SecureLink(.pair(code: code), me: me, name: identity.name) else { return }
+        (secure, pairing) = (link, (address.trimmingCharacters(in: .whitespaces), me))
+        dial(at)
+    }
+    func connectHub() {
+        guard let hub = Self.hub, let at = SecureLink.address(hub.address), let me = try? Curve25519.KeyAgreement.PrivateKey(rawRepresentation: hub.me),
+              let link = try? SecureLink(.link(hub: hub.key), me: me, name: identity.name) else { return }
+        let before = tries
+        stop(); tries = before
+        (secure, peerName) = (link, hub.name)
+        dial(at)
+        status = "Connecting to \(hub.name)…"
+    }
+    private func dial(_ at: (host: String, port: UInt16)) {
+        let tcp = NWProtocolTCP.Options(); tcp.connectionTimeout = 10; tcp.noDelay = true
+        attach(NWConnection(host: .init(at.host), port: .init(rawValue: at.port)!, using: NWParameters(tls: nil, tcp: tcp)))
+    }
+
+    /// The hub lets go of anyone silent for 35 seconds. Only while connected, and loosely timed.
+    private func keepTalking() {
+        let t = DispatchSource.makeTimerSource(queue: .main)
+        t.schedule(deadline: .now() + 24, repeating: 24, leeway: .seconds(6))
+        t.setEventHandler { [weak self] in MainActor.assumeIsolated { guard let self else { return }; self.send(Envelope(kind: .hello, senderID: self.identity.id, senderName: self.identity.name, version: 2)) } }
+        t.resume(); beat = t
+    }
+
+    /// Bytes from a hub: the handshake first, then what it passes on.
+    private func fromHub(_ bytes: Data, on link: NWConnection) throws -> Data {
+        let was = secure!.ready
+        let (reply, plain) = try secure!.read(bytes)
+        if !reply.isEmpty { link.send(content: reply, completion: .contentProcessed { _ in }) }
+        guard secure!.ready else { return Data() }
+        if let pairing {
+            // The hub says 1 once it has written this Mac down.
+            guard let yes = plain.first else { return Data() }
+            guard yes == 1, let key = secure!.hub else { throw SecureLink.Failure.handshake }
+            let name = secure!.hubName.isEmpty ? pairing.address : secure!.hubName
+            Self.hub = Hub(address: pairing.address, key: key, name: name, me: pairing.me.rawRepresentation)
+            stop("Paired with \(name)")
+            active = true
+            // The hub reads its own list again every 200 ms, and hangs up on anyone not on it yet.
+            let work = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.connectHub() } }
+            retry = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: work)
+            return Data()
+        }
+        if !was {
+            deadline?.cancel()
+            if !secure!.hubName.isEmpty { peerName = secure!.hubName }
+            (connected, tries) = (true, 0)
+            status = "Sharing through " + String(peerName.prefix(48))
+            keepTalking(); used(); onPair?()
+        }
+        return plain
+    }
+
+    // MARK: Turning itself off
+
+    @ObservationIgnored private var idle: DispatchSourceTimer?
+    /// Something was shared, so it stays on for a while longer.
+    private func used() {
+        idle?.cancel(); idle = nil
+        guard connected, let end = OnDemand.ends(after: Pref.int(Pref.clipSyncUnused, 240), inUse: false, from: .now) else { return }
+        let t = DispatchSource.makeTimerSource(queue: .main)
+        t.schedule(wallDeadline: .now() + end.timeIntervalSinceNow, leeway: .seconds(60))
+        t.setEventHandler { [weak self] in MainActor.assumeIsolated { self?.stop(Pref.bool(Pref.clipSyncKeep) ? "Off, because nothing was shared for a while. It’s back when this Mac next wakes." : "Off, because nothing was shared for a while.") } }
+        t.resume(); idle = t
+    }
+    func restAgain() { used() }
+
     private let identity = PeerIdentity(id: UUID().uuidString, name: Host.current().localizedName ?? "Mac")
 
     static func parameters(_ code: String, legacy: Bool) -> NWParameters {
@@ -208,12 +310,16 @@ final class ClipSession {
         deadline = Task { [weak self, weak link] in
             try? await Task.sleep(for: .seconds(15))
             guard !Task.isCancelled, let self, let link, self.connection === link, !self.connected else { return }
-            self.dropped("Pairing timed out. Check the code and network.")
+            self.lost()
         }
         link.stateUpdateHandler = { [weak self, weak link] state in
             DispatchQueue.main.async {
                 guard let self, let link, self.connection === link else { return }
                 switch state {
+                case .ready where self.secure != nil:
+                    guard let first = try? self.secure!.start() else { return self.stop("The code has 20 letters and numbers.") }
+                    link.send(content: first, completion: .contentProcessed { _ in })
+                    self.read(link)
                 case .ready:
                     self.send(.hello(sender: self.identity, codeHash: self.hash))
                     self.read(link)
@@ -229,7 +335,7 @@ final class ClipSession {
                     } else {
                         self.dropped(self.connected ? "Encrypted connection lost." : "Pairing failed. Check the code and try again.")
                     }
-                case .failed, .cancelled: self.dropped("Connection ended. Check the code and network.")
+                case .failed, .cancelled: self.lost()
                 default: break
                 }
             }
@@ -237,7 +343,17 @@ final class ClipSession {
         link.start(queue: .main)
     }
 
+    /// Says what to check, and for a hub that has been joined before, tries again.
+    private func lost() {
+        guard secure != nil else { return dropped(connected ? "The other Mac disconnected." : "Couldn’t connect. Check the code and network.") }
+        if pairing != nil { return stop("That didn’t work. Check the address, and use a new code: each one works once, for five minutes.") }
+        dropped(connected ? "\(peerName) disconnected." : "Couldn’t reach \(peerName). Check that ClipSync is running there and still lists this Mac.")
+    }
+
     func stop(_ reason: String = "Disconnected") {
+        (secure, pairing) = (nil, nil)
+        beat?.cancel(); beat = nil
+        idle?.cancel(); idle = nil
         deadline?.cancel()
         deadline = nil
         retry?.cancel()
@@ -264,15 +380,29 @@ final class ClipSession {
         let clip = ClipSyncCore.Clip(kind: text == nil ? .image : .text, text: text, imageData: png,
                                      originID: identity.id, originName: identity.name)
         guard clip.isWithinLimits else { return }
-        send(.clip(clip, sender: identity, codeHash: hash))
+        if secure != nil {
+            // A hub hangs up on blank text, and on pictures it can’t read or that are over 24 megapixels.
+            if let text, text.contains("\0") || text.allSatisfy(\.isWhitespace) { return }
+            if let png, !Self.hubTakes(png) { return }
+            send(Envelope(kind: .clip, senderID: identity.id, senderName: identity.name, version: 2, clip: clip))
+        } else { send(.clip(clip, sender: identity, codeHash: hash)) }
+        used()
+    }
+
+    private static func hubTakes(_ png: Data) -> Bool {
+        guard let source = CGImageSourceCreateWithData(png as CFData, nil), CGImageSourceGetType(source) as String? == "public.png",
+              let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let w = info[kCGImagePropertyPixelWidth] as? Int, let h = info[kCGImagePropertyPixelHeight] as? Int else { return false }
+        return w * h <= 24_000_000
     }
 
     private func send(_ message: Envelope) {
-        guard let link = connection, let data = try? WireCoding.framed(message) else { return }
+        guard let link = connection, var data = try? WireCoding.framed(message) else { return }
+        if secure != nil { guard let sealed = try? secure!.write(data) else { return }; data = sealed }
         link.send(content: data, completion: .contentProcessed { [weak self, weak link] error in
             guard error != nil else { return }
             DispatchQueue.main.async {
-                if let self, let link, self.connection === link { self.dropped("Transfer interrupted.") }
+                if let self, let link, self.connection === link { self.lost() }
             }
         })
     }
@@ -282,19 +412,25 @@ final class ClipSession {
             DispatchQueue.main.async {
                 guard let self, let link, self.connection === link else { return }
                 do {
-                    if let bytes { self.decoder.append(bytes) }
+                    if let bytes { self.decoder.append(self.secure == nil ? bytes : try self.fromHub(bytes, on: link)) }
+                    guard self.connection === link else { return }
                     while let data = try self.decoder.nextPayload() {
                         self.accept(try WireCoding.decode(Envelope.self, from: data))
                         guard self.connection === link else { return }
                     }
-                } catch { self.stop("Invalid ClipSync message."); return }
-                if ended || error != nil { self.dropped("The other Mac disconnected.") }
+                } catch { if self.secure != nil { self.lost() } else { self.stop("Invalid ClipSync message.") }; return }
+                if ended || error != nil { self.lost() }
                 else { self.read(link) }
             }
         }
     }
 
     private func accept(_ envelope: Envelope) {
+        if secure != nil {
+            guard envelope.version == 2, envelope.kind == .clip, let clip = envelope.clip, clip.isWithinLimits else { return }
+            used()
+            return clip.kind == .text ? receive?(clip.text, nil) ?? () : receive?(nil, clip.imageData) ?? ()
+        }
         guard envelope.version == ProtocolVersion.current, envelope.codeHash == hash,
               envelope.senderID != identity.id else { return stop("Check the pairing code on both Macs.") }
         if !connected {
@@ -309,10 +445,12 @@ final class ClipSession {
             tries = 0
             peerName = envelope.senderName
             if Pref.bool(Pref.clipSyncKeep), !legacy { Self.pairing = Pairing(code: key, hosting: hosting, peer: peerName) }
+            used()
             onPair?()
             return
         }
         guard envelope.senderID == remote, envelope.kind == .clip, let clip = envelope.clip, clip.isWithinLimits else { return }
+        used()
         switch clip.kind {
         case .text: receive?(clip.text, nil)
         case .image: receive?(nil, clip.imageData)
@@ -323,14 +461,19 @@ final class ClipSession {
 struct SyncControls: View {
     @State private var session = ClipSession.shared
     @State private var code = ""
-    @State private var original = false
+    enum Way { case nook, hub, old }
+    @State private var way: Way
+    init(way: Way? = nil) { _way = State(initialValue: way ?? (ClipSession.hub != nil ? .hub : .nook)) }
+    private var original: Bool { way == .old }
+    @State private var address = ""
+    @AppStorage(Pref.clipSyncUnused) private var unused = 240
     @AppStorage("clipboard.show") private var history = true
     @AppStorage(Pref.clipSyncKeep) private var keep = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Label("Share with another Mac", systemImage: "arrow.triangle.2.circlepath").font(.system(size: 13, weight: .semibold))
+                Label("Share copies between computers", systemImage: "arrow.triangle.2.circlepath").font(.system(size: 13, weight: .semibold))
                 Spacer()
                 if session.active {
                     Button(session.connected ? "Disconnect" : "Cancel") { session.stop(); code = "" }
@@ -339,13 +482,15 @@ struct SyncControls: View {
             Text(session.status).font(.callout).foregroundStyle(.secondary).lineLimit(2)
             if !session.active {
                 if !history { Note("Turn on clipboard history first to use its copy detection.") }
-                Choose("Pair with", selection: $original, options: [(false, "Nook"), (true, "Original ClipSync")])
+                Choose("Pair with", selection: $way, options: [(.nook, "Nook"), (.hub, "ClipSync"), (.old, "Older ClipSync")])
+                if way == .hub { hub } else {
                 Note(original ? "Unencrypted. Use only with your own Mac on a trusted private network, with a sync code set." :
                     "Encrypted between two Macs. Choose Create code on one Mac and Join on the other.")
                 HStack {
                     if !original { Button("Create code") { session.host() } }
                     Button("Join…") { session.browse(legacy: original) }
                 }.disabled(!history)
+                }
             } else if !session.hostCode.isEmpty {
                 Text(session.displayedCode).font(.system(.body, design: .monospaced).bold())
                     .lineLimit(1).minimumScaleFactor(0.78).privacySensitive()
@@ -362,14 +507,32 @@ struct SyncControls: View {
                     }
                 }
             }
-            if !original || session.connected, !session.legacy {
+            if session.connected || !original, !session.legacy {
                 Toggle("Reconnect by itself", isOn: Binding(get: { keep }, set: { session.keep($0) }))
                 if keep { Note("The pairing is kept in this Mac’s keychain. Both Macs reconnect after sleep or a restart.") }
             }
-            Note("While connected, new text and images replace the clipboard on both Macs. History and files stay local. Sharing pauses on sleep or quit.")
+            if session.active || keep { Choose("Turn off when unused for", selection: $unused, options: OnDemand.choices.map { ($0.minutes, $0.label) }).onChange(of: unused) { session.restAgain() } }
+            Note("While connected, new text and images replace the clipboard on every computer. History and files stay here. Sharing pauses on sleep or quit.")
         }
         .hoodControls()
         .onDisappear { code = "" }
         .animation(Motion.layout, value: session.connected)
+    }
+
+    /// ClipSync 2 on a Mac, Windows or Linux computer that passes copies on.
+    @ViewBuilder private var hub: some View {
+        if let saved = ClipSession.hub {
+            Note("Encrypted. This Mac is paired with \(saved.name).")
+            HStack {
+                Button("Connect") { UserDefaults.standard.set(true, forKey: Pref.clipSyncKeep); session.connectHub() }.disabled(!history)
+                Button("Forget it") { session.forget(); way = .nook }
+            }
+        } else {
+            Note("Encrypted, and works with Windows and Linux too. On the computer that passes copies on, run “clipsync invite” and enter what it shows.")
+            TextField("Its name or address", text: $address)
+            SecureField("The code it shows", text: $code)
+            Button("Pair") { UserDefaults.standard.set(true, forKey: Pref.clipSyncKeep); session.pairHub(address, code: code); code = "" }
+                .disabled(!history || SecureLink.address(address) == nil || SecureLink.code(code) == nil)
+        }
     }
 }

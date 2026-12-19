@@ -307,6 +307,9 @@ final class ClipboardTool: NookTool {
             let all = history.ordered
             if let n = cmd.args.first.flatMap(Int.init), all.indices.contains(n - 1) { copy(all[n - 1]) }
         case "clear": clear()
+        case "sync":
+            let session = ClipSession.shared
+            if cmd.args.first == "off" { session.stop("Off") } else if ClipSession.hub != nil { session.connectHub() } else { UserDefaults.standard.set(true, forKey: Pref.clipSyncKeep); session.resume() }
         case "text": ScreenPick.text()
         case "colour", "color": ScreenPick.colour()
         default: break
@@ -314,7 +317,14 @@ final class ClipboardTool: NookTool {
     }
 
     func cli(_ cmd: NookCommand) -> CLIResult {
-        if cmd.action.lowercased() == "sync" { return Companion.clipSync.report(json: cmd.json) }
+        if cmd.action.lowercased() == "sync" {
+            switch cmd.args.first?.lowercased() {
+            case nil, "status": return Companion.clipSync.report(json: cmd.json)
+            case "on": return .forward("Connecting to the computer Nook is paired with.")
+            case "off": return .forward("Sharing copies is off.")
+            default: return .failure("Usage: nook clipboard sync [status [--json]|on|off]")
+            }
+        }
         let clips = store.load().value?.ordered ?? []
         switch cmd.action.lowercased() {
         case "list":
@@ -392,7 +402,7 @@ private struct ClipboardSettingsPage: View {
                 Note("Every copy: one number is read once a second, half as often in Low Power Mode, hardly at all while you’re away, and never while the screen sleeps. Only when I switch apps: no background work at all, but several copies in one app keep just the last.")
             }
             Section("ClipSync") {
-                Toggle("Share what I copy with another Mac", isOn: $syncControls)
+                Toggle("Share what I copy with another computer", isOn: $syncControls)
                     .onChange(of: syncControls) { _, on in if !on { ClipSession.shared.keep(false); ClipSession.shared.stop() } }
                 if syncControls {
                     SyncControls().padding(.vertical, 10)

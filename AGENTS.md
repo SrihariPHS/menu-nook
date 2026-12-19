@@ -49,7 +49,7 @@ nook say 25m tea                  # anything you could type in the notch: a time
 nook weather set Sydney           # weather on Home (off by default); also open, off, list --json
 nook clean                        # lock the keyboard for a minute to wipe it; nook clean off
 nook awake on 2h                  # keep the Mac awake; also off, toggle, status --json
-nook minicast open-tandem         # Tandem (phone and Mac sharing); also devices, tandem-status --json
+nook tandem on                    # Tandem (your phone and other computers in Nook windows); also off, open <device>, add, devices|status --json, unused 1h
 nook folder                       # open the folder; nook folder close; nook folder plan clicks a tile
 nook tour                         # the welcome tour
 nook update                       # install the newest version now; nook version
@@ -160,6 +160,8 @@ dropped on the tile), `perform(_:)` (commands inside the app), `start()`, `willT
   draws a dark rim). Colour is for meaning, such as the timer's orange.
 - **Never claim more than happened.** `Chats` hands a message to another app and says so; only Messages can send for Nook, and only once
   that's turned on. New places to write go in `MessageService` (`NookCore/People.swift`) with their links and what they carry.
+- **Anything that runs outside Nook is off until asked for and stops by itself.** Follow `TandemService`: started by choosing to use it,
+  stopped by one timer once unused (`OnDemand`), left as it was found. Show other apps' pages in a window of Nook's, never in a browser.
 - **Unread counts** come from `Badges.shared.look()`, on opening something or switching apps. macOS sends no event for them, and polling isn't the answer.
 - **Right-click** menus are `ToolMenus` for tools and tiles, `ClipMenu` for clips, and `SendMenu` for “Send to”. Offer `Remind.about(...)` wherever there is something to come back to.
 - **Icons** are the real thing: `AppArt` for installed apps and the default browser, `Brand` for sites, SF Symbols for everything else.

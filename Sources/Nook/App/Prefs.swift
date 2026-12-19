@@ -71,6 +71,7 @@ nonisolated enum Pref {
     static let chatHistory = "inbox.chatHistory"              // Bool: read recent conversations in Messages (needs Full Disk Access)
     static let chatDirect = "inbox.sendDirectly"              // Bool: send through Messages without opening it
     static let clipSyncKeep = "clipboard.syncKeep"            // Bool: reconnect to the paired Mac
+    static let clipSyncUnused = "clipboard.syncUnused"        // Int minutes without a copy before it turns itself off, 0 never
     static let shortcutNotch = "shortcut.notch"
 
     // Mirror (camera), off until you turn it on
@@ -84,6 +85,10 @@ nonisolated enum Pref {
     static let feedsShow = "feeds.show"
     static let inboxShow = "inbox.show"
     static let miniCastShow = "miniCastShow"
+    static let tandemUnused = "tandem.unused"                 // Int minutes before it turns itself off, 0 never
+    static let tandemOurs = "tandem.ours"                     // Bool: Nook turned it on, so Nook turns it off
+    static let tandemSeen = "tandem.seen"                     // Data: the devices it last knew, shown while it's off
+    static let tandemPort = "tandem.port"                     // Int, for trying it against a stand-in
     static let clipboardShow = "clipboard.show"               // Bool: the tile, and watching for copies
     static let clipboardWatch = "clipboard.watch"             // ClipboardWatch
     static let clipboardKeep = "clipboard.keep"               // ClipboardKeep
@@ -293,7 +298,7 @@ nonisolated enum Pref {
             mirrorSaveTo: MirrorSaveTo.pictures.rawValue,
             clipboardShow: true,
             clipSyncControls: false,
-            miniCastShow: false,
+            miniCastShow: false, tandemUnused: 15, clipSyncUnused: 240,
             clipboardWatch: ClipboardWatch.often.rawValue,
             clipboardKeep: ClipboardKeep.medium.rawValue,
             clipboardAfter: ClipboardAfter.close.rawValue,
@@ -430,6 +435,7 @@ nonisolated enum Pref {
 
     static func string(_ key: String) -> String { UserDefaults.standard.string(forKey: key) ?? "" }
     static func bool(_ key: String) -> Bool { UserDefaults.standard.bool(forKey: key) }
+    static func int(_ key: String, _ fallback: Int) -> Int { UserDefaults.standard.object(forKey: key) as? Int ?? fallback }
     static func double(_ key: String) -> Double { UserDefaults.standard.double(forKey: key) }
 }
 

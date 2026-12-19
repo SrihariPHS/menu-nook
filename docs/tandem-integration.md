@@ -22,23 +22,30 @@ Read from Tandem's source and its installed app on 19 December 2026.
 | Notifications | `PhoneNotificationListener.active()` returns package, title, text, time when asked | a push when one arrives or goes, a stable key, replies |
 | Sharing | not exposed | started and ended |
 
-Nook already uses the first row: opening its Tandem page runs `tandem-node devices` once and shows
-the names. Everything else waits for the parts below.
+## What Nook does by itself now
 
-## 1. Links
+- **Off means off.** Nook starts Tandem's node when someone turns it on or chooses a device, and stops it after 15 minutes
+  without a screen open (or 1 hour, 4 hours, never). If a login job exists, Nook uses `launchctl` on that job, the same way
+  Tandem's own Computer Access switch does, and leaves it disabled for the next login. It never stops it while another
+  device is connected.
+- **No browser.** A device opens in a Nook window that loads Tandem's own page from `localhost`, hides everything but the
+  picture, and calls `openViewer(device)`. The window takes the screen's shape; a phone's buttons sit in its title bar.
 
-Register the `tandem` scheme in the Mac app.
+That works without any change to Tandem, but it leans on names inside `app.js` (`info`, `openViewer`, `viewer`, `fit`,
+`setSize`, `send`, `MSG.nav`). Section 1 would make it safe.
 
-| Link | Does |
-|---|---|
-| `tandem://device/<id>` | opens that device, connecting if it can |
-| `tandem://device/<id>/mirror` | shows its screen |
-| `tandem://devices` | the list |
-| `tandem://settings/nook` | the page with the "Share with Nook" switch |
+## 1. Small things that would help most
 
-`<id>` is the `id` from `tandem-node devices`, percent-encoded. A link only opens or shows. It must
-never pair, share, send or change a setting, because any web page can open one. Nook already tries
-`tandem://device/<id>` when you click a device and falls back to the list when nothing answers it.
+1. **A page for one device:** `http://localhost:48480/?device=<id>&embed=1` shows only the picture, with no bars, and posts
+   `{"size":[w,h]}` and `{"state":"live|connecting|failed","message":"…"}` to `window.webkit?.messageHandlers?.tandem` when it exists.
+   `?add=1&embed=1` does the same for adding a device. Nook then needs none of those names.
+2. **A quieter node.** It wakes the Mac about 2.6 times a second with nothing connected (27,249 wake-ups in 2 h 54 min on
+   19 December). With nothing open it should wait on its sockets and wake for nothing.
+3. **Leave adb as it was.** The node starts adb to look for phones and adb then stays. Stop it on exit if the node started it.
+4. **`tandem-node devices` on another port:** it always asks 48480. Read the port from `-web` or the config.
+5. **Links, for other apps:** register `tandem://device/<id>`, `tandem://devices` and `tandem://settings/nook`. `<id>` is the `id` from
+   `tandem-node devices`, percent-encoded. A link only opens or shows. It must never pair, share, send or change a setting, because any
+   web page can open one.
 
 ## 2. One stream of events
 
@@ -120,10 +127,10 @@ device and nothing more. Apple's own iPhone Mirroring covers the rest.
 ## Done when
 
 1. Both switches off: no socket, no process, no extra wake-ups on the Mac or the phone.
-2. `tandem://device/<id>` opens the right device from a cold start, and an unknown id shows the list.
+2. `?device=<id>&embed=1` shows the right device from a cold start, and an unknown id says so. With nothing open the node wakes less than once a minute.
 3. Unplugging, locking, sleeping either end, or quitting Tandem mid-share leaves no stale device or sharing mark in Nook.
 4. Another app connecting to the socket gets nothing.
 5. An hour idle with a phone connected adds no measurable CPU on the Mac; the phone's battery use stays under 1% a day.
 6. A reply to a cleared notification returns `gone` and never reaches another chat.
 
-Best built in that order: links, then devices and battery, then sharing, then notifications, then replies. Each is useful by itself.
+Best built in that order: the small things, then devices and battery, then sharing, then notifications, then replies. Each is useful by itself.

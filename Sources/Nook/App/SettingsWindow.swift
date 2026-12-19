@@ -374,7 +374,7 @@ struct SettingsIndex: Identifiable {
         .init(title: "Timer sound, alerts and haptics", words: "banner glow snooze trackpad drag scale", section: "timer"),
         .init(title: "Reader look and library", words: "book pdf page dark sepia fade locked bookmarks", section: "book"),
         .init(title: "Apple Reminders and Calendar", words: "sync agenda events to-do plan card", section: "plan"),
-        .init(title: "Clipboard history and ClipSync", words: "copy paste maccy share mac keep number clips", section: "clipboard"),
+        .init(title: "Clipboard history and ClipSync", words: "copy paste maccy share mac windows linux hub pair keep number clips", section: "clipboard"),
         .init(title: "Floating videos and subtitles", words: "player captions ads corner picture in picture pip", section: "float"),
         .init(title: "X filters and sign-in", words: "twitter instagram whatsapp sites feeds reposts", section: "feeds"),
         .init(title: "Awake rules and closed lid", words: "sleep caffeine amphetamine battery charging display downloading", section: "awake"),
@@ -385,7 +385,7 @@ struct SettingsIndex: Identifiable {
         .init(title: "Copy words or a colour from the screen", words: "ocr text picture screenshot eyedropper color paste numbers", section: "clipboard"),
         .init(title: "Study sessions", words: "pomodoro focus break rounds subject", section: "timer"),
         .init(title: "Messages, people and mail", words: "inbox chats whatsapp telegram instagram imessage text unread reply favourites contacts full disk access gmail", section: "inbox"),
-        .init(title: "Tandem and MiniCast", words: "phone android mirror screen viewer", section: "minicast"),
+        .init(title: "Tandem, and when it turns off", words: "phone android mirror screen viewer minicast flick computer remote battery auto unused", section: "minicast"),
         .init(title: "Hide other apps’ menu bar icons", words: "bartender ice hidden divider", section: "menubar"),
     ]
 
