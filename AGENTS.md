@@ -20,6 +20,7 @@ nook timer list --json            # running timers as JSON
 nook timer stop tea               # by id prefix, name, or "all"
 nook timer repeat 45m stretch     # repeats until stopped
 nook timer daily 9:00 standup
+nook timer study chemistry 25/5x4 # focus and breaks in rounds; also studied --json, skip <name>
 nook book open ~/Books/novel.pdf  # opens at the saved page
 nook book add ~/Books/essay.pdf 40  # adds to the library without opening (optional start page)
 nook book status --json           # title, page, progress, time left
@@ -29,6 +30,7 @@ nook plan add call mum tomorrow 4pm   # to-do; time words become a reminder
 nook plan note Spanish verbs      # note
 nook plan list --json             # to-dos (or: nook plan notes)
 nook plan done "call mum"         # also start|revised|remove|pin|remember, by id prefix or title
+nook plan today --json            # late or due today; also about [when]: remind me about what is in front of me
 nook plan reminders on            # opt-in: sync with Apple Reminders; also calendar|agenda on|off, sync
 nook speak now                    # ask a speaking question now; also: every 45m|off, history --json
 nook wisdom now                   # show a line now; also: close, today, every 2h|off, list [books] --json
@@ -36,7 +38,8 @@ nook wisdom add Calm is a choice. -- Me   # keep a line of your own (text, then 
 nook menubar list                 # other menu bar apps; also: open <app>, tuck on|off, show|hide
 nook mirror on                    # camera mirror tile (off by default); nook mirror open
 nook mirror photo                 # saves a photo (Pictures › Nook, or Desktop in Settings)
-nook clipboard list --json        # clipboard history (like Maccy); also open|copy <n>|clear|on|off
+nook clipboard list --json        # clipboard history (like Maccy); also open|search <words>|copy <n>|text|colour|clear|on|off
+nook inbox write mum on my way    # gets a message ready, never sends it; also people|unread --json, add <name> <app> <number>, mail, chats
 nook stats --json                 # CPU, GPU, memory, disk, network, battery, temperatures (works with Nook closed)
 nook stats on                     # Stats tile (off by default); also open <tab>, bar on|off (menu bar readout), off
 nook notch                        # open the notch; also close, home|sky|settings|tray|media|task|note or a tool
@@ -155,6 +158,11 @@ dropped on the tile), `perform(_:)` (commands inside the app), `start()`, `willT
   `.well()`, `HoodButton`, `LensPicker`, `WellField`, `LevelLines`, `.lettered()` and `.titled()`, in
   white only: no tints, borders or shadows, and never `glassEffect` inside the notch (glass on glass
   draws a dark rim). Colour is for meaning, such as the timer's orange.
+- **Never claim more than happened.** `Chats` hands a message to another app and says so; only Messages can send for Nook, and only once
+  that's turned on. New places to write go in `MessageService` (`NookCore/People.swift`) with their links and what they carry.
+- **Unread counts** come from `Badges.shared.look()`, on opening something or switching apps. macOS sends no event for them, and polling isn't the answer.
+- **Right-click** menus are `ToolMenus` for tools and tiles, `ClipMenu` for clips, and `SendMenu` for “Send to”. Offer `Remind.about(...)` wherever there is something to come back to.
+- **Icons** are the real thing: `AppArt` for installed apps and the default browser, `Brand` for sites, SF Symbols for everything else.
 - **Surfaces use `.nookSurface()` / `.nookTile()`** so every look in Settings applies to your
   tool for free.
 - **Meaningful choices.** Pick the best behaviour. If neither option clearly wins and both are useful,

@@ -487,6 +487,7 @@ private struct ClosedSettings: View {
                 case .files: Hint("Shows while there are files in the tray.")
                 case .copied: Hint("Says “Copied” for a moment after something joins the clipboard history.")
                 case .awake: Hint("Shows while Awake is keeping this Mac from sleeping.")
+                case .unread: Hint("The numbers from Messages, WhatsApp and other chat apps that are open. Checked when you switch apps.")
                 case .question: Hint("A speaking question you haven’t answered waits here for an hour.")
                 }
             }
@@ -547,6 +548,7 @@ private struct LivePreview: View {
             case .files: [LiveItem(id: "files", kind: kind, title: "3 files", text: "3 files", symbol: kind.symbol)]
             case .copied: [LiveItem(id: "copied", kind: kind, title: "Copied", text: "Copied", symbol: kind.symbol)]
             case .question: [LiveItem(id: "question", kind: kind, title: "A question", text: "Question", symbol: kind.symbol)]
+            case .unread: [LiveItem(id: "unread", kind: kind, title: "3 unread", text: "3", symbol: kind.symbol)]
             case .awake: [LiveItem(id: "awake", kind: kind, title: "Awake", text: "2h", symbol: "cup.and.heat.waves.fill")]
             }
         }

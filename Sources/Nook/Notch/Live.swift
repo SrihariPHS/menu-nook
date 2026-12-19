@@ -8,7 +8,7 @@ import SwiftUI
 // that's nearly due. It can drip out of the camera as dots or pills, or widen the notch itself.
 
 nonisolated enum LiveKind: String, Choice {
-    case timer, video, music, charging, reminder, word, event, sound, sharing, files, copied, awake, question
+    case timer, video, music, charging, reminder, word, event, sound, sharing, files, copied, awake, question, unread
     static let standard = "timer,video,music,charging,reminder,word,event,sound,sharing,question"
     var label: String {
         switch self {
@@ -23,6 +23,7 @@ nonisolated enum LiveKind: String, Choice {
         case .awake: "Keeping awake"
         case .question: "Questions to answer"
         case .video: "Floating video"
+        case .unread: "Unread messages"
         default: rawValue.capitalized
         }
     }
@@ -41,6 +42,7 @@ nonisolated enum LiveKind: String, Choice {
         case .copied: "doc.on.clipboard"
         case .awake: "cup.and.saucer.fill"
         case .question: "text.bubble.fill"
+        case .unread: "message.fill"
         }
     }
     /// The question its switch answers.
@@ -59,6 +61,7 @@ nonisolated enum LiveKind: String, Choice {
         case .copied: "Say when something is copied"
         case .awake: "Show while the Mac is kept awake"
         case .question: "Keep an unanswered question there"
+        case .unread: "Show how many messages are unread"
         }
     }
     /// What a tool can show by the camera, for that tool's own settings.
@@ -73,6 +76,7 @@ nonisolated enum LiveKind: String, Choice {
         case "awake": [.awake]
         case "stats": [.charging]
         case "speak": [.question]
+        case "inbox": [.unread]
         default: []
         }
     }
@@ -158,7 +162,7 @@ struct LiveItem: Identifiable, Equatable {
         case .awake: ("Let it sleep", "moon.zzz.fill")
         case .sharing: ("Stop sharing", "stop.fill")
         case .question: ("Answer", "arrow.up.right")
-        case .charging, .event, .sound, .files, .copied: nil
+        case .charging, .event, .sound, .files, .copied, .unread: nil
         }
     }
     static func == (a: LiveItem, b: LiveItem) -> Bool {
@@ -210,6 +214,7 @@ final class LiveCenter {
         watchPower(on.contains(.charging))
         watchSound(on.contains(.sound))
         if !on.contains(.copied) { newest = nil }
+        watchUnread(on.contains(.unread))
         rebuild()
     }
 
@@ -254,7 +259,11 @@ final class LiveCenter {
                     case .chosen: picks.contains(id)
                     }
                 }.sorted { ($0.endDate ?? .distantFuture) < ($1.endDate ?? .distantFuture) }
-                out += shown.map { LiveItem(id: $0.id.uuidString, kind: kind, title: $0.name.isEmpty ? "Timer" : $0.name, symbol: "timer", timer: $0, paused: $0.state == .paused) }
+                out += shown.map { timer in
+                    let plain = timer.name.isEmpty ? "Timer" : timer.name, study = timer.study
+                    return LiveItem(id: timer.id.uuidString, kind: kind, title: study.map { ($0.resting ? "Break" : "Studying") + (timer.name.isEmpty ? "" : ", " + timer.name) } ?? plain,
+                                    symbol: study.map { $0.resting ? "cup.and.saucer.fill" : "graduationcap.fill" } ?? "timer", timer: timer, paused: timer.state == .paused)
+                }
             case .video:
                 guard Pref.bool(Pref.floatShow), let video = (model.tool("float") as? FloatTool)?.activeVideo else { continue }
                 let paused = video.video.paused
@@ -328,6 +337,12 @@ final class LiveCenter {
                 guard let waiting = (model.tool("speak") as? SpeakTool)?.waiting, now < waiting.until else { continue }
                 out.append(LiveItem(id: "question", kind: kind, title: waiting.prompt.text, text: "Question", symbol: kind.symbol))
                 next.append(waiting.until)
+            case .unread:
+                // Messages' own count, when Nook may read it, is right up to the second; its badge is the same number.
+                let count = Badges.shared.chats
+                guard count > 0 else { continue }
+                let from = Badges.chat.filter { Badges.shared.apps[$0] != nil }, name = from.count == 1 ? NSRunningApplication.runningApplications(withBundleIdentifier: from[0]).first?.localizedName : nil
+                out.append(LiveItem(id: "unread", kind: kind, title: "\(count) unread" + (name.map { " in " + $0 } ?? ""), text: "\(count)", symbol: kind.symbol))
             }
         }
         if let hidden, now < hidden.until {
@@ -415,6 +430,23 @@ final class LiveCenter {
         rebuild()
     }
 
+    // MARK: Unread messages
+
+    @ObservationIgnored private var unreadEars: [NSObjectProtocol] = []
+    /// macOS doesn't say when a Dock badge changes. Switching apps is when you'd look, so that's when Nook does.
+    private func watchUnread(_ on: Bool) {
+        guard on != !unreadEars.isEmpty else { return }
+        let space = NSWorkspace.shared.notificationCenter
+        unreadEars.forEach(space.removeObserver)
+        unreadEars = []
+        ChatHistory.shared.watch(on)
+        guard on else { return }
+        Badges.shared.look()
+        unreadEars = [NSWorkspace.didActivateApplicationNotification, NSWorkspace.didTerminateApplicationNotification, NSWorkspace.screensDidWakeNotification].map {
+            space.addObserver(forName: $0, object: nil, queue: .main) { _ in MainActor.assumeIsolated { Badges.shared.look() } }
+        }
+    }
+
     // MARK: Headphones and speakers
 
     private static var outputAddress = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
@@ -455,7 +487,7 @@ final class LiveCenter {
         case .awake: (model.tool("awake") as? AwakeTool)?.toggle()
         case .sharing: ClipSession.shared.stop()
         case .question: (model.tool("speak") as? SpeakTool)?.answerWaiting()
-        case .charging, .event, .sound, .files, .copied: break
+        case .charging, .event, .sound, .files, .copied, .unread: break
         }
     }
 
@@ -473,10 +505,11 @@ final class LiveCenter {
         case .sound: notch.select("media")
         case .sharing, .copied: notch.select("clipboard")
         case .files: notch.select("tray")
-        case .event: notch.select("plan")
+        case .unread: UserDefaults.standard.set("chats", forKey: Pref.inboxTab); notch.select("inbox")
+        case .event: notch.activate("today")
         case .reminder, .word:
             notch.select("plan")
-            if let plan = AppModel.shared.tool("plan") as? PlanTool { plan.tab = item.kind == .word ? .note : .todo; if plan.expanded != item.plan { plan.expanded = item.plan } }
+            if let plan = AppModel.shared.tool("plan") as? PlanTool { plan.show(item.kind == .word ? .note : .todo); if plan.expanded != item.plan { plan.expanded = item.plan } }
         }
     }
 

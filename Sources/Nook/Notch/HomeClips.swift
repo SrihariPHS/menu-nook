@@ -46,6 +46,7 @@ struct ClipZone: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .contentShape(.rect)
                     .onTapGesture { copy(min(target, clips.count - 1)) }
+                    .contextMenu { if clips.indices.contains(target) { ClipMenu(clip: clips[target], tool: tool) } }
                     .privacySensitive()
             }
         }

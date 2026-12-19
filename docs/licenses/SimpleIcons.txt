@@ -1,0 +1,5 @@
+Simple Icons 13 — https://simpleicons.org
+The site marks in Sources/Nook/Notch/Brands.swift are from this collection, released under CC0 1.0 Universal:
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The marks themselves belong to their owners. Nook uses each one only to show which site a button opens.

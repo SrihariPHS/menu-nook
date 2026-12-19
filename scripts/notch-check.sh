@@ -6,6 +6,7 @@
 #   scripts/notch-check.sh                  everything, about a minute after the build
 #   PARTS="swipes menu" scripts/notch-check.sh
 #   CONFIG=release PARTS=cost scripts/notch-check.sh    CPU as the app you install would use it
+#   MINUTES=10 SECS=800 PARTS=web scripts/notch-check.sh   what open and put-away websites use (online)
 #   OUT=/tmp/pages PARTS=draw scripts/notch-check.sh    draws each page to a file
 set -euo pipefail
 root=${0:A:h}/..; root=${root:A}; w=$root/.build/notch-check; mkdir -p $w/runs
@@ -19,6 +20,7 @@ grep -q 'fileURLWithPath: FileManager.default.currentDirectoryPath' Sources/Nook
 grep -rl 'NSPasteboard.general' Sources/Nook | xargs sed -i '' 's/NSPasteboard.general/qaPasteboard/g'
 grep -rl 'NSEvent.mouseLocation' Sources/Nook | grep -v main.swift | xargs sed -i '' 's/NSEvent.mouseLocation/qaPointer/g'
 sed -i '' 's/NSApp.currentEvent?.type == .scrollWheel/(qaScrolling || NSApp.currentEvent?.type == .scrollWheel)/' Sources/Nook/Notch/Dial.swift
+sed -i '' 's/config.websiteDataStore = .default()/config.websiteDataStore = .nonPersistent()/' Sources/Nook/Tools/Float/FloatWeb.swift
 # Your own clicks must not let go of what the test is holding.
 sed -i '' 's/if let m = NSEvent.addGlobalMonitorForEvents(matching: held/if false, let m = NSEvent.addGlobalMonitorForEvents(matching: held/' Sources/Nook/Notch/LiveHand.swift
 cp $root/scripts/NotchCheckHooks.swift Sources/Nook/QAHooks.swift
@@ -32,7 +34,7 @@ s=s.replace(".buttonStyle(SoftPress(scale: 0.94))",".buttonStyle(SoftPress(scale
 p='Sources/Nook/Notch/Pages/ClipboardPage.swift'; s=open(p).read()
 s=s.replace('.buttonStyle(SoftPress(scale: 0.98))','.buttonStyle(SoftPress(scale: 0.98)).environment(\\.qaLabel, "row " + clip.title)',1); open(p,'w').write(s)
 p='Sources/Nook/Notch/Pages/ClipboardPage.swift'; s=open(p).read()
-s=s.replace('.menuStyle(.button).buttonStyle(SoftPress())','.menuStyle(.button).buttonStyle(SoftPress()).environment(\\.qaLabel, "menu")',1); open(p,'w').write(s)
+s=s.replace('.menuStyle(.button).buttonStyle(SoftPress())','.menuStyle(.button).buttonStyle(SoftPress()).environment(\\.qaLabel, "menu")'); open(p,'w').write(s)
 p='Sources/Nook/Notch/Dial.swift'; s=open(p).read()
 s=s.replace(".buttonStyle(SoftPress(scale: 0.86))",".buttonStyle(SoftPress(scale: 0.86)).environment(\\.qaLabel, \"play\")",1); open(p,'w').write(s)
 p='Sources/Nook/Notch/NotchRoot.swift'; s=open(p).read()
@@ -58,10 +60,10 @@ export MENU=$w/menu
 bad=0; pids=()
 run() { local code r=$(mktemp -d $w/runs/XXXXXX); cd $r; cp -R $A Check.app
   plutil -replace CFBundleIdentifier -string app.nook.NotchCheck.$1 Check.app/Contents/Info.plist; codesign --force --sign - Check.app 2>/dev/null
-  PART=$1 perl -e 'alarm 110; exec @ARGV' $r/Check.app/Contents/MacOS/NotchCheck > log 2>&1 && code=0 || code=$?; print "== $1"; grep -v 'buttons$' log || true; return $code }
+  PART=$1 perl -e "alarm ${SECS:-110}; exec @ARGV" $r/Check.app/Contents/MacOS/NotchCheck > log 2>&1 && code=0 || code=$?; print "== $1"; grep -v 'buttons$' log || true; return $code }
 # A few at a time: timings mean little on a busy Mac.
 # The pretend menu closes every open notch, as a real one would, so it runs by itself.
-batches=("arrows swipes acts map" "reach routes" "cost" "motion press" "settings" "live" "hand" "menu"); [[ -n ${PARTS:-} ]] && batches=("$PARTS")
+batches=("arrows swipes acts map" "reach routes" "cost" "motion press" "settings logic" "live" "hand" "menu"); [[ -n ${PARTS:-} ]] && batches=("$PARTS")
 [[ ${PARTS:-} == build ]] && exit 0
 for batch in $batches; do
   pids=(); for p in ${=batch}; do run $p & pids+=($!); done

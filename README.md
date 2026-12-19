@@ -42,6 +42,12 @@ Open Nook from the camera notch, or a floating island on displays without one.
   Optional, off until you turn it on: to-dos sync both ways with a “Nook” list in Apple
   Reminders (so they're on your phone), timed ones go on a “Nook” calendar, and Plan can show
   what's left of today's calendar.
+  - **Today** puts what is late, what is due, your calendar, studying and unread messages in one list.
+  - **Remind me about this** keeps a page, file, message or anything you copied with a time, or with
+    “when I'm next in Safari”, and opens it again from the to-do. Type `remind me about this tomorrow 4pm`,
+    give it a shortcut, or right-click. With Accessibility allowed Nook takes the page or file itself; without it, the app.
+- **Study** is a way to use Timer: choose how long to focus, how many rounds and the break, and say what
+  you're studying. `study chemistry 25/5x4` works too. Quotes and speaking questions wait while you focus.
 - **Speak**: now and then, a big open question to answer out loud. An on-device coach polishes
   your answer in a calm, sure voice.
 - **Wisdom**: a quiet line on a schedule (every minute to every few hours), drawn from timeless
@@ -89,6 +95,7 @@ Open Nook from the camera notch, or a floating island on displays without one.
     below it or in a separate window. Web captions and playback depend on the site.
   - Hidden windows pause media by default. URLs and window positions are saved locally. Change
     restoration in Settings → Float.
+  - On a page, Attach opens the file picker, downloads go to Downloads, and calls ask before using the camera or microphone.
 - **Quick View** opens Instagram, WhatsApp, YouTube, X, Pinterest, TikTok, Reddit, Threads, Facebook,
   Messenger, Telegram, Discord, LinkedIn, Snapchat or any page you add in its own small window. Press
   Edit to add, remove and drag them into order. **⌥↑** opens the first. Each site
@@ -99,11 +106,29 @@ Open Nook from the camera notch, or a floating island on displays without one.
   - Give any tool a shortcut in the notch's settings, or in Settings → Shortcuts. A shortcut in use is flagged.
   - Use Settings → Quick View to exclude words, phrases, @accounts or reposts on X. Toggle the
     filter from the page menu. Filtering changes the local display and depends on X’s page layout.
-- **Inbox** reads the eight newest Apple Mail headers, or the eight newest unread ones, when you choose
-  Check Mail. Select Going live to look for English live announcements among up to 40 recent subjects.
-  This needs Automation permission. No message bodies are requested. Previews clear after ten minutes.
-  Gmail accounts configured in Mail work here too. Web shortcuts open Gmail, X notifications,
-  YouTube subscriptions and Twitch live. Sign-in may require your browser.
+- **Inbox** is for writing to people. Add someone once, with the app you use for them, then click them and type.
+  What you typed stays until you send it, even if Nook quits. Add files with the paperclip or from a right-click.
+  - What happens next depends on the app, and the button always says which:
+
+    | | Opens the right chat | Your words | Files | Unread |
+    |---|---|---|---|---|
+    | Messages | yes | ready to send, or sent from Nook if you turn that on | yes | yes |
+    | WhatsApp, Telegram, Teams | yes | put in the box, you press Send | copied, to paste | yes, while the app is open |
+    | Instagram, Messenger | yes | copied, to paste | copied, to paste | from when you last looked |
+    | Email | yes | ready to send | yes | Apple Mail |
+    | Discord, Slack and others | from the chat's own link | copied, to paste | copied, to paste | yes, while the app is open |
+
+    Only Messages lets another app read or send. Nook never says “sent” when it only opened something.
+  - Unread counts are the numbers on the apps' Dock icons, read when you open the notch. No website is kept open for them.
+  - **Show my newest conversations** (off) lists them from Messages, with quick replies. macOS asks for Full Disk Access.
+  - **Mail** shows the eight newest headers from Apple Mail, or the eight newest unread ones, when you choose
+    Check Mail. Going live looks for live announcements among 40 recent subjects. No message bodies are requested,
+    and the list is forgotten after ten minutes. Gmail accounts set up in Mail work here too.
+- **Clipboard** keeps what you copy, to search and copy again. Pictures are found by the words in them, read on this Mac.
+  ⌘-click several to copy them together, copy as UPPER CASE, lower case or on one line, show only one app's, copy words or a
+  colour from anywhere on the screen, and paste the last nine with ⌃⌘1 to ⌃⌘9 if you turn that on.
+- **Right-click** anything: a tile, a tool in the strip, a clip, a file, a message, a page. In other apps, select words or files,
+  right-click and look under **Services** for Remind Me About This, Add to Plan, Send to Someone and Keep in Nook's Tray.
 - **Awake** keeps the Mac awake for a chosen duration, until a time, or while a rule matches.
   The panel shows the active reason, end time and any low-battery limit.
   Closed-lid operation is optional. Review the system-wide permission in Settings → Awake before
@@ -186,7 +211,12 @@ nook feeds instagram            # or whatsapp, youtube, x, pinterest, tiktok, re
 nook live timers all            # what shows by the camera; also list, show, hide, shape, side, dial, morph
 nook live side left video       # just the one; or "side left" for all of them
 nook notch settings             # arrange, resize and restyle the notch
-nook inbox open
+nook inbox write mum on my way  # gets it ready; nothing is sent until you send it
+nook inbox unread               # counts from the apps that are open
+nook plan about tomorrow 4pm    # remind me about what's in front of me
+nook plan today
+nook timer study chemistry 25/5x4
+nook clipboard text             # copy words from the screen; also colour, search <words>
 nook float video ~/Movies/talk.mp4
 nook float subtitles ~/Movies/talk.srt
 nook float list --json

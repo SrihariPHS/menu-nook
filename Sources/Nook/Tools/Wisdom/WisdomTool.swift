@@ -207,7 +207,7 @@ final class WisdomTool: NookTool {
         switch cmd.action.lowercased() {
         case "fire":
             let from = UserDefaults.standard.integer(forKey: Pref.wisdomFrom), to = UserDefaults.standard.integer(forKey: Pref.wisdomTo)
-            guard Speak.within(.now, from: from, to: to), !card.isShowing, !AppModel.shared.notch.isOpen else { return }
+            guard Speak.within(.now, from: from, to: to), !card.isShowing, !AppModel.shared.notch.isOpen, (AppModel.shared.tool("timer") as? TimerTool)?.focusing != true else { return }
             show()
         case "", "now", "show": show()
         case "close":

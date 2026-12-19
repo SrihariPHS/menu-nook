@@ -10,9 +10,13 @@ public enum QuickCommand: Equatable, Sendable {
     /// A note that comes back until it sticks.
     case remember(String)
     case todo(title: String, at: Date?)
+    /// Remind me about what is in front of me; the rest says when, if it does.
+    case about(String)
+    case study(String)
+    case message(UUID, text: String)
 
     /// `tools`: names and aliases (lowercased) to ids, best match first.
-    public static func parse(_ raw: String, tools: [(name: String, id: String)], now: Date,
+    public static func parse(_ raw: String, tools: [(name: String, id: String)], people: [Person] = [], now: Date,
                              calendar: Calendar = .current) -> QuickCommand? {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return nil }
@@ -21,6 +25,17 @@ public enum QuickCommand: Equatable, Sendable {
         for prefix in ["note ", "note: "] where lower.hasPrefix(prefix) {
             let body = text.dropFirst(prefix.count).trimmingCharacters(in: .whitespaces)
             if !body.isEmpty { return .note(body) }
+        }
+        for prefix in ["remind me about this", "remind me of this", "remind this"] where lower == prefix || lower.hasPrefix(prefix + " ") {
+            return .about(text.dropFirst(prefix.count).trimmingCharacters(in: .whitespaces))
+        }
+        for prefix in ["study ", "study: "] where lower.hasPrefix(prefix) {
+            let rest = text.dropFirst(prefix.count).trimmingCharacters(in: .whitespaces)
+            // "study for the test tomorrow" is something to do, not something to start.
+            if PlanInput.parse(rest, now: now, calendar: calendar).remindAt == nil { return .study(rest) }
+        }
+        for prefix in ["message ", "text ", "msg ", "tell "] where lower.hasPrefix(prefix) {
+            if let hit = People.find(String(text.dropFirst(prefix.count)), in: people) { return .message(hit.person.id, text: hit.text) }
         }
         for prefix in ["remember ", "remember: "] where lower.hasPrefix(prefix) && !lower.hasPrefix("remember to ") {
             let body = text.dropFirst(prefix.count).trimmingCharacters(in: .whitespaces)

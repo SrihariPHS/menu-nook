@@ -381,6 +381,10 @@ struct SettingsIndex: Identifiable {
         .init(title: "Stats in the menu bar", words: "cpu gpu memory network temperature interval bluetooth ip", section: "stats"),
         .init(title: "Speaking questions", words: "schedule coach voice", section: "speak"),
         .init(title: "Quotes", words: "wisdom schedule lines card", section: "wisdom"),
+        .init(title: "Remind me about this", words: "reminder later page selection services right click", section: "shortcuts"),
+        .init(title: "Copy words or a colour from the screen", words: "ocr text picture screenshot eyedropper color paste numbers", section: "clipboard"),
+        .init(title: "Study sessions", words: "pomodoro focus break rounds subject", section: "timer"),
+        .init(title: "Messages, people and mail", words: "inbox chats whatsapp telegram instagram imessage text unread reply favourites contacts full disk access gmail", section: "inbox"),
         .init(title: "Tandem and MiniCast", words: "phone android mirror screen viewer", section: "minicast"),
         .init(title: "Hide other apps’ menu bar icons", words: "bartender ice hidden divider", section: "menubar"),
     ]
@@ -599,6 +603,7 @@ struct ShortcutsPage: View {
                 row("macbook", "Notch", "Opens or closes it", Pref.shortcutNotch)
                 row("folder", "Menu bar folder", "Opens it", Pref.shortcutFolder)
                 row("menubar.rectangle", "Menu bar icons", "Shows or hides them", Pref.shortcutMenuBar)
+                row("bell.fill", "Remind me about this", "Asks when, for the page, file or words in front of you", "shortcut.remind")
             }
             Section {
                 ForEach(Strip.order, id: \.self) { id in

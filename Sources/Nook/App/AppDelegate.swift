@@ -59,6 +59,7 @@ final class AppModel {
         tools.forEach { $0.start() }
         status.install()
         hotkeys.install()
+        NSApp.servicesProvider = Services.shared
         LevelWatch.shared.start()
         LiveCenter.shared.start()
         updater.start()

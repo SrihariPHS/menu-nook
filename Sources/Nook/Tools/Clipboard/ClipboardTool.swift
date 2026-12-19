@@ -75,7 +75,7 @@ final class ClipboardTool: NookTool {
 
     func panelVisible(_ visible: Bool) {
         panels = max(0, panels + (visible ? 1 : -1))
-        if visible { check() }
+        if visible { check(); readPictures() }
         stopTicking()
         rearm()
     }
@@ -135,7 +135,7 @@ final class ClipboardTool: NookTool {
         if types.contains(.fileURL), let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
             clip = Clip(files: urls.map(\.path), app: app?.localizedName, bundle: app?.bundleIdentifier, at: .now)
         } else if let text = pb.string(forType: .string) {
-            guard !text.isEmpty else { return }
+            guard !text.isEmpty, text.utf8.count <= ClipHistory.longest else { return }
             if !remote { ClipSession.shared.share(text: text) }
             clip = Clip(text: text, app: remote ? "ClipSync" : app?.localizedName, bundle: app?.bundleIdentifier, at: .now)
         } else if let raw = pb.data(forType: .png) ?? pb.data(forType: .tiff) {
@@ -165,6 +165,7 @@ final class ClipboardTool: NookTool {
         history = next
         removeImages(dropped)
         saveSoon()
+        if clip.image != nil { readPictures() }
     }
 
     /// Puts a clip on the clipboard and leaves the history in its order.
@@ -181,8 +182,61 @@ final class ClipboardTool: NookTool {
         lastChange = pb.changeCount
     }
 
+    /// Plain words, on the clipboard and in the history like anything else you copy.
+    func put(text: String) {
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(text, forType: .string)
+        check()
+    }
+
+    // MARK: Words in pictures
+
+    @ObservationIgnored private var reading = false
+    /// Read on this Mac, one at a time and only while you're looking through what you copied,
+    /// so a screenshot can be found by what it says.
+    func readPictures() {
+        guard !reading, panels > 0, let next = history.ordered.first(where: { $0.image != nil && $0.words == nil }), let image = next.image else { return }
+        reading = true
+        Task {
+            let words = await PictureText.read(Self.imageFolder.appendingPathComponent(image))
+            reading = false
+            if let i = history.clips.firstIndex(where: { $0.id == next.id }) { history.clips[i].words = words ?? ""; saveSoon() }
+            readPictures()
+        }
+    }
+
+    // MARK: Straight into the app
+
+    /// Types ⌘V for you. macOS lets an app do that only once you allow it under Accessibility.
+    func paste(_ clip: Clip) {
+        put(clip)
+        AppModel.shared.notch.hide()
+        Self.pressPaste()
+    }
+    static func pressPaste() {
+        guard AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary) else { return }
+        // The keyboard is back with the app in front by then.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
+            let source = CGEventSource(stateID: .hidSystemState)
+            for down in [true, false] {
+                let key = CGEvent(keyboardEventSource: source, virtualKey: 9, keyDown: down)
+                key?.flags = .maskCommand
+                key?.post(tap: .cgSessionEventTap)
+            }
+        }
+    }
+    /// ⌃⌘1–9: the last nine things you copied.
+    func quick(_ n: Int) {
+        check()
+        guard history.clips.indices.contains(n - 1) else { return }
+        put(history.clips[n - 1])
+        Self.pressPaste()
+    }
+
     /// Puts a clip back on the clipboard (it moves to the top), then closes the folder if set.
     func copy(_ clip: Clip) {
+        if ClipboardAfter.current(Pref.clipboardAfter) == .paste { return paste(clip) }
         put(clip)
         if let i = history.clips.firstIndex(where: { $0.id == clip.id }) {
             var next = history
@@ -253,6 +307,8 @@ final class ClipboardTool: NookTool {
             let all = history.ordered
             if let n = cmd.args.first.flatMap(Int.init), all.indices.contains(n - 1) { copy(all[n - 1]) }
         case "clear": clear()
+        case "text": ScreenPick.text()
+        case "colour", "color": ScreenPick.colour()
         default: break
         }
     }
@@ -276,11 +332,17 @@ final class ClipboardTool: NookTool {
         case "on": return .forward("The Clipboard tile is in the folder and keeping copies.")
         case "off": return .forward("The Clipboard tile is hidden; copies aren't kept.")
         case "clear": return .forward("Cleared (pinned clips stay).")
-        default: return .failure("Usage: nook clipboard [open|list|copy <n>|clear|on|off|sync]")
+        case "search":
+            let found = ClipHistory(clips: clips).matching(cmd.args.joined(separator: " "))
+            return .output(clips.enumerated().filter { c in found.contains { $0.id == c.element.id } }.map { "\($0.offset + 1). \($0.element.title.prefix(80))" }.joined(separator: "\n"))
+        case "text": return .forward("Drag over the words on your screen. They’ll be on the clipboard.")
+        case "colour", "color": return .forward("Click a colour on your screen. Its code will be on the clipboard.")
+        default: return .failure("Usage: nook clipboard [open|list|search <words>|copy <n>|text|colour|clear|on|off|sync]")
         }
     }
 
-    var cliUsage: [String] { ["nook clipboard [open|list|copy <n>|clear|on|off|sync]  clipboard history, sync reports ClipSync status"] }
+    var cliUsage: [String] { ["nook clipboard [open|list|search <words>|copy <n>|clear|on|off|sync]  clipboard history",
+                              "nook clipboard text|colour              copy words or a colour from the screen"] }
 }
 
 nonisolated enum ClipboardWatch: String, Choice {
@@ -296,14 +358,22 @@ nonisolated enum ClipboardKeep: String, Choice {
 }
 
 nonisolated enum ClipboardAfter: String, Choice {
-    case close, stay
-    var label: String { self == .close ? "Copy and close, ready to paste" : "Copy and keep the folder open" }
+    case close, stay, paste
+    var label: String {
+        switch self {
+        case .close: "Copies it and closes"
+        case .stay: "Copies it and stays open"
+        case .paste: "Pastes it into the app I’m in"
+        }
+    }
 }
 
 private struct ClipboardSettingsPage: View {
     @AppStorage(Pref.clipSyncControls) private var syncControls = false
     @AppStorage(Pref.clipboardShow) private var show = true
     @AppStorage(Pref.clipboardFlip) private var flip = false
+    @AppStorage(Pref.clipboardQuick) private var quick = false
+    @AppStorage(Pref.clipboardAfter) private var after = ClipboardAfter.close.rawValue
 
     var body: some View {
         Form {
@@ -311,6 +381,8 @@ private struct ClipboardSettingsPage: View {
                 ChoicePicker("Keep the newest", key: Pref.clipboardKeep, ClipboardKeep.self, segmented: false)
                 Toggle("Scrolling to a clip on Home copies it", isOn: $flip)
                 ChoicePicker("Choosing a clip", key: Pref.clipboardAfter, ClipboardAfter.self, segmented: false)
+                Toggle("Paste the last nine with ⌃⌘1 to ⌃⌘9", isOn: $quick)
+                if quick || after == ClipboardAfter.paste.rawValue { PasteAccess() }
             } footer: {
                 Note("Everything you copy, newest first, like Maccy. Type to search; click, Return or ⌘1–9 to copy one back. Hover a clip to see all of it and which app it came from. Use the pin to keep an item, or right-click to delete. Password managers' copies are never kept. With a lower limit, the oldest go the next time you copy something; pinned ones always stay. Also: nook clipboard list.")
             }
@@ -331,6 +403,18 @@ private struct ClipboardSettingsPage: View {
                 Button("Clear history (keeps pinned)") { (AppModel.shared.tool("clipboard") as? ClipboardTool)?.clear() }
             }
         }
+    }
+}
+
+/// Pasting for you needs one switch in System Settings.
+private struct PasteAccess: View {
+    @State private var allowed = AXIsProcessTrusted()
+    var body: some View {
+        Group {
+            if allowed { Note("Nook presses ⌘V for you.") }
+            else { LabeledContent("macOS has to allow Nook to paste") { Button("Allow…") { _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary) } } }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in allowed = AXIsProcessTrusted() }
     }
 }
 
@@ -482,12 +566,7 @@ private struct ClipRows: View {
         .popover(isPresented: Binding(get: { preview == clip.id }, set: { if !$0, preview == clip.id { preview = nil } }), arrowEdge: .leading) {
             ClipPreview(clip: clip, place: i + 1, of: tool.history.clips.count)
         }
-        .contextMenu {
-            Button("Copy") { tool.copy(clip) }
-            Button(clip.pinned ? "Unpin" : "Pin") { tool.togglePin(clip.id) }
-            Divider()
-            Button("Delete", role: .destructive) { tool.delete(clip.id) }
-        }
+        .contextMenu { ClipMenu(clip: clip, tool: tool) }
     }
 
     /// The first preview waits a moment, so passing over rows doesn't flash them; once one is

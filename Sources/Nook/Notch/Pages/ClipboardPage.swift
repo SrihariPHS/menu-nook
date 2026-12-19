@@ -14,6 +14,10 @@ struct ClipboardPage: View {
     @AppStorage(Pref.clipSyncControls) private var offered = false
     @State private var sync = false
     @AppStorage(Pref.clipboardKeep) private var keep = ClipboardKeep.medium.rawValue
+    /// Only what came from this app.
+    @State private var from: String?
+    /// ⌘-clicked, to copy together.
+    @State private var several: Set<UUID> = []
     @FocusState private var focused: Bool
 
     enum Kind: CaseIterable, Hashable {
@@ -31,7 +35,7 @@ struct ClipboardPage: View {
         }
     }
 
-    private var shownClips: [Clip] { tool.history.matching(query).filter { (kind ?? .all).holds($0) } }
+    private var shownClips: [Clip] { tool.history.matching(query).filter { (kind ?? .all).holds($0) && (from == nil || $0.bundle == from) } }
 
     var body: some View {
         let clips = shownClips
@@ -41,6 +45,8 @@ struct ClipboardPage: View {
                 WellField(prompt: "Search what you copied", symbol: "magnifyingglass", text: $query, focus: $focused) { if let current { copy(current) } }
                     .onKeyPress(.downArrow) { move(1, clips) }.onKeyPress(.upArrow) { move(-1, clips) }
                 if offered { HoodButton(title: ClipSession.shared.connected ? "ClipSync is on" : "ClipSync", symbol: ClipSession.shared.connected ? "checkmark.arrow.trianglehead.counterclockwise" : "arrow.trianglehead.2.clockwise") { withAnimation(Motion.page) { sync.toggle() } } }
+                HoodButton(title: "Copy words from the screen", symbol: "text.viewfinder") { ScreenPick.text() }
+                HoodButton(title: "Copy a colour from the screen", symbol: "eyedropper.halffull") { ScreenPick.colour() }
                 if tool.history.clips.contains(where: { !$0.pinned }) {
                     HoodButton(title: "Clear all but pinned", symbol: "trash") { tool.clear() }
                 }
@@ -50,6 +56,24 @@ struct ClipboardPage: View {
             }
             HStack(spacing: 8) {
                 LensPicker(options: Kind.allCases.map { ($0, $0.label) }, selection: $kind)
+                let apps = tool.history.apps
+                if apps.count > 1 {
+                    Menu {
+                        Picker("From", selection: $from) {
+                            Text("Every app").tag(String?.none)
+                            ForEach(apps.prefix(12), id: \.bundle) { app in Text(app.name).tag(String?.some(app.bundle)) }
+                        }
+                        .pickerStyle(.inline)
+                    } label: {
+                        HStack(spacing: 6) {
+                            if let icon = from.flatMap(AppArt.icon) { ArtIcon(image: icon, size: 18) }
+                            Text(apps.first { $0.bundle == from }?.name ?? "Every app").font(.system(size: 12.5, weight: .semibold)).lineLimit(1).frame(maxWidth: 76)
+                        }
+                        .fixedSize().padding(.horizontal, 12).frame(height: 36).well(radius: 18)
+                    }
+                    .menuStyle(.button).buttonStyle(SoftPress()).menuIndicator(.hidden).fixedSize()
+                    .help("Show only what came from one app")
+                }
                 Menu {
                     Picker("Keep the newest", selection: $keep) { ForEach(ClipboardKeep.allCases) { Text($0.label).tag($0.rawValue) } }
                 } label: {
@@ -81,6 +105,16 @@ struct ClipboardPage: View {
             copy(clip)
             return true
         })
+        .overlay(alignment: .bottom) {
+            if several.count > 1 {
+                HStack(spacing: 7) {
+                    HoodButton(title: "Copy \(several.count) together", symbol: "document.on.document.fill", filled: true, label: true, action: copyTogether)
+                    HoodButton(title: "Cancel", symbol: "xmark") { several = [] }
+                }
+                .padding(7).background(.black.opacity(0.86), in: .capsule).padding(.bottom, 10).transition(.blurFade)
+            }
+        }
+        .animation(Motion.page, value: several.count > 1)
         .onChange(of: query) { selected = nil }
         .onChange(of: kind) { selected = nil }
     }
@@ -90,13 +124,15 @@ struct ClipboardPage: View {
             ScrollView {
                 LazyVStack(spacing: 3) {
                     ForEach(clips) { clip in
-                        ClipRow(clip: clip, on: clip.id == current?.id, hover: { if $0 { selected = clip.id } }) { copy(clip) }
+                        ClipRow(clip: clip, on: clip.id == current?.id, chosen: several.contains(clip.id), hover: { if $0 { selected = clip.id } }) {
+                            if NSEvent.modifierFlags.contains(.command) { pick(clip.id) } else if several.isEmpty { copy(clip) } else { several = [] }
+                        }
                             .id(clip.id)
                             .onDrag { Self.provider(clip) }
                             .contextMenu {
-                                Button("Copy") { copy(clip) }
-                                Button(clip.pinned ? "Unpin" : "Pin") { tool.togglePin(clip.id) }
-                                Button("Delete", role: .destructive) { tool.delete(clip.id) }
+                                if several.count > 1 { Button("Copy \(several.count) together", action: copyTogether); Divider() }
+                                ClipMenu(clip: clip, tool: tool)
+                                Button(several.contains(clip.id) ? "Deselect" : "Select") { pick(clip.id) }
                             }
                     }
                 }
@@ -117,6 +153,13 @@ struct ClipboardPage: View {
         return .handled
     }
 
+    private func pick(_ id: UUID) { withAnimation(Motion.hover) { _ = several.remove(id) ?? { several.insert(id); return id }() } }
+    private func copyTogether() {
+        guard let text = tool.history.joined(several) else { return }
+        tool.put(text: text)
+        AppModel.shared.notch.confirm("Copied \(several.count) together")
+        several = []
+    }
     private func copy(_ clip: Clip) {
         tool.copy(clip)
         if AppModel.shared.notch.isOpen { AppModel.shared.notch.confirm("Copied") }
@@ -136,19 +179,20 @@ extension Clip {
 
 private struct ClipRow: View {
     let clip: Clip
-    let on: Bool
+    let on: Bool, chosen: Bool
     let hover: (Bool) -> Void
     let action: () -> Void
     var body: some View {
         Button(action: action) {
             HStack(spacing: 9) {
-                AppIcon(bundle: clip.bundle).frame(width: 18, height: 18)
+                if chosen { Image(systemName: "checkmark.circle.fill").font(.system(size: 15, weight: .semibold)).frame(width: 18, height: 18).transition(.blurFade) }
+                else { AppIcon(bundle: clip.bundle).frame(width: 18, height: 18).transition(.blurFade) }
                 Text(clip.title).font(.system(size: 12.5, weight: .medium)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                 if clip.pinned { Image(systemName: "pin.fill").font(.system(size: 9.5)) }
                 Image(systemName: clip.symbol).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.white.opacity(0.4))
             }
             .padding(.horizontal, 9).frame(height: 32)
-            .background(.white.opacity(on ? 0.14 : 0), in: .rect(cornerRadius: 12, style: .continuous))
+            .background(.white.opacity(chosen ? 0.22 : on ? 0.14 : 0), in: .rect(cornerRadius: 12, style: .continuous))
             .contentShape(.rect)
         }
         .buttonStyle(SoftPress(scale: 0.98))
@@ -195,6 +239,9 @@ private struct ClipDetail: View {
                     HoodButton(title: "Float this link", symbol: "pip.enter") {
                         if (AppModel.shared.tool("float") as? FloatTool)?.open(text, from: AppModel.shared.notch.anchor) == true { AppModel.shared.notch.hide() }
                     }
+                }
+                if let words = clip.words, !words.isEmpty {
+                    HoodButton(title: "Copy the words in it", symbol: "text.viewfinder") { tool.put(text: words); AppModel.shared.notch.confirm("Words copied") }
                 }
                 if let files = clip.files {
                     HoodButton(title: "Keep in the tray", symbol: "tray.and.arrow.down.fill") { AppModel.shared.notch.receiveFiles(files.map { URL(fileURLWithPath: $0) }, on: nil) }

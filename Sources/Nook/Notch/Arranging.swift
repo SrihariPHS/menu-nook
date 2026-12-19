@@ -240,7 +240,7 @@ enum Strip {
         case "float": "Plays videos and links in a small window that stays on top."
         case "media": "Play, pause and skip in Music or Spotify."
         case "feeds": "Instagram, WhatsApp, YouTube and any other site in a quick window."
-        case "inbox": "Recent mail. macOS asks before Nook can read Mail."
+        case "inbox": "Write to your people, see what’s unread, and read new mail."
         case "awake": "Keeps this Mac from sleeping for as long as you say."
         case "stats": "CPU, memory, battery and more. Measured only while you look."
         case "mirror": "See yourself before a call. The camera runs only while it’s open."

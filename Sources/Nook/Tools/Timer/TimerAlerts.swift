@@ -51,8 +51,8 @@ final class TimerAlerts: NSObject, UNUserNotificationCenterDelegate {
         askPermission()
         for t in running where t.owner == nil {
             let content = UNMutableNotificationContent()
-            content.title = t.name.isEmpty ? "Timer done" : t.name
-            content.body = t.repeatEvery.map { "Every \(Fmt.short($0)) · next one starts now" }
+            content.title = t.study != nil ? (t.study!.next.map { $0.resting ? "Time for a break" : "Back to \(t.name.isEmpty ? "studying" : t.name)" } ?? "Study session finished") : t.name.isEmpty ? "Timer done" : t.name
+            content.body = t.study.map(\.label) ?? t.repeatEvery.map { "Every \(Fmt.short($0)) · next one starts now" }
                 ?? (t.daily != nil ? "Daily reminder" : "\(Fmt.short(t.duration)) timer · \(Fmt.time(t.endDate!))")
             content.categoryIdentifier = t.link == nil ? "timer" : "timer-linked"
             content.userInfo = ["tool": "timer", "id": t.id.uuidString]
@@ -71,7 +71,35 @@ final class TimerAlerts: NSObject, UNUserNotificationCenterDelegate {
         }
         if Pref.bool(Pref.timerSound), !late { NSSound(named: Pref.string(Pref.timerSoundName))?.play() }
         if Pref.bool(Pref.timerGlow) { Alerts.glow(Accent.current(Pref.timerGlowColor).color) }
+        // `t` is the part that just ended; the timer itself has already moved on.
+        if t.study != nil { return studied(t, now: tool?.timers.first { $0.id == t.id }) }
         if Pref.bool(Pref.timerOverlay) || (t.link != nil && Pref.bool(Pref.planCard)) { showOverlay(t) }
+    }
+
+    private func studied(_ t: NookTimer, now: NookTimer?) {
+        guard let study = t.study else { return }
+        let name = t.name.isEmpty ? "studying" : t.name, card: Alerts.Card
+        if let next = now?.study, now?.state != .finished {
+            card = next.resting
+                ? .init(symbol: "cup.and.saucer.fill", tint: .orange, title: "Time for a break", subtitle: "\(Fmt.short(next.rest)), then round \(next.round + 1) of \(next.rounds)",
+                        actions: [.init(id: "skip", title: "Skip the break"), .init(id: "done", title: "OK", prominent: true)])
+                : .init(symbol: "graduationcap.fill", tint: .orange, title: "Back to \(name)", subtitle: "Round \(next.round) of \(next.rounds), \(Fmt.short(next.focus))",
+                        actions: [.init(id: "end", title: "Stop here"), .init(id: "done", title: "OK", prominent: true)])
+        } else {
+            let total = Fmt.short(Double(study.rounds) * study.focus)
+            card = .init(symbol: "checkmark.seal.fill", tint: .orange, title: "Finished: \(total) of \(name)", subtitle: "Every round done",
+                         actions: [.init(id: "again", title: "Go again")] + (t.link == nil ? [.init(id: "done", title: "Done", prominent: true)] : [.init(id: "done", title: "Not yet"), .init(id: "markdone", title: "Mark done", prominent: true)]))
+        }
+        Alerts.card(card) { [weak self] action in
+            guard let self, let tool else { return }
+            switch action {
+            case "skip": tool.skipStudy(t.id)
+            case "end": tool.stop(t.id)
+            case "again": tool.stop(t.id); tool.study(subject: t.name, plan: StudyPlan(focus: study.focus, rest: study.rest, rounds: study.rounds), link: t.link)
+            case "markdone": handle(action: "markdone", id: t.id, link: t.link)
+            default: if tool.timers.first(where: { $0.id == t.id })?.state == .finished { tool.stop(t.id) }
+            }
+        }
     }
 
     /// Settings → "Test alert".

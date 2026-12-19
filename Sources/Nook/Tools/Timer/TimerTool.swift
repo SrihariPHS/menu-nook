@@ -22,10 +22,10 @@ final class TimerTool: NookTool {
     var inputMode: InputMode = .once
 
     enum InputMode: String, CaseIterable, Identifiable {
-        case once, every, daily
+        case once, every, daily, study
         var id: String { rawValue }
-        var label: String { ["Once", "Every", "Daily"][Self.allCases.firstIndex(of: self)!] }
-        var placeholder: String { ["25m, 1h30, 3:30pm", "Repeat every… 45m", "Every day at… 9:00"][Self.allCases.firstIndex(of: self)!] }
+        var label: String { ["Once", "Every", "Daily", "Study"][Self.allCases.firstIndex(of: self)!] }
+        var placeholder: String { ["25m, 1h30, 3:30pm", "Repeat every… 45m", "Every day at… 9:00", "What are you studying?"][Self.allCases.firstIndex(of: self)!] }
     }
 
     var badge: String? {
@@ -45,6 +45,8 @@ final class TimerTool: NookTool {
     @ObservationIgnored private var fireSource: DispatchSourceTimer?
     @ObservationIgnored private var wakeObserver: NSObjectProtocol?
     @ObservationIgnored let alerts = TimerAlerts()
+    private(set) var studyLog = StudyLog()
+    @ObservationIgnored private let studyStore = JSONStore<StudyLog>.appSupport("study")
 
     // MARK: Lifecycle
 
@@ -54,6 +56,7 @@ final class TimerTool: NookTool {
         case .corrupt(let moved): alerts.notice("Nook couldn't read its timers file, so it started fresh. The old file is at \(moved.path).")
         case .missing: break
         }
+        studyLog = studyStore.load().value ?? StudyLog()
         alerts.setUp(tool: self)
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
@@ -96,6 +99,46 @@ final class TimerTool: NookTool {
         return t
     }
 
+    // MARK: Study
+
+    /// "chemistry 25/5x4", or just "chemistry" with the lengths you used last.
+    func study(_ words: String) {
+        let d = UserDefaults.standard, last = (focus: d.double(forKey: Pref.studyFocus), rest: d.double(forKey: Pref.studyRest), rounds: d.integer(forKey: Pref.studyRounds))
+        let (plan, subject) = StudyPlan.parse(words, focus: last.focus, rest: last.rest, rounds: last.rounds)
+        study(subject: subject, plan: plan)
+    }
+    func study(subject: String, plan: StudyPlan? = nil, link: UUID? = nil) {
+        let d = UserDefaults.standard
+        let plan = plan ?? StudyPlan(focus: d.double(forKey: Pref.studyFocus), rest: d.double(forKey: Pref.studyRest), rounds: d.integer(forKey: Pref.studyRounds))
+        d.set(plan.focus, forKey: Pref.studyFocus)
+        d.set(plan.rest, forKey: Pref.studyRest)
+        d.set(plan.rounds, forKey: Pref.studyRounds)
+        // One session at a time: starting another ends the last and keeps what it counted.
+        for old in timers where old.study != nil { stop(old.id) }
+        var t = NookTimer(name: subject, duration: plan.focus, start: .now)
+        (t.study, t.link) = (plan, link)
+        insert(t)
+        AppModel.shared.notch.confirm(subject.isEmpty ? "Study session started" : "Studying \(subject)", symbol: "graduationcap.fill")
+    }
+    /// On to the break or the next round without waiting.
+    func skipStudy(_ id: UUID) {
+        guard let t = timers.first(where: { $0.id == id }), t.study != nil else { return }
+        count(t, t.focused(at: .now))
+        update(id) { t in
+            guard let next = t.study?.next else { t.endDate = nil; t.pausedRemaining = nil; t.finishedAt = .now; return }
+            t.study = next
+            t.duration = next.length
+            t.restart(at: .now)
+        }
+    }
+    /// Focusing right now, so quotes and questions wait.
+    var focusing: Bool { timers.contains { $0.state == .running && $0.study?.resting == false } }
+    private func count(_ t: NookTimer, _ seconds: TimeInterval) {
+        guard t.study?.resting == false, seconds >= 60 else { return }
+        studyLog.add(seconds, of: t.name, at: .now)
+        try? studyStore.save(studyLog)
+    }
+
     private func insert(_ t: NookTimer) {
         withAnimation(Motion.pop) {
             if !Pref.bool(Pref.timerMultiple) { timers.removeAll { $0.state != .finished && $0.owner == nil } }
@@ -121,6 +164,7 @@ final class TimerTool: NookTool {
     /// Stopping a tool's timer by hand tells that tool (Speak turns its schedule off).
     func stop(_ id: UUID, notifyOwner: Bool = true) {
         let owner = timers.first { $0.id == id }?.owner
+        if let t = timers.first(where: { $0.id == id }) { count(t, t.focused(at: .now)) }
         withAnimation(Motion.exit) { timers.removeAll { $0.id == id } }
         changed()
         if notifyOwner, let owner { AppModel.shared.tool(owner)?.perform(NookCommand(tool: owner, action: "stopped")) }
@@ -128,6 +172,7 @@ final class TimerTool: NookTool {
 
     func stopAll() {
         let owners = Set(timers.compactMap(\.owner))
+        timers.forEach { count($0, $0.focused(at: .now)) }
         withAnimation(Motion.exit) { timers.removeAll() }
         changed()
         owners.forEach { AppModel.shared.tool($0)?.perform(NookCommand(tool: $0, action: "stopped")) }
@@ -175,6 +220,7 @@ final class TimerTool: NookTool {
         for i in timers.indices {
             guard let end = timers[i].endDate, end <= now.addingTimeInterval(0.05) else { continue }
             fired.append(timers[i])
+            count(timers[i], timers[i].duration)
             _ = timers[i].finish(at: now)
         }
         if !fired.isEmpty {
@@ -196,6 +242,7 @@ final class TimerTool: NookTool {
 
     /// The panel's type box and the menu's "Custom…" entries. Returns an error hint, or nil on success.
     func submit(_ text: String, mode: InputMode) -> String? {
+        if mode == .study { study(text); return nil }
         guard let (input, name) = TimeInput.parseLeading(text) else {
             return mode == .daily ? "Try 9:00, 7:30am or 18:15" : "Try 25m, 1h30, 90s or 3:30pm"
         }
@@ -209,6 +256,7 @@ final class TimerTool: NookTool {
             let c = Calendar.current.dateComponents([.hour, .minute], from: end)
             add(endingAt: end, name: name, daily: ClockTime(hour: c.hour!, minute: c.minute!))
         case (.daily, .duration): return "Daily needs a time of day, like 9:00 or 7:30am"
+        case (.study, _): break
         }
         return nil
     }
@@ -238,6 +286,7 @@ final class TimerTool: NookTool {
             everyItem,
             ClosureMenuItem("At a time…", symbol: "clock", handler: ask(.once)),
             ClosureMenuItem("Daily at…", symbol: "sun.max", handler: ask(.daily)),
+            ClosureMenuItem("Study…", symbol: "graduationcap", handler: ask(.study)),
         ]
         let recent = (UserDefaults.standard.array(forKey: Pref.timerRecent) as? [Double]) ?? []
         if !recent.isEmpty {
@@ -266,6 +315,7 @@ final class TimerTool: NookTool {
         case start(TimeInput, name: String)
         case every(TimeInterval, name: String)
         case daily(TimeInput, name: String)
+        case study(String), studied
         case control(String, target: String)
     }
 
@@ -274,7 +324,9 @@ final class TimerTool: NookTool {
         switch cmd.action.lowercased() {
         case "", "list", "ls": return .success(.list)
         case "open": return .success(.open)
-        case "pause", "resume", "stop", "restart":
+        case "study": return .success(.study(rest))
+        case "studied": return .success(.studied)
+        case "pause", "resume", "stop", "restart", "skip":
             return .success(.control(cmd.action.lowercased(), target: cmd.args.first ?? "all"))
         case "repeat", "every":
             guard let (t, name) = TimeInput.parseLeading(rest), case .duration(let s) = t else {
@@ -301,7 +353,8 @@ final class TimerTool: NookTool {
     func perform(_ cmd: NookCommand) {
         guard case .success(let action) = Self.parse(cmd) else { return }
         switch action {
-        case .list: break
+        case .list, .studied: break
+        case .study(let words): study(words)
         case .open: AppModel.shared.folder.open(select: id)
         case let .start(t, name):
             if case .duration(let s) = t { add(seconds: s, name: name) } else { add(endingAt: t.endDate(after: .now), name: name) }
@@ -317,6 +370,7 @@ final class TimerTool: NookTool {
                 case "pause": pause(id)
                 case "resume": resume(id)
                 case "restart": restart(id)
+                case "skip": skipStudy(id)
                 default: stop(id)
                 }
             }
@@ -336,6 +390,16 @@ final class TimerTool: NookTool {
             switch action {
             case .list: return .output(cmd.json ? Self.json(saved) : Self.table(saved))
             case .open: return .forward("")
+            case .study(let words):
+                let (plan, subject) = StudyPlan.parse(words)
+                return .forward("Studying\(subject.isEmpty ? "" : " " + subject): \(plan.rounds) × \(Fmt.short(plan.focus))\(plan.rounds > 1 ? ", \(Fmt.short(plan.rest)) breaks" : "")")
+            case .studied:
+                let day = (studyStore.load().value ?? StudyLog()).day(.now)
+                if cmd.json {
+                    let rows = day.map { ["subject": $0.subject, "seconds": Int($0.seconds)] as [String: Any] }
+                    return .output(String(decoding: (try? JSONSerialization.data(withJSONObject: rows, options: [.prettyPrinted, .sortedKeys])) ?? Data("[]".utf8), as: UTF8.self))
+                }
+                return .output(day.isEmpty ? "No studying yet today." : day.map { "\(Fmt.short($0.seconds))  \($0.subject.isEmpty ? "Studying" : $0.subject)" }.joined(separator: "\n"))
             case let .start(t, name):
                 let end = t.endDate(after: .now)
                 let label = if case .duration(let s) = t { Fmt.short(s) } else { "until \(Fmt.time(end))" }
@@ -357,6 +421,8 @@ final class TimerTool: NookTool {
             "nook timer pause|resume|restart|stop <id|name|all>",
             "nook timer repeat <45m> [name]            repeat forever",
             "nook timer daily <9:00> [name]            every day at a time",
+            "nook timer study [25/5x4] [subject]       rounds of focus with breaks; skip <name> goes on early",
+            "nook timer studied [--json]               what you studied today",
             "nook timer open                           show timers in the folder",
         ]
     }
@@ -379,6 +445,7 @@ final class TimerTool: NookTool {
             var r: [String: Any] = ["id": t.id.uuidString, "name": t.name, "state": "\(t.state)",
                                     "remainingSeconds": Int(t.remaining(at: now).rounded()), "durationSeconds": Int(t.duration)]
             if let e = t.endDate { r["endsAt"] = e.formatted(.iso8601) }
+            if let s = t.study { r["study"] = ["round": s.round, "rounds": s.rounds, "resting": s.resting] as [String: Any] }
             if let s = t.repeatEvery { r["repeatEverySeconds"] = Int(s) }
             if let d = t.daily { r["dailyAt"] = String(format: "%02d:%02d", d.hour, d.minute) }
             return r

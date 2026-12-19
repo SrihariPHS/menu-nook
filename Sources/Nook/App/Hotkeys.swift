@@ -77,6 +77,7 @@ final class Hotkeys {
         (17, "shortcut.mirror", { flip("mirror") }),
         (18, "shortcut.minicast", { flip("minicast") }),
         (19, "shortcut.clean", { flip("clean") }),
+        (20, "shortcut.remind", { Remind.about(Remind.inFront()) }),
     ]
     /// Opens a tool's page, or closes it if it's the one showing.
     private static func flip(_ id: String) {
@@ -97,6 +98,7 @@ final class Hotkeys {
     /// Re-register only when a binding actually changed.
     func reload() {
         let stored = Self.bindings.map { Pref.string($0.key) }
+        nine(Pref.bool(Pref.clipboardQuick) && Pref.bool(Pref.clipboardShow))
         guard stored != lastStored else { return }
         lastStored = stored
         refs.values.forEach { UnregisterEventHotKey($0) }
@@ -120,6 +122,20 @@ final class Hotkeys {
         return true
     }
 
+    private var numbers: [EventHotKeyRef] = []
+    /// ⌃⌘1–9, while asked for.
+    private func nine(_ on: Bool) {
+        guard on == numbers.isEmpty else { return }
+        numbers.forEach { UnregisterEventHotKey($0) }
+        numbers.removeAll()
+        guard on else { return }
+        for (i, code) in [UInt32(18), 19, 20, 21, 23, 22, 26, 28, 25].enumerated() {
+            Self.digits[300 + UInt32(i)] = { (AppModel.shared.tool("clipboard") as? ClipboardTool)?.quick(i + 1) }
+            if let ref = Self.register(Shortcut(keyCode: code, modifiers: [.control, .command], display: ""), id: 300 + UInt32(i)) { numbers.append(ref) }
+        }
+    }
+    private static var digits: [UInt32: () -> Void] = [:]
+
     private var borrowed: [EventHotKeyRef] = []
     /// Takes the four bare arrow keys while `action` is set, and gives them back on nil.
     func arrows(_ action: (@MainActor (UInt16) -> Void)?) {
@@ -140,7 +156,7 @@ final class Hotkeys {
         return status == noErr ? ref : nil
     }
 
-    fileprivate static func fire(_ id: UInt32) { actions[id]?() }
+    fileprivate static func fire(_ id: UInt32) { (actions[id] ?? digits[id])?() }
 }
 
 private nonisolated func hotKeyHandler(_: EventHandlerCallRef?, _ event: EventRef?, _: UnsafeMutableRawPointer?) -> OSStatus {

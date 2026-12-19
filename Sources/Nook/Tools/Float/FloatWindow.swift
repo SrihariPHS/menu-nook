@@ -147,6 +147,13 @@ final class FloatController: NSObject, NSWindowDelegate {
         } else {
             let w = FloatWeb(video: state.kind == .video, mobile: state.mobile, nookSubtitles: source != .site)
             w.onXSignIn = { [weak self] in self?.showXHelp() }
+            w.view.extras = { [weak self] in
+                guard let self, let page = self.url else { return [] }
+                let name = self.displayName
+                return [ClosureMenuItem("Remind Me About This Page…") { Remind.about(PlanAbout(title: name, url: page.absoluteString)) },
+                        ClosureMenuItem("Send This Page to Someone…") { Chats.shared.hold(page.absoluteString, []) },
+                        ClosureMenuItem("Open in \(AppArt.browserName)") { NSWorkspace.shared.open(page) }]
+            }
             w.onScrollStop = { [weak self] in self?.scrollSpeed = 0 }
             w.onError = { [weak self] message in
                 self?.setWebFailure(message)
@@ -259,6 +266,7 @@ final class FloatController: NSObject, NSWindowDelegate {
         }
         if let title, !title.isEmpty, title != state.title {
             state.title = title
+            Badges.shared.heard(state.site, title: title)
             changed()
         }
     }
@@ -443,15 +451,19 @@ final class FloatController: NSObject, NSWindowDelegate {
             layer.render(in: ctx)
             card.contents = ctx.makeImage()
             if opening && (web?.hasDocument == false || (player != nil && videoSize == nil)) {
-                // WebKit has no first frame yet. Keep the launch dark and use the same
-                // open strokes as the menu bar, without flashing an empty document.
+                // WebKit has no first frame yet. Keep the launch dark, with the site's own mark,
+                // without flashing an empty document.
                 card.contents = nil
-                if state.site == .x {
-                    card.addSublayer(FeedMark.openingSymbol(center: .init(x: size.width / 2, y: size.height / 2)))
+                let art = state.site?.brand.image ?? (isVideo ? NSImage(systemSymbolName: "play.fill", accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 40, weight: .medium)) : nil)
+                if let art {
+                    let mark = CALayer(), side: CGFloat = 40, fit = min(side / art.size.width, side / art.size.height), box = CGSize(width: art.size.width * fit, height: art.size.height * fit)
+                    mark.contents = art.white(box, scale: panel.backingScaleFactor)
+                    mark.frame = CGRect(x: (size.width - box.width) / 2, y: (size.height - box.height) / 2, width: box.width, height: box.height)
+                    card.addSublayer(mark)
                 } else {
                     let glyph = CATextLayer()
-                    glyph.string = isVideo ? "▶" : displayName
-                    glyph.fontSize = state.site == nil && !isVideo ? 17 : 32
+                    glyph.string = displayName
+                    glyph.fontSize = 17
                     glyph.foregroundColor = NSColor.white.cgColor
                     glyph.alignmentMode = .center
                     glyph.truncationMode = .end

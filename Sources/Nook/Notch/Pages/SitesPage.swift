@@ -69,7 +69,7 @@ struct SitesPage: View {
                     ForEach(tool.sitePages, id: \.self) { page in
                         HoodButton(title: page.title, symbol: editing ? "minus.circle.fill" : "globe", label: true) { if editing { tool.removeBookmark(page) } else { open(page.url) } }
                             .contextMenu {
-                                Button("Open in browser") { browser(page.url) }
+                                Button("Open in \(AppArt.browserName)") { browser(page.url) }
                                 Button("Remove", role: .destructive) { tool.removeBookmark(page) }
                             }
                     }
@@ -103,7 +103,7 @@ struct SitesPage: View {
         if let app = site.apps.lazy.compactMap({ NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }).first {
             Button("Open the \(site.name) app") { AppModel.shared.notch.hide(); NSWorkspace.shared.openApplication(at: app, configuration: .init()) }
         }
-        Button("Open in browser") { browser(site.home) }
+        Button("Open in \(AppArt.browserName)") { browser(site.home) }
         if site == .x {
             Button("Sign in to X") { AppModel.shared.notch.hide(); tool.openXLogin() }
             Button("Filter posts…") { AppModel.shared.settings.show("feeds") }

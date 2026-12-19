@@ -287,9 +287,22 @@ struct PlanRow: View {
         .opacity(item.kind == .todo && item.isDone && !settling && !expanded ? 0.6 : 1)
         .animation(Motion.pop, value: expanded)
         .contextMenu {
+            if let about = item.about, Remind.opens(about) { Button("Open what this is about") { Remind.open(about) } }
+            if item.kind == .todo, !item.isDone {
+                Menu("Remind me") {
+                    ForEach(RemindWhen.offered(at: .now), id: \.self) { when in Button(when.label) { tool.remind(item.id, at: when.date(after: .now)) } }
+                    if item.remindAt != nil { Divider(); Button("No reminder") { tool.remind(item.id, at: nil) } }
+                }
+                Button("Study this") { (AppModel.shared.tool("timer") as? TimerTool)?.study(subject: item.title, link: item.id) }
+            }
             Button("Copy") { PlanRow.copy(item) }
             if !item.body.isEmpty { Button("Copy text only") { PlanRow.copy(item, bodyOnly: true) } }
         }
+    }
+
+    private static func source(_ about: PlanAbout) -> String {
+        guard let url = about.url.flatMap(URL.init(string:)) else { return "Open \(about.app ?? "it")" }
+        return url.isFileURL ? url.lastPathComponent : url.scheme == "nook" || url.scheme == "message" ? "Open" : url.host()?.replacingOccurrences(of: "www.", with: "") ?? "Open"
     }
 
     static func copy(_ item: PlanItem, bodyOnly: Bool = false) {
@@ -313,7 +326,7 @@ struct PlanRow: View {
 
     @ViewBuilder private var meta: some View {
         let running = item.kind == .todo ? tool.timer?.linked(to: item.id) : nil
-        let bits = !item.steps.isEmpty || item.remindAt != nil || !item.body.isEmpty || running != nil
+        let bits = item.whenApp != nil || item.about.map(Remind.opens) == true || !item.steps.isEmpty || item.remindAt != nil || !item.body.isEmpty || running != nil
         if bits {
             HStack(spacing: 8) {
                 if let running { Countdown(timer: running) }
@@ -321,6 +334,10 @@ struct PlanRow: View {
                     let late = at <= .now
                     Label(item.kind == .note && late ? "Due to revise" : PlanTool.when(at), systemImage: late ? "bell.badge.fill" : "bell")
                         .foregroundStyle(late ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.secondary))
+                }
+                if item.whenApp != nil, !item.isDone { Label("Next time in \(item.about?.app ?? "the app")", systemImage: "arrow.uturn.backward").foregroundStyle(.secondary) }
+                if let about = item.about, Remind.opens(about) {
+                    Button { Remind.open(about) } label: { Label(Self.source(about), systemImage: "arrow.up.right") }.buttonStyle(.plain).foregroundStyle(.secondary).help("Open what this is about")
                 }
                 if !item.steps.isEmpty {
                     Label("\(item.steps.count { $0.done })/\(item.steps.count)", systemImage: "list.bullet")

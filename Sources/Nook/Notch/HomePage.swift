@@ -47,6 +47,7 @@ struct HomeBoard: View {
             ForEach(Array(places.enumerated()), id: \.element.tile.id) { i, place in
                 if let tile = HomeTile(rawValue: place.tile.id) {
                     HomeTileView(tile: tile, tiles: tiles, size: HomeGrid.rect(place).size)
+                        .modifier(TileMenu(tile: tile, on: !previewing))
                         .modifier(Arrangeable(id: tile.rawValue, on: previewing, removable: tiles.count > 1))
                         .arrive(min(i, 4))
                 }
@@ -55,6 +56,11 @@ struct HomeBoard: View {
         .frame(width: size.width, height: size.height)
         .modifier(Scaled(scale: min(1, room / size.width)))
     }
+}
+
+private struct TileMenu: ViewModifier {
+    let tile: HomeTile, on: Bool
+    func body(content: Content) -> some View { if on { content.contextMenu { HomeTileMenu(tile: tile) } } else { content } }
 }
 
 /// Puts each view in its own rectangle.

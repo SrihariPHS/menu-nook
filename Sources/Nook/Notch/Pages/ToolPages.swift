@@ -298,11 +298,15 @@ struct TandemPage: View {
     @State private var url = Companion.tandem.url
     @State private var running = Companion.tandem.running != nil
     @State private var problem: String?
+    /// What it said last time shows at once, so the page doesn’t grow under the pointer.
+    @State private var devices = Self.last
+    private static var last: [TandemDevice]?
 
     var body: some View {
         VStack(spacing: 12) {
             HStack(spacing: 14) {
-                Image(systemName: "macbook.and.iphone").font(.system(size: 30, weight: .medium)).frame(width: 60)
+                if let icon = AppArt.icon(Companion.tandem.identifier) { ArtIcon(image: icon, size: 48).frame(width: 60) }
+                else { Image(systemName: "macbook.and.iphone").font(.system(size: 30, weight: .medium)).frame(width: 60) }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(url == nil ? "Tandem isn’t on this Mac" : running ? "Tandem is running" : "Tandem is ready").font(.system(size: 20, weight: .semibold))
                     Text(problem ?? "See and control your phone or another Mac from here.").font(.system(size: 12.5, weight: .medium)).foregroundStyle(.white.opacity(problem == nil ? 0.68 : 1))
@@ -317,23 +321,67 @@ struct TandemPage: View {
                     }
                 }
             }
-            HStack(spacing: 10) {
-                tile("In a browser", "See your devices on a web page", "safari", url != nil) {
-                    if NSWorkspace.shared.open(Companion.tandemHome) { AppModel.shared.notch.hide() } else { problem = "Your browser couldn’t open Tandem." }
+            if let devices, !devices.isEmpty {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10) {
+                    ForEach(devices.prefix(6)) { d in
+                        BigTile(title: d.name, detail: d.detail) { open(d) } icon: { Image(systemName: d.symbol).font(.system(size: 19, weight: .medium)) }
+                            .help(d.status ?? "Open \(d.name) in Tandem")
+                    }
                 }
-                tile("Settings", "Set up Tandem and MiniCast", "slider.horizontal.3", true) { AppModel.shared.notch.hide(); AppModel.shared.settings.show("minicast") }
+                .privacySensitive().transition(.blurFade)
+            }
+            HStack(spacing: 10) {
+                BigTile(title: "All devices", detail: "Opens in \(AppArt.browserName)") { home() } icon: { if let icon = AppArt.browserIcon { ArtIcon(image: icon, size: 30) } }
+                    .disabled(url == nil).opacity(url == nil ? 0.45 : 1)
+                BigTile(title: "Settings", detail: "Set up Tandem and MiniCast") { AppModel.shared.notch.hide(); AppModel.shared.settings.show("minicast") } icon: { Image(systemName: "gearshape.fill").font(.system(size: 19, weight: .medium)) }
             }
         }
         .frame(width: 520)
+        .animation(Motion.page, value: devices)
+        .task(id: running) { devices = url == nil ? nil : await TandemDevice.all(); Self.last = devices }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didLaunchApplicationNotification)) { _ in refresh() }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didTerminateApplicationNotification)) { _ in refresh() }
     }
 
     private func refresh() { url = Companion.tandem.url; running = Companion.tandem.running != nil }
 
-    private func tile(_ title: String, _ detail: String, _ symbol: String, _ enabled: Bool, action: @escaping () -> Void) -> some View {
-        BigTile(title: title, detail: detail, action: action) { Image(systemName: symbol).font(.system(size: 19, weight: .semibold)) }
-            .disabled(!enabled).opacity(enabled ? 1 : 0.45)
+    private func home() { if NSWorkspace.shared.open(Companion.tandemHome) { AppModel.shared.notch.hide() } else { problem = "Your browser couldn’t open Tandem." } }
+    /// Straight to the device once Tandem has links for that; its list of devices until then.
+    private func open(_ d: TandemDevice) {
+        if let link = d.link, NSWorkspace.shared.urlForApplication(toOpen: link) != nil, NSWorkspace.shared.open(link) { AppModel.shared.notch.hide() } else { home() }
+    }
+}
+
+/// What Tandem says it knows about. Asked once each time the page opens, with Tandem's own command.
+nonisolated struct TandemDevice: Decodable, Identifiable, Equatable {
+    let id: String, kind: String, name: String
+    var os: String?, via: String?, status: String?
+    /// It's this Mac.
+    var here: Bool?
+    private enum CodingKeys: String, CodingKey { case id, kind, name, os, via, status, here = "self" }
+
+    var symbol: String { kind == "phone" ? "smartphone" : name.localizedCaseInsensitiveContains("mini") ? "macmini" : name.localizedCaseInsensitiveContains("book") ? "laptopcomputer" : "desktopcomputer" }
+    var detail: String {
+        if status?.isEmpty == false { return "Needs setting up in Tandem" }
+        if kind == "phone" { return via.map { "Phone, through \($0)" } ?? "Phone" }
+        return ["mac": "Mac", "linux": "Linux computer", "windows": "Windows computer"][os ?? ""] ?? "Computer"
+    }
+    var link: URL? { URL(string: "tandem://device/" + (id.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")) }
+
+    @concurrent static func all() async -> [TandemDevice]? {
+        guard let app = await Companion.tandem.url else { return nil }
+        let process = Process(), out = Pipe()
+        process.executableURL = app.appending(path: "Contents/MacOS/tandem-node")
+        process.arguments = ["devices"]
+        process.standardOutput = out
+        process.standardError = FileHandle.nullDevice
+        guard (try? process.run()) != nil else { return nil }
+        let stop = DispatchWorkItem { process.terminate() }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 6, execute: stop)
+        let data = out.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        stop.cancel()
+        return (try? JSONDecoder().decode([TandemDevice].self, from: data))?.filter { $0.here != true }
     }
 }
 

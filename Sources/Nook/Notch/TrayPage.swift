@@ -166,7 +166,13 @@ private struct TrayTile: View {
         .contextMenu {
             Button("Open") { if NSWorkspace.shared.open(file) { AppModel.shared.notch.hide() } }
             Button("Float") { (AppModel.shared.tool("float") as? FloatTool)?.floatFile(file) }
+            Button("Quick Look") { QuickLook.toggle(file) }
+            Button("Show in Finder") { AppModel.shared.notch.hide(); NSWorkspace.shared.activateFileViewerSelecting([file]) }
+            Divider()
             Button("AirDrop") { AppModel.shared.notch.hide(); AirDrop.send([file]) }
+            SendMenu(files: [file])
+            Button("Remind me about this…") { Remind.about(Remind.file(file)) }
+            Divider()
             Button("Remove from tray") { withAnimation(Motion.layout) { tray.items.remove(file) } }
         }
         .notchHover { over = $0 }

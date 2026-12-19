@@ -6,8 +6,23 @@ import SwiftUI
 /// What a page shows first takes the typing, when the notch was opened for typing.
 private struct TakesTyping: ViewModifier {
     let focus: FocusState<Bool>.Binding
+    func body(content: Content) -> some View { content.modifier(Types(focus: focus, always: false)) }
+}
+
+/// Takes the typing. A page can be asked before it is in the window, when asking does nothing, so it looks again.
+struct Types: ViewModifier {
+    let focus: FocusState<Bool>.Binding
+    var always = true
     func body(content: Content) -> some View {
-        content.onChange(of: AppModel.shared.folder.model.focusRequest, initial: true) { _, asked in focus.wrappedValue = asked > 0 }
+        content.task(id: AppModel.shared.folder.model.focusRequest) {
+            guard always || AppModel.shared.folder.model.focusRequest > 0 else { return }
+            focus.wrappedValue = true
+            try? await Task.sleep(for: .milliseconds(80))
+            guard !Task.isCancelled, !AppModel.shared.notch.typing else { return }
+            focus.wrappedValue = false
+            await Task.yield()
+            focus.wrappedValue = true
+        }
     }
 }
 
@@ -27,19 +42,21 @@ struct TimerPage: View {
     var body: some View {
         VStack(spacing: 10) {
             HStack(alignment: .top, spacing: 10) {
-                TimerZone(tool: tool, sets: true)
+                TimerZone(tool: tool, sets: true, begin: tool.inputMode == .study ? { focusFor = $0; study() } : nil, length: $focusFor)
                     .padding(14).frame(width: 300, height: 176).well(radius: 22)
                 VStack(alignment: .leading, spacing: 10) {
                     LensPicker(options: TimerTool.InputMode.allCases.map { ($0, $0.label) }, selection: mode)
                     WellField(prompt: tool.inputMode.placeholder, symbol: "timer", text: $text, focus: $focused, submit: submit)
                         .modifier(Shake(amount: shakes))
-                    Text(hint ?? "Type a time, and a name if you like: “45m stretch”.")
-                        .font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(hint == nil ? 0.7 : 1))
-                        .contentTransition(.opacity).padding(.horizontal, 4)
-                    Spacer(minLength: 0)
-                    HStack(spacing: 6) {
-                        ForEach(recent.prefix(4), id: \.self) { s in
-                            HoodButton(title: Fmt.short(s), symbol: "arrow.counterclockwise", label: true) { tool.add(seconds: s) }
+                    if tool.inputMode == .study { rounds.transition(.blurFade) } else {
+                        Text(hint ?? "Type a time, and a name if you like: “45m stretch”.")
+                            .font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(hint == nil ? 0.7 : 1))
+                            .contentTransition(.opacity).padding(.horizontal, 4)
+                        Spacer(minLength: 0)
+                        HStack(spacing: 6) {
+                            ForEach(recent.prefix(4), id: \.self) { s in
+                                HoodButton(title: Fmt.short(s), symbol: "arrow.counterclockwise", label: true) { tool.add(seconds: s) }
+                            }
                         }
                     }
                 }
@@ -69,11 +86,41 @@ struct TimerPage: View {
         .frame(width: 630)
         .animation(Motion.page, value: tool.timers.map(\.id))
         .animation(Motion.hover, value: hint)
+        .animation(Motion.page, value: tool.inputMode)
         .onChange(of: text) { hint = nil }
         .modifier(TakesTyping(focus: $focused))
     }
 
+    @State private var focusFor = max(1, Int(Pref.double(Pref.studyFocus) / 60))
+    @AppStorage(Pref.studyRest) private var rest = 300.0
+    @AppStorage(Pref.studyRounds) private var count = 4
+
+    /// The dial sets how long to focus; here is how many times, and the break between.
+    private var rounds: some View {
+        let today = tool.studyLog.total(on: .now)
+        return VStack(alignment: .leading, spacing: 8) {
+            row("Rounds", [1, 2, 3, 4, 6].map { ($0, "\($0)") }, Binding(get: { count }, set: { count = $0 ?? 4 }))
+            row("Break", [3, 5, 10, 15].map { ($0, "\($0) min") }, Binding(get: { Int(rest / 60) }, set: { rest = Double($0 ?? 5) * 60 }))
+                .opacity(count == 1 ? 0.4 : 1).disabled(count == 1)
+            if today >= 60 { Text("\(Fmt.short(today)) studied today").font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.78)).padding(.horizontal, 4) }
+        }
+    }
+    private func row(_ title: String, _ options: [(value: Int, label: String)], _ choice: Binding<Int?>) -> some View {
+        HStack(spacing: 8) {
+            Text(title).font(.system(size: 12, weight: .semibold)).frame(width: 50, alignment: .leading)
+            LensPicker(options: options, selection: choice)
+        }
+        .padding(.leading, 4)
+    }
+    private func study() {
+        // Lengths typed with the subject win over the dial.
+        let (plan, subject) = StudyPlan.parse(text, focus: Double(focusFor) * 60, rest: rest, rounds: count)
+        tool.study(subject: subject, plan: plan)
+        text = ""
+    }
+
     private func submit() {
+        if tool.inputMode == .study { return study() }
         guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { return }
         if let error = tool.submit(text, mode: tool.inputMode) {
             hint = error
@@ -110,7 +157,8 @@ private struct RunningTimer: View {
                     if done {
                         HoodButton(title: "Start again", symbol: "arrow.counterclockwise", filled: true) { tool.restart(timer.id) }
                     } else {
-                        HoodButton(title: "Add a minute", symbol: "plus") { tool.extend(timer.id, by: 60) }
+                        if let study = timer.study { HoodButton(title: study.resting ? "Skip the break" : "Finish this round now", symbol: "forward.end.fill") { tool.skipStudy(timer.id) } }
+                        else { HoodButton(title: "Add a minute", symbol: "plus") { tool.extend(timer.id, by: 60) } }
                         HoodButton(title: paused ? "Resume" : "Pause", symbol: paused ? "play.fill" : "pause.fill", filled: true) {
                             paused ? tool.resume(timer.id) : tool.pause(timer.id)
                         }
@@ -137,10 +185,11 @@ private struct RunningTimer: View {
     private var detail: String {
         var parts: [String] = []
         switch timer.state {
-        case .running: parts.append("Ends \(Fmt.time(timer.endDate!))")
+        case .running: parts.append("\(timer.study == nil ? "Ends" : "ends") \(Fmt.time(timer.endDate!))")
         case .paused: parts.append("Paused")
         case .finished: if let f = timer.finishedAt { parts.append("Finished \(Fmt.time(f))") }
         }
+        if let s = timer.study { parts.insert(s.label, at: 0) }
         if let s = timer.repeatEvery { parts.append("every \(Fmt.short(s))") }
         if let d = timer.daily { parts.append("daily at \(String(format: "%d:%02d", d.hour, d.minute))") }
         return parts.joined(separator: ", ")
@@ -157,9 +206,11 @@ struct PlanPage: View {
     /// The row the arrows are on.
     @State private var picked: UUID?
 
-    private var rows: [PlanItem] { tool.tab == .todo ? tool.todos : tool.notes }
-    private var tab: Binding<PlanItem.Kind?> {
-        Binding(get: { tool.tab }, set: { new in withAnimation(Motion.page) { tool.tab = new ?? .todo }; focused = true })
+    private enum Tab: Hashable { case today, todo, note }
+    private var rows: [PlanItem] { tool.today ? Plan.today(tool.items, now: .now) : tool.tab == .todo ? tool.todos : tool.notes }
+    private var here: Tab { tool.today ? .today : tool.tab == .todo ? .todo : .note }
+    private var tab: Binding<Tab?> {
+        Binding(get: { here }, set: { new in withAnimation(Motion.page) { if new == .today { tool.today = true } else { tool.show(new == .note ? .note : .todo) } }; focused = true })
     }
 
     var body: some View {
@@ -167,10 +218,15 @@ struct PlanPage: View {
         let open = tool.items.count { $0.kind == .todo && !$0.isDone }, notes = tool.items.count { $0.kind == .note }
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
-                LensPicker(options: [(.todo, open > 0 ? "To-dos  \(open)" : "To-dos"), (.note, notes > 0 ? "Notes  \(notes)" : "Notes")], selection: tab)
-                    .frame(width: 216)
-                WellField(prompt: tool.tab == .todo ? "Call mum tomorrow 4pm" : "Write a note", symbol: tool.tab == .todo ? "plus" : "square.and.pencil", text: $text, focus: $focused) {
-                    if tool.add(text, kind: tool.tab) != nil { text = ""; Haptic.tick(major: false) }
+                LensPicker(options: [(Tab.today, "Today"), (.todo, open > 0 ? "To-dos  \(open)" : "To-dos"), (.note, notes > 0 ? "Notes  \(notes)" : "Notes")], selection: tab)
+                    .frame(width: 276)
+                WellField(prompt: here == .note ? "Write a note" : "Call mum \(here == .today ? "4pm" : "tomorrow 4pm")", symbol: here == .note ? "square.and.pencil" : "plus", text: $text, focus: $focused) {
+                    if let new = tool.add(text, kind: here == .note ? .note : .todo) {
+                        // Added from Today without a time, it lands in To-dos: go there, so it doesn't seem lost.
+                        if tool.today, !rows.contains(where: { $0.id == new.id }) { withAnimation(Motion.page) { tool.show(.todo) } }
+                        text = ""
+                        Haptic.tick(major: false)
+                    }
                 }
                 if let at {
                     Label(PlanTool.when(at), systemImage: "bell.fill").labelStyle(TightLabel())
@@ -179,11 +235,11 @@ struct PlanPage: View {
                         .transition(.blurFade)
                 }
             }
-            if !tool.links.agenda.isEmpty { agenda }
+            if here == .todo, !tool.links.agenda.isEmpty { agenda }
             Group {
-                if rows.isEmpty { empty } else { list }
+                if here == .today { TodayView(tool: tool, picked: picked) } else if rows.isEmpty { empty } else { list }
             }
-            .id(tool.tab)
+            .id(here)
             .transition(.blurFade)
             if wisdomInPlan, let wisdom = AppModel.shared.tool("wisdom") as? WisdomTool, let line = wisdom.today {
                 (Text(line.text).font(.system(size: 13, weight: .medium, design: .serif)) + Text("   \(line.attribution)").font(.system(size: 11.5, weight: .medium)))
@@ -201,7 +257,7 @@ struct PlanPage: View {
         .animation(Motion.page, value: at)
         .animation(Motion.page, value: tool.undo?.id)
         .animation(Motion.hover, value: picked)
-        .onChange(of: tool.tab) { picked = nil }
+        .onChange(of: here) { picked = nil }
         .pageKeys("plan", move: { by in
             guard !rows.isEmpty else { return }
             let now = rows.firstIndex { $0.id == picked }

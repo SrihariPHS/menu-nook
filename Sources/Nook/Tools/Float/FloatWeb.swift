@@ -8,8 +8,8 @@ import WebKit
 /// trackers are blocked by a compiled content rule list (fewer requests, less script), autoplay
 /// can be held until you click (Settings), media pauses while a window is hidden, and WebKit
 /// throttles pages you can't see. A closed window's view is torn down at once.
-final class FloatWeb: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
-    let view: WKWebView
+final class FloatWeb: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandler {
+    let view: PageView
     private let video: Bool
     /// Subtitle text from the page (YouTube's captions or a <video>'s text tracks).
     var onCue: ((String) -> Void)?
@@ -41,7 +41,7 @@ final class FloatWeb: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMess
         config.preferences.isElementFullscreenEnabled = true
         let content = WKUserContentController()
         config.userContentController = content
-        view = WKWebView(frame: .zero, configuration: config)
+        view = PageView(frame: .zero, configuration: config)
         super.init()
         view.navigationDelegate = self
         view.uiDelegate = self
@@ -238,6 +238,7 @@ final class FloatWeb: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMess
     // user choose direct sign-in or their normal browser. Leave subframes alone.
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
+        if action.shouldPerformDownload { return decisionHandler(.download) }
         if action.targetFrame?.isMainFrame != false, let target = action.request.url {
             if XSignIn.intercept(target, from: webView.url) {
                 decisionHandler(.cancel)
@@ -252,6 +253,72 @@ final class FloatWeb: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMess
             }
         }
         decisionHandler(.allow)
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse, decisionHandler: @escaping @MainActor (WKNavigationResponsePolicy) -> Void) {
+        let kept = (response.response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Disposition")?.lowercased().hasPrefix("attachment") == true
+        decisionHandler(kept || !response.canShowMIMEType ? .download : .allow)
+    }
+
+    // MARK: Files in and out
+
+    /// "Attach" on a site. Files can also be dragged onto the page, from the tray too.
+    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor ([URL]?) -> Void) {
+        let picker = NSOpenPanel()
+        picker.allowsMultipleSelection = parameters.allowsMultipleSelection
+        picker.canChooseDirectories = parameters.allowsDirectories
+        picker.canChooseFiles = true
+        picker.message = "Choose what to add to \(webView.url?.host()?.replacingOccurrences(of: "www.", with: "") ?? "this page")"
+        // Over the floating window, not behind it.
+        picker.level = NSWindow.Level(rawValue: (webView.window?.level.rawValue ?? 0) + 1)
+        NSApp.activate()
+        picker.begin { completionHandler($0 == .OK ? picker.urls : nil) }
+    }
+
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) { download.delegate = self }
+    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) { download.delegate = self }
+
+    /// A download outlives its window, so where each one goes is kept apart from it.
+    private static var landing: [ObjectIdentifier: URL] = [:]
+    static var downloads = URL.downloadsDirectory
+    func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String, completionHandler: @escaping @MainActor (URL?) -> Void) {
+        let folder = Self.downloads, name = suggestedFilename.replacingOccurrences(of: "/", with: "-") as NSString
+        var file = folder.appending(path: name as String), n = 2
+        while FileManager.default.fileExists(atPath: file.path) {
+            file = folder.appending(path: name.deletingPathExtension + " \(n)" + (name.pathExtension.isEmpty ? "" : "." + name.pathExtension))
+            n += 1
+        }
+        Self.landing[ObjectIdentifier(download)] = file
+        completionHandler(file)
+    }
+    func downloadDidFinish(_ download: WKDownload) {
+        guard let file = Self.landing.removeValue(forKey: ObjectIdentifier(download)) else { return }
+        AppModel.shared.notch.tell("“\(file.lastPathComponent)” is in Downloads", symbol: "arrow.down.circle.fill")
+    }
+    func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+        Self.landing[ObjectIdentifier(download)] = nil
+        if !interrupted(error as NSError) { AppModel.shared.notch.tell("The download didn’t finish", symbol: "exclamationmark.triangle.fill") }
+    }
+
+    // MARK: What a page asks
+
+    /// Each time, for this page only: macOS asks on top of it the first time.
+    func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType, decisionHandler: @escaping @MainActor (WKPermissionDecision) -> Void) {
+        decisionHandler(.prompt)
+    }
+    func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor () -> Void) {
+        ask(webView, message, ["OK"]) { _ in completionHandler() }
+    }
+    func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor (Bool) -> Void) {
+        ask(webView, message, ["OK", "Cancel"]) { completionHandler($0) }
+    }
+    private func ask(_ webView: WKWebView, _ message: String, _ buttons: [String], _ done: @escaping @MainActor (Bool) -> Void) {
+        guard let window = webView.window, window.isVisible else { return done(false) }
+        let alert = NSAlert()
+        alert.messageText = webView.url?.host()?.replacingOccurrences(of: "www.", with: "") ?? "This page"
+        alert.informativeText = String(message.prefix(600))
+        buttons.forEach { alert.addButton(withTitle: $0) }
+        alert.beginSheetModal(for: window) { done($0 == .alertFirstButtonReturn) }
     }
 
     /// Ordinary links can reuse the current page. Never navigate it to a blank popup.
@@ -557,6 +624,17 @@ final class FloatWeb: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMess
                 waiting = []
             }
         }
+    }
+}
+
+/// A page, with Nook's own lines at the end of its right-click menu.
+final class PageView: WKWebView {
+    var extras: (() -> [NSMenuItem])?
+    override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
+        super.willOpenMenu(menu, with: event)
+        guard let extras = extras?(), !extras.isEmpty else { return }
+        menu.addItem(.separator())
+        extras.forEach(menu.addItem)
     }
 }
 

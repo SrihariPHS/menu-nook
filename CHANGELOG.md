@@ -4,6 +4,15 @@ Install or update: `curl -fsSL https://raw.githubusercontent.com/SrihariPHS/menu
 
 ## Unreleased
 
+- Write to people from Inbox. Add someone once with the app you use for them, then click and type. Nook keeps what you typed until you send it, and opens the right chat in Messages, WhatsApp, Telegram, Teams, Instagram, Messenger or Mail.
+- Unread counts for your chat apps, and your newest Messages with quick replies if you turn that on.
+- “Remind me about this” for the page, file, message or clip in front of you, at a time or when you're next in that app. The to-do takes you back to it.
+- Today, in Plan: what's late and due, your calendar, studying and unread messages in one list.
+- Study, in Timer: rounds of focus with breaks, and how long you studied today. Quotes and questions wait while you focus.
+- Clipboard finds pictures by the words in them, copies several together or in another case, shows one app's clips, copies words or a colour from the screen, and can paste straight into the app you're in.
+- Right-click works on Home, the strip, clips, files, mail and pages, and Nook is under Services in other apps.
+- Sites in Quick View can attach and download files, ask questions and make calls.
+- Real icons: each site's own mark, each app's own icon, and the browser you actually use.
 - Drag anything beside the camera: along the row to reorder it, to the other side or below to keep it there, or away to hide it, with Undo. It swells under the pointer, and opens out with its button and a × to hide it.
 - Each tool's settings say whether it shows beside the camera, and where.
 - Speaking questions are answered in the notch. Half an answer is still there after you close it, and a question you miss waits as a dot for an hour.

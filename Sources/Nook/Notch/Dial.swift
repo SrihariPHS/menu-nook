@@ -8,6 +8,10 @@ struct TimerZone: View {
     let tool: TimerTool
     /// Always ready to set another, even with one running.
     var sets = false
+    /// What Start does with the minutes, when it isn't an ordinary timer.
+    var begin: ((Int) -> Void)?
+    /// Told the minutes as they change.
+    var length: Binding<Int>?
     @State private var position = CGFloat(DialScale.index(of: max(1, Int(((UserDefaults.standard.array(forKey: Pref.timerRecent) as? [Double])?.first { $0 >= 60 } ?? 1500) / 60))))
     @State private var origin: CGFloat?
     @State private var pull: PullDragSession?
@@ -24,6 +28,8 @@ struct TimerZone: View {
         }
         .animation(Motion.page, value: timer?.id)
         .notchHover { over = $0 }
+        .onChange(of: begin == nil, initial: true) { _, plain in if !plain, let length { position = CGFloat(DialScale.index(of: max(1, length.wrappedValue))) } }
+        .onChange(of: minutes) { if begin != nil { length?.wrappedValue = minutes } }
         .pageKeys(sets ? "timer" : "home", move: turned, enter: entered)
     }
 
@@ -38,9 +44,10 @@ struct TimerZone: View {
     private func entered() -> Bool {
         if let timer = sets ? nil : tool.soonest {
             timer.state == .paused ? tool.resume(timer.id) : tool.pause(timer.id)
-        } else { tool.add(seconds: Double(minutes) * 60) }
+        } else { start() }
         return true
     }
+    private func start() { if let begin { begin(minutes) } else { tool.add(seconds: Double(minutes) * 60) } }
 
     private var setting: some View {
         VStack(spacing: 0) {
@@ -51,7 +58,7 @@ struct TimerZone: View {
                     .animation(Motion.tick, value: minutes)
                 Text("min").font(.system(size: 15, weight: .medium)).foregroundStyle(.white.opacity(0.78))
                 Spacer(minLength: 4)
-                Button { tool.add(seconds: Double(minutes) * 60) } label: {
+                Button(action: start) {
                     Image(systemName: "play.fill").font(.system(size: 15, weight: .bold)).foregroundStyle(.black)
                         .frame(width: 42, height: 42)
                         .background(.white.opacity(0.92), in: .circle)
@@ -59,7 +66,7 @@ struct TimerZone: View {
                 }
                 .buttonStyle(SoftPress(scale: 0.86))
                 .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 13 }
-                .accessibilityLabel("Start \(minutes) minute timer").help("Start  Return")
+                .accessibilityLabel(begin == nil ? "Start \(minutes) minute timer" : "Start studying for \(minutes) minutes").help("Start  Return")
             }
             .padding(.horizontal, 4)
             Spacer(minLength: 6)

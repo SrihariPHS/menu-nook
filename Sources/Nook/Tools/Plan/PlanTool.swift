@@ -17,6 +17,9 @@ final class PlanTool: NookTool {
 
     private(set) var items: [PlanItem] = []
     var tab: PlanItem.Kind = .todo
+    /// Today instead of a list. What Plan opens on when there is something today.
+    var today = true
+    func show(_ kind: PlanItem.Kind) { today = false; tab = kind }
     /// The row that's open in place.
     var expanded: UUID?
     /// Just ticked: kept in place for a moment so you see the tick before it moves.
@@ -32,6 +35,7 @@ final class PlanTool: NookTool {
     @ObservationIgnored private let store = JSONStore<PlanState>.appSupport("plan")
     @ObservationIgnored private var fireSource: DispatchSourceTimer?
     @ObservationIgnored private var wakeObserver: NSObjectProtocol?
+    @ObservationIgnored private var appObserver: NSObjectProtocol?
     @ObservationIgnored private var saveWork: DispatchWorkItem?
     @ObservationIgnored private var undoWork: DispatchWorkItem?
     @ObservationIgnored private var scheduled: Set<String> = []
@@ -58,6 +62,7 @@ final class PlanTool: NookTool {
         ) { [weak self] _ in MainActor.assumeIsolated { self?.reschedule() } }
         reschedule()
         syncNotifications()
+        watchApps()
         links.start(self)
     }
 
@@ -236,6 +241,7 @@ final class PlanTool: NookTool {
             reschedule()
             syncNotifications()
         }
+        watchApps()
         AppModel.shared.status.refresh()
     }
 
@@ -288,7 +294,7 @@ final class PlanTool: NookTool {
             let start = max(1, UserDefaults.standard.integer(forKey: Pref.planStartMinutes))
             card = .init(symbol: "checklist", tint: .green, title: item.title,
                          subtitle: late ? "Was due at \(Fmt.time(item.remindAt!))" : "Reminder · \(Fmt.time(item.remindAt!))",
-                         actions: [.init(id: "snooze", title: "Snooze \(snooze)m"), .init(id: "start", title: "Start \(start)m"),
+                         actions: [.init(id: "snooze", title: "Snooze \(snooze)m"), item.about.map(Remind.opens) == true ? .init(id: "back", title: "Open") : .init(id: "start", title: "Start \(start)m"),
                                    .init(id: "done", title: "Done", prominent: true)])
         } else {
             let round = (item.remember ?? 0) + 1
@@ -299,6 +305,26 @@ final class PlanTool: NookTool {
         }
         Alerts.card(card) { [weak self] action in
             self?.perform(NookCommand(tool: "plan", action: action, args: [item.id.uuidString]))
+        }
+    }
+
+    // MARK: When you're back in an app
+
+    /// Listens for apps coming forward only while a to-do is waiting for one.
+    private func watchApps() {
+        let space = NSWorkspace.shared.notificationCenter, wanted = items.contains { $0.whenApp != nil && !$0.isDone }
+        if !wanted, let appObserver { space.removeObserver(appObserver); self.appObserver = nil }
+        guard wanted, appObserver == nil else { return }
+        appObserver = space.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
+            let id = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier
+            MainActor.assumeIsolated { if let id { self?.back(in: id) } }
+        }
+    }
+    func back(in app: String, now: Date = .now) {
+        for item in Plan.waiting(items, for: app, now: now).prefix(3) {
+            // From here it is an ordinary reminder that is due, so it can be snoozed or ticked off like any other.
+            update(item.id) { $0.whenApp = nil; $0.remindAt = now; $0.notified = now }
+            if let due = self.item(item.id) { alert(due, late: false) }
         }
     }
 
@@ -339,8 +365,8 @@ final class PlanTool: NookTool {
     func menu() -> NSMenu? {
         let folder = AppModel.shared.folder
         var items: [NSMenuItem] = [
-            ClosureMenuItem("New to-do", symbol: "plus.circle") { self.tab = .todo; folder.open(select: self.id, focusInput: true) },
-            ClosureMenuItem("New note", symbol: "note.text.badge.plus") { self.tab = .note; folder.open(select: self.id, focusInput: true) },
+            ClosureMenuItem("New to-do", symbol: "plus.circle") { self.show(.todo); folder.open(select: self.id, focusInput: true) },
+            ClosureMenuItem("New note", symbol: "note.text.badge.plus") { self.show(.note); folder.open(select: self.id, focusInput: true) },
         ]
         if self.items.contains(where: { $0.kind == .todo && $0.isDone }) {
             items.append(.separator())
@@ -360,11 +386,13 @@ final class PlanTool: NookTool {
         switch action {
         case "", "open":
             if let target = cmd.args.first.flatMap({ Plan.find($0, in: items) }) {
-                tab = target.kind
+                show(target.kind)
                 expanded = target.id
             }
             folder.open(select: id, focusInput: cmd.args.isEmpty)
             return
+        case "today": folder.open(select: id); today = true; return
+        case "about": Remind.about(Remind.inFront(), when: cmd.args.joined(separator: " ")); return
         case "add", "todo": add(cmd.args.joined(separator: " "), kind: .todo); return
         case "note": add(cmd.args.joined(separator: " "), kind: .note); return
         case "clear": clearFinished(); return
@@ -380,6 +408,7 @@ final class PlanTool: NookTool {
         case "done": if !target.isDone { toggleDone(target.id) }
         case "undone": if target.isDone { toggleDone(target.id) }
         case "start": startTimer(target.id)
+        case "back": if let about = target.about { Remind.open(about) }
         case "snooze", "later": snooze(target.id)
         case "revised": revised(target.id)
         case "remove", "delete": delete(target.id)
@@ -401,6 +430,10 @@ final class PlanTool: NookTool {
             let rows = kind == .todo ? Plan.todos(saved, now: .now, keepDone: true) : Plan.notes(saved)
             return .output(cmd.json ? Self.json(rows) : Self.table(rows, kind: kind))
         case "open": return .forward("")
+        case "about": return .forward("Remind me about what’s in front.")
+        case "today":
+            let rows = Plan.today(saved, now: .now)
+            return .output(cmd.json ? Self.json(rows) : rows.isEmpty ? "Nothing due today." : Self.table(rows, kind: .todo))
         case "clear": return .forward("Cleared finished to-dos")
         case "sync": return .forward("Syncing with Reminders and Calendar")
         case "reminders", "calendar", "agenda":
@@ -441,6 +474,8 @@ final class PlanTool: NookTool {
             "nook plan add <text>                      add a to-do; 'tomorrow 4pm', 'in 20m' become a reminder",
             "nook plan note <text>                     add a note",
             "nook plan done|start|revised|remove <id or title>",
+            "nook plan today [--json]                  what is late or due today",
+            "nook plan about [tomorrow 4pm]            remind me about the page, file or app in front",
             "nook plan remind <id or title> <when|off> set or clear a reminder",
             "nook plan remember|pin <id or title>      notes: bring back at 1, 3, 7, 14, 30 days; pin to top",
             "nook plan reminders on|off                to-dos in a Nook list in Apple Reminders, both ways",

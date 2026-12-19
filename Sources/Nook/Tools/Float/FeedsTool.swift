@@ -36,8 +36,8 @@ final class FeedsTool: NookTool {
     }
     func menu() -> NSMenu? {
         NSMenu(items: Self.sites().map { site in
-            let item = ClosureMenuItem("Open " + site.name, symbol: SiteMark.symbol(site)) { Self.float?.showFeed(site) }
-            if site == .x { item.image = FeedMark.x }
+            let item = ClosureMenuItem("Open " + site.name) { Self.float?.showFeed(site) }
+            item.image = SiteMark.menu(site)
             return item
         } + [
             .separator(),
@@ -57,92 +57,6 @@ final class FeedsTool: NookTool {
             : .failure("Usage: nook feeds [\(names.joined(separator: "|"))]")
     }
     var cliUsage: [String] { ["nook feeds [instagram|whatsapp|youtube|x|…]  open a site in Quick View"] }
-}
-
-/// A site's mark: simple strokes of our own, or the nearest system symbol.
-struct SiteMark: View {
-    let site: FeedSite
-    let size: CGFloat
-    var body: some View {
-        switch site {
-        case .x: Image(nsImage: FeedMark.x).resizable().frame(width: size * 0.94, height: size * 0.94)
-        case .instagram:
-            RoundedRectangle(cornerRadius: size * 0.29, style: .continuous).strokeBorder(lineWidth: size * 0.1)
-                .overlay { Circle().strokeBorder(lineWidth: size * 0.1).frame(width: size * 0.49) }
-                .overlay(alignment: .topTrailing) { Circle().frame(width: size * 0.13).padding(size * 0.19) }
-                .frame(width: size, height: size)
-        default: Image(systemName: Self.symbol(site)).font(.system(size: size * 0.92, weight: .semibold))
-        }
-    }
-    static func symbol(_ site: FeedSite) -> String {
-        switch site {
-        case .instagram: "camera"
-        case .whatsapp: "phone.bubble.fill"
-        case .youtube: "play.rectangle.fill"
-        case .x: "xmark"
-        case .pinterest: "pin.fill"
-        case .tiktok: "music.note"
-        case .reddit: "bubble.left.and.text.bubble.right.fill"
-        case .threads: "at"
-        case .facebook: "person.2.fill"
-        case .messenger: "message.fill"
-        case .telegram: "paperplane.fill"
-        case .discord: "gamecontroller.fill"
-        case .linkedin: "briefcase.fill"
-        case .snapchat: "camera.viewfinder"
-        }
-    }
-}
-
-/// A template, like the other menu bar symbols. Its open strokes take the surrounding
-/// glass tint, and the system can invert it on either menu bar appearance.
-enum FeedMark {
-    nonisolated private static func path(in rect: NSRect) -> NSBezierPath {
-        func point(_ x: CGFloat, _ y: CGFloat) -> NSPoint {
-            .init(x: rect.minX + x * rect.width / 24, y: rect.minY + y * rect.height / 24)
-        }
-        let p = NSBezierPath()
-        p.move(to: point(2.2, 2.4))
-        p.line(to: point(8.2, 2.4))
-        p.line(to: point(21.8, 21.6))
-        p.line(to: point(15.8, 21.6))
-        p.close()
-        p.move(to: point(2.4, 21.6))
-        p.line(to: point(10.05, 13.5))
-        p.move(to: point(13.95, 10.5))
-        p.line(to: point(21.6, 2.4))
-        p.lineJoinStyle = .round
-        p.lineCapStyle = .round
-        p.lineWidth = rect.width * 0.095
-        return p
-    }
-
-    static func openingSymbol(center: CGPoint) -> CALayer {
-        let shape = CAShapeLayer()
-        shape.bounds = CGRect(x: 0, y: 0, width: 36, height: 36)
-        shape.position = center
-        let p = path(in: shape.bounds)
-        shape.path = p.cgPath
-        shape.setAffineTransform(.init(scaleX: 1, y: -1))
-        shape.strokeColor = NSColor.systemCyan.blended(withFraction: 0.26, of: .white)?.cgColor
-        shape.fillColor = nil
-        shape.lineCap = .round
-        shape.lineJoin = .round
-        shape.lineWidth = p.lineWidth
-        return shape
-    }
-
-    static let x: NSImage = {
-        let mark = NSImage(size: .init(width: 16, height: 16), flipped: true) { rect in
-            let p = path(in: rect)
-            NSColor.black.setStroke()
-            p.stroke()
-            return true
-        }
-        mark.isTemplate = true
-        mark.accessibilityDescription = "X"
-        return mark
-    }()
 }
 
 struct FeedPanel: View {
@@ -287,7 +201,7 @@ struct XLoginCard: View {
         GeometryReader { geo in
             ScrollView {
                 VStack(spacing: 16) {
-                    Image(nsImage: FeedMark.x).resizable().frame(width: 36, height: 36)
+                    BrandMark(brand: .x, size: 34)
                         .foregroundStyle(Color.cyan.mix(with: .white, by: 0.26).gradient)
                         .accessibilityHidden(true)
                         .scaleEffect(shown || !Motion.moves ? 1 : 0.84)
@@ -302,7 +216,7 @@ struct XLoginCard: View {
                     Text("Using Google? Sign in through your browser. That session stays in the browser.")
                         .font(.callout).foregroundStyle(.secondary)
                     Button { c.openXBrowser() } label: {
-                        Label("Open X in browser", systemImage: "arrow.up.right.square")
+                        Label("Open X in \(AppArt.browserName)", systemImage: "arrow.up.right.square")
                     }.buttonStyle(.bordered)
                     Button("Back to page") { c.dismissXHelp() }.buttonStyle(.plain).foregroundStyle(.secondary)
                 }

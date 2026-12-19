@@ -85,12 +85,13 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         check("\(where_): page in place", abs(Q.host.qaOffset) < 0.5, "offset \(Q.host.qaOffset)")
     }
     // The live items never need the keyboard, so that part can run while someone is typing.
-    if !["live", "hand", "paint"].contains(part) { notch.show(on: screen, takeFocus: true); await wait(1.2) }
+    if !["live", "hand", "paint", "logic", "web"].contains(part) { notch.show(on: screen, takeFocus: true); await wait(1.2) }
     let ids = NotchController.places.map(\.id)
     switch part {
     case "press":
         let dead = ["mirror"]
-        for id in ids + ["sky", "welcome"] where !dead.contains(id) {
+        let just = ProcessInfo.processInfo.environment["PAGES"]?.split(separator: " ").map(String.init)
+        for id in ids + ["sky", "welcome"] where !dead.contains(id) && just?.contains(id) != false {
             notch.select(id); await wait(0.7); fits("press")
             for (n, b) in QAProbe.live.values.sorted(by: { $0.frame.minY < $1.frame.minY }).enumerated() where b.enabled && !b.label.hasPrefix("menu") && !b.label.hasPrefix("row ") {  // rows are clicked for real in "acts"
                 let p = CGPoint(x: b.frame.midX, y: b.frame.midY)
@@ -98,8 +99,9 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
                 let before = b.presses
                 mouse(.leftMouseDown, p); await wait(0.03)
                 mouse(.leftMouseDragged, CGPoint(x: p.x, y: 790)); await wait(0.012); mouse(.leftMouseUp, CGPoint(x: p.x, y: 790)); await wait(0.012)
+                if just != nil { print(String(format: "%.2f", CACurrentMediaTime().truncatingRemainder(dividingBy: 100)), n, b.label, b.presses - before, QAProbe.live.values.contains { $0 === b }, b.frame) }
                 if b.presses == before { await wait(0.2); if b.presses > before { print("slow: \(id) button \(n) \(b.label)") } }
-                check("\(id) button \(n) \(b.label)", b.presses > before, "at \(p) size \(b.frame.size)")
+                check("\(id) button \(n) \(b.label)", b.presses > before, "at \(p) size \(b.frame.size) over \(Q.host.hitTest(NSPoint(x: p.x, y: Q.host.isFlipped ? p.y : Q.host.bounds.height - p.y)).map { "\(type(of: $0))".prefix(60) } ?? "nothing") lands \(lands(qaPointer))")
                 if state.page != id { print("note: \(id) button \(n) left for \(state.page)"); notch.select(id); await wait(0.5) }
                 if !state.open { print("note: \(id) button \(n) closed it"); notch.show(on: screen, takeFocus: true); notch.select(id); await wait(1) }
             }
@@ -124,7 +126,7 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         notch.select("sky"); await wait(0.6)
         for _ in 0..<9 { key(125, "\u{F701}"); await wait(0.05) }; await wait(0.5); check("down walks the week and stops", state.page == "sky" && state.open); fits("last day")
         notch.select("home"); await wait(0.5); key(36, "\r"); await wait(0.4); check("return starts a timer", timer.timers.count == 1)
-        notch.select("plan"); await wait(0.6); key(125); await wait(0.1); key(125); await wait(0.1); key(36, "\r"); await wait(0.3)
+        plan.show(.todo); notch.select("plan"); await wait(0.6); key(125); await wait(0.1); key(125); await wait(0.1); key(36, "\r"); await wait(0.3)
         check("return ticks the second to-do", plan.todos.filter(\.isDone).count == 1, "\(plan.todos.map(\.isDone))")
         key(53, "\u{1B}"); await wait(0.5); check("esc goes home", state.page == "home" && state.open); key(53, "\u{1B}"); await wait(0.8); check("esc closes", !state.open)
         // Open, close, reopen mid-flight.
@@ -333,6 +335,20 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         check("both answered, in turn", did == ["firstdone", "secondsnooze"], "\(did)"); check("and your page is back", state.page == "plan" && state.open, state.page)
         AirDrop.send([URL(fileURLWithPath: "/nowhere/a.pdf")]); await wait(0.6); check("a missing file is said", notch.ringing.items.first?.card.title == "One file couldn’t be found"); notch.hide(); await wait(0.9); check("closing clears it", notch.ringing.items.isEmpty)
         check("a site by name", QuickCommand.parse("whatsapp", tools: NotchController.lineNames, now: .now) == .tool("site:whatsapp") && QuickCommand.parse("mail", tools: NotchController.lineNames, now: .now) == .tool("inbox") && QuickCommand.parse("messages", tools: NotchController.lineNames, now: .now) == .tool("messages") && QuickCommand.parse("timer", tools: NotchController.lineNames, now: .now) == .tool("timer"))
+        // Remind me about this: asks, takes a typed time, and gives the page back.
+        notch.select("plan"); await wait(0.6); Remind.about(PlanAbout(title: "Essay", url: "https://example.com/e")); await wait(0.8); check("it asks when", state.page == "remind"); fits("remind"); check("ready to type a time", notch.typing)
+        Remind.save(PlanAbout(title: "Essay", url: "https://example.com/e"), title: "Essay", at: .now + 3600); await wait(0.7); check("then back to your page", state.page == "plan" && plan.items.contains { $0.about?.title == "Essay" }, state.page)
+        Remind.about(PlanAbout(title: "Never mind")); await wait(0.7); key(53, "\u{1b}"); await wait(0.7); check("Esc leaves it and adds nothing", state.page == "plan" && !plan.items.contains { $0.title == "Never mind" }, state.page)
+        Remind.about(PlanAbout(title: "Soon"), when: "in 20m"); await wait(0.4); check("with a time it doesn't ask", state.page == "plan" && plan.items.contains { $0.title == "Soon" && $0.remindAt != nil })
+        plan.today = true; await wait(0.7); fits("today"); timer.inputMode = .study; notch.select("timer"); await wait(0.8); fits("study"); timer.inputMode = .once
+        // Writing to someone, without sending anything.
+        _ = Chats.shared.add("Sam Lee", .whatsapp, "+61400000001"); let sam = Chats.shared.people[0].id
+        notch.select("home"); await wait(0.5); notch.beginLine("text sam lee on my way"); notch.commitLine(); await wait(0.9)
+        check("typed words are in the message", state.page == "inbox" && Chats.shared.current == sam && Chats.shared.person(sam)?.draft == "on my way", state.page); fits("writing")
+        key(0, "!"); await wait(0.3); check("the next key adds to it", Chats.shared.person(sam)?.draft == "on my way!", "\(Chats.shared.person(sam)?.draft ?? "") key \(Q.win.isKeyWindow) first \(String(describing: Q.win.firstResponder)) ")
+        notch.hide(); await wait(0.6); notch.select("inbox"); await wait(0.7); check("it is still there after closing", Chats.shared.person(sam)?.draft.hasPrefix("on my way") == true)
+        Chats.shared.hold("https://example.com", []); await wait(0.7); check("asks who it is for", Chats.shared.holding != nil && Chats.shared.current == nil); fits("holding"); Chats.shared.choose(sam); await wait(0.6); check("and goes in after what was there", Chats.shared.person(sam)?.draft.hasSuffix("\nhttps://example.com") == true && Chats.shared.holding == nil)
+        UserDefaults.standard.set("mail", forKey: Pref.inboxTab); await wait(0.6); fits("mail")
     case "swipes":
         // The pointer never moves; every swipe must turn exactly one page.
         for (n, spot) in [CGPoint(x: Q.win.frame.width / 2 + 30, y: 190), CGPoint(x: Q.win.frame.width / 2 - 170, y: 150), CGPoint(x: Q.win.frame.width / 2 + 330, y: 120)].enumerated() {
@@ -380,6 +396,52 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         UserDefaults.standard.setVolatileDomain(dom.merging([Pref.notchSwipeClose: true]) { $1 }, forName: UserDefaults.argumentDomain)
         _ = aim(CGPoint(x: Q.win.frame.width / 2 - 350, y: 120)); await swipe(0, -90); await wait(0.6); if state.open { await swipe(0, 90); await wait(0.6) }
         check("swipe closes when switched on", !state.open)
+    case "logic":
+        // People and what you wrote to them. Nothing is sent or opened.
+        let chats = Chats.shared
+        check("a bad number is refused", chats.add("Sam", .whatsapp, "nope") != nil && chats.people.isEmpty)
+        _ = chats.add("Sam", .whatsapp, "+61400000001"); _ = chats.add("Ana", .instagram, "@ana.b")
+        let sam = chats.people[0].id, ana = chats.people[1].id
+        chats.edit(sam) { $0.draft = "half a thou" }; chats.saveNow()
+        check("a draft is on disk at once", Chats.saved().first?.draft == "half a thou")
+        chats.edit(sam) { $0.files = ["/nowhere/gone.pdf"] }; chats.send(sam)
+        check("a file that has gone stops it, and keeps the words", chats.problem?.contains("gone.pdf") == true && chats.person(sam)?.draft == "half a thou")
+        chats.edit(sam) { $0.files = []; $0.handed = $0.draft; $0.draft = "" }; chats.putBack(sam)
+        check("what went to another app can be put back", chats.person(sam)?.draft == "half a thou" && chats.person(sam)?.handed == nil)
+        let stranger = chats.person(for: Conversation(id: "iMessage;-;+61400000009", name: "Them", members: ["+61400000009"], last: "hi", mine: false, at: .now, unread: 1))
+        check("someone you only replied to isn't kept", !chats.favourites.contains { $0.id == stranger }); chats.current = nil; chats.tidy(); check("and goes when you leave", chats.person(stranger) == nil)
+        chats.move(ana, to: 0); check("people can be reordered", chats.favourites.map(\.name) == ["Ana", "Sam"])
+        check("the button says what happens", Chats.verb(chats.person(sam)!) == "Open in WhatsApp" && Chats.note(chats.person(sam)!) == "You press Send in WhatsApp." && !Chats.direct(chats.person(sam)!))
+        var mum = Person(name: "Mum", service: .messages, handle: "+61400000002"); mum.draft = "hi"
+        check("nothing is sent straight off unless you chose that", Chats.verb(mum) == "Review and send"); UserDefaults.standard.set(true, forKey: Pref.chatDirect); check("and it says so when you did", Chats.verb(mum) == "Send"); UserDefaults.standard.set(false, forKey: Pref.chatDirect)
+        check("messages stay unread until asked for", !ChatHistory.shared.on && ChatHistory.shared.rows.isEmpty)
+        Badges.shared.heard(.whatsapp, title: "(3) WhatsApp"); check("a site's count", Badges.shared.sites[.whatsapp]?.count == 3); Badges.shared.heard(.whatsapp, title: "WhatsApp"); check("goes when it is read", Badges.shared.sites[.whatsapp] == nil)
+        // Remind me about this.
+        let page = PlanAbout(title: "Article", url: "https://example.com/a", bundle: "com.example.browser", app: "Browser")
+        Remind.save(page, title: "Read it", at: nil, whenApp: "com.example.browser")
+        check("it becomes a to-do that knows what it is about", plan.items.contains { $0.title == "Read it" && $0.about == page && $0.whenApp == "com.example.browser" && $0.remindAt == nil })
+        plan.back(in: "com.example.other", now: .now + 120); check("another app doesn't bring it up", plan.items.contains { $0.whenApp != nil })
+        plan.back(in: "com.example.browser", now: .now + 120); check("its own app does, once", !plan.items.contains { $0.whenApp != nil } && plan.items.first { $0.title == "Read it" }?.remindAt != nil)
+        notch.hide(); notch.ringing.items = []
+        // Studying.
+        timer.study("chemistry 25/5x2")
+        check("a study session starts", timer.timers.contains { $0.name == "chemistry" && $0.study?.rounds == 2 } && timer.focusing)
+        (model.tool("wisdom") as? WisdomTool)?.perform(NookCommand(tool: "wisdom", action: "fire")); check("quotes wait while you focus", !notch.isOpen)
+        if let t = timer.timers.first(where: { $0.study != nil }) { timer.skipStudy(t.id); check("on to the break early", timer.timers.first { $0.id == t.id }?.study?.resting == true && !timer.focusing); timer.study("maths"); check("one session at a time", timer.timers.filter { $0.study != nil }.map(\.name) == ["maths"]); timer.timers.filter { $0.study != nil }.forEach { timer.stop($0.id) } }
+        // Words in pictures, and several copies as one.
+        let art = NSImage(size: NSSize(width: 520, height: 120), flipped: false) { r in NSColor.white.setFill(); r.fill(); ("Invoice number 4471" as NSString).draw(at: NSPoint(x: 24, y: 40), withAttributes: [.font: NSFont.systemFont(ofSize: 40), .foregroundColor: NSColor.black]); return true }
+        qaPasteboard.clearContents(); qaPasteboard.writeObjects([art]); clips.check(); await wait(0.6)
+        check("a picture isn't read until you look", clips.history.clips.first?.image != nil && clips.history.clips.first?.words == nil)
+        clips.panelVisible(true); for _ in 0..<170 where clips.history.clips.first?.words == nil { await wait(0.5) } // the first read by a new app takes macOS most of a minute; clips.panelVisible(false)
+        check("then it is found by its words", clips.history.matching("4471").count == 1, clips.history.clips.first?.words ?? "nil")
+        clips.put(text: "one\ntwo"); check("changed words are copied and kept", qaPasteboard.string(forType: .string) == "one\ntwo" && clips.history.clips.first?.text == "one\ntwo")
+        // Right-click.
+        for id in Strip.all + ["home"] { check("a menu for \(id)", !ToolMenus.strip(id).items.isEmpty && ToolMenus.strip(id).items.last?.isSeparatorItem == false) }
+        let had = HomeBoard.tiles.count; ToolMenus.removeFromHome("book"); check("a tile leaves Home", HomeBoard.tiles.count == had - 1 && !HomeBoard.tiles.contains { $0.id == "book" })
+        let board = NSPasteboard.withUniqueName(); board.clearContents(); board.setString("Buy milk tomorrow 4pm", forType: .string); var said: NSString = ""
+        Services.shared.plan(board, userData: "", error: &said); check("words from any app go to Plan", plan.items.contains { $0.title == "Buy milk" && $0.remindAt != nil }); notch.hide()
+        board.releaseGlobally()
+        for brand in [Brand.discord, .x, .whatsapp, .gmail] { check("\(brand) has its mark", brand.image.isTemplate && brand.image.size.width > 0 && !brand.image.representations.isEmpty) }
     case "paint":
         // Drawn to files without opening anything: Home with every tile at every ready-made size, and the settings window.
         let out = ProcessInfo.processInfo.environment["OUT"] ?? "."
@@ -416,7 +478,60 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
             for id in ["inbox", "tray", "clipboard", "wisdom", "awake", "media"] { if id == "tray" { await paint("pages-tray", CGSize(width: 640, height: 240), TrayPage(tray: notch.tray)) } else if let t = model.tool(id) { await paint("pages-" + id, CGSize(width: 680, height: 380), t.notchPage()) } }
             for part in SettingsPage.Part.allCases { state.about = part == .tools ? "float" : nil; state.part = part; await paint("pages-look-\(part)", CGSize(width: 700, height: 460), SettingsPage(state: state)) }
         }
+        if wanted("new") {
+            let chats = Chats.shared
+            _ = chats.add("Mum", .messages, "+61400000001"); _ = chats.add("Sam Lee", .whatsapp, "+61400000002"); _ = chats.add("Ana", .instagram, "ana.b"); _ = chats.add("Mr Okafor", .teams, "okafor@school.edu"); _ = chats.add("Study group", .link, "https://discord.com/channels/1/2"); _ = chats.add("Dad", .telegram, "dad_x"); _ = chats.add("Work", .email, "boss@work.com")
+            UserDefaults.standard.set("chats", forKey: Pref.inboxTab)
+            let box = CGSize(width: 690, height: 360)
+            await paint("new-chats", box, InboxPage())
+            let id = chats.people[1].id
+            chats.edit(id) { $0.draft = "Running ten minutes late, sorry! Start without me and I’ll bring the drinks." }
+            chats.current = id; await paint("new-write", box, InboxPage())
+            chats.edit(chats.people[0].id) { $0.draft = "Here’s the form"; $0.files = ["/System/Library/CoreServices/Finder.app", "/etc/hosts"] }
+            chats.current = chats.people[0].id; await paint("new-write-files", box, InboxPage())
+            chats.current = nil; chats.take("https://example.com/a-very-long-article-about-nothing-in-particular-at-all", []); await paint("new-holding", box, InboxPage()); chats.letGo()
+            UserDefaults.standard.set("mail", forKey: Pref.inboxTab); await paint("new-mail", box, InboxPage())
+            Remind.shared.take(PlanAbout(title: "The history of tea, part two", url: "https://example.com", bundle: "com.apple.Safari", app: "Safari")); await paint("new-remind", CGSize(width: 620, height: 190), RemindPage())
+            if let plan = model.tool("plan") as? PlanTool, let timers = model.tool("timer") as? TimerTool {
+                plan.add("Call the dentist", kind: .todo, parse: false).map { plan.remind($0.id, at: .now + 3600) }
+                plan.add("Finish the chemistry report", kind: .todo, parse: false).map { i in plan.update(i.id) { $0.about = PlanAbout(title: "Report", url: "file:///etc/hosts") }; plan.remind(i.id, at: .now - 7200) }
+                plan.today = true; await paint("new-today", CGSize(width: 640, height: 440), plan.notchPage())
+                timers.inputMode = .study; await paint("new-study", CGSize(width: 670, height: 230), timers.notchPage())
+                timers.study(subject: "Chemistry", plan: StudyPlan(focus: 1500, rest: 300, rounds: 4)); await paint("new-studying", CGSize(width: 670, height: 320), timers.notchPage())
+            }
+            await paint("new-tandem", CGSize(width: 560, height: 340), TandemPage())
+        }
         if wanted("arrange") { await paint("arrange", CGSize(width: 680, height: 390), ArrangeHome(state: state)) }
+    case "web":
+        // What real sites cost while you look, after you put them away, and once they are let go. Needs the internet. Nothing is signed in.
+        let float = model.tool("float") as! FloatTool, me = getpid(), sites: [FeedSite] = ProcessInfo.processInfo.environment["PAGES"]?.split(separator: " ").compactMap { FeedSite(rawValue: String($0)) } ?? [.youtube, .instagram]
+        let long = Double(ProcessInfo.processInfo.environment["MINUTES"] ?? "1")!
+        func pages() -> [pid_t] { Procs.family(of: me).filter { $0 != me } }
+        func say(_ name: String, _ seconds: Double) async {
+            func used() -> [pid_t: UInt64] { Dictionary(uniqueKeysWithValues: (pages() + [me]).map { ($0, Procs.usage($0)?.cpu ?? 0) }) }
+            let was = used(), t = CACurrentMediaTime(); await wait(seconds); let now = used(), took = CACurrentMediaTime() - t
+            func percent(_ ids: [pid_t]) -> Double { Double(ids.reduce(0) { $0 + (now[$1] ?? 0) - min(now[$1] ?? 0, was[$1] ?? 0) }) / 1e9 / took * 100 }
+            func mb(_ ids: [pid_t]) -> Double { Double(ids.reduce(0) { $0 + (Procs.usage($1)?.memory ?? 0) }) / 1_048_576 }
+            print(String(format: "%-34@ Nook %5.1f%% %4.0f MB   %d web processes %5.1f%% %5.0f MB", name as NSString, percent([me]), mb([me]), pages().count, percent(pages()), mb(pages()))); fflush(stdout)
+        }
+        await say("nothing open", 5)
+        for site in sites { float.showFeed(site) }; await wait(14); await say("open, just looking", 12)
+        for w in float.state.windows { float.setHidden(w.id, true) }; await wait(3); await say("put away, first moments", 12)
+        if long > 1 { await say("put away, the next \(Int(long) - 1) minutes", (long - 1) * 60) }
+        for w in float.state.windows { float.controller(w.id)?.release() }; await wait(12); await say("let go", 12)
+    case "memory":
+        // How much each page keeps, just opened and once it has settled, and what is left after closing.
+        func mb() -> Double { Double(Procs.usage(getpid())?.memory ?? 0) / 1_048_576 }
+        func parts(_ name: String) {
+            guard ProcessInfo.processInfo.environment["PARTS_OF"] == name else { return }
+            let p = Process(), out = Pipe(); p.executableURL = URL(filePath: "/usr/bin/footprint"); p.arguments = ["\(getpid())"]; p.standardOutput = out; p.standardError = FileHandle.nullDevice; try? p.run()
+            print(String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).split(separator: "\n").prefix(26).joined(separator: "\n"))
+        }
+        notch.hide(); await wait(4); print(String(format: "closed: %.0f MB", mb()))
+        for id in ProcessInfo.processInfo.environment["PAGES"]?.split(separator: " ").map(String.init) ?? ["home", "timer", "plan", "clipboard", "inbox", "timer"] {
+            notch.select(id); await wait(0.7); let first = mb(); await wait(3.3); let then = mb(); await wait(6); print(String(format: "%@: %.0f, %.0f after 4 s, %.0f after 10 s", id, first, then, mb())); parts(id); fflush(stdout)
+        }
+        notch.hide(); await wait(12); print(String(format: "closed again: %.0f MB", mb()))
     case "cost":
         // What it costs to leave each page open and do nothing, and to move about in it.
         func used() -> Double { var r = rusage(); getrusage(RUSAGE_SELF, &r); return Double(r.ru_utime.tv_sec + r.ru_stime.tv_sec) + Double(r.ru_utime.tv_usec + r.ru_stime.tv_usec) / 1e6 }

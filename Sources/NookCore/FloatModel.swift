@@ -337,7 +337,9 @@ public enum FeedSite: String, Codable, Sendable, CaseIterable {
         case .pinterest: ["pinterest.com", "pinterest.com.au"]
         case .youtube: ["youtube.com", "youtu.be"]
         case .threads: ["threads.com", "threads.net"]
-        case .telegram: ["web.telegram.org"]
+        case .telegram: ["web.telegram.org", "t.me"]
+        case .instagram: ["instagram.com", "ig.me"]
+        case .messenger: ["messenger.com", "m.me"]
         default: [rawValue + ".com"]
         }
     }

@@ -256,7 +256,7 @@ func checkNotchPages(_ model: AppModel, _ screen: NSScreen) async {
     check(notch.state.page == "home" && notch.isOpen, "Escape goes back to Home")
     keyPress(w, 45, "n", modifiers: .command)
     await wait(0.3)
-    check(notch.state.page == "plan" && plan.tab == .note && w.firstResponder is NSTextView, "Command-N is ready for a note")
+    check(notch.state.page == "plan" && plan.tab == .note && w.firstResponder is NSTextView, "Command-N is ready for a note"); if !(w.firstResponder is NSTextView) || plan.tab != .note { print("  page", notch.state.page, "tab", plan.tab, "today", plan.today, "first", String(describing: w.firstResponder)) }
     keyPress(w, 53, "\u{1B}")
     await wait(0.15)
     // Clear parts of the window belong to what's behind it.
@@ -751,10 +751,10 @@ Task { @MainActor in
     check(StatusItemController.folderIcon.isTemplate && StatusItemController.openIcon.isTemplate, "Menu icons follow system contrast")
     check(!(MenuBarTool().menu()?.items.contains { $0.title == "Show Hidden Icons" } ?? true), "Inactive divider omits the reveal action")
     check(FeedsTool().name == "Quick View" && FeedsTool.primary == .x, "Quick View's first site is the one its shortcut opens")
-    let mark = NSBitmapImageRep(data: FeedMark.x.tiffRepresentation!)!
+    let mark = NSBitmapImageRep(data: Brand.x.image.tiffRepresentation!)!
     check((mark.colorAt(x: 0, y: 0)?.alphaComponent ?? 1) < 0.05, "The X symbol has no outer square")
     check(Shortcut(stored: Pref.string(Pref.shortcutX))?.label == "⌥↑", "X shortcut defaults to Option-Up")
-    check(FeedMark.x.isTemplate, "X uses a tintable symbol without a background")
+    check(Brand.x.image.isTemplate, "X uses a tintable symbol without a background")
     checkAutomaticDrops()
     let dropTool = FloatTool()
     for corner in FloatTool.cornerKeys {
@@ -783,7 +783,7 @@ Task { @MainActor in
     \nconst messages = Array.from({length:50}, (_,i) => ({dateReceived:()=>new Date(),
         sender:()=>'Channel', readStatus:()=>i>0, subject:()=> i === 10 || i === 40 ? 'Creator is live' : 'News',
         messageId:()=>{if(i===1)throw Error('missing');return 'fixture-'+i;}}));
-    JSON.stringify([JSON.parse(headers(messages,false)),JSON.parse(headers(messages,true))])
+    JSON.stringify([JSON.parse(headers({messages},false,false)),JSON.parse(headers({messages},true,false))])
     """
     let mail = Process(), pipe = Pipe()
     mail.executableURL = URL(filePath: "/usr/bin/osascript")
@@ -946,6 +946,14 @@ Task { @MainActor in
     await wait(0.8)
     let position = try? await feed.view.evaluateJavaScript("document.querySelector('main').scrollTop") as? Double
     check((position ?? 0) > 15, "Nested feed moves")
+    FloatWeb.downloads = root.appending(path: "Landed"); try? FileManager.default.createDirectory(at: FloatWeb.downloads, withIntermediateDirectories: true)
+    for _ in 0..<2 {
+        _ = try? await feed.view.evaluateJavaScript("(function(){const a=document.createElement('a');a.download='hello.txt';a.href='data:text/plain,hi there';document.body.append(a);a.click();a.remove()})()")
+        await wait(1)
+    }
+    let landed = (try? FileManager.default.contentsOfDirectory(atPath: FloatWeb.downloads.path))?.sorted() ?? []
+    check(landed == ["hello 2.txt", "hello.txt"] && (try? String(contentsOf: FloatWeb.downloads.appending(path: "hello.txt"), encoding: .utf8)) == "hi there", "A site's downloads land, and never over another file: \(landed)")
+    check(!feed.view.isLoading && feed.view.url?.scheme != "data", "Downloading leaves the page where it was")
     _ = try? await feed.view.evaluateJavaScript("window.dispatchEvent(new WheelEvent('wheel'))")
     await wait(0.35)
     let stopped = try? await feed.view.evaluateJavaScript("document.querySelector('main').scrollTop") as? Double

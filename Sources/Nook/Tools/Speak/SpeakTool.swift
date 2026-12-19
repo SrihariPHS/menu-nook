@@ -165,7 +165,7 @@ final class SpeakTool: NookTool {
         case "fire":
             // The schedule's timer ended. Outside your hours, stay quiet.
             let from = UserDefaults.standard.integer(forKey: Pref.speakFrom), to = UserDefaults.standard.integer(forKey: Pref.speakTo)
-            guard Speak.within(.now, from: from, to: to) else { return }
+            guard Speak.within(.now, from: from, to: to), timer?.focusing != true else { return }
             ask(focus: SpeakArrival.current(Pref.speakArrival) == .focus)
         case "", "now", "ask": ask(focus: true)
         case "open": AppModel.shared.folder.open(select: id)

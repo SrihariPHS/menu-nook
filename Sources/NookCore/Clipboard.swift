@@ -13,6 +13,8 @@ public struct Clip: Codable, Identifiable, Equatable, Sendable {
     public var last: Date
     public var count = 1
     public var pinned = false
+    /// The text in a picture, once Nook has looked: empty when there is none.
+    public var words: String?
 
     public init(text: String? = nil, files: [String]? = nil, image: String? = nil, app: String? = nil, bundle: String? = nil, at now: Date) {
         self.text = text
@@ -70,6 +72,44 @@ public struct ClipHistory: Codable, Equatable, Sendable {
     public func matching(_ query: String) -> [Clip] {
         let q = query.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty else { return ordered }
-        return ordered.filter { ($0.text ?? $0.title).localizedCaseInsensitiveContains(q) || ($0.app ?? "").localizedCaseInsensitiveContains(q) }
+        return ordered.filter { ($0.text ?? $0.title).localizedCaseInsensitiveContains(q) || ($0.app ?? "").localizedCaseInsensitiveContains(q) || ($0.words ?? "").localizedCaseInsensitiveContains(q) }
+    }
+
+    /// The apps things came from, the most used first.
+    public var apps: [(bundle: String, name: String)] {
+        var count: [String: Int] = [:], names: [String: String] = [:]
+        for clip in clips { if let b = clip.bundle { count[b, default: 0] += 1; names[b] = clip.app ?? b } }
+        return count.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.map { ($0.key, names[$0.key]!) }
+    }
+
+    /// Several as one, oldest first: the order you copied them in. Nil when there is no text among them.
+    public func joined(_ ids: Set<UUID>) -> String? {
+        let parts = clips.filter { ids.contains($0.id) }.sorted { $0.last < $1.last }.compactMap { $0.text ?? $0.files?.joined(separator: "\n") ?? $0.words.flatMap { $0.isEmpty ? nil : $0 } }
+        return parts.isEmpty ? nil : parts.joined(separator: "\n")
+    }
+
+    /// Longer than this isn't kept: it would be read and written again with every copy.
+    public static let longest = 1_000_000
+}
+
+/// The same words, written another way.
+public enum TextStyle: String, CaseIterable, Sendable {
+    case upper, lower, title, line
+    public var label: String {
+        switch self {
+        case .upper: "UPPER CASE"
+        case .lower: "lower case"
+        case .title: "Capitalise Each Word"
+        case .line: "On one line"
+        }
+    }
+    public func apply(_ text: String) -> String {
+        switch self {
+        case .upper: text.localizedUppercase
+        case .lower: text.localizedLowercase
+        // Not `capitalized`, which lowers the rest of a word: "NASA" and "don’t" stay as they are.
+        case .title: text.split(separator: " ", omittingEmptySubsequences: false).map { $0.prefix(1).localizedUppercase + $0.dropFirst() }.joined(separator: " ")
+        case .line: text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        }
     }
 }

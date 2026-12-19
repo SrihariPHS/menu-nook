@@ -33,6 +33,7 @@ struct PageRoot: View {
         case "whisper": WhisperPage(state: state)
         case "ask": AskPage()
         case "alert": AlertPage()
+        case "remind": RemindPage()
         default: if let tool = AppModel.shared.tool(id) { tool.notchPage() }
         }
     }

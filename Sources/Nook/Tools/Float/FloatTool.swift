@@ -130,6 +130,13 @@ final class FloatTool: NookTool {
         } else { open(site.home, kind: .web, from: origin) }
     }
 
+    /// A page on a site, in the window that site already has.
+    func visit(_ site: FeedSite, _ url: URL, from origin: NSRect? = nil) {
+        guard let saved = state.windows.last(where: { $0.kind == .web && $0.site == site }) else { open(url.absoluteString, kind: .web, from: origin); return }
+        setHidden(saved.id, false, from: origin)
+        controllers[saved.id]?.go(url.absoluteString)
+    }
+
     func toggleFeed(_ site: FeedSite, from origin: NSRect? = nil) {
         AppModel.shared.folder.close()
         if let visible = state.windows.last(where: { $0.kind == .web && $0.site == site && !$0.hidden }) {

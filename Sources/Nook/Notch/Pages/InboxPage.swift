@@ -51,64 +51,98 @@ final class MailBox {
         DispatchQueue.main.asyncAfter(deadline: .now() + 600, execute: work)
     }
 
+    static func link(_ id: String?) -> URL? {
+        guard let id, !id.isEmpty, let escaped = ("<" + id + ">").addingPercentEncoding(withAllowedCharacters: .alphanumerics) else { return nil }
+        return URL(string: "message://" + escaped)
+    }
     static func open(_ id: String?) {
-        if let id, !id.isEmpty, let escaped = ("<" + id + ">").addingPercentEncoding(withAllowedCharacters: .alphanumerics),
-           let url = URL(string: "message://" + escaped), NSWorkspace.shared.open(url) { return AppModel.shared.notch.hide() }
+        if let url = link(id), NSWorkspace.shared.open(url) { return AppModel.shared.notch.hide() }
         guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) else { return }
         AppModel.shared.notch.hide()
         NSWorkspace.shared.openApplication(at: app, configuration: .init())
     }
 }
 
-/// Who wrote, at a glance, with the places that notify you elsewhere down the side.
+/// Who wrote, and writing back. Chats and Mail share one shape: what's new on the left, and the apps
+/// and sites it came from, with how many are waiting, on the right.
 struct InboxPage: View {
+    @AppStorage(Pref.inboxTab) private var tab = "chats"
     @State private var show = MailBox.Show?.some(.all)
-    private var box: MailBox { .shared }
-    private typealias Show = MailBox.Show
-    private var tab: MailBox.Show { show ?? .all }
+    private enum Tab: Hashable { case chats, mail }
 
-    private static let places: [(title: String, symbol: String, url: String)] = [
-        ("Gmail", "envelope.fill", "https://mail.google.com/mail/u/0/#inbox"),
-        ("X alerts", "bell.fill", "https://x.com/notifications"),
-        ("YouTube", "play.rectangle.fill", "https://www.youtube.com/feed/subscriptions"),
-        ("Twitch live", "dot.radiowaves.left.and.right", "https://www.twitch.tv/directory/following/live")
+    var body: some View {
+        let badges = Badges.shared
+        VStack(spacing: 12) {
+            HStack(spacing: 8) {
+                LensPicker(options: [(Tab.chats, badges.chats > 0 ? "Chats  \(badges.chats)" : "Chats"), (.mail, "Mail")], selection: Binding(get: { tab == "mail" ? .mail : .chats }, set: { tab = $0 == .mail ? "mail" : "chats" }))
+                    .frame(width: 196)
+                Spacer(minLength: 0)
+                if tab == "mail" { MailTools(show: $show).transition(.blurFade) }
+            }
+            .frame(height: 36)
+            Group { if tab == "mail" { MailPane(show: show ?? .all) } else { ChatsPane() } }.transition(.blurFade)
+        }
+        .frame(width: 660)
+        .animation(Motion.page, value: tab)
+        .onAppear { badges.look() }
+    }
+}
+
+private struct MailTools: View {
+    @Binding var show: MailBox.Show?
+    private var box: MailBox { .shared }
+    var body: some View {
+        let tab = show ?? .all
+        HStack(spacing: 8) {
+            LensPicker(options: [(MailBox.Show.all, "New"), (.unread, "Unread"), (.live, "Going live")], selection: $show).frame(width: 268)
+            HoodButton(title: box.checked(tab).map { "Check now. Last checked at " + Fmt.time($0) } ?? "Check now", symbol: "arrow.clockwise") { box.load(tab, asked: true) }
+                .opacity(box.loading(tab) ? 0.4 : 1).disabled(box.loading(tab))
+        }
+    }
+}
+
+private struct MailPane: View {
+    let show: MailBox.Show
+    private var box: MailBox { .shared }
+    private var tab: MailBox.Show { show }
+
+    private static let places: [(title: String, brand: Brand, url: String)] = [
+        ("Gmail", .gmail, "https://mail.google.com/mail/u/0/#inbox"),
+        ("X alerts", .x, "https://x.com/notifications"),
+        ("YouTube", .youtube, "https://www.youtube.com/feed/subscriptions"),
+        ("Twitch live", .twitch, "https://www.twitch.tv/directory/following/live")
     ]
 
     var body: some View {
         let rows = box.rows(tab) ?? []
         HStack(spacing: 12) {
-            VStack(spacing: 10) {
-                HStack(spacing: 8) {
-                    LensPicker(options: [(Show.all, "New"), (.unread, "Unread"), (.live, "Going live")], selection: $show)
-                    HoodButton(title: box.checked(tab).map { "Check now. Last checked at " + Fmt.time($0) } ?? "Check now", symbol: "arrow.clockwise") { box.load(tab, asked: true) }
-                        .opacity(box.loading(tab) ? 0.4 : 1).disabled(box.loading(tab))
-                    HoodButton(title: "Open Mail", symbol: "arrow.up.right") { MailBox.open(nil) }
-                }
-                Group {
-                    if !rows.isEmpty {
-                        ScrollView {
-                            VStack(spacing: 2) { ForEach(Array(rows.enumerated()), id: \.offset) { MailRow(message: $0.element) } }.padding(6)
-                        }
-                        .scrollBounceBehavior(.basedOnSize)
-                        .transition(.blurFade)
-                    } else { empty.transition(.blurFade) }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .well(radius: 20)
+            Group {
+                if !rows.isEmpty {
+                    ScrollView {
+                        VStack(spacing: 2) { ForEach(Array(rows.enumerated()), id: \.offset) { MailRow(message: $0.element) } }.padding(6)
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .transition(.blurFade)
+                } else { empty.transition(.blurFade) }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .well(radius: 20)
             VStack(spacing: 8) {
+                if let icon = AppArt.icon("com.apple.mail") {
+                    PlaceTile(title: "Mail", count: Badges.shared.apps["com.apple.mail"]) { ArtIcon(image: icon, size: 24) } action: { MailBox.open(nil) }
+                }
                 ForEach(Self.places, id: \.url) { place in
-                    PlaceTile(title: place.title, symbol: place.symbol) {
+                    PlaceTile(title: place.title, count: nil) { BrandMark(brand: place.brand, size: 16) } action: {
                         let from = AppModel.shared.notch.anchor
                         AppModel.shared.notch.hide()
                         (AppModel.shared.tool("float") as? FloatTool)?.open(place.url, kind: .web, from: from)
                     }
-                    .contextMenu { Button("Open in Browser") { if let url = URL(string: place.url) { NSWorkspace.shared.open(url) } } }
+                    .contextMenu { Button("Open in \(AppArt.browserName)") { if let url = URL(string: place.url) { AppModel.shared.notch.hide(); NSWorkspace.shared.open(url) } } }
                 }
             }
-            .frame(width: 148)
+            .frame(width: 154)
         }
-        .frame(width: 640, height: 262)
+        .frame(height: 286)
         .animation(Motion.page, value: show)
         .onAppear { box.load(tab) }
         .onChange(of: show) { box.load(tab) }
@@ -152,13 +186,11 @@ private struct MailRow: View {
     @State private var over = false
 
     private var name: String { message.sender.split(separator: "<").first.map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "\" ")) } ?? message.sender }
-    /// The same person is always the same colour.
-    private var tint: Color { Color(hue: Double(name.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) % 360 }) / 360, saturation: 0.55, brightness: 0.78) }
 
     var body: some View {
         Button { MailBox.open(message.messageID) } label: {
             HStack(spacing: 10) {
-                Text(name.prefix(1).uppercased()).font(.system(size: 13, weight: .bold)).frame(width: 30, height: 30).background(tint, in: .circle)
+                Face(name: name, size: 30)
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 5) {
                         Text(name).font(.system(size: 12.5, weight: message.unread ? .bold : .medium))
@@ -177,25 +209,62 @@ private struct MailRow: View {
         .buttonStyle(SoftPress(scale: 0.98))
         .notchHover { over = $0 }
         .animation(Motion.hover, value: over)
+        .contextMenu {
+            Button("Open in Mail") { MailBox.open(message.messageID) }
+            Button("Copy the subject") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(message.subject, forType: .string) }
+            Divider()
+            Button("Remind me about this…") { Remind.about(PlanAbout(title: "Reply to \(name): \(message.subject)", url: MailBox.link(message.messageID)?.absoluteString, bundle: "com.apple.mail", app: "Mail")) }
+        }
         .privacySensitive()
     }
 }
 
-private struct PlaceTile: View {
-    let title: String, symbol: String
+/// An app or a site, with how many are waiting there.
+struct PlaceTile<Icon: View>: View {
+    let title: String, count: Int?
+    var help = ""
+    @ViewBuilder let icon: () -> Icon
     let action: () -> Void
     @State private var over = false
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 10) {
-                Image(systemName: symbol).font(.system(size: 14, weight: .semibold)).foregroundStyle(.white.opacity(0.9)).frame(width: 22)
+            HStack(spacing: 9) {
+                icon().foregroundStyle(.white.opacity(0.94)).frame(width: 24, height: 24)
                 Text(title).font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
                 Spacer(minLength: 0)
+                if let count { CountPill(count: count).transition(.blurFade) }
             }
-            .padding(.horizontal, 12).frame(maxHeight: .infinity)
+            .padding(.horizontal, 11).frame(maxHeight: .infinity)
             .well(radius: 17, lit: over)
         }
         .buttonStyle(SoftPress(scale: 0.95))
         .notchHover { over = $0 }
+        .help(help)
+        .accessibilityLabel(count.map { "\(title), \($0) unread" } ?? title)
+    }
+}
+
+struct CountPill: View {
+    let count: Int
+    var body: some View {
+        Text(count > 99 ? "99+" : "\(count)").font(.system(size: 10.5, weight: .bold)).monospacedDigit().foregroundStyle(.black)
+            .padding(.horizontal, 6).frame(minWidth: 18).frame(height: 18).background(.white.opacity(0.94), in: .capsule)
+            .contentTransition(.numericText())
+    }
+}
+
+/// A person, always in their own colour.
+struct Face: View {
+    let name: String, size: CGFloat
+    var body: some View {
+        let words = name.split(separator: " "), letters = words.prefix(2).compactMap(\.first).filter(\.isLetter)
+        let hue = Double(name.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) % 360 }) / 360
+        Group {
+            if letters.isEmpty { Image(systemName: "person.fill").font(.system(size: size * 0.42, weight: .semibold)) }
+            else { Text(String(letters).uppercased()).font(.system(size: size * (letters.count > 1 ? 0.36 : 0.44), weight: .semibold)) }
+        }
+        .foregroundStyle(.white).frame(width: size, height: size)
+        .background(Color(hue: hue, saturation: 0.5, brightness: 0.62), in: .circle)
+        .accessibilityHidden(true)
     }
 }

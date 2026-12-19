@@ -9,6 +9,48 @@ public struct PlanStep: Codable, Identifiable, Equatable, Sendable {
     public init(id: UUID = UUID(), text: String, done: Bool = false) { self.id = id; self.text = text; self.done = done }
 }
 
+/// What a to-do is about, so its reminder can take you back there.
+public struct PlanAbout: Codable, Equatable, Sendable {
+    /// What it was called: a page's title, a file's name, someone's name.
+    public var title: String
+    /// A web page, a file, or one of Nook's own links. Nil when only the app is known.
+    public var url: String?
+    /// The app it was in, by bundle id and name.
+    public var bundle: String?
+    public var app: String?
+    public init(title: String, url: String? = nil, bundle: String? = nil, app: String? = nil) {
+        (self.title, self.url, self.bundle, self.app) = (title, url, bundle, app)
+    }
+}
+
+/// When to be reminded, without typing a time.
+public enum RemindWhen: String, Sendable, CaseIterable {
+    case hour, evening, tomorrow, monday
+
+    /// Only the ones that still make sense now.
+    public static func offered(at now: Date, calendar: Calendar = .current) -> [RemindWhen] {
+        allCases.filter { $0 != .evening || calendar.component(.hour, from: now) < 17 }
+    }
+    public var label: String {
+        switch self {
+        case .hour: "In an hour"
+        case .evening: "This evening"
+        case .tomorrow: "Tomorrow morning"
+        case .monday: "Next Monday"
+        }
+    }
+    public func date(after now: Date, calendar: Calendar = .current) -> Date {
+        let today = calendar.startOfDay(for: now)
+        func at(_ days: Int, _ hour: Int) -> Date { calendar.date(bySettingHour: hour, minute: 0, second: 0, of: calendar.date(byAdding: .day, value: days, to: today)!)! }
+        switch self {
+        case .hour: return now.addingTimeInterval(3600)
+        case .evening: return at(0, 18)
+        case .tomorrow: return at(1, 9)
+        case .monday: return at((9 - calendar.component(.weekday, from: now) - 1) % 7 + 1, 9)
+        }
+    }
+}
+
 /// A to-do or a note. Both can hold free text, steps and a reminder; they differ in how they
 /// sort and what "finished" means (a to-do is ticked off, a note is revised).
 public struct PlanItem: Codable, Identifiable, Equatable, Sendable {
@@ -32,6 +74,10 @@ public struct PlanItem: Codable, Identifiable, Equatable, Sendable {
     public var reminderID: String?
     /// The linked event in Apple Calendar, when a timed to-do goes on the calendar.
     public var eventID: String?
+    /// What it is about, and how to get back to it.
+    public var about: PlanAbout?
+    /// Remind when this app (bundle id) is next opened or returned to, rather than at a time.
+    public var whenApp: String?
 
     public init(id: UUID = UUID(), kind: Kind, title: String, remindAt: Date? = nil, now: Date) {
         self.id = id
@@ -62,6 +108,8 @@ public struct PlanItem: Codable, Identifiable, Equatable, Sendable {
         edited = try c.decodeIfPresent(Date.self, forKey: .edited) ?? created
         reminderID = try c.decodeIfPresent(String.self, forKey: .reminderID)
         eventID = try c.decodeIfPresent(String.self, forKey: .eventID)
+        about = try? c.decodeIfPresent(PlanAbout.self, forKey: .about)
+        whenApp = try c.decodeIfPresent(String.self, forKey: .whenApp)
     }
 
     public var isDone: Bool { doneAt != nil }
@@ -162,6 +210,17 @@ public enum Plan {
     /// Finished to-dos from before today, for clearing.
     public static func stale(_ items: [PlanItem], now: Date, calendar: Calendar = .current) -> [UUID] {
         items.filter { $0.kind == .todo && $0.isDone && !calendar.isDate($0.doneAt!, inSameDayAs: now) }.map(\.id)
+    }
+
+    /// To-dos waiting for you to come back to an app. Made in that app a moment ago doesn't count as coming back.
+    public static func waiting(_ items: [PlanItem], for app: String, now: Date) -> [PlanItem] {
+        items.filter { $0.kind == .todo && !$0.isDone && $0.whenApp == app && now.timeIntervalSince($0.edited) >= 60 }
+    }
+
+    /// Today in order: what is late or due today, soonest first. Anything without a time is left to To-dos.
+    public static func today(_ items: [PlanItem], now: Date, calendar: Calendar = .current) -> [PlanItem] {
+        let end = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now))!
+        return items.filter { $0.remindAt.map { $0 < end } ?? false && ($0.kind == .todo ? !$0.isDone : $0.remember != nil) }.sorted { $0.remindAt! < $1.remindAt! }
     }
 
     /// Find by id prefix (4+ characters) or case-insensitive title (exact, then prefix).

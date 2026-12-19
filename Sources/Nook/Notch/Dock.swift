@@ -99,7 +99,7 @@ private struct DockTile: View {
         }
         .overlay {
             TileCatcher(id: place.id, onPress: { pressed = $0 }, onClick: { _ in AppModel.shared.notch.activate(place.id) },
-                        menu: { tool?.menu() }, drag: { rect in
+                        menu: { ToolMenus.strip(place.id) }, drag: { rect in
                             if place.id == "timer", let timer = tool as? TimerTool { return AppModel.shared.notch.startTimerDrag(timer, from: rect) }
                             return tool?.makeDrag(from: rect)
                         }, acceptsDrop: { _ in false }, drop: { _ in }, receivesDrops: false,
@@ -122,7 +122,7 @@ private struct CommandLine: View {
     @FocusState private var focused: Bool
 
     private var text: String { state.line ?? "" }
-    private var command: QuickCommand? { QuickCommand.parse(text, tools: NotchController.lineNames, now: .now) }
+    private var command: QuickCommand? { QuickCommand.parse(text, tools: NotchController.lineNames, people: Chats.shared.people, now: .now) }
 
     var body: some View {
         let meaning = state.lineFailed.map { (symbol: "exclamationmark.triangle.fill", text: $0) } ?? meaning
@@ -164,11 +164,7 @@ private struct CommandLine: View {
         }
     }
 
-    private func caretToEnd() {
-        NSApp.windows.lazy.compactMap { $0.firstResponder as? NSTextView }.first { $0.string == text }.map { editor in
-            editor.setSelectedRange(NSRange(location: editor.string.utf16.count, length: 0))
-        }
-    }
+    private func caretToEnd() { NotchController.caretToEnd(of: text) }
 
     private var meaning: (symbol: String, text: String)? {
         switch command {
@@ -181,10 +177,22 @@ private struct CommandLine: View {
         case .link(let url): ("pip.enter", "Open \(url.host() ?? "link")")
         case .tool(let id) where NotchController.siteNamed(id) != nil: ("globe", "Open \(NotchController.siteNamed(id)!.name)")
         case .tool(NotchController.messages): ("message.fill", "Open Messages")
+        case .tool("today"): ("sun.horizon.fill", "Open Today")
+        case .about(let when): ("bell.fill", PlanInput.parse("x " + when, now: .now).remindAt.map { "Remind me " + PlanTool.when($0) } ?? "Choose when")
+        case .study(let words): ("graduationcap.fill", { let s = StudyPlan.parse(words); return "Study, \(s.plan.rounds) × \(Fmt.short(s.plan.focus))" }())
+        case .message(let id, _): ("paperplane.fill", "Write to \(Chats.shared.person(id)?.name ?? "them")")
         case .tool(let id): NotchController.place(id).map { ($0.symbol, "Open \($0.name)") }
         case .note: ("note.text", "Save as a note")
         case .remember: ("textformat.abc", "Remember it for me")
         case .todo(_, let at): ("checklist", at.map { "To-do, " + PlanTool.when($0) } ?? "Add to-do")
+        }
+    }
+}
+
+extension NotchController {
+    static func caretToEnd(of text: String) {
+        NSApp.windows.lazy.compactMap { $0.firstResponder as? NSTextView }.first { $0.string == text }.map { editor in
+            editor.setSelectedRange(NSRange(location: editor.string.utf16.count, length: 0))
         }
     }
 }

@@ -305,8 +305,11 @@ final class NotchController: NSObject {
         }
     }
 
+    /// Something of macOS's own is open over the notch, waiting for a choice.
+    @ObservationIgnored var picking = false
+
     private func hideIfOutside(click: Bool = false) {
-        guard state.open, state.page != "alert", timerDrag == nil, beforeDrag == nil, click || (!state.pinned && state.line == nil) else { return }
+        guard state.open, !picking, state.page != "alert", timerDrag == nil, beforeDrag == nil, click || (!state.pinned && state.line == nil) else { return }
         let p = NSEvent.mouseLocation
         guard !NotchLayout.hoverHit(p, in: hotRect), host?.holds(p) != true, !NotchLayout.hoverHit(p, in: panel?.screen?.nookCutout),
               islands?.activityButtonRect?.contains(p) != true,
@@ -424,9 +427,9 @@ final class NotchController: NSObject {
     func activate(_ id: String, keyboard: Bool = false) {
         let model = AppModel.shared, float = model.tool("float") as? FloatTool
         switch id {
-        case "task": select("plan", focusInput: true, keyboard: keyboard); (model.tool("plan") as? PlanTool)?.tab = .todo
-        case "note": select("plan", focusInput: true, keyboard: keyboard); (model.tool("plan") as? PlanTool)?.tab = .note
-        case "today": select("plan", keyboard: keyboard)
+        case "task": select("plan", focusInput: true, keyboard: keyboard); (model.tool("plan") as? PlanTool)?.show(.todo)
+        case "note": select("plan", focusInput: true, keyboard: keyboard); (model.tool("plan") as? PlanTool)?.show(.note)
+        case "today": select("plan", keyboard: keyboard); (model.tool("plan") as? PlanTool)?.today = true
         case "settings":
             if state.open, state.page == "look" { return go(to: state.about ?? "home") }
             state.about = state.open && Strip.all.contains(state.page) ? state.page : nil
@@ -494,6 +497,12 @@ final class NotchController: NSObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.9, execute: work)
     }
 
+    /// Says something for a moment, opening for it if it was closed.
+    func tell(_ text: String, symbol: String = "checkmark") {
+        if !state.open { show(page: "home"); after(1.9) { [weak self] in self?.hideIfOutside() } }
+        confirm(text, symbol: symbol)
+    }
+
     func receiveFiles(_ urls: [URL], on screen: NSScreen?) {
         tray.items.add(urls)
         if !isOpen { show(on: screen) }
@@ -503,7 +512,7 @@ final class NotchController: NSObject {
     }
 
     /// Pages that arrive by themselves.
-    static let quiet: Set = ["whisper", "ask", "alert"]
+    static let quiet: Set = ["whisper", "ask", "alert", "remind"]
 
     @Observable final class Ringing {
         struct Item: Identifiable { let id = UUID(), at = Date.now; let card: Alerts.Card; let act: (String) -> Void }
@@ -531,6 +540,22 @@ final class NotchController: NSObject {
         item.act(id)
     }
 
+    /// A question you asked for. It takes the keyboard, and goes back to the page you were on once answered.
+    private var beforeQuestion: String?
+    func ask(_ page: String) {
+        beforeQuestion = state.open && !Self.quiet.contains(state.page) ? state.page : nil
+        if !state.open { show(page: page) }
+        pin()
+        go(to: page)
+    }
+    func answered(_ text: String, symbol: String) {
+        if state.open, Self.quiet.contains(state.page) {
+            if let beforeQuestion { go(to: beforeQuestion) } else { go(to: "home"); after(1.6) { [weak self] in self?.hideIfOutside() }; state.pinned = false }
+        }
+        beforeQuestion = nil
+        confirm(text, symbol: symbol)
+    }
+
     /// A line of wisdom or a question arriving by itself. It never takes the keyboard, it leaves on
     /// its own unless the pointer comes to it, and it never replaces a page you have open.
     func showWhisper(_ page: String = "whisper", stays: Bool) {
@@ -544,16 +569,19 @@ final class NotchController: NSObject {
 
     /// Tools by any name people use, then websites, which open straight away.
     static var lineNames: [(name: String, id: String)] {
-        reachable.flatMap { p in [(p.name.lowercased(), p.id)] + (aliases[p.id] ?? []).map { ($0, p.id) } }
-            + (Strip.reachable("feeds") ? FeedSite.allCases.map { ($0.name.lowercased(), site + $0.rawValue) } + [("twitter", site + "x")] : [])
-            + ["messages", "imessage", "texts"].map { ($0, messages) }
+        var names: [(name: String, id: String)] = []
+        for p in reachable { names.append((p.name.lowercased(), p.id)); names += (aliases[p.id] ?? []).map { ($0, p.id) } }
+        if Strip.reachable("feeds") { names += FeedSite.allCases.map { ($0.name.lowercased(), site + $0.rawValue) }; names.append(("twitter", site + "x")) }
+        names += ["messages", "imessage", "texts"].map { ($0, messages) }
+        names.append(("today", "today"))
+        return names
     }
     private static let site = "site:"
     static let messages = "messages"
     static func siteNamed(_ id: String) -> FeedSite? { id.hasPrefix(site) ? FeedSite(rawValue: String(id.dropFirst(site.count))) : nil }
-    private static let aliases = ["feeds": ["websites", "sites"], "inbox": ["mail", "email"], "clipboard": ["copied", "paste"], "book": ["read", "pdf"],
+    private static let aliases = ["feeds": ["websites", "sites"], "inbox": ["mail", "email", "chats", "people"], "clipboard": ["copied", "paste"], "book": ["read", "pdf"],
                                   "awake": ["caffeine", "amphetamine"], "minicast": ["phone", "android"], "mirror": ["camera"], "media": ["spotify", "song"],
-                                  "wisdom": ["quote"], "plan": ["todos", "tasks", "notes", "today", "calendar"], "clean": ["keyboard"], "stats": ["cpu", "memory"],
+                                  "wisdom": ["quote"], "plan": ["todos", "tasks", "notes", "calendar"], "clean": ["keyboard"], "stats": ["cpu", "memory"],
                                   "float": ["video"]]
 
     func beginLine(_ text: String) {
@@ -564,13 +592,16 @@ final class NotchController: NSObject {
         withAnimation(Motion.page) { state.line = text }
     }
 
+    /// A field has the keyboard.
+    var typing: Bool { panel?.firstResponder is NSTextView }
+
     func endLine() {
         panel?.makeFirstResponder(nil)
         withAnimation(Motion.page) { state.line = nil; state.lineFailed = nil }
     }
 
     func commitLine() {
-        guard let line = state.line, let command = QuickCommand.parse(line, tools: Self.lineNames, now: .now) else { return endLine() }
+        guard let line = state.line, let command = QuickCommand.parse(line, tools: Self.lineNames, people: Chats.shared.people, now: .now) else { return endLine() }
         let model = AppModel.shared
         switch command {
         case .timer(let input, let name):
@@ -611,6 +642,15 @@ final class NotchController: NSObject {
             guard (model.tool("plan") as? PlanTool)?.add(text, kind: .todo) != nil else { return }
             endLine()
             confirm("Added to Plan", symbol: "checklist")
+        case .about(let when):
+            endLine()
+            Remind.about(Remind.inFront(), when: when)
+        case .study(let words):
+            endLine()
+            (model.tool("timer") as? TimerTool)?.study(words)
+        case .message(let id, let text):
+            endLine()
+            Chats.shared.write(to: id, text)
         }
     }
 
@@ -622,6 +662,7 @@ final class NotchController: NSObject {
         if field?.hasMarkedText() == true { return false }
         if event.keyCode == 53 {
             if state.line != nil { endLine() }
+            else if state.page == "remind", let beforeQuestion { self.beforeQuestion = nil; go(to: beforeQuestion) }
             else if Self.quiet.contains(state.page) { hide() }
             else if state.page != "home" { back() }
             else { hide() }

@@ -38,13 +38,17 @@
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Only if you turn on Bluetooth batteries in Stats: Nook lists your connected devices and their battery levels. Nothing is sent anywhere.</string>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>Only when you ask, Nook can control playback in Music or Spotify and check recent inbox headers in Mail. Nook does not send mail.</string>
+	<string>Only when you ask, Nook can control Music or Spotify, look at who new mail is from, and, if you turn it on, send a message you wrote through Messages.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>ClipSync and MiniCast use the local network when you choose to connect to another device.</string>
 	<key>NSBonjourServices</key>
 	<array><string>_clipsync._tcp</string><string>_nookclip._tcp</string></array>
 	<key>NSCameraUsageDescription</key>
 	<string>The Mirror shows your camera while it is open, so you can check how you look. Nothing is recorded; a photo is saved only when you ask for one.</string>
+	<key>NSContactsUsageDescription</key>
+	<string>Only if you show your messages in Inbox: names appear in place of phone numbers. Nothing is sent anywhere.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Only when a site you opened in Nook, like a call in WhatsApp, asks to use it and you say yes.</string>
 	<key>NSRemindersFullAccessUsageDescription</key>
 	<string>Only if you turn on Reminders in Plan: your to-dos are kept in a “Nook” list in Reminders, so they're on your other devices too, and changes there come back to Nook.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
@@ -53,6 +57,61 @@
 	<true/>
 	<key>NSHumanReadableCopyright</key>
 	<string>Nook</string>
+	<key>NSServices</key>
+	<array>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict><key>default</key><string>Remind Me About This in Nook</string></dict>
+			<key>NSMessage</key>
+			<string>remind</string>
+			<key>NSPortName</key>
+			<string>Nook</string>
+			<key>NSRequiredContext</key>
+			<dict/>
+			<key>NSSendTypes</key>
+			<array><string>public.utf8-plain-text</string><string>public.url</string></array>
+			<key>NSSendFileTypes</key>
+			<array><string>public.item</string></array>
+		</dict>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict><key>default</key><string>Add to Plan in Nook</string></dict>
+			<key>NSMessage</key>
+			<string>plan</string>
+			<key>NSPortName</key>
+			<string>Nook</string>
+			<key>NSRequiredContext</key>
+			<dict/>
+			<key>NSSendTypes</key>
+			<array><string>public.utf8-plain-text</string><string>public.url</string></array>
+		</dict>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict><key>default</key><string>Send to Someone with Nook…</string></dict>
+			<key>NSMessage</key>
+			<string>send</string>
+			<key>NSPortName</key>
+			<string>Nook</string>
+			<key>NSRequiredContext</key>
+			<dict/>
+			<key>NSSendTypes</key>
+			<array><string>public.utf8-plain-text</string><string>public.url</string></array>
+			<key>NSSendFileTypes</key>
+			<array><string>public.item</string></array>
+		</dict>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict><key>default</key><string>Keep in Nook’s Tray</string></dict>
+			<key>NSMessage</key>
+			<string>tray</string>
+			<key>NSPortName</key>
+			<string>Nook</string>
+			<key>NSRequiredContext</key>
+			<dict/>
+			<key>NSSendFileTypes</key>
+			<array><string>public.item</string></array>
+		</dict>
+	</array>
 	<key>UTExportedTypeDeclarations</key>
 	<array>
 		<dict>

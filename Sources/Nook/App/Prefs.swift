@@ -64,6 +64,12 @@ nonisolated enum Pref {
     static let weather = "weather.on"                        // Bool: weather for a place you chose
     static let cleanShow = "clean.show"
     static let inboxAllowed = "inbox.allowed"                 // Bool: macOS let Nook read Mail before
+    static let studyFocus = "timer.studyFocus"                // Double seconds; these three are the last session's
+    static let studyRest = "timer.studyRest"                  // Double seconds
+    static let studyRounds = "timer.studyRounds"              // Int
+    static let inboxTab = "inbox.tab"                         // "chats" or "mail"
+    static let chatHistory = "inbox.chatHistory"              // Bool: read recent conversations in Messages (needs Full Disk Access)
+    static let chatDirect = "inbox.sendDirectly"              // Bool: send through Messages without opening it
     static let clipSyncKeep = "clipboard.syncKeep"            // Bool: reconnect to the paired Mac
     static let shortcutNotch = "shortcut.notch"
 
@@ -82,6 +88,7 @@ nonisolated enum Pref {
     static let clipboardWatch = "clipboard.watch"             // ClipboardWatch
     static let clipboardKeep = "clipboard.keep"               // ClipboardKeep
     static let clipboardAfter = "clipboard.after"             // ClipboardAfter
+    static let clipboardQuick = "clipboard.quick"             // Bool: ⌃⌘1–9 paste the last nine
     static let clipboardFlip = "clipboard.flipCopies"         // Bool: scrolling to a clip on Home copies it
 
 
@@ -291,6 +298,8 @@ nonisolated enum Pref {
             clipboardKeep: ClipboardKeep.medium.rawValue,
             clipboardAfter: ClipboardAfter.close.rawValue,
             clipboardFlip: false,
+            clipboardQuick: false,
+            "shortcut.remind": "",
             statsShow: false,
             statsBar: false,
             statsInterval: StatsInterval.normal.rawValue,
@@ -326,7 +335,7 @@ nonisolated enum Pref {
             notchTiles: 0.10, notchCorners: 1.0, notchStart: NotchStart.home.rawValue, feedSites: FeedSite.first.map(\.rawValue).joined(separator: ","),
             liveKinds: LiveKind.standard, liveShape: LiveShape.dot.rawValue, liveDial: LiveDial.both.rawValue, liveMorph: LiveMorph.drip.rawValue, liveSize: 1.0, liveColour: true, liveSide: LiveSide.right.rawValue, liveTimers: LiveTimers.next.rawValue,
             livePicks: "", liveCharge: LiveCharge.moment.rawValue, liveWords: LiveWords.due.rawValue, liveLead: LiveLead.half.rawValue,
-            notchPlace: "beside", notchLevels: false, weather: false, cleanShow: true, inboxAllowed: false, clipSyncKeep: false,
+            notchPlace: "beside", notchLevels: false, weather: false, cleanShow: true, inboxAllowed: false, inboxTab: "chats", studyFocus: 1500.0, studyRest: 300.0, studyRounds: 4, chatHistory: false, chatDirect: false, clipSyncKeep: false,
             feedsShow: true, "float.edgeDrop": true,
             floatCorner: "3",
             floatPinNew: true,
