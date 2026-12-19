@@ -47,6 +47,8 @@ struct HomeBoard: View {
             ForEach(Array(places.enumerated()), id: \.element.tile.id) { i, place in
                 if let tile = HomeTile(rawValue: place.tile.id) {
                     HomeTileView(tile: tile, tiles: tiles, size: HomeGrid.rect(place).size)
+                        .frame(width: HomeGrid.rect(place).width, height: HomeGrid.rect(place).height)
+                        .clipped()
                         .modifier(TileMenu(tile: tile, on: !previewing))
                         .modifier(Arrangeable(id: tile.rawValue, on: previewing, removable: tiles.count > 1))
                         .arrive(min(i, 4))
@@ -84,7 +86,16 @@ private struct HomeTileView: View {
         switch tile {
         case .sky: SkyZone(weather: weather, size: size)
         case .timer: if let tool = model.tool("timer") as? TimerTool {
-            if size.width >= 200, size.height >= 150 { TimerZone(tool: tool).padding(.horizontal, 14).padding(.vertical, 12).frame(maxWidth: .infinity, maxHeight: .infinity).well(radius: 22) }
+            if size.width >= 200, size.height >= 150 {
+                // The dial and its header need six rows at full size.
+                let scale = min(1, size.height / HomeGrid.length(6))
+                TimerZone(tool: tool)
+                    .padding(.horizontal, 14).padding(.vertical, 12)
+                    .frame(width: size.width / scale, height: size.height / scale)
+                    .scaleEffect(scale)
+                    .frame(width: size.width, height: size.height)
+                    .well(radius: 22)
+            }
             else { TimerTile(tool: tool, size: size) }
         }
         case .book: if let tool = model.tool("book") as? BookTool { BookZone(tool: tool, size: size) }

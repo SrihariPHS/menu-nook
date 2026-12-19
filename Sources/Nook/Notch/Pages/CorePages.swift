@@ -360,19 +360,19 @@ struct AlertPage: View {
                         Text(card.subtitle + (waiting.count > 1 ? ", \(waiting.count - 1) more after this" : ""))
                             .font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.78)).lineLimit(3).fixedSize(horizontal: false, vertical: true)
                     }
-                    .frame(minWidth: 120, maxWidth: 270, alignment: .leading)
+                    .frame(minWidth: 120, maxWidth: .infinity, alignment: .leading)
                     HStack(spacing: 7) {
                         ForEach(card.actions) { action in
                             HoodButton(title: action.title, symbol: Self.symbol(action), filled: action.prominent, label: true) { notch.answer(action.id) }
                         }
                     }
-                    .fixedSize().frame(maxWidth: .infinity, alignment: .trailing)
+                    .fixedSize()
                 }
                 .id(item.id).transition(.blurFade)
                 .onAppear { last = item }
             }
         }
-        .frame(minWidth: 540).fixedSize(horizontal: true, vertical: false)
+        .frame(width: 560).fixedSize(horizontal: false, vertical: true)
         .privacySensitive()
         .pageKeys("alert", move: { _ in }, enter: {
             // Return may have been on its way to whatever you were typing when this arrived.

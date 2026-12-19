@@ -349,7 +349,7 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         notch.hide(animated: false); await wait(0.3); speak.ask(speak.question(), focus: false); await wait(0.8); check("a question arrives quietly", state.page == "ask" && !state.pinned); fits("ask"); speak.answerWaiting(); await wait(0.6); check("and is answered in place", state.page == "speak" && speak.waiting == nil); speak.card.dismiss()
         // Alerts take turns and give the page back.
         notch.select("plan"); await wait(0.6); var did: [String] = []
-        for n in ["first", "second"] { Alerts.card(.init(symbol: "timer", tint: .orange, title: n, subtitle: "5 min timer finished", actions: [.init(id: "snooze", title: "Snooze 5m"), .init(id: "done", title: "Done", prominent: true)])) { did.append(n + $0) } }
+        for n in ["first", "second"] { Alerts.card(.init(symbol: "timer", tint: .orange, title: n, subtitle: "5 min timer finished", actions: [.init(id: "snooze", title: "Snooze 5m"), .init(id: "restart", title: "Restart"), .init(id: "done", title: "Done", prominent: true)])) { did.append(n + $0) } }
         await wait(0.7); check("an alert comes down", state.page == "alert" && notch.ringing.items.count == 2); fits("alert"); key(36, "\r"); await wait(0.2); check("Return meant for something else is ignored", did.isEmpty); await wait(0.6); key(36, "\r"); await wait(0.5); notch.answer("snooze"); await wait(0.6)
         check("both answered, in turn", did == ["firstdone", "secondsnooze"], "\(did)"); check("and your page is back", state.page == "plan" && state.open, state.page)
         AirDrop.send([URL(fileURLWithPath: "/nowhere/a.pdf")]); await wait(0.6); check("a missing file is said", notch.ringing.items.first?.card.title == "One file couldn’t be found"); notch.hide(); await wait(0.9); check("closing clears it", notch.ringing.items.isEmpty)
@@ -596,7 +596,6 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
     case "paint":
         // Drawn to files without opening anything: Home with every tile at every ready-made size, and the settings window.
         let out = ProcessInfo.processInfo.environment["OUT"] ?? "."
-        timer.add(seconds: 1500, name: "Tea")
         func paint<V: View>(_ name: String, _ size: CGSize, _ view: V) async {
             let w = NSWindow(contentRect: NSRect(origin: NSPoint(x: -9000, y: -9000), size: size), styleMask: [.borderless], backing: .buffered, defer: false)
             let h = NSHostingView(rootView: view.frame(width: size.width, height: size.height).background(Color(white: 0.13)).foregroundStyle(.white, .white.opacity(0.78), .white.opacity(0.6)).environment(\.colorScheme, .dark)); w.isReleasedWhenClosed = false
@@ -606,6 +605,13 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         }
         let want = ProcessInfo.processInfo.environment["PAGES"]?.split(separator: " ").map(String.init)
         func wanted(_ name: String) -> Bool { want?.contains { name.hasPrefix($0) } ?? true }
+        if wanted("stack") {
+            for height in [5, 6] {
+                let tiles = HomeGrid.tiles("timer:0.7.\(height),book:\(height).7.3")
+                await paint("stack-\(height)", CGSize(width: 250, height: 310), HomeBoard(tiles: tiles, rows: height + 3, room: 250).environment(\.previewing, true))
+            }
+        }
+        timer.add(seconds: 1500, name: "Tea")
         for sizing in TileSizing.allCases where wanted("tiles") {
             let tiles = HomeTile.allCases.reduce([HomeGrid.Tile]()) { all, tile in let s = sizing.size(of: tile); return HomeGrid.add(HomeGrid.Tile(tile.rawValue, wide: s.wide, tall: s.tall), to: all, rows: 6) }
             let size = HomeBoard.size(tiles, rows: 6); await paint("tiles-\(sizing)", CGSize(width: size.width + 30, height: size.height + 30), HomeBoard(tiles: tiles, rows: 6, room: 4000))
