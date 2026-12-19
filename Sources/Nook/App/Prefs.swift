@@ -127,6 +127,7 @@ nonisolated enum Pref {
     static let menuBarHide = "menubar.hide"                   // Bool: tuck icons behind Nook
     static let menuBarKnownItems = "menubar.knownItems"       // [key: name]: icons seen on the bar (hidden ones can't be seen)
     static let menuBarLayout = "menubar.layout"               // [key: BarSection]: where you want each icon
+    static let menuBarByHand = "menubar.byHand"               // Bool: hide what is left of the arrow, for anyone who arranges icons by hand without Accessibility
     static let menuBarAlways = "menubar.always"               // Bool: an always-hidden section too
     static let menuBarHover = "menubar.hover"                 // Bool: hovering over Nook's icon shows hidden icons
     static let menuBarHoverDelay = "menubar.hoverDelay"       // Double seconds

@@ -19,7 +19,7 @@ struct MenuBarSettingsPage: View {
         Form {
             Section("How it works") {
                 if hiding {
-                    Note("Command-drag icons to the left of the small arrow in your menu bar to hide them. Click the arrow to see them.")
+                    Note(trusted ? "Every icon stays in view until you choose Hidden for one below. Click the small arrow in your menu bar to see the hidden ones." : "Hold ⌘ and drag icons to the left of the small arrow in your menu bar, then click the arrow to hide them. Click it again to see them.")
                 }
                 LabeledContent("Accessibility") {
                     if trusted {

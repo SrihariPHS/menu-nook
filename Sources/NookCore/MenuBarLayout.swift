@@ -40,6 +40,14 @@ public enum MenuBarLayout {
         return .shown
     }
 
+    /// Whether anything is to be hidden at all. Until you hide something, every icon stays in view, wherever the dividers are.
+    public static func hides(_ wanted: [String: BarSection]) -> Bool { wanted.values.contains { $0 != .shown } }
+
+    /// Icons you have said nothing about stay shown, so hiding one never takes its neighbours with it.
+    public static func settled(_ wanted: [String: BarSection], items: [String]) -> [String: BarSection] {
+        wanted.merging(items.map { ($0, .shown) }) { yours, _ in yours }
+    }
+
     /// Icons in the wrong section, in the order to move them: closest to their target first, so
     /// one move doesn't shift the next icon's spot. Only icons listed in `wanted` or `fallback`
     /// are moved; `alwaysHidden` falls back to `hidden` when that section is off.

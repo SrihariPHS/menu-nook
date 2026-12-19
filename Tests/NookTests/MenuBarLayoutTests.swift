@@ -17,6 +17,16 @@ struct MenuBarLayoutTests {
         #expect(MenuBarLayout.section(of: a, hidden: hidden, always: nil) == .hidden)
     }
 
+    @Test func nothingIsHiddenUntilYouHideSomething() {
+        #expect(!MenuBarLayout.hides([:]))
+        #expect(!MenuBarLayout.hides(["a": .shown]))
+        #expect(MenuBarLayout.hides(["a": .shown, "b": .hidden]))
+        // Hiding one moves the rest out from behind the divider.
+        let wanted = MenuBarLayout.settled(["a": .hidden], items: ["a", "b", "c"])
+        #expect(wanted == ["a": .hidden, "b": .shown, "c": .shown])
+        #expect(MenuBarLayout.moves(items: [a, b, c], hidden: hidden, always: nil, wanted: wanted, fallback: nil).map(\.key) == ["b"])
+    }
+
     @Test func onlyMisplacedIconsMoveClosestFirst() {
         let moves = MenuBarLayout.moves(items: [a, b, c], hidden: hidden, always: always,
                                         wanted: ["a": .shown, "b": .hidden, "c": .hidden], fallback: nil)

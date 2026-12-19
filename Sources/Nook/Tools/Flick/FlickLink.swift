@@ -245,6 +245,8 @@ final class FlickLink {
     func submit() {
         guard canSend else { return }
         send(["do": "submit", "text": String(text.prefix(Self.longest)), "number": number])
+        // Empty at once, or putting the line away would hand Flick the same words again. If it can't take them, it sends them back.
+        settling = true; text = ""; settling = false
     }
     func answer(_ allow: Bool, key: String) { send(["do": "answer", "key": key, "allow": allow]) }
     func act(_ what: String) { send(["do": what]) }

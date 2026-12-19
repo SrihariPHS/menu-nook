@@ -57,7 +57,7 @@ final class MenuBarTool: NookTool {
         // After Nook's own icon exists (tools start first): made after it, the divider lands
         // just left of it.
         DispatchQueue.main.async { [self] in
-            self.sections.onClick = { [weak self] option in self?.toggle(all: option, reason: .click) }
+            self.sections.onClick = { [weak self] option in self?.arrowClicked(option) }
             self.sections.sync()
             // Collapse once the bar has placed the dividers (too early scrambles saved positions).
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { self.collapse() }
@@ -128,7 +128,7 @@ final class MenuBarTool: NookTool {
         var names = known
         for item in scanned { names[item.key] = item.name }
         if names != known { UserDefaults.standard.set(names, forKey: Pref.menuBarKnownItems) }
-        learn(from: scanned)
+        if hides { learn(from: scanned) }
         let order: [BarSection] = [.shown, .hidden, .alwaysHidden]
         items = scanned.sorted { a, b in
             let sa = order.firstIndex(of: section(of: a))!, sb = order.firstIndex(of: section(of: b))!
@@ -138,6 +138,7 @@ final class MenuBarTool: NookTool {
 
     /// Where an icon is (on the bar) or where you want it (off the bar).
     func section(of item: BarItem) -> BarSection {
+        guard hides else { return .shown }
         if let slot = item.slot {
             guard sections.isOn else { return .shown }
             return MenuBarLayout.section(of: slot, hidden: sections.hiddenRect.map(slotOf), always: sections.alwaysRect.map(slotOf))
@@ -152,17 +153,35 @@ final class MenuBarTool: NookTool {
         // made (it lands anywhere) or while Nook arranges, positions say nothing about your wishes.
         guard sections.isOn, sections.level == .all, sections.isPlacedRight, IconMover.current == nil,
               let reason, [.hover, .click, .hotkey, .emptyArea, .scroll].contains(reason) else { return }
+        wanted = placed(scanned)
+    }
+
+    /// Your choices, as the icons stand around the dividers now.
+    private func placed(_ scanned: [BarItem]) -> [String: BarSection] {
         var w = wanted
         for item in scanned where item.movable {
             guard let slot = item.slot else { continue }
             w[item.key] = MenuBarLayout.section(of: slot, hidden: sections.hiddenRect.map(slotOf), always: sections.alwaysRect.map(slotOf))
         }
-        if w != wanted { wanted = w }
+        return w
+    }
+
+    /// Something is to be hidden. Until then, every icon stays in view.
+    var hides: Bool { MenuBarLayout.hides(wanted) || Pref.bool(Pref.menuBarByHand) }
+
+    /// The arrow in the menu bar. With nothing hidden yet, a click hides what you have put to its left.
+    private func arrowClicked(_ all: Bool) {
+        if !hides, sections.isPlacedRight {
+            refresh()
+            if AXIsProcessTrusted() { wanted = placed(items) } else { UserDefaults.standard.set(true, forKey: Pref.menuBarByHand) }
+            return hide()
+        }
+        toggle(all: all, reason: .click)
     }
 
     var wanted: [String: BarSection] {
         get { ((UserDefaults.standard.dictionary(forKey: Pref.menuBarLayout) as? [String: String]) ?? [:]).compactMapValues(BarSection.init) }
-        set { UserDefaults.standard.set(newValue.mapValues(\.rawValue), forKey: Pref.menuBarLayout) }
+        set { if newValue != wanted { UserDefaults.standard.set(newValue.mapValues(\.rawValue), forKey: Pref.menuBarLayout) } }
     }
 
     var knownItems: [String: String] { (UserDefaults.standard.dictionary(forKey: Pref.menuBarKnownItems) as? [String: String]) ?? [:] }
@@ -171,10 +190,10 @@ final class MenuBarTool: NookTool {
 
     var isShowing: Bool { sections.isOn && sections.level > .tucked }
 
-    /// Tucks icons away, unless something is keeping them shown.
+    /// Tucks hidden icons away, unless something is keeping them shown.
     func collapse() {
         guard sections.isOn, reason == nil, IconMover.current == nil else { return }
-        sections.set(.tucked)
+        sections.set(hides ? .tucked : .all)
     }
 
     func show(all: Bool = false, reason new: Reason) {
@@ -425,11 +444,7 @@ final class MenuBarTool: NookTool {
 
     /// Hiding just turned on. Everything stays in view until you choose what to hide.
     private func firstTuck() {
-        guard AXIsProcessTrusted() else { return collapse() }
-        refresh()
-        var w = wanted
-        for item in items where w[item.key] == nil && item.movable { w[item.key] = .shown }
-        wanted = w
+        guard hides, AXIsProcessTrusted() else { return collapse() }
         arrange()
     }
 
@@ -464,7 +479,7 @@ final class MenuBarTool: NookTool {
             for item in items where item.appURL != nil && want[item.key] == nil && known[item.key] == nil {
                 want[item.key] = fallback
             }
-            if want != wanted { wanted = want }
+            wanted = want
             let slots = items.filter { $0.movable && (keys?.contains($0.key) ?? true) }.compactMap(\.slot)
             let moves = MenuBarLayout.moves(items: slots, hidden: sections.hiddenRect.map(slotOf),
                                             always: sections.alwaysRect.map(slotOf), wanted: want, fallback: nil)
@@ -502,11 +517,13 @@ final class MenuBarTool: NookTool {
     }
 
     private func setPlacement(_ key: String, _ section: BarSection) {
-        var w = wanted
-        w[key] = section
-        wanted = w
+        let before = wanted
+        wanted = MenuBarLayout.settled(before.merging([key: section]) { $1 }, items: items.filter(\.movable).map(\.key))
+        UserDefaults.standard.removeObject(forKey: Pref.menuBarByHand)
         (moving, stuck) = (key, nil)
-        arrange(only: [key])
+        // With nothing hidden any more, where icons stand makes no difference.
+        guard hides else { moving = nil; return hide() }
+        arrange(only: Set(wanted.keys.filter { before[$0] == nil } + [key]))
     }
 
     /// An app started: if macOS put its icon somewhere you didn't want it, move it back. Waits for
@@ -529,7 +546,8 @@ final class MenuBarTool: NookTool {
         for item in mine where choices[item.key] == nil && !known.contains(item.key) {
             choices[item.key] = BarSection.current(Pref.menuBarNew)
         }
-        if choices != wanted { wanted = choices }
+        wanted = choices
+        guard hides else { return }
         let need = mine.filter { item in
             guard let want = choices[item.key] else { return false }
             let now = section(of: item)
@@ -548,7 +566,7 @@ final class MenuBarTool: NookTool {
     func menu() -> NSMenu? {
         var actions: [NSMenuItem] = []
         if sections.isOn {
-            actions.append(ClosureMenuItem(isShowing ? "Hide Icons" : "Show Hidden Icons", symbol: isShowing ? "eye.slash" : "eye") { self.toggle(reason: .click) })
+            if hides { actions.append(ClosureMenuItem(isShowing ? "Hide Icons" : "Show Hidden Icons", symbol: isShowing ? "eye.slash" : "eye") { self.toggle(reason: .click) }) }
             if sections.alwaysDivider != nil {
                 actions.append(ClosureMenuItem("Show Every Icon", symbol: "eye") { self.show(all: true, reason: .click) })
             }

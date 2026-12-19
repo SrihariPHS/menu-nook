@@ -16,7 +16,7 @@ UserDefaults.standard.setVolatileDomain(
     [
         Pref.floatBlockAds: false, Pref.floatSnap: false, Pref.floatSubSource: "nook", Pref.floatSubPlace: "inside",
         Pref.floatPauseHidden: true,
-        Pref.timerBanner: false, Pref.timerMenuBar: MenuBarCountdown.seconds.rawValue, Pref.notchOpen: "click", Pref.onboarded: true,
+        Pref.timerBanner: false, Pref.timerMenuBar: MenuBarCountdown.seconds.rawValue, Pref.notchOpen: "click", Pref.notchType: false, Pref.onboarded: true,
         Pref.preferIsland: false, Pref.notchActivity: true,
         Pref.planAgenda: false, Pref.planReminders: false, Pref.menuBarHide: false, Pref.miniCastShow: true, Pref.awakeShow: true,
         Pref.floatShow: true, Pref.feedsShow: true, Pref.feedSites: "x,pinterest",
