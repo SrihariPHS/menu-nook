@@ -164,7 +164,7 @@ final class NotchController: NSObject {
 
     static func made(_ id: String) -> Place? {
         // Until you arrange it yourself, a line parts the everyday tools from the rest.
-        let group = Strip.arranged ? 1 : ["awake", "stats", "mirror", "speak", "wisdom", "minicast", "clean"].contains(id) ? 2 : 1
+        let group = Strip.arranged ? 1 : ["awake", "stats", "mirror", "speak", "wisdom", "flick", "minicast", "clean"].contains(id) ? 2 : 1
         switch id {
         case "tray": return Place(id: id, name: "Tray", symbol: "tray.fill", group: group)
         case "media": return Place(id: id, name: "Music", symbol: "music.note", group: group)
@@ -534,10 +534,18 @@ final class NotchController: NSObject {
     func answer(_ id: String) {
         guard let item = ringing.items.first else { return }
         // Answered before it acts: what it does may open a page of its own.
+        next()
+        item.act(id)
+    }
+    /// Takes one back without an answer.
+    func withdraw(_ tag: String) {
+        guard let at = ringing.items.firstIndex(where: { $0.card.tag == tag }) else { return }
+        if at == 0, state.open, state.page == "alert" { next() } else { ringing.items.remove(at: at) }
+    }
+    private func next() {
         if ringing.items.count > 1 { withAnimation(Motion.page) { _ = ringing.items.removeFirst() } }
         else if let beforeAlert { go(to: beforeAlert); ringing.items = [] }
         else { hide() }
-        item.act(id)
     }
 
     /// A question you asked for. It takes the keyboard, and goes back to the page you were on once answered.

@@ -1,0 +1,99 @@
+import AppKit
+import NookCore
+import SwiftUI
+
+/// Flick in the notch. Off until you turn it on; Flick's own windows come back when you turn it off.
+final class FlickTool: NookTool {
+    let id = "flick", name = "Flick", symbol = "cursorarrow.rays"
+    var showsTile: Bool { Pref.bool(Pref.flickShow) }
+    private var link: FlickLink { .shared }
+
+    func start() { link.start() }
+    func click(from origin: NSRect?) { AppModel.shared.notch.select(id) }
+    func settings() -> AnyView { AnyView(FlickSettings()) }
+
+    func menu() -> NSMenu? {
+        guard link.stage == .on else { return FlickLink.url == nil ? nil : NSMenu(items: [ClosureMenuItem("Open Flick", symbol: "power") { self.link.turnOn() }]) }
+        let s = link.state
+        var items: [NSMenuItem] = []
+        if s.working { items.append(ClosureMenuItem("Stop", symbol: "stop.fill") { self.link.act("stop") }) }
+        items.append(ClosureMenuItem(s.call ? "End the conversation" : "Talk to Flick", symbol: s.call ? "phone.down.fill" : "mic.fill") { self.link.act(s.call ? "hangup" : "talk") })
+        items.append(ClosureMenuItem("Memory and activity…", symbol: "brain") { self.link.act("library") })
+        items.append(.separator())
+        items.append(ClosureMenuItem("Quit Flick", symbol: "power") { self.link.turnOff() })
+        return NSMenu(items: items)
+    }
+
+    // Web pages can open nook:// links, so nothing here may send a request, use the microphone or answer for you.
+    func cli(_ cmd: NookCommand) -> CLIResult {
+        let words = cmd.args.joined(separator: " "), there = FlickLink.url != nil, on = FlickLink.running != nil
+        switch cmd.action.lowercased() {
+        case "", "status":
+            if cmd.json { return .output("{\"installed\":\(there),\"running\":\(on),\"inNotch\":\(Pref.bool(Pref.flickShow)),\"unusedMinutes\":\(Pref.int(Pref.flickUnused, 0))}") }
+            return .output(!there ? "Flick isn’t on this Mac." : (on ? "Flick is open" : "Flick is closed") + (Pref.bool(Pref.flickShow) ? ", and shows in the notch" : ", in its own window"))
+        case "unused":
+            guard let m = OnDemand.minutes(words) else { return .failure("Say how long: nook flick unused 1h, or never") }
+            return .forward(m == 0 ? "Flick stays open until you quit it." : "Flick quits after \(Fmt.short(Double(m) * 60)) without use.")
+        case "ask" where words.isEmpty: return .failure("Say what to ask: nook flick ask open my downloads")
+        case "on", "ask", "open":
+            guard there else { return .failure("Flick isn’t on this Mac. Get it at \(FlickLink.guide.absoluteString)") }
+            return .forward(["on": "Opening Flick in the notch.", "ask": "It’s in Flick’s box. Press Return there to send it."][cmd.action.lowercased()] ?? "Opening Flick’s page.")
+        case "off": return .forward("Flick goes back to its own window.")
+        case "quit": return .forward("Quitting Flick.")
+        case "stop": return .forward("Stopping what Flick is doing.")
+        default: return .failure("Usage: nook flick [status] [--json] | on | off | open | ask <words> | stop | quit | unused <1h|never>")
+        }
+    }
+    func perform(_ cmd: NookCommand) {
+        let words = cmd.args.joined(separator: " "), notch = AppModel.shared.notch
+        switch cmd.action.lowercased() {
+        case "on": Strip.set(id, true); link.turnOn(); notch.select(id)
+        case "off": Strip.set(id, false)
+        case "open", "": if Strip.isOn(id) { notch.select(id, focusInput: true, keyboard: true) }
+        case "ask": if Strip.isOn(id), !words.isEmpty { link.text = String(words.prefix(2000)); notch.select(id, focusInput: true, keyboard: true) }
+        case "stop": if link.state.working { link.act("stop") }
+        case "quit": link.turnOff()
+        case "unused": if let m = OnDemand.minutes(words) { UserDefaults.standard.set(m, forKey: Pref.flickUnused); link.doze() }
+        default: break
+        }
+    }
+    var cliUsage: [String] {
+        ["nook flick [status] [--json]              Is Flick there, open, and shown in the notch",
+         "nook flick on|off                        Show Flick in the notch, or leave it in its own window",
+         "nook flick ask open my downloads         Put words in Flick’s box. You press Return to send them",
+         "nook flick open|stop|quit                Its page, stop the task, or quit it",
+         "nook flick unused 1h                     Quit after this long without use: 1h, never"]
+    }
+}
+
+private struct FlickSettings: View {
+    private var link: FlickLink { .shared }
+    @AppStorage(Pref.flickUnused) private var unused = 0
+    @AppStorage(Pref.flickShow) private var shown = false
+
+    var body: some View {
+        Form {
+            Section {
+                LabeledContent {
+                    switch link.stage {
+                    case .missing: Link("Get Flick", destination: FlickLink.guide)
+                    case .on, .asking: Button("Quit Flick") { link.turnOff() }
+                    case .opening: Button("Opening…") {}.disabled(true)
+                    default: if shown { Button(FlickLink.running == nil ? "Open Flick" : "Try again") { link.turnOn() } }
+                    }
+                } label: { Text(shown ? FlickPage.title(link) : "Flick uses its own window") }
+                Note("Flick controls this Mac by talking or typing. Turn this on to use it from the notch. Turn it off and Flick looks the way it always has.")
+            }
+            Section {
+                Choose("Quit Flick when unused for", selection: $unused, options: OnDemand.choices.map { ($0.minutes, $0.label) }).onChange(of: unused) { link.doze() }
+                Note("Flick’s own shortcuts, ⌘→ to type and ⌘. to talk, only work while it’s open. Waiting costs it almost nothing.")
+            }
+            if link.stage == .on {
+                Section {
+                    LabeledContent { Button("Open") { link.act("library") } } label: { Text("Memory, calls and controls") }
+                    Note("What Flick remembers and which apps it may use are kept in Flick.")
+                }
+            }
+        }
+    }
+}

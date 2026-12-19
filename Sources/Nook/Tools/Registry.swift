@@ -2,6 +2,6 @@
 /// To add a tool: copy `Tools/_Template`, rename the type and its `id`, then add it here.
 enum Registry {
     static func makeTools() -> [any NookTool] {
-        [TimerTool(), BookTool(), PlanTool(), SpeakTool(), WisdomTool(), MirrorTool(), ClipboardTool(), StatsTool(), AwakeTool(), FloatTool(), FeedsTool(), InboxTool(), MiniCastTool(), CleanTool(), MenuBarTool()]
+        [TimerTool(), BookTool(), PlanTool(), SpeakTool(), WisdomTool(), MirrorTool(), ClipboardTool(), StatsTool(), AwakeTool(), FloatTool(), FeedsTool(), InboxTool(), FlickTool(), MiniCastTool(), CleanTool(), MenuBarTool()]
     }
 }

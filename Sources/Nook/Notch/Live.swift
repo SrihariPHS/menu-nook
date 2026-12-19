@@ -8,8 +8,8 @@ import SwiftUI
 // that's nearly due. It can drip out of the camera as dots or pills, or widen the notch itself.
 
 nonisolated enum LiveKind: String, Choice {
-    case timer, video, music, charging, reminder, word, event, sound, sharing, files, copied, awake, question, unread
-    static let standard = "timer,video,music,charging,reminder,word,event,sound,sharing,question"
+    case timer, video, music, charging, reminder, word, event, sound, sharing, files, copied, awake, question, unread, flick
+    static let standard = "timer,video,music,charging,reminder,word,event,sound,sharing,question,flick"
     var label: String {
         switch self {
         case .timer: "Timers"
@@ -24,6 +24,7 @@ nonisolated enum LiveKind: String, Choice {
         case .question: "Questions to answer"
         case .video: "Floating video"
         case .unread: "Unread messages"
+        case .flick: "What Flick is doing"
         default: rawValue.capitalized
         }
     }
@@ -43,6 +44,7 @@ nonisolated enum LiveKind: String, Choice {
         case .awake: "cup.and.saucer.fill"
         case .question: "text.bubble.fill"
         case .unread: "message.fill"
+        case .flick: "cursorarrow.rays"
         }
     }
     /// The question its switch answers.
@@ -62,6 +64,7 @@ nonisolated enum LiveKind: String, Choice {
         case .awake: "Show while the Mac is kept awake"
         case .question: "Keep an unanswered question there"
         case .unread: "Show how many messages are unread"
+        case .flick: "Show what Flick is doing"
         }
     }
     /// What a tool can show by the camera, for that tool's own settings.
@@ -77,6 +80,7 @@ nonisolated enum LiveKind: String, Choice {
         case "stats": [.charging]
         case "speak": [.question]
         case "inbox": [.unread]
+        case "flick": [.flick]
         default: []
         }
     }
@@ -156,6 +160,7 @@ struct LiveItem: Identifiable, Equatable {
     var action: (name: String, symbol: String)? {
         if undo { return ("Undo", "arrow.uturn.backward") }
         return switch kind {
+        case .flick: paused ? ("Open", "arrow.up.right") : ("Stop", "stop.fill")
         case .timer, .video, .music: paused ? ("Resume", "play.fill") : ("Pause", "pause.fill")
         case .reminder: ("Done", "checkmark")
         case .word: ("Got it", "checkmark")
@@ -343,6 +348,14 @@ final class LiveCenter {
                 guard count > 0 else { continue }
                 let from = Badges.chat.filter { Badges.shared.apps[$0] != nil }, name = from.count == 1 ? NSRunningApplication.runningApplications(withBundleIdentifier: from[0]).first?.localizedName : nil
                 out.append(LiveItem(id: "unread", kind: kind, title: "\(count) unread" + (name.map { " in " + $0 } ?? ""), text: "\(count)", symbol: kind.symbol))
+            case .flick:
+                // `paused` here means there is nothing to stop, only something to look at.
+                let link = FlickLink.shared, s = link.state
+                guard link.stage == .on, s.active else { continue }
+                let waits = !s.access.isEmpty, going = s.working || s.call
+                let title = waits ? s.access : going ? "Flick: " + s.phase : s.paused ? "Flick is paused" : s.failed ? "Flick couldn’t finish" : "Flick has finished"
+                out.append(LiveItem(id: "flick", kind: kind, title: title, text: waits ? "Allow?" : s.working ? "Working" : s.call ? (s.muted ? "Muted" : "Listening") : s.paused ? "Paused" : "Done",
+                                    symbol: waits ? "hand.raised.fill" : s.call && !s.working ? (s.muted ? "mic.slash.fill" : "mic.fill") : going ? kind.symbol : s.paused ? "pause.fill" : s.failed ? "exclamationmark.triangle.fill" : "checkmark", paused: waits || !going))
             }
         }
         if let hidden, now < hidden.until {
@@ -487,6 +500,7 @@ final class LiveCenter {
         case .awake: (model.tool("awake") as? AwakeTool)?.toggle()
         case .sharing: ClipSession.shared.stop()
         case .question: (model.tool("speak") as? SpeakTool)?.answerWaiting()
+        case .flick: item.paused ? open(item) : FlickLink.shared.act(FlickLink.shared.state.working ? "stop" : "hangup")
         case .charging, .event, .sound, .files, .copied, .unread: break
         }
     }
@@ -505,6 +519,7 @@ final class LiveCenter {
         case .sound: notch.select("media")
         case .sharing, .copied: notch.select("clipboard")
         case .files: notch.select("tray")
+        case .flick: notch.select("flick")
         case .unread: UserDefaults.standard.set("chats", forKey: Pref.inboxTab); notch.select("inbox")
         case .event: notch.activate("today")
         case .reminder, .word:

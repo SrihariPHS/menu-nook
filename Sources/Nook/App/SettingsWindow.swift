@@ -385,7 +385,8 @@ struct SettingsIndex: Identifiable {
         .init(title: "Copy words or a colour from the screen", words: "ocr text picture screenshot eyedropper color paste numbers", section: "clipboard"),
         .init(title: "Study sessions", words: "pomodoro focus break rounds subject", section: "timer"),
         .init(title: "Messages, people and mail", words: "inbox chats whatsapp telegram instagram imessage text unread reply favourites contacts full disk access gmail", section: "inbox"),
-        .init(title: "Tandem, and when it turns off", words: "phone android mirror screen viewer minicast flick computer remote battery auto unused", section: "minicast"),
+        .init(title: "Tandem, and when it turns off", words: "phone android mirror screen viewer minicast computer remote battery auto unused", section: "minicast"),
+        .init(title: "Flick in the notch, and when it quits", words: "voice talk control computer use agent codex claude ask assistant", section: "flick"),
         .init(title: "Hide other apps’ menu bar icons", words: "bartender ice hidden divider", section: "menubar"),
     ]
 

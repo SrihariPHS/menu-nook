@@ -387,6 +387,7 @@ struct AlertPage: View {
         case "snooze", "later": "clock"
         case "restart": "arrow.counterclockwise"
         case "start": "play.fill"
+        case "allow": "checkmark"
         case "open": "arrow.up.right"
         default: action.prominent ? "checkmark" : "xmark"
         }

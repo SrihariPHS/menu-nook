@@ -4,6 +4,7 @@ Install or update: `curl -fsSL https://raw.githubusercontent.com/SrihariPHS/menu
 
 ## Unreleased
 
+- Flick in the notch: ask or talk, see what it's doing, stop it and answer its questions without its own window. Off until you turn it on, and Flick looks the way it always has when you turn it off.
 - Tandem is built in. Your phone and other computers open in their own Nook windows instead of a browser. It uses no battery until you turn it on or choose a device, and turns itself off after 15 minutes unused.
 - ClipSync 2: share copies with Macs, Windows and Linux through one computer, encrypted. Sharing turns itself off after 4 hours without a copy.
 - Write to people from Inbox. Add someone once with the app you use for them, then click and type. Nook keeps what you typed until you send it, and opens the right chat in Messages, WhatsApp, Telegram, Teams, Instagram, Messenger or your email.
@@ -21,7 +22,7 @@ Install or update: `curl -fsSL https://raw.githubusercontent.com/SrihariPHS/menu
 - Timers that finish and reminders that are due come down from the notch, one at a time, and give you your page back. Every shortcut, menu and command opens tools in the notch.
 - Home's tiles can be any size: pull an edge or the corner for small, wide, tall or square ones, or click one for ready-made sizes.
 - A new settings window: Notch, Tools, Shortcuts and General, with search.
-- Less work while you use it: turning the timer dial takes about a third of the effort it did, the sky rests once it has settled, pages you leave are let go, websites hidden for ten minutes give back their memory, and clipboard checks all but stop while you're away.
+- Less work while you use it: turning the timer dial takes about a third of the effort it did, the sky rests once it has settled, pages you leave are let go, the book you closed gives back its memory, websites hidden for ten minutes give back their memory, and clipboard checks all but stop while you're away.
 - Inbox asks Mail for unread messages rather than looking through the newest eight, keeps each list's answer apart, and says whether Mail is busy, not allowed or not set up.
 - Type “whatsapp”, “youtube” or any other site's name in the notch to open it, or “messages” for Messages. Right-click WhatsApp, Telegram, Discord or Messenger to open its own app instead.
 - Hiding one timer by the camera no longer stops the next ones from showing.

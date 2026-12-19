@@ -44,6 +44,7 @@ extension NookTool {
         case "inbox": AnyView(InboxPage())
         case "book": AnyView(BookPage(tool: self as! BookTool))
         case "minicast": AnyView(TandemPage())
+        case "flick": AnyView(FlickPage())
         default:
             AnyView(panel().padding(-14).environment(\.panelWidth, id == "stats" ? 560 : id == "mirror" ? 480 : 540).padding(id == "stats" ? 0 : 14))
         }
@@ -328,7 +329,6 @@ struct TandemPage: View {
             }
             HStack(spacing: 10) {
                 if installed { BigTile(title: "Add a device", detail: "Set one up") { service.add() } icon: { Image(systemName: "plus").font(.system(size: 19, weight: .semibold)) } }
-                if Companion.flick.url != nil { FlickTile() }
                 BigTile(title: "Settings", detail: installed ? "When it turns off" : "Tandem and MiniCast") { AppModel.shared.notch.hide(); AppModel.shared.settings.show("minicast") } icon: { Image(systemName: "gearshape.fill").font(.system(size: 19, weight: .medium)) }
             }
         }
@@ -352,21 +352,6 @@ struct TandemPage: View {
             if TandemScreen.any { return "It stays on while a screen is open." }
             return service.ends.map { "Turns off at \($0.formatted(date: .omitted, time: .shortened)) if you don’t use it." } ?? "It stays on until you turn it off."
         }
-    }
-}
-
-/// Flick runs in its own app and does nothing until you call it, so this only opens and quits it.
-private struct FlickTile: View {
-    @State private var on = Companion.flick.running != nil
-    private let events = NSWorkspace.shared.notificationCenter
-    var body: some View {
-        BigTile(title: "Flick", detail: on ? "On. Click to quit" : "Off. Click to open") {
-            if let app = Companion.flick.running { app.terminate() }
-            else if let url = Companion.flick.url { NSWorkspace.shared.openApplication(at: url, configuration: .init()) { _, _ in } }
-        } icon: { if let icon = AppArt.icon(Companion.flick.identifier) { ArtIcon(image: icon, size: 30).saturation(on ? 1 : 0).opacity(on ? 1 : 0.7) } }
-            .help("Control this Mac by talking or typing")
-            .onReceive(events.publisher(for: NSWorkspace.didLaunchApplicationNotification)) { _ in on = Companion.flick.running != nil }
-            .onReceive(events.publisher(for: NSWorkspace.didTerminateApplicationNotification)) { _ in on = Companion.flick.running != nil }
     }
 }
 

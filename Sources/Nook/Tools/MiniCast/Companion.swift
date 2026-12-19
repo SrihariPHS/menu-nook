@@ -5,14 +5,13 @@ import SwiftUI
 
 /// Only the companion app manages its network, paired devices and permissions.
 enum Companion {
-    case clipSync, miniCast, tandem, flick
+    case clipSync, miniCast, tandem
 
     var name: String {
         switch self {
         case .clipSync: "ClipSync"
         case .miniCast: "MiniCast Host"
         case .tandem: "Tandem"
-        case .flick: "Flick"
         }
     }
 
@@ -21,7 +20,6 @@ enum Companion {
         case .clipSync: "com.srihariphs.clipsync"
         case .miniCast: "com.example.minicast.host"
         case .tandem: "com.srihari.tandem.mac"
-        case .flick: "local.srihari.Flick"
         }
     }
 
@@ -29,7 +27,6 @@ enum Companion {
         switch self {
         case .clipSync: URL(string: "https://github.com/SrihariPHS/clipsync")
         case .miniCast: URL(string: "https://github.com/SrihariPHS/minicast")
-        case .flick: URL(string: "https://github.com/SrihariPHS/Flick")
         case .tandem: nil
         }
     }
@@ -39,7 +36,6 @@ enum Companion {
         case .clipSync: "Launching ClipSync can resume clipboard sharing with saved devices. Use it only on a trusted network. Transfers are unencrypted."
         case .miniCast: "Launching the host can allow paired devices to see or control this Mac. Manage pairing and access in its menu."
         case .tandem: "For USB setup, enable USB debugging, approve this Mac on your phone, then select the phone in Tandem. For Wi-Fi, choose Add wireless phone."
-        case .flick: "Control this Mac by talking or typing."
         }
     }
 

@@ -176,10 +176,10 @@ struct Wrap: Layout {
 /// The tools in the notch's strip: their order, and which are there.
 enum Strip {
     static let all = ["timer", "book", "plan", "clipboard", "tray", "float", "media", "feeds", "inbox",
-                      "awake", "stats", "mirror", "speak", "wisdom", "minicast", "clean"]
+                      "awake", "stats", "mirror", "speak", "wisdom", "flick", "minicast", "clean"]
     /// Off means off: these stop working as well as leaving.
     private static let switches = ["clipboard": Pref.clipboardShow, "float": Pref.floatShow, "feeds": Pref.feedsShow, "inbox": Pref.inboxShow, "awake": Pref.awakeShow,
-                                   "stats": Pref.statsShow, "mirror": Pref.mirrorShow, "minicast": Pref.miniCastShow, "clean": Pref.cleanShow]
+                                   "stats": Pref.statsShow, "mirror": Pref.mirrorShow, "minicast": Pref.miniCastShow, "flick": Pref.flickShow, "clean": Pref.cleanShow]
     static var keys: [String] { [Pref.notchStrip, Pref.notchStripHidden] + switches.values.sorted() }
 
     static var order: [String] { Arrange.order(Pref.string(Pref.notchStrip), all: all) }
@@ -204,6 +204,8 @@ enum Strip {
         func schedule(_ was: Bool, _ set: (Bool) -> Void) {
             if !on { d.set(was, forKey: paused); set(false) } else if d.bool(forKey: paused) { d.removeObject(forKey: paused); set(true) }
         }
+        // Newer than the list you may have saved.
+        if id == "flick", on, !LiveKind.list().contains(.flick) { d.set((LiveKind.list() + [.flick]).map(\.rawValue).joined(separator: ","), forKey: Pref.liveKinds) }
         if id == "speak", let tool = model.tool(id) as? SpeakTool { schedule(Pref.bool(Pref.speakSchedule), tool.setSchedule) }
         if id == "wisdom", let tool = model.tool(id) as? WisdomTool { schedule(Pref.bool(Pref.wisdomSchedule), tool.setSchedule) }
     }
@@ -246,6 +248,7 @@ enum Strip {
         case "mirror": "See yourself before a call. The camera runs only while it’s open."
         case "speak": "Asks a question now and then to answer out loud. Off, it stops asking."
         case "wisdom": "Shows a quote now and then. Off, it stops appearing."
+        case "flick": "Control this Mac by talking or typing. Needs the separate Flick app."
         case "minicast": "Phone and Mac sharing. Needs the separate Tandem app."
         case "clean": "Locks the keyboard for a minute so you can wipe it."
         default: ""

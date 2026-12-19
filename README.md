@@ -26,7 +26,7 @@
 - **Connected, opt-in.** Two-way sync with Apple Reminders and Calendar through EventKit. It's
   driven only by change notifications, and the merge rules are pure and unit-tested.
 - **On-device AI.** Apple's on-device model coaches spoken answers and picks lines of wisdom.
-  These features run locally. Web windows connect to the sites you open. ClipSync, Tandem and MiniCast use the network when you start a session.
+  These features run locally. Web windows connect to the sites you open. ClipSync, Tandem and MiniCast use the network when you start a session, and Flick sends what you ask to your own Codex or Claude account.
 
 ## What it is
 
@@ -62,7 +62,7 @@ Open Nook from the camera notch, or a floating island on displays without one.
     away in your hand.
   - **Type anything** while it's open: `25m tea`, a link, `call mum tomorrow 4pm`, or a tool's name.
   - The strip underneath opens each tool: Timer, Book, Plan, Clipboard, Tray, Float, Music, Quick View,
-    Inbox, Awake, Stats, Mirror, Speak, Wisdom, Tandem and Clean. **⌘1–9** switches, two fingers
+    Inbox, Awake, Stats, Mirror, Speak, Wisdom, Flick, Tandem and Clean. **⌘1–9** switches, two fingers
     sideways or **←** and **→** move along, **↑** and **↓** move within a page, Return acts and Esc goes back.
   - **Drag files, videos or links to the camera** to play them in their own window, park them in the tray or AirDrop them.
   - **While it's closed**, timers, a video, what's playing, the battery when you plug in, a to-do
@@ -147,7 +147,10 @@ Open Nook from the camera notch, or a floating island on displays without one.
   until you turn it on or choose a device. It turns itself off after 15 minutes without a screen open; choose 1 hour, 4 hours
   or never in its settings. **Add a device** sets up another one. Needs the separate Tandem app.
   If Tandem starts when you log in, **Only when I need it** changes that.
-- **Flick**, if you have it, opens and quits from the same page.
+- **Flick** controls this Mac by talking or typing. Turn it on in **Settings → Tools** and it becomes a page in the notch:
+  ask, talk, attach a file, see what it's doing, stop it. Its questions come down from the notch, and Return never answers
+  them. While it works it waits beside the camera. ⌘→ and ⌘. open it there. Turn it off and Flick goes back to its own
+  window. Needs the separate [Flick](https://github.com/SrihariPHS/Flick) app, which asks once before it lets Nook in.
 - The older MiniCast viewer (view only, for a MiniCast Host on another Mac) is at the bottom of Tandem's settings.
   - The standalone app controls remain available in Settings. The CLI status commands below
     report those companion processes, independently of pairing or viewing inside Nook.
@@ -230,6 +233,8 @@ nook clipboard sync on        # connect to the computer Nook is paired with; als
 nook tandem on                # also off, status --json, devices --json, add, app
 nook tandem open "Pixel"      # that phone or computer in its own window
 nook tandem unused 1h         # turn off after this long without use; 15m, never
+nook flick on                 # show Flick in the notch; off, status --json, stop, quit, unused 1h
+nook flick ask open my downloads  # fills Flick's box; you press Return
 nook help
 ```
 

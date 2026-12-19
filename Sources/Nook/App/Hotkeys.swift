@@ -76,6 +76,7 @@ final class Hotkeys {
         (16, "shortcut.stats", { flip("stats") }),
         (17, "shortcut.mirror", { flip("mirror") }),
         (18, "shortcut.minicast", { flip("minicast") }),
+        (21, "shortcut.flick", { flip("flick") }),
         (19, "shortcut.clean", { flip("clean") }),
         (20, "shortcut.remind", { Remind.about(Remind.inFront()) }),
     ]

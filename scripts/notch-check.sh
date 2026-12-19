@@ -8,6 +8,7 @@
 #   CONFIG=release PARTS=cost scripts/notch-check.sh    CPU as the app you install would use it
 #   MINUTES=10 SECS=800 PARTS=web scripts/notch-check.sh   what open and put-away websites use (online)
 #   TANDEM_WEB=~/Projects/Tandem/node/web PARTS=tandem scripts/notch-check.sh   Tandem's windows, with a stand-in (needs ffmpeg)
+#   PARTS=flick scripts/notch-check.sh      Flick's page, with a stand-in for Flick
 #   OUT=/tmp/pages PARTS=draw scripts/notch-check.sh    draws each page to a file
 set -euo pipefail
 root=${0:A:h}/..; root=${root:A}; w=$root/.build/notch-check; mkdir -p $w/runs
@@ -66,6 +67,12 @@ export MENU=$w/menu
 if [[ ${PARTS:-} == *tandem* ]]; then
   export TANDEM_NODE=$w/tandem-node TANDEM_LOG=$w/tandem.log
   print "#!/bin/sh\nexec python3 $root/scripts/tandem-standin.py 48590 ${TANDEM_WEB:A} $w/tandem.log" > $TANDEM_NODE; chmod +x $TANDEM_NODE
+fi
+# The Flick you have open is never touched: there is a stand-in, or nothing there at all.
+export FLICK_NOTCH_SOCKET=/tmp/nook-no-flick
+if [[ ${PARTS:-} == *flick* ]]; then
+  export FLICK_LOG=$w/flick.log FLICK_NOTCH_SOCKET=$w/flick.sock; python3 $root/scripts/flick-standin.py $FLICK_NOTCH_SOCKET $FLICK_LOG & standin=$!
+  trap 'kill $standin 2>/dev/null || true' EXIT
 fi
 bad=0; pids=()
 run() { local code r=$(mktemp -d $w/runs/XXXXXX); cd $r; cp -R $A Check.app

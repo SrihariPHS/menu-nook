@@ -130,8 +130,17 @@ final class ReaderController: NSObject, NSWindowDelegate {
             pdfView.removeFromSuperview()
             pdfView = PDFView()
             setUpPDFView()
+            // Its window, and the picture it closed with, are as big as the screen is sharp.
+            transition?.finish()
+            transition = nil
+            if let defaultsObserver { NotificationCenter.default.removeObserver(defaultsObserver) }
+            defaultsObserver = nil
+            panel?.orderOut(nil)
+            panel?.contentView = nil
+            panel = nil
         }
         loadedID = nil
+        DispatchQueue.main.async { DispatchQueue.global(qos: .utility).async { _ = malloc_zone_pressure_relief(nil, 0) } }
     }
 
     private var style: ReaderStyle { ReaderStyle.current(Pref.bookStyle) }

@@ -17,6 +17,8 @@ enum Alerts {
         var title: String
         var subtitle: String
         var actions: [Action]
+        /// Who it is from, when it may need taking back.
+        var tag: String?
     }
 
     private static var glowWindows: [NSWindow] = []
@@ -47,6 +49,13 @@ enum Alerts {
 
     // MARK: Card
 
+    /// Takes back one that no longer needs an answer.
+    static func clear(_ tag: String) {
+        AppModel.shared.notch.withdraw(tag)
+        if cardTag == tag { cardPanel?.orderOut(nil); cardPanel = nil; cardTag = nil }
+    }
+    private static var cardTag: String?
+
     /// `act` gets the chosen action's id. In the notch they wait their turn; on the old card a new
     /// one replaces the last.
     static func card(_ card: Card, act: @escaping (String) -> Void) {
@@ -75,6 +84,7 @@ enum Alerts {
         panel.orderFrontRegardless()
         panel.makeKey()
         cardPanel = panel
+        cardTag = card.tag
         DispatchQueue.main.async { withAnimation(Motion.pop) { model.visible = true } }
     }
 }

@@ -85,6 +85,8 @@ nonisolated enum Pref {
     static let feedsShow = "feeds.show"
     static let inboxShow = "inbox.show"
     static let miniCastShow = "miniCastShow"
+    static let flickShow = "flick.show"
+    static let flickUnused = "flick.unused"                   // Int minutes before Nook quits it, 0 never
     static let tandemUnused = "tandem.unused"                 // Int minutes before it turns itself off, 0 never
     static let tandemOurs = "tandem.ours"                     // Bool: Nook turned it on, so Nook turns it off
     static let tandemSeen = "tandem.seen"                     // Data: the devices it last knew, shown while it's off
@@ -298,7 +300,7 @@ nonisolated enum Pref {
             mirrorSaveTo: MirrorSaveTo.pictures.rawValue,
             clipboardShow: true,
             clipSyncControls: false,
-            miniCastShow: false, tandemUnused: 15, clipSyncUnused: 240,
+            miniCastShow: false, flickShow: false, flickUnused: 0, tandemUnused: 15, clipSyncUnused: 240,
             clipboardWatch: ClipboardWatch.often.rawValue,
             clipboardKeep: ClipboardKeep.medium.rawValue,
             clipboardAfter: ClipboardAfter.close.rawValue,

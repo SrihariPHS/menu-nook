@@ -1,0 +1,69 @@
+import Foundation
+
+/// What Flick says it is doing. Flick is a separate app that controls the Mac by talking or typing. It sends this
+/// whenever something changes, as one line of JSON, and anything missing keeps its plain default.
+public struct FlickState: Equatable, Sendable {
+    public struct Model: Equatable, Sendable, Identifiable {
+        public let id: String, name: String
+        public init(id: String, name: String) { (self.id, self.name) = (id, name) }
+    }
+    /// In Flick's words: “Ready”, “Opening Mail”.
+    public var phase = "", mark = "sparkle", engine = "", model = "", focus = "", room = "normal"
+    public var question = "", answer = "", reply = "", caption = "", hint = "", attachment = "", outcome = ""
+    public var busy = false, quick = false, call = false, paused = false, failed = false, muted = false, hearing = false, listening = false
+    public var ready = false, pending = false, canSubmit = false, unread = false, pinned = false, claude = false, fast = false
+    public var onlyNamed = false, videoMode = false, voiceUnmute = true, tuck = true, isPrivate = false
+    public var queue = 0, effort = 1
+    public var started: Date?, callStarted: Date?
+    /// A permission Flick is waiting for, and which one it is. An answer has to name it, so it can't land on a later one.
+    public var access = "", accessKey = ""
+    /// What Flick has in its box, and the number Nook gave the words it last had from here.
+    public var draft = "", draftNumber = 0
+    public var models: [Model] = []
+    public init() {}
+
+    public init(_ d: [String: Any]) {
+        func text(_ key: String, _ was: String = "") -> String { d[key] as? String ?? was }
+        func on(_ key: String, _ was: Bool = false) -> Bool { d[key] as? Bool ?? was }
+        func date(_ key: String) -> Date? { (d[key] as? Double).flatMap { $0 > 0 ? Date(timeIntervalSince1970: $0) : nil } }
+        (phase, mark, engine, model, focus, room) = (text("phase"), text("mark", "sparkle"), text("engine"), text("model"), text("focus"), text("room", "normal"))
+        (question, answer, reply, caption, hint) = (text("question"), text("answer"), text("reply"), text("caption"), text("hint"))
+        (attachment, outcome, access, accessKey, draft) = (text("attachment"), text("outcome"), text("access"), text("accessKey"), text("draft"))
+        (busy, quick, call, paused, failed) = (on("busy"), on("quick"), on("call"), on("paused"), on("failed"))
+        (muted, hearing, listening, ready, pending) = (on("muted"), on("hearing"), on("listening"), on("ready"), on("pending"))
+        (canSubmit, unread, pinned, claude, fast) = (on("canSubmit"), on("unread"), on("pinned"), on("claude"), on("fast"))
+        (onlyNamed, videoMode, voiceUnmute, tuck, isPrivate) = (on("onlyNamed"), on("videoMode"), on("voiceUnmute", true), on("tuck", true), on("private"))
+        (queue, effort, draftNumber) = (d["queue"] as? Int ?? 0, d["effort"] as? Int ?? 1, d["draftNumber"] as? Int ?? 0)
+        (started, callStarted) = (date("started"), date("callStarted"))
+        models = (d["models"] as? [[String: Any]] ?? []).compactMap { m in
+            guard let id = m["id"] as? String, let name = m["name"] as? String else { return nil }
+            return Model(id: id, name: name)
+        }
+        if accessKey.isEmpty { access = "" }
+    }
+
+    /// Doing something for you now.
+    public var working: Bool { busy || quick }
+    /// Worth showing by the camera.
+    public var active: Bool { working || call || paused || !access.isEmpty || unread }
+
+    /// What the box should hold once Flick has spoken, or nil to leave it. Words typed since aren't touched.
+    public func box(holding text: String, number: Int) -> String? { draftNumber == number && draft != text ? draft : nil }
+}
+
+/// Whole lines out of bytes that arrive in pieces.
+public struct LineReader: Sendable {
+    private var waiting = Data()
+    private let limit: Int
+    public init(limit: Int = 1_000_000) { self.limit = limit }
+    /// nil once a line is longer than anything real.
+    public mutating func add(_ bytes: Data) -> [Data]? {
+        waiting.append(bytes)
+        var lines: [Data] = []
+        while let end = waiting.firstIndex(of: 10) {
+            if end > waiting.startIndex { lines.append(Data(waiting[waiting.startIndex..<end])) }
+            waiting = Data(waiting[waiting.index(after: end)...])
+        }
+        return waiting.count > limit ? nil : lines
+    }
+}

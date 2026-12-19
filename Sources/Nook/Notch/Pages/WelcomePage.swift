@@ -94,8 +94,8 @@ struct WelcomePage: View {
     }
 
     private var tools: some View {
-        // The two that need another app are left for Settings.
-        let offered = Strip.all.filter { $0 != "minicast" }, _ = state.arranged
+        // The ones that need another app are left for Settings.
+        let offered = Strip.all.filter { !["minicast", "flick"].contains($0) }, _ = state.arranged
         return VStack(alignment: .leading, spacing: 0) {
             title("Choose your tools", "Click to turn each one on or off, and watch the strip below. You can change this any time in Settings.")
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 5), spacing: 8) {
