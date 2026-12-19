@@ -38,7 +38,11 @@ final class MenuBarTool: NookTool {
     @ObservationIgnored private var scanWork: Task<Void, Never>?
     @ObservationIgnored private var triggerMonitors: [Any] = []
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
+    @ObservationIgnored private var appsWatch: NSKeyValueObservation?
     @ObservationIgnored private var lastPrefs: [String] = []
+    @ObservationIgnored private var lastHides = false
+    /// Apps that opened since Nook last looked: their icons may have landed behind the arrow, where only they can say they have one.
+    @ObservationIgnored private var launched: Set<String> = []
     @ObservationIgnored private var menusEnd: CGFloat?
     @ObservationIgnored private var arrangeWork: DispatchWorkItem?
     @ObservationIgnored private var pendingKeys: Set<String>?
@@ -67,10 +71,18 @@ final class MenuBarTool: NookTool {
             MainActor.assumeIsolated { self?.prefsChanged() }
         })
         let ws = NSWorkspace.shared.notificationCenter
-        observers.append(ws.addObserver(forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main) { [weak self] note in
-            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-            MainActor.assumeIsolated { app.map { self?.appLaunched($0) } }
-        })
+        // macOS sends no launch notice for apps that live only in the menu bar, which is most apps with an icon there,
+        // so watch the list of running apps instead (it changes only when an app opens or quits).
+        appsWatch = NSWorkspace.shared.observe(\.runningApplications, options: [.old, .new]) { [weak self] _, change in
+            let before = Set((change.oldValue ?? []).map(\.processIdentifier))
+            let opened = (change.newValue ?? []).map(\.processIdentifier).filter { !before.contains($0) }
+            guard !opened.isEmpty else { return }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    for pid in opened { if let app = NSRunningApplication(processIdentifier: pid) { self?.appLaunched(app) } }
+                }
+            }
+        }
         observers.append(ws.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.measureAppMenus() }
         })
@@ -87,7 +99,11 @@ final class MenuBarTool: NookTool {
     private func prefsChanged() {
         let now = [Pref.menuBarHide, Pref.menuBarAlways, Pref.menuBarHoverEmpty, Pref.menuBarClickEmpty, Pref.menuBarScroll, Pref.menuBarHover].map { Pref.bool($0) ? "1" : "0" }
             + [Pref.string(Pref.menuBarRehide), String(Pref.double(Pref.menuBarRehideAfter))]
-        guard now != lastPrefs else { return }
+        let hidesNow = hides
+        defer { lastHides = hidesNow }
+        // Choosing the first icon to hide, or showing the last one again, tucks or untucks the bar.
+        // Next turn, so a choice that is about to be arranged isn't tucked first.
+        guard now != lastPrefs else { if hidesNow != lastHides { DispatchQueue.main.async { self.collapse() } }; return }
         let hidingTurnedOn = lastPrefs.first == "0" && now[0] == "1"
         lastPrefs = now
         hoverEnded()
@@ -116,10 +132,17 @@ final class MenuBarTool: NookTool {
     /// want them (you may have ⌘-dragged them yourself).
     func refresh() {
         scanWork?.cancel()
-        apply(BarScanner.scan(.init(known: knownItems)))
+        apply(BarScanner.scan(scanInput))
     }
 
     func refreshList() { scheduleScan(initial: true) }
+
+    /// What a look at the bar needs: every icon seen so far, apps that just opened, and the icons you hid.
+    private var scanInput: BarScanner.Input {
+        let known = knownItems
+        let tucked = wanted.filter { $0.value != .shown }.keys.reduce(into: [String: String]()) { $0[$1] = known[$1] ?? $1 }
+        return .init(known: known, ask: launched, tucked: tucked)
+    }
 
     private func apply(_ snapshot: BarScanner.Snapshot) {
         BarScanner.apply(snapshot)
@@ -128,6 +151,7 @@ final class MenuBarTool: NookTool {
         var names = known
         for item in scanned { names[item.key] = item.name }
         if names != known { UserDefaults.standard.set(names, forKey: Pref.menuBarKnownItems) }
+        launched.subtract(scanned.map { MenuBarLayout.bundleID(ofKey: $0.key) })
         if hides { learn(from: scanned) }
         let order: [BarSection] = [.shown, .hidden, .alwaysHidden]
         items = scanned.sorted { a, b in
@@ -141,12 +165,21 @@ final class MenuBarTool: NookTool {
         guard hides else { return .shown }
         if let slot = item.slot {
             guard sections.isOn else { return .shown }
-            return MenuBarLayout.section(of: slot, hidden: sections.hiddenRect.map(slotOf), always: sections.alwaysRect.map(slotOf))
+            return MenuBarLayout.section(of: slot, hidden: dividers.hidden, always: dividers.always)
         }
-        return wanted[item.key] ?? (sections.alwaysDivider != nil ? .alwaysHidden : .hidden)
+        // Off the bar is out of sight, whatever was wanted for it.
+        return wanted[item.key] == .alwaysHidden || (wanted[item.key] == nil && sections.alwaysDivider != nil) ? .alwaysHidden : .hidden
     }
 
     private func slotOf(_ r: CGRect) -> BarSlot { BarSlot(key: "", minX: r.minX, width: r.width) }
+
+    /// Where the dividers are, for telling which side an icon is on. A stretched divider isn't drawn and says nothing true
+    /// about where it is, but everything still on the bar is right of it (that is how it hides the rest).
+    private var dividers: (hidden: BarSlot?, always: BarSlot?) {
+        let far = BarSlot(key: "", minX: -1_000_000, width: 1), level = sections.level
+        return (level == .tucked ? far : sections.hiddenRect.map(slotOf),
+                sections.alwaysDivider == nil ? nil : level < .all ? far : sections.alwaysRect.map(slotOf))
+    }
 
     private func learn(from scanned: [BarItem]) {
         // Only while you're looking at every icon you showed yourself: right after a divider is
@@ -165,7 +198,7 @@ final class MenuBarTool: NookTool {
         var w: [String: BarSection] = [:]
         for item in scanned where item.movable {
             guard let slot = item.slot else { continue }
-            w[item.key] = MenuBarLayout.section(of: slot, hidden: sections.hiddenRect.map(slotOf), always: sections.alwaysRect.map(slotOf))
+            w[item.key] = MenuBarLayout.section(of: slot, hidden: dividers.hidden, always: dividers.always)
         }
         return w
     }
@@ -178,6 +211,8 @@ final class MenuBarTool: NookTool {
         if !hides, sections.isPlacedRight {
             refresh()
             if AXIsProcessTrusted() { wanted.merge(placed(items)) { $1 } } else { UserDefaults.standard.set(true, forKey: Pref.menuBarByHand) }
+            // Nothing put to its left either: show the icons, to choose which to hide.
+            if !hides { return AppModel.shared.notch.reveal(id) }
             return hide()
         }
         toggle(all: all, reason: .click)
@@ -196,9 +231,16 @@ final class MenuBarTool: NookTool {
 
     /// Tucks hidden icons away, unless something is keeping them shown.
     func collapse() {
-        guard sections.isOn, reason == nil, IconMover.current == nil else { return }
-        sections.set(hides ? .tucked : .all)
+        guard sections.isOn, IconMover.current == nil, reason != .arranging else { return }
+        // With nothing to hide, nothing is ever tucked away.
+        guard hides else { return sections.set(.all) }
+        guard reason == nil else { return }
+        // The divider has to be left of the arrow (or Nook's icon) before anything can be tucked: put it there, once.
+        if !sections.isPlacedRight, AXIsProcessTrusted(), !placing { placing = true; return arrange() }
+        sections.set(.tucked)
     }
+    /// Nook has tried putting its divider in place since you last chose something.
+    @ObservationIgnored private var placing = false
 
     func show(all: Bool = false, reason new: Reason) {
         guard sections.isOn, reason != .arranging else { return }
@@ -232,7 +274,7 @@ final class MenuBarTool: NookTool {
                 do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
             }
             guard let self, !Task.isCancelled, initial || reason != nil else { return }
-            let snapshot = await BarScanner.readInBackground(.init(known: knownItems))
+            let snapshot = await BarScanner.readInBackground(scanInput)
             guard !Task.isCancelled else { return }
             apply(snapshot)
         }
@@ -505,7 +547,7 @@ final class MenuBarTool: NookTool {
             if let item = items.first(where: { $0.key == key }), item.frame != nil, let want = wanted[key], section(of: item) != want { stuck = item.name; wanted[key] = section(of: item) }
         }
         // An icon that should show but ended up behind the arrow would vanish. Try those once more.
-        let lost = items.filter { item in item.movable && wanted[item.key] == .shown && item.slot.map { MenuBarLayout.section(of: $0, hidden: sections.hiddenRect.map(slotOf), always: sections.alwaysRect.map(slotOf)) != .shown } == true }
+        let lost = items.filter { item in item.movable && wanted[item.key] == .shown && item.slot.map { MenuBarLayout.section(of: $0, hidden: dividers.hidden, always: dividers.always) != .shown } == true }
         if hides, !lost.isEmpty, !again { again = true; return arrange(only: Set(lost.map(\.key))) }
         again = false
         if hides, let first = lost.first, stuck == nil { stuck = first.name }
@@ -513,6 +555,8 @@ final class MenuBarTool: NookTool {
         collapse()
     }
     private var again = false
+    /// Apps whose new icon was looked for behind the arrow this session.
+    @ObservationIgnored private var lookedFor: Set<String> = []
 
     /// Choose an icon's section (Settings, its page, `nook menubar move`).
     func place(_ key: String, in section: BarSection) {
@@ -533,7 +577,7 @@ final class MenuBarTool: NookTool {
         let before = wanted
         wanted = MenuBarLayout.settled(before.merging([key: section]) { $1 }, items: items.filter(\.movable).map(\.key))
         UserDefaults.standard.removeObject(forKey: Pref.menuBarByHand)
-        (moving, stuck) = (key, nil)
+        (moving, stuck, placing) = (key, nil, false)
         // With nothing hidden any more, where icons stand makes no difference.
         guard hides else { moving = nil; return hide() }
         arrange(only: Set(wanted.keys.filter { before[$0] == nil } + [key]))
@@ -542,19 +586,33 @@ final class MenuBarTool: NookTool {
     /// An app started: if macOS put its icon somewhere you didn't want it, move it back. Waits for
     /// the app to make its icon, and looks once more a little later for slow starters.
     private func appLaunched(_ app: NSRunningApplication) {
-        guard sections.isOn, Pref.bool(Pref.menuBarKeep), AXIsProcessTrusted(), let bundle = app.bundleIdentifier,
+        guard sections.isOn, AXIsProcessTrusted(), let bundle = app.bundleIdentifier,
               app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
         let known = Set(knownItems.keys)
+        launched.insert(bundle)
         for delay in [2.5, 7.0] {
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.check(bundle, known: known) }
+            // By then it has said what kind of app it is: one that runs in the background only has no icon.
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                guard let self else { return }
+                if !app.isTerminated, app.activationPolicy != .prohibited { check(bundle, known: known, last: delay > 5) }
+                if delay > 5 { launched.remove(bundle) }
+            }
         }
     }
 
-    private func check(_ bundle: String, known: Set<String>) {
-        guard sections.isOn, Pref.bool(Pref.menuBarKeep), AXIsProcessTrusted(),
+    private func check(_ bundle: String, known: Set<String>, last: Bool) {
+        guard sections.isOn, AXIsProcessTrusted(),
               IconMover.current == nil, reason == nil || reason == .hover else { return }
         refresh()
+        guard Pref.bool(Pref.menuBarKeep) else { return }
         let mine = items.filter { MenuBarLayout.bundleID(ofKey: $0.key) == bundle && $0.movable }
+        // macOS puts a new app's icon at the far left, behind the arrow, where nothing can see it. Once per app, bring the
+        // icons out for a moment to find it and put it where new icons go.
+        if last, mine.isEmpty, hides, sections.isTucked, !bundle.hasPrefix("com.apple."),
+           !known.contains(where: { MenuBarLayout.bundleID(ofKey: $0) == bundle }), !lookedFor.contains(bundle) {
+            lookedFor.insert(bundle)
+            return arrange()
+        }
         var choices = wanted
         for item in mine where choices[item.key] == nil && !known.contains(item.key) {
             choices[item.key] = BarSection.current(Pref.menuBarNew)

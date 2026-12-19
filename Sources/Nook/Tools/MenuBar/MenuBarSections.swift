@@ -26,6 +26,8 @@ final class MenuBarSections {
     }
 
     private(set) var hiddenDivider: NSStatusItem?
+    /// Where Nook's own icon would be, when the notch stands in for it: something has to stay in view to bring hidden icons back.
+    private(set) var arrow: NSStatusItem?
     private(set) var alwaysDivider: NSStatusItem?
     private var spacers: [NSStatusItem] = []
     private(set) var level: Level = .all
@@ -36,6 +38,8 @@ final class MenuBarSections {
     var isOn: Bool { hiddenDivider != nil }
     var isTucked: Bool { isOn && level < .all }
     static let smallLength: CGFloat = 22
+    /// The divider while icons show: a chevron, or only a thin line when the arrow is there to click.
+    private var shortLength: CGFloat { arrow == nil ? Self.smallLength : 10 }
 
     /// Just under half the narrowest display.
     private var piece: CGFloat {
@@ -50,7 +54,10 @@ final class MenuBarSections {
     func sync() {
         if Pref.bool(Pref.menuBarHide) {
             if hiddenDivider == nil {
+                // The arrow first, so the divider lands to its left.
+                syncArrow(making: true)
                 hiddenDivider = makeDivider(autosave: "Nook.tuck", label: "Show or hide menu bar icons")
+                hiddenDivider?.length = shortLength
                 watchNookIcon()
             }
             if Pref.bool(Pref.menuBarAlways), alwaysDivider == nil {
@@ -66,9 +73,10 @@ final class MenuBarSections {
             nookHidden.map(NotificationCenter.default.removeObserver)
             nookHidden = nil
             removeSpacers()
-            [hiddenDivider, alwaysDivider].compactMap { $0 }.forEach(NSStatusBar.system.removeStatusItem)
+            [hiddenDivider, alwaysDivider, arrow].compactMap { $0 }.forEach(NSStatusBar.system.removeStatusItem)
             hiddenDivider = nil
             alwaysDivider = nil
+            arrow = nil
             level = .all
         }
     }
@@ -88,9 +96,24 @@ final class MenuBarSections {
 
     @objc private func clicked() { onClick?(NSEvent.modifierFlags.contains(.option)) }
 
+    /// The arrow is there while Nook's own icon isn't (the notch stands in for it).
+    private func syncArrow(making: Bool = false) {
+        guard making || hiddenDivider != nil else { return }
+        if AppModel.shared.status.hiddenForNotch, arrow == nil {
+            arrow = makeDivider(autosave: "Nook.arrow", label: "Show or hide hidden menu bar icons")
+            arrow?.button?.toolTip = "Show or hide hidden icons. Option-click to show every icon."
+        } else if !AppModel.shared.status.hiddenForNotch, let a = arrow {
+            NSStatusBar.system.removeStatusItem(a)
+            arrow = nil
+        }
+        if level == .all { hiddenDivider?.length = shortLength }
+        drawGlyphs()
+    }
+
     /// Hiding the launcher by choice is not menu bar overflow. When the launcher
     /// returns, attach to its current AppKit window and make room if necessary.
     func launcherChanged() {
+        syncArrow()
         nookHidden.map(NotificationCenter.default.removeObserver)
         nookHidden = nil
         guard isOn, !AppModel.shared.status.hiddenForNotch else { return }
@@ -129,7 +152,7 @@ final class MenuBarSections {
         guard target != level else { return }
         removeSpacers()
         let piece = piece
-        hiddenDivider.length = target == .tucked ? piece : Self.smallLength
+        hiddenDivider.length = target == .tucked ? piece : shortLength
         alwaysDivider?.length = target < .all ? piece : Self.smallLength
         level = target
         drawGlyphs()
@@ -177,9 +200,25 @@ final class MenuBarSections {
             img?.isTemplate = true
             return img
         }
-        hiddenDivider?.button?.image = level == .tucked ? nil : glyph("chevron.left")
+        if let arrow {
+            // The arrow stays in view; the divider is only a thin line marking where hidden icons start.
+            arrow.button?.image = glyph(level == .tucked ? "chevron.left" : "chevron.right")
+            hiddenDivider?.button?.image = level == .tucked ? nil : line()
+        } else {
+            hiddenDivider?.button?.image = level == .tucked ? nil : glyph("chevron.left")
+        }
         alwaysDivider?.button?.image = level < .all ? nil : glyph("chevron.left.2")
         hiddenDivider?.button?.appearsDisabled = false
+    }
+
+    /// A short upright line, where the divider is while icons show.
+    private func line() -> NSImage {
+        let image = NSImage(size: NSSize(width: 2, height: 14), flipped: false) { rect in
+            NSBezierPath(roundedRect: rect, xRadius: 1, yRadius: 1).fill()
+            return true
+        }
+        image.isTemplate = true
+        return image
     }
 
     // MARK: Where things are
@@ -203,14 +242,23 @@ final class MenuBarSections {
         // Not drawn (a stretched divider sits in macOS's « overflow): only its left edge counts.
         return CGRect(x: w.minX, y: w.minY, width: min(w.width, 30), height: w.height)
     }
-    var nookRect: CGRect? { AppModel.shared.status.buttonRect.map(Self.fromTop) }
+    /// Nook's own icon, or the arrow standing in for it: shown icons go between it and the divider.
+    var nookRect: CGRect? { AppModel.shared.status.buttonRect.map(Self.fromTop) ?? arrow.flatMap(trueFrame) }
 
     /// Dividers in order, left of Nook's icon: `always` left of `hidden` left of Nook.
     var isPlacedRight: Bool {
+        // A stretched divider isn't drawn, so where it is can't be read: it was in place when it was stretched.
+        if level < .all { return wasPlacedRight }
+        wasPlacedRight = placedRightNow
+        return wasPlacedRight
+    }
+    private var wasPlacedRight = false
+
+    private var placedRightNow: Bool {
         guard let h = hiddenRect else { return false }
-        if !AppModel.shared.status.hiddenForNotch {
-            guard let nook = nookRect, abs(h.midY - nook.midY) < nook.height / 2, h.midX < nook.minX else { return false }
-        }
+        if let nook = nookRect {
+            guard abs(h.midY - nook.midY) < nook.height / 2, h.midX < nook.minX else { return false }
+        } else if !AppModel.shared.status.hiddenForNotch { return false }
         if alwaysDivider != nil {
             guard let a = alwaysRect, abs(a.midY - h.midY) < h.height / 2, a.midX < h.minX else { return false }
         }
@@ -219,9 +267,9 @@ final class MenuBarSections {
 
     /// For `nook://debug/status`.
     var debugLines: [String] {
-        ([("hidden", hiddenDivider), ("always", alwaysDivider)] + spacers.map { ("spacer", $0) }).map { name, item in
+        ([("hidden", hiddenDivider), ("always", alwaysDivider), ("arrow", arrow)] + spacers.map { ("spacer", $0) }).map { name, item in
             let w = item?.button?.window
             return "\(name) len=\(item?.length ?? -1) frame=\(w?.frame ?? .zero) onscreen=\(w?.occlusionState.contains(.visible) ?? false)"
-        } + ["level=\(level) placedRight=\(isPlacedRight)"]
+        } + ["level=\(level) placedRight=\(isPlacedRight)", "drawn hidden=\(hiddenRect.map { "\($0.minX),\($0.width)" } ?? "-") arrow=\(arrow.flatMap(trueFrame).map { "\($0.minX),\($0.width)" } ?? "-")"]
     }
 }

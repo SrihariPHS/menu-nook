@@ -26,7 +26,7 @@ Install or update: `curl -fsSL https://raw.githubusercontent.com/SrihariPHS/menu
 - All your running timers are on Home and the Timer page, each with pause and stop.
 - The notch closes in one smooth movement into the camera. Choose how far the pointer goes before it closes, and how long it waits.
 - The pin keeps Nook open while you use other apps. Clicking inside no longer turns it on by itself.
-- Choosing which menu bar icons are shown or hidden works on macOS 27, and starts with everything shown.
+- Choosing which menu bar icons are shown or hidden works on macOS 27, and starts with everything shown. Press the eye on an icon in the Menu bar page to hide it; a small arrow stays in the menu bar to bring hidden icons back. Hidden icons stay listed, stay hidden when their app restarts, and an app that opens while icons are hidden keeps its icon in view.
 - Play Spotify or Music without opening its window, from Home or the Music page. If Nook opened it, it quits again once it has been paused for a while.
 - Copying words or a colour from the screen gets out of the way of macOS's permission question, and offers to open Nook again once you've allowed it.
 - Nook uses far less memory: about 12 MB when it starts, under 40 MB with any page or Settings open, and half the processor time when you swipe. A PDF takes more while it is open and gives it back when you close it.

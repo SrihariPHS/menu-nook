@@ -51,12 +51,19 @@ enum BarScanner {
     // Capture AppKit geometry once. Passive scans can wait for slow apps off the UI thread.
     nonisolated struct Input: Sendable {
         let known: [String: String]
+        /// Apps to ask about icons off the bar even though Nook hasn't seen one of theirs yet (one that just opened).
+        let ask: Set<String>
+        /// Icons you chose to hide, and their names. Since macOS 27.2 a tucked icon leaves its app's own list too, so
+        /// these are listed from memory while their app runs.
+        let tucked: [String: String]
         let apps: [NSRunningApplication]
         let screens: [CGRect]
         let nook: CGRect?
 
-        @MainActor init(known: [String: String]) {
+        @MainActor init(known: [String: String], ask: Set<String> = [], tucked: [String: String] = [:]) {
             self.known = known
+            self.ask = ask
+            self.tucked = tucked
             apps = NSWorkspace.shared.runningApplications
             screens = NSScreen.screens.map {
                 let frame = MenuBarSections.fromTop($0.frame)
@@ -110,10 +117,11 @@ enum BarScanner {
                     result.items.append(BarItem(key: ident, name: label, pid: agent.processIdentifier, appURL: nil, frame: frame, movable: !fixed.contains(ident)))
                 }
             }
-            // Apps with more icons of their own than are on the bar: the rest are off it. Only apps
-            // already known to have an icon are asked (asking every running app is slow).
-            let knownBundles = Set(input.known.keys.map(MenuBarLayout.bundleID(ofKey:)))
-            for app in input.apps where app.processIdentifier != me {
+            // Apps with more icons of their own than are on the bar: the rest are off it (behind Nook's arrow). Only apps
+            // known to have an icon, and any that just opened, are asked (asking every running app is slow). MenuBarAgent's
+            // own list is macOS's icons again, already read above.
+            let knownBundles = Set(input.known.keys.map(MenuBarLayout.bundleID(ofKey:))).union(input.ask)
+            for app in input.apps where app.processIdentifier != me && app.processIdentifier != agent.processIdentifier {
                 if Task.isCancelled { return result }
                 guard let bundle = app.bundleIdentifier, knownBundles.contains(bundle) || onBar[app.processIdentifier] != nil else { continue }
                 let own = extras(app.processIdentifier)
@@ -124,6 +132,13 @@ enum BarScanner {
                     result.elements[key] = own[index]
                     result.items.append(BarItem(key: key, name: app.localizedName ?? bundle, pid: app.processIdentifier, appURL: app.bundleURL, frame: nil, movable: true))
                 }
+            }
+            // What you hid and its app no longer lists: still there, behind the arrow, while its app runs.
+            let listed = Set(result.items.map(\.key))
+            let byBundle = Dictionary(input.apps.compactMap { app in app.bundleIdentifier.map { ($0, app) } }, uniquingKeysWith: { a, _ in a })
+            for (key, name) in input.tucked.sorted(by: { $0.key < $1.key }) where !listed.contains(key) {
+                guard let app = byBundle[MenuBarLayout.bundleID(ofKey: key)], app.processIdentifier != me else { continue }
+                result.items.append(BarItem(key: key, name: app.localizedName ?? name, pid: app.processIdentifier, appURL: app.bundleURL, frame: nil, movable: true))
             }
         } else {
             // macOS 26: each app's own list, with real positions (tucked icons sit off screen).

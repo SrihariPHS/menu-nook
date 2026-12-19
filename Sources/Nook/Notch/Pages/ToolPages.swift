@@ -402,6 +402,8 @@ nonisolated struct TandemDevice: Codable, Identifiable, Equatable {
 
 struct BigTile<Icon: View>: View {
     let title: String, detail: String
+    /// Room kept clear on the right, for a button laid over it.
+    var reserve: CGFloat = 0
     let action: () -> Void
     @ViewBuilder let icon: () -> Icon
     @State private var over = false
@@ -415,7 +417,7 @@ struct BigTile<Icon: View>: View {
                     Text(detail).font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.78))
                 }
                 .lineLimit(1)
-                Spacer(minLength: 0)
+                Spacer(minLength: reserve)
             }
             .padding(.horizontal, 14).frame(height: 60).frame(maxWidth: .infinity)
             .well(radius: 18, lit: over)
