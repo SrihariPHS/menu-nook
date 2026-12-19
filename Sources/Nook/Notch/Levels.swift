@@ -37,7 +37,7 @@ final class LevelWatch {
         let wanted = Pref.bool(Pref.notchLevels)
         guard wanted != running else { return }
         running = wanted
-        var output = Self.address(kAudioHardwarePropertyDefaultOutputDevice, scope: kAudioObjectPropertyScopeGlobal)
+        var output = Output.address(kAudioHardwarePropertyDefaultOutputDevice, scope: kAudioObjectPropertyScopeGlobal)
         let system = AudioObjectID(kAudioObjectSystemObject)
         if wanted {
             AudioObjectAddPropertyListenerBlock(system, &output, .main, swapped)
@@ -51,16 +51,10 @@ final class LevelWatch {
         }
     }
 
-    private static func address(_ selector: AudioObjectPropertySelector, scope: AudioObjectPropertyScope = kAudioDevicePropertyScopeOutput) -> AudioObjectPropertyAddress {
-        .init(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
-    }
-    // 'vmvc': the level the volume keys move, on every kind of output.
-    private static let volume = AudioObjectPropertySelector(0x766D7663)
-
     private func listen(_ on: Bool) {
         guard device != kAudioObjectUnknown else { return }
-        for selector in [Self.volume, kAudioDevicePropertyMute] {
-            var a = Self.address(selector)
+        for selector in [Output.volume, kAudioDevicePropertyMute] {
+            var a = Output.address(selector)
             if on { AudioObjectAddPropertyListenerBlock(device, &a, .main, changed) } else { AudioObjectRemovePropertyListenerBlock(device, &a, .main, changed) }
         }
     }
@@ -68,26 +62,13 @@ final class LevelWatch {
     /// The output changed (headphones in): follow the new one, quietly.
     private func follow() {
         listen(false)
-        var a = Self.address(kAudioHardwarePropertyDefaultOutputDevice, scope: kAudioObjectPropertyScopeGlobal)
-        var id = AudioObjectID(kAudioObjectUnknown), size = UInt32(MemoryLayout<AudioObjectID>.size)
-        AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &a, 0, nil, &size, &id)
-        device = id
-        (lastVolume, lastMuted) = read()
+        device = Output.device
+        (lastVolume, lastMuted) = Output.read(device)
         listen(true)
     }
 
-    private func read() -> (Double?, Bool?) {
-        var level = Float32(0), muted = UInt32(0)
-        var size = UInt32(MemoryLayout<Float32>.size), a = Self.address(Self.volume)
-        let v = AudioObjectGetPropertyData(device, &a, 0, nil, &size, &level) == noErr ? Double(level) : nil
-        size = UInt32(MemoryLayout<UInt32>.size)
-        a = Self.address(kAudioDevicePropertyMute)
-        let m = AudioObjectGetPropertyData(device, &a, 0, nil, &size, &muted) == noErr ? muted != 0 : nil
-        return (v, m)
-    }
-
     private func volumeChanged() {
-        let (volume, muted) = read()
+        let (volume, muted) = Output.read(device)
         guard volume != lastVolume || muted != lastMuted else { return }
         (lastVolume, lastMuted) = (volume, muted)
         show(muted == true ? .muted : .volume, muted == true ? 0 : volume ?? 0)
@@ -104,6 +85,8 @@ final class LevelWatch {
     func show(_ kind: Kind, _ level: Double) {
         let notch = AppModel.shared.notch
         if notch.isOpen {
+            // Its own slider already shows it.
+            if notch.state.page == "media", kind != .brightness, Pref.bool(Pref.musicVolume) { return }
             return notch.confirm("\(kind == .brightness ? "Brightness" : "Volume") \(Int((level * 100).rounded()))%", symbol: Self.symbol(kind, level))
         }
         guard let screen = NSScreen.screens.first(where: { $0.nookCutout != nil }) ?? NSScreen.main else { return }
@@ -154,6 +137,68 @@ final class LevelWatch {
         case .volume: level == 0 ? "speaker.fill" : level < 0.34 ? "speaker.wave.1.fill" : level < 0.67 ? "speaker.wave.2.fill" : "speaker.wave.3.fill"
         }
     }
+}
+
+/// The speakers or headphones in use, and how loud they are.
+enum Output {
+    /// 'vmvc': the level the volume keys move, on every kind of output.
+    static let volume = AudioObjectPropertySelector(0x766D7663)
+    static func address(_ selector: AudioObjectPropertySelector, scope: AudioObjectPropertyScope = kAudioDevicePropertyScopeOutput) -> AudioObjectPropertyAddress {
+        .init(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
+    }
+    static var device: AudioObjectID {
+        var a = address(kAudioHardwarePropertyDefaultOutputDevice, scope: kAudioObjectPropertyScopeGlobal)
+        var id = AudioObjectID(kAudioObjectUnknown), size = UInt32(MemoryLayout<AudioObjectID>.size)
+        AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &a, 0, nil, &size, &id)
+        return id
+    }
+    static func read(_ device: AudioObjectID) -> (Double?, Bool?) {
+        var level = Float32(0), muted = UInt32(0)
+        var size = UInt32(MemoryLayout<Float32>.size), a = address(volume)
+        let v = AudioObjectGetPropertyData(device, &a, 0, nil, &size, &level) == noErr ? Double(level) : nil
+        size = UInt32(MemoryLayout<UInt32>.size)
+        a = address(kAudioDevicePropertyMute)
+        let m = AudioObjectGetPropertyData(device, &a, 0, nil, &size, &muted) == noErr ? muted != 0 : nil
+        return (v, m)
+    }
+    static func set(_ level: Double, on device: AudioObjectID) {
+        var value = Float32(min(1, max(0, level))), a = address(volume)
+        AudioObjectSetPropertyData(device, &a, 0, nil, UInt32(MemoryLayout<Float32>.size), &value)
+        if level > 0 { mute(false, device) }
+    }
+    static func mute(_ on: Bool, _ device: AudioObjectID) {
+        var value = UInt32(on ? 1 : 0), a = address(kAudioDevicePropertyMute)
+        AudioObjectSetPropertyData(device, &a, 0, nil, UInt32(MemoryLayout<UInt32>.size), &value)
+    }
+}
+
+/// The Mac's volume, for the Music page. It listens only while the slider is on screen, and some
+/// outputs, such as a screen's own speakers, have no level to set.
+@Observable
+final class SoundLevel {
+    private(set) var level: Double?
+    private(set) var muted = false
+    @ObservationIgnored private var device = AudioObjectID(kAudioObjectUnknown)
+    @ObservationIgnored private lazy var changed: AudioObjectPropertyListenerBlock = { [weak self] _, _ in MainActor.assumeIsolated { self?.read() } }
+    @ObservationIgnored private lazy var swapped: AudioObjectPropertyListenerBlock = { [weak self] _, _ in MainActor.assumeIsolated { self?.follow() } }
+
+    func watch(_ on: Bool) {
+        var output = Output.address(kAudioHardwarePropertyDefaultOutputDevice, scope: kAudioObjectPropertyScopeGlobal)
+        let system = AudioObjectID(kAudioObjectSystemObject)
+        if on { AudioObjectAddPropertyListenerBlock(system, &output, .main, swapped); follow() }
+        else { AudioObjectRemovePropertyListenerBlock(system, &output, .main, swapped); listen(false); device = kAudioObjectUnknown }
+    }
+    private func follow() { listen(false); device = Output.device; listen(true); read() }
+    private func listen(_ on: Bool) {
+        guard device != kAudioObjectUnknown else { return }
+        for selector in [Output.volume, kAudioDevicePropertyMute] {
+            var a = Output.address(selector)
+            if on { AudioObjectAddPropertyListenerBlock(device, &a, .main, changed) } else { AudioObjectRemovePropertyListenerBlock(device, &a, .main, changed) }
+        }
+    }
+    private func read() { let now = Output.read(device); (level, muted) = (now.0, now.1 == true) }
+    func set(_ new: Double) { level = new; Output.set(new, on: device) }
+    func toggleMute() { Output.mute(!muted, device) }
 }
 
 /// macOS has no public call for a display's brightness. If this one ever goes, brightness simply

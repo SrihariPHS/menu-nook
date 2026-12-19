@@ -18,7 +18,6 @@ final class AwakeTool: NookTool {
     let name = "Awake"
     var symbol: String { reason == nil ? "cup.and.saucer" : "cup.and.heat.waves.fill" }
     var tint: Color { .orange }
-    var hasPanel: Bool { true }
     var showsTile: Bool { Pref.bool(Pref.awakeShow) }
     var badge: String? {
         switch reason {
@@ -159,7 +158,6 @@ final class AwakeTool: NookTool {
             setLid(false)
             reason = nil
             assertionFailed = false
-            AppModel.shared.status.refreshPinned(id)
             return scheduleNext(now)
         }
         let apps = state.apps.isEmpty ? [] : NSWorkspace.shared.runningApplications
@@ -180,7 +178,6 @@ final class AwakeTool: NookTool {
             && !(Pref.bool(Pref.awakeLidOnlyCharging) && power.onBattery)
             && !AwakeRules.batteryTooLow(percent: power.percent, onBattery: power.onBattery, floor: lidFloor)
         setLid(lidOK)
-        AppModel.shared.status.refreshPinned(id)
         scheduleNext(now)
     }
 
@@ -277,21 +274,11 @@ final class AwakeTool: NookTool {
         evaluate()
     }
 
-    // MARK: Folder, menus, commands
+    // MARK: Menus, commands
 
-    func panel() -> AnyView { AnyView(AwakePanel(tool: self)) }
     func settings() -> AnyView { AnyView(AwakeSettingsPage(tool: self)) }
 
-    /// Pinned in the menu bar, a click starts or stops a session; in the folder, the panel opens.
-    func click(from origin: NSRect?) {
-        if let origin, origin.maxY >= (NSScreen.screens.first { $0.frame.intersects(origin) }?.frame.maxY ?? .infinity) - 40 {
-            toggle()
-        } else {
-            AppModel.shared.folder.toggleSelection(id)
-        }
-    }
-
-    /// Press on the tile (or the pinned icon) and pull down to pick how long, like the Timer.
+    /// Press on the tile and pull down to pick how long, like the Timer.
     func makeDrag(from origin: NSRect) -> (any DragHandler)? {
         let step = max(8, Pref.double(Pref.timerSensitivity) * 1.4)
         return PullDragSession(origin: origin, measure: { dy, _ in AwakePull.value(dy: dy, pointsPerStep: step) },
@@ -314,7 +301,7 @@ final class AwakeTool: NookTool {
             ClosureMenuItem("Also With the Lid Closed", checked: Pref.bool(Pref.awakeLid) && lidHelperInstalled) {
                 if self.lidHelperInstalled { UserDefaults.standard.set(!Pref.bool(Pref.awakeLid), forKey: Pref.awakeLid) } else { self.installLidHelper() }
             },
-            ClosureMenuItem("Awake Settings…", symbol: "slider.horizontal.3") { AppModel.shared.settings.show(self.id) },
+            ClosureMenuItem("Awake settings…", symbol: "gearshape") { AppModel.shared.notch.options(self.id) },
         ]
         return NSMenu(items: items)
     }
@@ -332,7 +319,7 @@ final class AwakeTool: NookTool {
         case "lid":
             if cmd.args.first == "off" { UserDefaults.standard.set(false, forKey: Pref.awakeLid) }
             else if cmd.args.first == "on" { AppModel.shared.settings.show(id) }
-        case "open", "": AppModel.shared.folder.open(select: id)
+        case "open", "": AppModel.shared.notch.reveal(id)
         default: break
         }
     }

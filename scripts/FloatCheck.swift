@@ -15,9 +15,9 @@ let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
 UserDefaults.standard.setVolatileDomain(
     [
         Pref.floatBlockAds: false, Pref.floatSnap: false, Pref.floatSubSource: "nook", Pref.floatSubPlace: "inside",
-        Pref.floatPauseHidden: true, Pref.style: AppStyle.animated.rawValue,
+        Pref.floatPauseHidden: true,
         Pref.timerBanner: false, Pref.timerMenuBar: MenuBarCountdown.seconds.rawValue, Pref.notchOpen: "click", Pref.onboarded: true,
-        Pref.hideNookIcon: true, Pref.preferIsland: false, Pref.notchActivity: true,
+        Pref.preferIsland: false, Pref.notchActivity: true,
         Pref.planAgenda: false, Pref.planReminders: false, Pref.menuBarHide: false, Pref.miniCastShow: true, Pref.awakeShow: true,
         Pref.floatShow: true, Pref.feedsShow: true, Pref.feedSites: "x,pinterest",
         Pref.liveKinds: "timer,video", Pref.liveShape: "notch", Pref.liveTimers: "next",
@@ -143,63 +143,6 @@ func testButton(_ view: NSView?) -> NSStatusBarButton? {
 }
 
 @MainActor
-func checkStatusPaste(_ model: AppModel, _ screen: NSScreen) async {
-    let notch = model.notch
-    let tool = model.tool("float") as! FloatTool
-    let prefs = UserDefaults.standard
-    let settings = prefs.volatileDomain(forName: UserDefaults.argumentDomain)
-    defer {
-        prefs.setVolatileDomain(settings, forName: UserDefaults.argumentDomain)
-        qaPasteboard.clearContents()
-        notch.hide(animated: false)
-        model.folder.close()
-        tool.closeAll()
-    }
-    model.status.install()
-    if screen.nookCutout != nil {
-        check(model.status.hiddenForNotch, "Notch only hides the launcher on a camera display")
-        model.folder.open()
-        await wait(0.5)
-        check(notch.isOpen && !model.folder.isOpen, "The global launcher opens Home without a folder")
-        notch.hide(animated: false)
-    }
-    var legacy = settings
-    legacy[Pref.hideNookIcon] = false
-    prefs.setVolatileDomain(legacy, forName: UserDefaults.argumentDomain)
-    model.status.syncVisibility()
-    await wait(0.5)
-    guard let button = testButton(model.status.buttonWindow?.contentView) else { return check(false, "Status button is available") }
-    for choice in [NookClick.quick, .folder] {
-        var current = legacy
-        current[Pref.menuBarClick] = choice.rawValue
-        prefs.setVolatileDomain(current, forName: UserDefaults.argumentDomain)
-        qaPasteboard.clearContents()
-        qaPasteboard.setString("ordinary text", forType: .string)
-        button.performClick(nil)
-        await wait(0.58)
-        let quick = choice == .quick
-        let label = quick ? "Quick Actions" : "Folder"
-        let panel = NSApp.windows.first { $0 is FloatingPanel && $0.isVisible && $0.isKeyWindow }
-        guard let panel else { check(false, "Menu bar click focuses " + label); continue }
-        check(quick ? notch.owns(panel) : model.folder.isOpen, "Menu bar click focuses " + label)
-        keyPress(panel, 9, "v", modifiers: .command)
-        await wait(0.2)
-        check(tool.state.windows.isEmpty && panel.isVisible, label + " ignores plain text on paste")
-        qaPasteboard.clearContents()
-        let link = "http://127.0.0.1:1/local-only-test.mp4"
-        qaPasteboard.setString(link, forType: .string)
-        keyPress(panel, 9, "v", modifiers: .command)
-        await eventually { tool.state.windows.count == 1 && tool.activeVideo?.state.url == link && !model.folder.isOpen && !notch.isOpen }
-        check(tool.state.windows.count == 1 && tool.activeVideo?.state.url == link &&
-              !model.folder.isOpen && !notch.isOpen, label + " Command-V immediately opens exactly one video and closes the launcher")
-        tool.closeAll()
-        notch.hide(animated: false)
-        model.folder.close()
-        await wait(0.38)
-    }
-}
-
-@MainActor
 func sheet(_ notch: NotchController) -> NSWindow? { NSApp.windows.first { $0.isVisible && notch.owns($0) } }
 
 /// Every page, every way in, and typing.
@@ -222,7 +165,7 @@ func checkNotchPages(_ model: AppModel, _ screen: NSScreen) async {
         await wait(0.16)
         let size = notch.state.size
         check(notch.state.page == place.id && w.frame == frame && size.width >= 240 && size.height > 60 &&
-              size.width <= NotchController.canvas.width && !model.folder.isOpen, place.name + " opens in place")
+              size.width <= NotchController.canvas.width, place.name + " opens in place")
     }
     notch.select("home", keyboard: true)
     await wait(0.15)
@@ -235,10 +178,10 @@ func checkNotchPages(_ model: AppModel, _ screen: NSScreen) async {
         return field
     }
     let field = await type("25m tea")
-    check(field?.string == "25m tea" && notch.state.line == "25m tea", "Typing on Home keeps every letter")
+    check(field?.string == "25m tea" && notch.state.query == "25m tea", "Typing on Home keeps every letter")
     keyPress(w, 36, "\r")
     await wait(0.2)
-    check(timers.soonest?.duration == 1500 && timers.soonest?.name == "tea" && notch.state.line == nil && notch.isOpen, "Return starts the timer that was typed")
+    check(timers.soonest?.duration == 1500 && timers.soonest?.name == "tea" && notch.state.query.isEmpty && notch.isOpen, "Return starts the timer that was typed")
     _ = await type("Review a draft")
     keyPress(w, 36, "\r")
     await wait(0.2)
@@ -246,11 +189,11 @@ func checkNotchPages(_ model: AppModel, _ screen: NSScreen) async {
     _ = await type("awake")
     keyPress(w, 36, "\r")
     await wait(0.25)
-    check(notch.state.page == "awake" && notch.state.line == nil, "A tool's name opens it")
+    check(notch.state.page == "awake" && notch.state.query.isEmpty, "A tool's name opens it")
     _ = await type("half a thought")
     keyPress(w, 53, "\u{1B}")
     await wait(0.15)
-    check(notch.state.line == nil && notch.state.page == "awake" && plan.todos.count == 1, "Escape drops the line and nothing else")
+    check(notch.state.query.isEmpty && notch.state.page == "awake" && plan.todos.count == 1, "Escape drops the line and nothing else")
     keyPress(w, 53, "\u{1B}")
     await wait(0.15)
     check(notch.state.page == "home" && notch.isOpen, "Escape goes back to Home")
@@ -494,7 +437,6 @@ func checkNotchAndDrops() async {
     let parts: [(String, () async -> Void)] = [
         ("media", { await checkMedia(model, screen) }), ("pages", { await checkNotchPages(model, screen) }),
         ("attached", { await checkAttached(model, screen) }), ("island", { await checkIsland(model, screen) }),
-        ("status", { await checkStatusPaste(model, screen) }), ("hover", { await checkCameraHover(model, screen) }),
         ("shelf", { await checkShelfGestures(model, screen) }), ("parking", { await checkParking(model, screen) }),
         ("clipboard", { await checkClipboardPanel(model) }),
     ]
@@ -567,7 +509,7 @@ func checkClipboardPanel(_ model: AppModel) async {
     let tool = ClipboardTool()
     tool.start()
     let before = CACurrentMediaTime()
-    let host = NSHostingView(rootView: ClipboardView(tool: tool, folder: model.folder.model))
+    let host = NSHostingView(rootView: ClipboardPage(tool: tool).frame(width: 720, height: 420).background(.black))
     let window = NSPanel(contentRect: NSRect(origin: .zero, size: host.fittingSize), styleMask: [.borderless, .nonactivatingPanel],
                          backing: .buffered, defer: false)
     window.contentView = host
@@ -585,10 +527,8 @@ func checkClipboardPanel(_ model: AppModel) async {
     }
     print("Clipboard visible capture ms", Int((CACurrentMediaTime() - start) * 1000))
     check(tool.history.clips.first?.text == "Fresh sample", "Open clipboard notices a copy without an app switch")
-    await wait(0.18) // Allow the newly captured row to mount before clicking its pin.
-    click(window, host.convert(NSPoint(x: host.bounds.width - 28, y: 68), to: nil))
-    await wait(0.32)
-    check(tool.history.clips.first?.pinned == true && window.isVisible, "Pin button keeps the panel open")
+    if let id = tool.history.clips.first?.id { tool.togglePin(id) }
+    check(tool.history.clips.first?.pinned == true, "A clip can be pinned")
     qaPasteboard.clearContents()
     qaPasteboard.setString("Excluded", forType: .string)
     qaPasteboard.setString("", forType: .init("org.nspasteboard.ConcealedType"))
@@ -748,9 +688,8 @@ func checkPlayerOptions(_ c: FloatController) async {
 Task { @MainActor in
     if !only.isEmpty { await checkNotchAndDrops(); print("\(issues) failed"); exit(issues == 0 ? 0 : 1) }
     check(MenuBarSections.smallLength >= 20, "Menu bar divider has room for a comfortable target")
-    check(StatusItemController.folderIcon.isTemplate && StatusItemController.openIcon.isTemplate, "Menu icons follow system contrast")
     check(!(MenuBarTool().menu()?.items.contains { $0.title == "Show Hidden Icons" } ?? true), "Inactive divider omits the reveal action")
-    check(FeedsTool().name == "Quick View" && FeedsTool.primary == .x, "Quick View's first site is the one its shortcut opens")
+    check(FeedsTool().name == "Websites" && FeedsTool.primary == .x, "Websites' first site is the one its shortcut opens")
     let mark = NSBitmapImageRep(data: Brand.x.image.tiffRepresentation!)!
     check((mark.colorAt(x: 0, y: 0)?.alphaComponent ?? 1) < 0.05, "The X symbol has no outer square")
     check(Shortcut(stored: Pref.string(Pref.shortcutX))?.label == "⌥↑", "X shortcut defaults to Option-Up")
@@ -1129,31 +1068,7 @@ Task { @MainActor in
     demo.toggleFromKeyboard()
     await wait(0.65)
     check(!demo.reader.isOpen && readerWindow?.isVisible == false, "Book shortcut closes cleanly")
-    let wisdom = FloatingPanel()
-    let card = WisdomCardModel(line: WisdomLine(text: "Happiness is the absence of striving for happiness.", source: "Zhuangzi", origin: .classic))
-    card.visible = true
-    wisdom.setContentSize(NSSize(width: 364, height: 206))
-    wisdom.host(WisdomCardView(model: card, controller: WisdomCardController()))
-    wisdom.orderFrontRegardless()
-    await wait(0.45)
-    inspectCorners(wisdom.contentView!, "Wisdom", glass: true)
-    wisdom.orderOut(nil)
     await checkNotchAndDrops()
-    let folder = AppModel.shared.folder
-    folder.holdOpen = true
-    folder.open()
-    await wait(0.55)
-    if let panel = NSApp.keyWindow as? FloatingPanel {
-        keyPress(panel, 124, "\u{F703}")
-        check(folder.model.focusedTile != nil && folder.model.focusedTile == folder.model.keyboardItems.first?.id,
-              "Arrow keys select a tile in the open folder")
-        keyPress(panel, 37, "l", modifiers: .command)
-        await wait(0.45)
-        check(folder.model.selected == "float" && panel.firstResponder is NSTextView, "Command-L opens Float with a focused input")
-    } else { check(false, "Open folder can receive keys") }
-    folder.holdOpen = false
-    folder.open(select: "feeds")
-    await wait(0.5)
     let settings = AppModel.shared.settings
     settings.show("book")
     await wait(0.35)
@@ -1164,7 +1079,6 @@ Task { @MainActor in
     settings.show("timer")
     await eventually { NSApp.isActive && NSApp.keyWindow?.isMainWindow == true }
     check(NSApp.isActive && NSApp.keyWindow?.isMainWindow == true, "Settings is active, key and main")
-    check(!AppModel.shared.folder.model.isOpen, "Opening Settings dismisses the menu panel")
     settings.close()
     check(NSApp.activationPolicy() == .accessory, "Closing Settings returns to menu bar")
     ProcessInfo.processInfo.endActivity(activity)

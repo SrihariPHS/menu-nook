@@ -201,7 +201,7 @@ struct FlickPage: View {
         }
         .padding(12).well(radius: 22, lit: focused)
         .privacySensitive()
-        .modifier(Types(focus: $focused, always: false, draft: link.text))
+        .modifier(Types(focus: $focused, always: false, draft: { link.text }))
         // Flick notes which app you're in before this takes the keyboard.
         .onChange(of: focused) { _, on in if on { link.begin(); NotchController.caretToEnd(of: link.text); DispatchQueue.main.async { NotchController.caretToEnd(of: link.text) } } }
         .dropDestination(for: URL.self) { urls, _ in

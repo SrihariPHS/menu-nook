@@ -5,36 +5,26 @@ import SwiftUI
 
 /// Your menu bar, like Ice: choose which icons are always shown, which are hidden behind Nook
 /// until you ask, and which stay hidden unless you ask for everything. Hidden icons come back
-/// when you click Nook (with the folder, or on their own), hover over Nook's icon, use a hotkey,
-/// or (opt-in) hover, click or scroll on an empty part of the menu bar. They go away again when
-/// you're done: the folder closes, the pointer leaves the menu bar with no menu open, or after a
-/// set time. The Menu Bar folder in Nook lists every icon, hidden ones included.
+/// when you click the divider, use a shortcut, or (opt-in) hover, click or scroll on an empty part
+/// of the menu bar. They go away again when you're done: the pointer leaves the menu bar with no
+/// menu open, or after a set time. Its page in the notch lists every icon, hidden ones included.
 ///
 /// Nook keeps each icon where you put it: when an app starts and macOS drops its icon in the
 /// wrong place, Nook ⌘-drags it back (needs Accessibility; the pointer jumps for a moment).
 ///
 /// Battery: nothing is watched while icons are hidden and nobody's hovering, except what you
 /// turn on (empty-area hover watches the pointer, but only acts inside the menu bar). The bar is
-/// read when the folder opens, icons are shown, or an app starts.
+/// read when its page opens, icons are shown, or an app starts.
 @Observable
 final class MenuBarTool: NookTool {
     let id = "menubar"
-    let name = "Menu Bar"
+    let name = "Menu bar icons"
     let symbol = "menubar.rectangle"
     var tint: Color { .teal }
-    var showsTile: Bool { Pref.bool(Pref.menuBarTile) }
-    var isFolder: Bool { true }
-    var tileIcon: AnyView? {
-        let urls = items.compactMap(\.appURL)
-        return urls.isEmpty ? nil : AnyView(FolderPreview(count: urls.count) { Image(nsImage: IconCache.app(urls[$0].path)).resizable().scaledToFit() })
-    }
+    var showsTile: Bool { Pref.bool(Pref.menuBarHide) }
 
     /// Every icon but Nook's own, shown ones first.
     private(set) var items: [BarItem] = []
-    private(set) var itemTiles: [MenuBarItemTile] = []
-    @ObservationIgnored private lazy var noneTile = NoMenuBarAppsTile()
-    var contents: [any NookTool] { itemTiles.isEmpty ? [noneTile] : itemTiles }
-    var folderAccessory: AnyView? { AnyView(TuckButton(tool: self)) }
     @ObservationIgnored let sections = MenuBarSections()
 
     // Reveal state
@@ -58,7 +48,7 @@ final class MenuBarTool: NookTool {
     var canUndoPlacement: Bool { lastPlacement != nil }
 
 
-    enum Reason { case folder, hover, click, hotkey, emptyArea, scroll, opening, arranging }
+    enum Reason { case hover, click, hotkey, emptyArea, scroll, opening, arranging }
 
     func start() {
         // After Nook's own icon exists (tools start first): made after it, the divider lands
@@ -136,12 +126,6 @@ final class MenuBarTool: NookTool {
             let sa = order.firstIndex(of: section(of: a))!, sb = order.firstIndex(of: section(of: b))!
             return sa != sb ? sa < sb : (a.frame?.minX ?? -1) > (b.frame?.minX ?? -1)
         }
-        let old = itemTiles
-        // Only apps get a tile: macOS's own icons (Wi-Fi, Clock…) are a click away on the bar already.
-        itemTiles = items.filter { $0.appURL != nil }.map { item in
-            if let tile = old.first(where: { $0.item.key == item.key }) { tile.item = item; return tile }
-            return MenuBarItemTile(item: item, owner: self)
-        }
     }
 
     /// Where an icon is (on the bar) or where you want it (off the bar).
@@ -159,7 +143,7 @@ final class MenuBarTool: NookTool {
         // Only while you're looking at every icon you showed yourself: right after a divider is
         // made (it lands anywhere) or while Nook arranges, positions say nothing about your wishes.
         guard sections.isOn, sections.level == .all, sections.isPlacedRight, IconMover.current == nil,
-              let reason, [.folder, .hover, .click, .hotkey, .emptyArea, .scroll].contains(reason) else { return }
+              let reason, [.hover, .click, .hotkey, .emptyArea, .scroll].contains(reason) else { return }
         var w = wanted
         for item in scanned where item.movable {
             guard let slot = item.slot else { continue }
@@ -187,7 +171,7 @@ final class MenuBarTool: NookTool {
 
     func show(all: Bool = false, reason new: Reason) {
         guard sections.isOn, reason != .arranging else { return }
-        // A stronger reason (the folder, a hotkey) isn't downgraded by a hover.
+        // A stronger reason (a hotkey) isn't downgraded by a hover.
         if reason == nil || new != .hover { reason = new }
         shownAt = Date()
         pointerVisitedBar = pointerInBar
@@ -215,17 +199,11 @@ final class MenuBarTool: NookTool {
             if !initial {
                 do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
             }
-            guard let self, !Task.isCancelled, initial || reason != nil || AppModel.shared.folder.isOpen else { return }
+            guard let self, !Task.isCancelled, initial || reason != nil else { return }
             let snapshot = await BarScanner.readInBackground(.init(known: knownItems))
             guard !Task.isCancelled else { return }
             apply(snapshot)
         }
-    }
-
-    func click(from origin: NSRect?) {
-        let folder = AppModel.shared.folder
-        folder.toggleSelection(id)
-        if folder.model.selected == id { scheduleScan() }
     }
 
     func hide() {
@@ -240,28 +218,6 @@ final class MenuBarTool: NookTool {
         if isShowing, !all || sections.level == .all { hide() } else { show(all: all, reason: reason) }
     }
 
-    func toggleFromStatusItem() {
-        if reason == .hover { show(reason: .click) }
-        else { toggle(reason: .click) }
-    }
-
-    /// The folder opened: show hidden icons with it (unless you chose the folder alone).
-    func folderOpened() {
-        AppModel.shared.status.setFolderOpen(true)
-        if sections.isOn,
-           [.both, .icons].contains(NookClick.current(Pref.menuBarClick)) { show(reason: .folder) }
-        else if showsTile, AppModel.shared.folder.model.selected == id { scheduleScan() }
-    }
-
-    /// The folder closed: hidden icons stay while you're heading for one in the menu bar.
-    func folderClosed() {
-        AppModel.shared.status.setFolderOpen(false)
-        guard reason == .folder else { return }
-        reason = .hover
-        pointerVisitedBar = true
-        scheduleRehideCheck(after: 0.35)
-    }
-
     // Hovering over Nook's own icon (StatusItemController's tracking area).
     func hoverBegan() {
         guard sections.isOn, Pref.bool(Pref.menuBarHover), !isShowing else { return }
@@ -271,7 +227,7 @@ final class MenuBarTool: NookTool {
             hoverWork = nil
             guard NSEvent.pressedMouseButtons == 0,
                   AppModel.shared.status.containsButton(at: NSEvent.mouseLocation),
-                  !AppModel.shared.notch.isOpen, !AppModel.shared.folder.isOpen,
+                  !AppModel.shared.notch.isOpen,
                   !BarScanner.menuOpen else { return }
             show(reason: .hover)
         }
@@ -327,11 +283,8 @@ final class MenuBarTool: NookTool {
 
     private func rehideCheck() {
         guard let reason, isShowing else { return }
-        // The folder is open, or Nook is opening an icon's menu or arranging: not yet.
-        if reason == .folder || reason == .arranging || reason == .opening {
-            if reason == .folder, !AppModel.shared.folder.isOpen { folderClosed() }
-            return
-        }
+        // Nook is opening an icon's menu or arranging: not yet.
+        if reason == .arranging || reason == .opening { return }
         let policy = RehideMode.current(Pref.menuBarRehide).policy
         // A hotkey shows icons wherever the pointer is: wait until it has been to the bar and left.
         let elapsed = Date().timeIntervalSince(shownAt)
@@ -441,7 +394,7 @@ final class MenuBarTool: NookTool {
     /// Shows the icon, then presses it as if clicked. An icon macOS can't fit even then (its «
     /// overflow) is pressed where it is; failing that, the app itself opens.
     func open(_ item: BarItem) {
-        AppModel.shared.folder.close()
+        AppModel.shared.notch.putAway()
         let all = section(of: item) == .alwaysHidden
         guard reason != .arranging else { return }
         if sections.isOn { show(all: all, reason: .opening) }
@@ -521,7 +474,7 @@ final class MenuBarTool: NookTool {
         collapse()
     }
 
-    /// Choose an icon's section (Settings, the folder, `nook menubar move`).
+    /// Choose an icon's section (Settings, its page, `nook menubar move`).
     func place(_ key: String, in section: BarSection) {
         guard sections.isOn, AXIsProcessTrusted(), let item = items.first(where: { $0.key == key && $0.movable }) else { return }
         let previous = wanted[key] ?? self.section(of: item)
@@ -573,7 +526,9 @@ final class MenuBarTool: NookTool {
         if !need.isEmpty { arrange(only: Set(need.map(\.key))) }
     }
 
-    // MARK: Folder
+    // MARK: Its page, menu and settings
+
+    func panel() -> AnyView { AnyView(MenuBarPage(tool: self)) }
 
     func settings() -> AnyView { AnyView(MenuBarSettingsPage(tool: self)) }
 
@@ -593,7 +548,7 @@ final class MenuBarTool: NookTool {
             actions.append(ClosureMenuItem("Restore All Icons", symbol: "eye") { self.setHiding(false) })
             actions.append(.separator())
         }
-        actions.append(ClosureMenuItem("Menu Bar Settings…", symbol: "slider.horizontal.3") { AppModel.shared.settings.show(self.id) })
+        actions.append(ClosureMenuItem("Menu bar settings…", symbol: "gearshape") { AppModel.shared.notch.options(self.id) })
         return NSMenu(items: actions)
     }
 
@@ -684,20 +639,6 @@ extension BarSection {
         case "hidden", "hide": .hidden
         case "always", "alwayshidden", "always-hidden": .alwaysHidden
         default: nil
-        }
-    }
-}
-
-/// What clicking Nook's icon does. Shift-click always gives access to the other surface.
-typealias NookClick = StatusClickChoice
-
-nonisolated extension StatusClickChoice: Choice {
-    var label: String {
-        switch self {
-        case .both: "Folder and hidden icons"
-        case .folder: "Folder only"
-        case .icons: "Hidden icons only"
-        case .quick: "Quick Actions"
         }
     }
 }
@@ -837,85 +778,3 @@ final class IconMover {
     }
 }
 
-// MARK: - The folder's tiles
-
-/// One menu bar icon, as a tile in the Menu Bar folder.
-@Observable
-final class MenuBarItemTile: NookTool {
-    var item: BarItem
-    @ObservationIgnored private unowned let owner: MenuBarTool
-    init(item: BarItem, owner: MenuBarTool) { self.item = item; self.owner = owner }
-
-    var id: String { "menubar.\(item.key)" }
-    var name: String { item.name }
-    var symbol: String { "app" }
-    var tint: Color { .teal }
-    var badge: String? {
-        guard owner.sections.isOn else { return nil }
-        return switch owner.section(of: item) {
-        case .shown: nil
-        case .hidden: "‹"
-        case .alwaysHidden: "«"
-        }
-    }
-    var tileIcon: AnyView? { item.appURL.map { AnyView(Image(nsImage: IconCache.app($0.path)).resizable().scaledToFit()) } }
-
-    func click(from origin: NSRect?) { owner.open(item) }
-    func menu() -> NSMenu? {
-        let current = owner.section(of: item)
-        let place: [NSMenuItem] = owner.sections.isOn && item.movable && AXIsProcessTrusted()
-            ? [.separator()] + BarSection.allCases.filter { $0 != .alwaysHidden || owner.sections.alwaysDivider != nil }.map { s in
-                ClosureMenuItem(s.label, symbol: s == .shown ? "eye" : s == .hidden ? "eye.slash" : "eye.slash.circle", checked: s == current) {
-                    self.owner.place(self.item.key, in: s)
-                }
-            } + [.separator()]
-            : [.separator()]
-        var rest: [NSMenuItem] = []
-        if let url = item.appURL {
-            rest = [
-                ClosureMenuItem("Open \(item.name)", symbol: "arrow.up.forward.app") {
-                    AppModel.shared.folder.close()
-                    NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
-                },
-                ClosureMenuItem("Show in Finder", symbol: "folder") { NSWorkspace.shared.activateFileViewerSelecting([url]) },
-            ]
-        }
-        return NSMenu(items: [ClosureMenuItem("Open Its Menu", symbol: "menubar.arrow.down.rectangle") { self.owner.open(self.item) }] + place + rest)
-    }
-    func settings() -> AnyView { owner.settings() }
-    func cli(_ cmd: NookCommand) -> CLIResult { .failure("") }
-    var cliUsage: [String] { [] }
-}
-
-/// Shown alone in the Menu Bar folder when there are no other icons (or no Accessibility).
-final class NoMenuBarAppsTile: NookTool {
-    let id = "menubar.none"
-    var name: String { AXIsProcessTrusted() ? "Refresh" : "Allow Access" }
-    var symbol: String { AXIsProcessTrusted() ? "arrow.clockwise" : "hand.raised" }
-    var tint: Color { .teal }
-    func click(from origin: NSRect?) {
-        if AXIsProcessTrusted() {
-            (AppModel.shared.tool("menubar") as? MenuBarTool)?.refreshList()
-            return
-        }
-        AppModel.shared.folder.close()
-        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
-    }
-    func settings() -> AnyView { AnyView(EmptyView()) }
-    func cli(_ cmd: NookCommand) -> CLIResult { .failure("") }
-    var cliUsage: [String] { [] }
-}
-
-/// Beside the open folder's back button: hiding on or off.
-private struct TuckButton: View {
-    let tool: MenuBarTool
-    @AppStorage(Pref.menuBarHide) private var hiding = false
-
-    var body: some View {
-        FolderPill(title: hiding ? "Hiding" : "Hide Icons", symbol: "chevron.left.2", on: hiding, tint: tool.tint) {
-            tool.setHiding(!hiding)
-        }
-        .help(hiding ? "Icons you choose are hidden behind Nook. Click to show them all and remove the divider."
-                     : "Hide the menu bar icons you choose behind Nook, like Ice.")
-    }
-}

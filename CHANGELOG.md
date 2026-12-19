@@ -4,6 +4,18 @@ Install or update: `curl -fsSL https://raw.githubusercontent.com/SrihariPHS/menu
 
 ## Unreleased
 
+- The menu bar folder is gone. Everything opens from the notch, or the floating island on other screens.
+- Type as soon as Nook opens, like a launcher: an app, a website, a tool, a timer, a reminder or a sum. It shows what it will do first, the best answer is at the top, and it remembers what you pick.
+- A short strip: Timer, Plan, Clipboard, Book and Music, with names. Everything else is under “Type anything”, by what it's for. Change the strip in Settings.
+- The gear opens the settings for the page you're on, right there: its shortcut, what shows beside the camera, and the few things people change. “All settings” has the rest, in one window with a sidebar.
+- Music shows the real app's icon, has the volume, and can be only Spotify or only Music.
+- Undo, or ⌘Z, brings back a clip, a timer, a person, a book or finished to-dos you took away.
+- Connected apps: Flick, ClipSync and Tandem still work by themselves. Nook can install Flick and ClipSync, or ask once to connect one you already have.
+- Copy between your Mac and your phone on the same network with ClipSync. Scan a code; there's nothing to install on the phone.
+- A new welcome that shows each thing working, then lets you try it.
+- Quick View is now called Websites, Float is Videos, and Wisdom is Quotes. Old names still find them.
+- Websites such as WhatsApp no longer bring up a keychain password box.
+- Clicking a finished timer's notification goes to the to-do it was for.
 - Flick in the notch: ask or talk, see what it's doing, stop it and answer its questions without its own window. Off until you turn it on, and Flick looks the way it always has when you turn it off.
 - Tandem is built in. Your phone and other computers open in their own Nook windows instead of a browser. It uses no battery until you turn it on or choose a device, and turns itself off after 15 minutes unused.
 - ClipSync 2: share copies with Macs, Windows and Linux through one computer, encrypted. Sharing turns itself off after 4 hours without a copy.

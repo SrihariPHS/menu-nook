@@ -6,13 +6,15 @@ import SwiftUI
 enum ToolMenus {
     static func strip(_ id: String) -> NSMenu {
         let menu = acts(id), notch = AppModel.shared.notch
-        guard id != "home" else { return NSMenu(items: [ClosureMenuItem("Change Home…", symbol: "square.grid.2x2") { notch.select("look") }]) }
+        guard id != "all" else { return NSMenu(items: [ClosureMenuItem("Choose what’s in this strip…", symbol: "arrow.left.arrow.right") { AppModel.shared.settings.show("tools") }]) }
+        guard id != "home" else { return NSMenu(items: [ClosureMenuItem("Change Home…", symbol: "square.grid.2x2") { AppModel.shared.settings.show("home") }, ClosureMenuItem("Home settings…", symbol: "gearshape") { notch.options("home") }]) }
         if !menu.items.isEmpty { menu.addItem(.separator()) }
         if Strip.all.contains(id) {
-            if !menu.items.contains(where: { $0.title.hasSuffix("settings…") }) { menu.addItem(ClosureMenuItem("\(ToolCard.name(id)) settings…", symbol: "gearshape") { AppModel.shared.settings.show(id) }) }
-            menu.addItem(ClosureMenuItem("Take it off this strip", symbol: "minus.circle") { withAnimation(Motion.layout) { Strip.set(id, false) } })
+            if !menu.items.contains(where: { $0.title.hasSuffix("settings…") }) { menu.addItem(ClosureMenuItem("\(ToolCard.name(id)) settings…", symbol: "gearshape") { notch.options(id) }) }
+            if Strip.shown.contains(id) { menu.addItem(ClosureMenuItem("Take it off this strip", symbol: "minus.circle") { withAnimation(Motion.layout) { Strip.drop(id) }; notch.confirm("Type its name to open it", symbol: "keyboard") }) }
+            else { menu.addItem(ClosureMenuItem("Keep it in this strip", symbol: "plus.circle") { withAnimation(Motion.layout) { Strip.add(id) } }) }
         }
-        menu.addItem(ClosureMenuItem("Arrange the strip…", symbol: "arrow.left.arrow.right") { notch.select("look") })
+        menu.addItem(ClosureMenuItem("Choose what’s in this strip…", symbol: "arrow.left.arrow.right") { AppModel.shared.settings.show("tools") })
         return menu
     }
 
@@ -68,7 +70,7 @@ struct HomeTileMenu: View {
         MenuLines(menu: menu)
         if !menu.items.isEmpty { Divider() }
         Button("Open \(NotchController.place(page)?.name ?? tile.label)") { AppModel.shared.notch.select(page) }
-        Button("Change Home…") { AppModel.shared.notch.select("look") }
+        Button("Change Home…") { AppModel.shared.settings.show("home") }
         if HomeBoard.tiles.count > 1 { Button("Take this off Home") { ToolMenus.removeFromHome(tile.rawValue) } }
     }
 }

@@ -21,7 +21,7 @@ struct PlanSettingsPage: View {
                 ChoicePicker("Finished to-dos", key: Pref.planFinished, FinishedTodos.self)
                 Nudge("Start runs a \(start)-minute timer", value: $start, in: 5...120, step: 5)
                 Nudge("Snooze for \(snooze) minute\(snooze == 1 ? "" : "s")", value: $snooze, in: 1...60)
-                Toggle("Show “Up next” in the Timer panel", isOn: $upNext)
+                Toggle("Show “Up next” on the Timer page", isOn: $upNext)
                 Note("The next to-do due today, with a Start button that runs a timer named after it.")
             }
             Section {

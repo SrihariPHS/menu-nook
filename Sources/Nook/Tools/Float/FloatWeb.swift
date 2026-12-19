@@ -27,6 +27,9 @@ final class FloatWeb: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDe
     /// Play state, sent only while Nook's controls are showing (`watch(true)`).
     var onState: ((VideoStatus) -> Void)?
 
+    @objc(_webCryptoMasterKeyForWebView:completionHandler:)
+    func webCryptoMasterKey(for view: WKWebView, completionHandler: @escaping (Data?) -> Void) { completionHandler(WebKey.data) }
+
     static let iPhoneAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.0 Mobile/15E148 Safari/604.1"
 
     /// WhatsApp and others turn away a browser that doesn't say it is Safari.

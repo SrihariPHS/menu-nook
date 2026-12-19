@@ -38,7 +38,7 @@ nonisolated struct BarItem: Identifiable, Hashable, Sendable {
 /// So: positions from MenuBarAgent, and an app's own list only to learn what's off the bar.
 /// On macOS 26 and earlier (no MenuBarAgent), each app's own positions are right.
 ///
-/// Battery: runs only when asked (the folder opens, icons are shown, an app launches).
+/// Battery: runs only when asked (its page opens, icons are shown, an app launches).
 enum BarScanner {
     nonisolated private static let fixed: Set<String> = ["com.apple.menuextra.clock", "com.apple.menuextra.controlcenter"]
     /// The live element to press for each key, from the latest scan.

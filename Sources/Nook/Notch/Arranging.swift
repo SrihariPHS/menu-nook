@@ -173,28 +173,56 @@ struct Wrap: Layout {
     }
 }
 
-/// The tools in the notch's strip: their order, and which are there.
+/// Your tools: which are on, and which of those stand in the strip under the notch. Everything that
+/// is on can always be reached from All tools, so the strip only needs the few used every day.
 enum Strip {
     static let all = ["timer", "book", "plan", "clipboard", "tray", "float", "media", "feeds", "inbox",
-                      "awake", "stats", "mirror", "speak", "wisdom", "flick", "minicast", "clean"]
+                      "awake", "stats", "mirror", "speak", "wisdom", "flick", "minicast", "clean", "menubar"]
+    static let usual = ["timer", "plan", "clipboard", "book", "media"]
+    /// They need an app of their own, and are set up under Connected apps.
+    static let connected = ["flick", "minicast"]
+    /// More than this and it is a wall of icons again.
+    static let most = 12
     /// Off means off: these stop working as well as leaving.
     private static let switches = ["clipboard": Pref.clipboardShow, "float": Pref.floatShow, "feeds": Pref.feedsShow, "inbox": Pref.inboxShow, "awake": Pref.awakeShow,
-                                   "stats": Pref.statsShow, "mirror": Pref.mirrorShow, "minicast": Pref.miniCastShow, "flick": Pref.flickShow, "clean": Pref.cleanShow]
-    static var keys: [String] { [Pref.notchStrip, Pref.notchStripHidden] + switches.values.sorted() }
+                                   "stats": Pref.statsShow, "mirror": Pref.mirrorShow, "minicast": Pref.miniCastShow, "flick": Pref.flickShow, "clean": Pref.cleanShow, "menubar": Pref.menuBarHide]
+    static var keys: [String] { [Pref.notchStripPicks, Pref.notchStripHidden, Pref.notchStripNames] + switches.values.filter { $0 != Pref.menuBarHide }.sorted() }
 
-    static var order: [String] { Arrange.order(Pref.string(Pref.notchStrip), all: all) }
-    static var arranged: Bool { !Pref.string(Pref.notchStrip).isEmpty }
+    static var named: Bool { Pref.bool(Pref.notchStripNames) }
     static var side: CGFloat { min(46, max(28, CGFloat(Pref.double(Pref.notchStripSize)))) }
+    /// One place in the strip, with its name under it or without.
+    static var place: CGSize { named ? CGSize(width: max(side + 8, 60), height: side + 13) : CGSize(width: side, height: side) }
+
+    /// What you chose for the strip, whether or not each one is on.
+    static var picks: [String] {
+        let saved = Pref.string(Pref.notchStripPicks)
+        if !saved.isEmpty { return Arrange.list(saved == "none" ? "" : saved).filter(all.contains) }
+        // Arranged before All tools existed: the start of that order.
+        let old = Arrange.list(Pref.string(Pref.notchStrip)).filter(all.contains)
+        return old.isEmpty ? usual + connected.filter(isOn) : Array(old.filter(isOn).prefix(9))
+    }
+    static var shown: [String] { picks.filter(isOn) }
+    private static func save(_ new: [String]) { UserDefaults.standard.set(new.isEmpty ? "none" : new.joined(separator: ","), forKey: Pref.notchStripPicks) }
 
     static func isOn(_ id: String) -> Bool { switches[id].map(Pref.bool) ?? !Arrange.list(Pref.string(Pref.notchStripHidden)).contains(id) }
-    /// Only kept out of the strip.
-    static func hidden(_ id: String) -> Bool { switches[id] == nil && !isOn(id) }
-    /// Can be opened: on, or only kept out of the strip.
-    static func reachable(_ id: String) -> Bool { switches[id].map(Pref.bool) ?? true }
+    /// Can be opened. A tool with no switch of its own still answers its shortcut when it is off.
+    static func reachable(_ id: String) -> Bool { switches[id].map(Pref.bool) ?? all.contains(id) }
+
+    /// Puts a tool in the strip, at a place among the ones you can see there.
+    static func put(_ id: String, at slot: Int) {
+        let seen = shown.filter { $0 != id }, rest = picks.filter { $0 != id }
+        let at = slot < seen.count ? rest.firstIndex(of: seen[max(0, slot)])! : seen.last.flatMap { rest.firstIndex(of: $0) }.map { $0 + 1 } ?? 0
+        save(Arrange.put(id, at: at, in: rest))
+    }
+    static func add(_ id: String) { if !shown.contains(id) { put(id, at: shown.count) } }
+    /// Out of the strip. It stays on, in All tools.
+    static func drop(_ id: String) { if picks.contains(id) { save(picks.filter { $0 != id }) } }
 
     static func set(_ id: String, _ on: Bool) {
         guard isOn(id) != on else { return }
         let d = UserDefaults.standard
+        // You asked for these by connecting them, so they come where you can see them.
+        if on, connected.contains(id) { save(picks.filter { $0 != id } + [id]) }
         if let key = switches[id] { d.set(on, forKey: key) } else {
             let hidden = Arrange.list(Pref.string(Pref.notchStripHidden)).filter { $0 != id }
             d.set((on ? hidden : hidden + [id]).joined(separator: ","), forKey: Pref.notchStripHidden)
@@ -210,13 +238,6 @@ enum Strip {
         if id == "wisdom", let tool = model.tool(id) as? WisdomTool { schedule(Pref.bool(Pref.wisdomSchedule), tool.setSchedule) }
     }
 
-    static func put(_ id: String, at slot: Int) {
-        // Slots count what you can see; the rest keep their places around them.
-        let seen = order.filter { $0 != id && isOn($0) }, rest = order.filter { $0 != id }
-        let at = slot < seen.count ? rest.firstIndex(of: seen[max(0, slot)])! : seen.last.flatMap { rest.firstIndex(of: $0) }.map { $0 + 1 } ?? 0
-        UserDefaults.standard.set(Arrange.put(id, at: at, in: rest).joined(separator: ","), forKey: Pref.notchStrip)
-    }
-
     /// Every tool can have a shortcut. Some had one before, under their own name.
     static func shortcut(_ id: String) -> String { id == "feeds" ? Pref.shortcutX : "shortcut." + id }
     static func shortcutDoes(_ id: String) -> String {
@@ -228,6 +249,7 @@ enum Strip {
         case "awake": "keeps the Mac awake, or lets it sleep"
         case "feeds": "shows or hides your first site"
         case "float": "shows or hides the windows"
+        case "menubar": "shows or hides the icons"
         default: "opens or closes it"
         }
     }
@@ -235,8 +257,8 @@ enum Strip {
     static func blurb(_ id: String) -> String {
         switch id {
         case "timer": "Set one with the dial, by typing “25m tea”, or by pulling down from the camera."
-        case "book": "Reads PDFs and keeps your page. Hidden here, it still opens with its shortcut."
-        case "plan": "To-dos, notes and reminders. Reminders still arrive when it’s off the strip."
+        case "book": "Reads PDFs and keeps your page."
+        case "plan": "To-dos, notes and reminders."
         case "clipboard": "Everything you copy, to search and copy again. Off, it stops keeping copies."
         case "tray": "Holds files you drop on the notch until you need them."
         case "float": "Plays videos and links in a small window that stays on top."
@@ -249,7 +271,8 @@ enum Strip {
         case "speak": "Asks a question now and then to answer out loud. Off, it stops asking."
         case "wisdom": "Shows a quote now and then. Off, it stops appearing."
         case "flick": "Control this Mac by talking or typing. Needs the separate Flick app."
-        case "minicast": "Phone and Mac sharing. Needs the separate Tandem app."
+        case "minicast": "Your phone and other computers in a window here. Needs the separate Tandem app."
+        case "menubar": "Hides other apps’ menu bar icons until you want them."
         case "clean": "Locks the keyboard for a minute so you can wipe it."
         default: ""
         }

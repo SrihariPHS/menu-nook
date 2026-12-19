@@ -1,6 +1,6 @@
 #!/bin/zsh
-# Samples Nook's CPU, idle wakeups and energy impact while it sits in the menu bar.
-# Usage: scripts/energy-check.sh [seconds]   (default 30; leave the folder and reader closed)
+# Samples Nook's CPU, idle wakeups and energy impact while it sits closed.
+# Usage: scripts/energy-check.sh [seconds]   (default 30; leave the notch and reader closed)
 # Target: ~0% CPU and < 1 wakeup/s at idle, even with a timer running.
 set -euo pipefail
 secs=${1:-30}

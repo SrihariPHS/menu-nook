@@ -9,7 +9,7 @@ if let id = Bundle.main.bundleIdentifier { UserDefaults.standard.removePersisten
 Pref.register()
 let mine = ProcessInfo.processInfo.environment["MINE"] != nil
 var dom: [String: Any] = [
-    Pref.notchOpen: "click", Pref.hideNookIcon: true, Pref.preferIsland: false, Pref.notchActivity: false,
+    Pref.notchOpen: "click", Pref.preferIsland: false, Pref.notchActivity: false,
     Pref.timerBanner: false, Pref.timerSound: false, Pref.menuBarHide: false, Pref.miniCastShow: true, Pref.mirrorShow: false, Pref.statsShow: true,
     Pref.planAgenda: false, Pref.planReminders: false, Pref.planCalendar: false, Pref.floatRestore: false, Pref.speakSchedule: false, Pref.wisdomSchedule: false,
     Pref.onboarded: true, Pref.weather: true, Pref.clipboardWatch: "switching", "float.edgeDrop": false]
@@ -21,11 +21,11 @@ var good = 0, bad = 0
 final class Delegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ n: Notification) { Task { @MainActor in await run(); if let id = Bundle.main.bundleIdentifier { UserDefaults.standard.removePersistentDomain(forName: id) }; print("ok \(good)  failed \(bad)"); exit(bad == 0 ? 0 : 1) } }
 }
-enum Aim { @MainActor static var over: NSWindow? }
+enum Aim { @MainActor static var over: NSWindow?; /* Another window the mouse is for. */ @MainActor static var stage: NSWindow? }
 enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title == "Nook Notch" }! }; @MainActor static var host: NotchHost { win.contentView as! NotchHost } }
 /// Points are in the window, from the top left.
-@MainActor func aim(_ p: CGPoint) -> NSPoint { let q = NSPoint(x: p.x, y: Q.win.frame.height - p.y); qaPointer = Q.win.convertPoint(toScreen: q); return q }
-@MainActor func mouse(_ t: NSEvent.EventType, _ p: CGPoint) { NSApp.postEvent(NSEvent.mouseEvent(with: t, location: aim(p), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: Q.win.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!, atStart: false) }
+@MainActor func aim(_ p: CGPoint) -> NSPoint { let w = Aim.stage ?? Q.win, q = NSPoint(x: p.x, y: w.frame.height - p.y); qaPointer = w.convertPoint(toScreen: q); return q }
+@MainActor func mouse(_ t: NSEvent.EventType, _ p: CGPoint) { NSApp.postEvent(NSEvent.mouseEvent(with: t, location: aim(p), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: (Aim.stage ?? Q.win).windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!, atStart: false) }
 @MainActor func click(_ p: CGPoint) async { mouse(.leftMouseDown, p); await wait(0.05); mouse(.leftMouseUp, p); await wait(0.06) }
 @MainActor func key(_ code: UInt16, _ chars: String = "") { NSApp.postEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: Q.win.windowNumber, context: nil, characters: chars, charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code)!, atStart: false) }
 /// One scroll event as the trackpad sends it. Delivered to the window, as the window server would.
@@ -74,8 +74,9 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         var box = CGRect(x: 0, y: 0, width: 420, height: 600); let c = CGContext(u as CFURL, mediaBox: &box, nil)!
         for _ in 0..<20 { c.beginPDFPage(nil); c.endPDFPage() }; c.closePDF(); book.add(url: u, page: 5)
     }
-    for i in 0..<4 { plan.add("Task number \(i) tomorrow 4pm", kind: .todo) }
-    for i in 0..<8 { qaPasteboard.clearContents(); qaPasteboard.setString("Clip \(i)", forType: .string); clips.check() }
+    let demo = ProcessInfo.processInfo.environment["DEMO"] != nil  // Likelier words, for the pictures in the README.
+    for i in 0..<4 { plan.add(demo ? ["Call Mum tomorrow 4pm", "Return the library books friday", "Book the dentist", "Water the plants"][i] : "Task number \(i) tomorrow 4pm", kind: .todo) }
+    for i in 0..<8 { qaPasteboard.clearContents(); qaPasteboard.setString(demo && i > 5 ? ["12 Harbour Street", "See you at seven"][i - 6] : "Clip \(i)", forType: .string); clips.check() }
     let part = ProcessInfo.processInfo.environment["PART"] ?? "press"
     func fits(_ where_: String) {
         let want = Q.host.qaMeasured, have = state.size
@@ -86,6 +87,8 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
     }
     // The live items never need the keyboard, so that part can run while someone is typing.
     if !["live", "hand", "paint", "logic", "web"].contains(part) { notch.show(on: screen, takeFocus: true); await wait(1.2) }
+    // A longer strip than a new Nook has, so more of it is tried.
+    if part != "settings" { UserDefaults.standard.set("timer,plan,clipboard,book,media,float,awake,stats,inbox,minicast", forKey: Pref.notchStripPicks) }
     let ids = NotchController.places.map(\.id)
     switch part {
     case "press":
@@ -192,7 +195,15 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
             try? p.run(); while p.isRunning { await wait(0.02) }
         }
         for id in ProcessInfo.processInfo.environment["PAGES"]?.split(separator: " ").map(String.init) ?? ids.filter({ $0 != "mirror" }) {
-            if id == "dial" {
+            // welcome-2 at the beats of its demo, options-media, type-whatsapp.
+            let bits = id.split(separator: "-").map(String.init)
+            if bits[0] == "welcome", let step = bits.last.flatMap(Int.init) {
+                Welcome.start(); state.step = step == 0 ? 1 : 0; await wait(0.5); state.step = step
+                for (n, t) in (step == 2 ? [0.5, 0.75, 1.0, 1.3, 0.7, 1.6] : [1.0, 2.6]).enumerated() { await wait(t); await shoot("\(id)-\(n)") }
+                state.touring = false
+            } else if bits[0] == "options" { notch.options(bits[1]); await wait(1); await shoot(id) }
+            else if bits[0] == "type" { notch.select("home"); await wait(0.4); notch.beginLine(bits[1].replacingOccurrences(of: "_", with: " ")); await wait(1); await shoot(id) }
+            else if id == "dial" {
                 notch.select("timer"); await wait(1.6)
                 if let f = QATiles.dial(in: Q.host.qaShown!) { _ = aim(CGPoint(x: f.midX, y: f.midY)); scroll(0, 0, 1); for _ in 0..<30 { scroll(-3.7, 0, 2); await wait(0.008) }; await shoot("dial"); scroll(0, 0, 4) }
             } else { notch.select(id); await wait(1.4); await shoot(id) }
@@ -207,7 +218,7 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
             let rep = v.bitmapImageRepForCachingDisplay(in: flip)!; v.cacheDisplay(in: flip, to: rep)
             try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: ProcessInfo.processInfo.environment["OUT"]! + "/\(name).png"))
         }
-        for part in SettingsPage.Part.allCases { notch.settings(part); await wait(1.1); draw("settings-" + "\(part)") }
+        for id in ["home", "timer", "media", "clipboard"] { notch.options(id); await wait(1.1); draw("options-" + id) }
         Welcome.start(); for i in 0..<WelcomePage.steps { state.step = i; await wait(0.9); draw("welcome-\(i)") }; Welcome.finish()
         for (name, offers) in [("video", Set<DropSpot>([.float, .tray, .airdrop])), ("file", [.tray, .airdrop]), ("link", [.float])] { notch.select("drop"); state.offers = offers; state.spot = DropSpot.spots(offers)[0].spot; await wait(0.8); draw("drop-" + name) }
         for id in ["home", "timer", "stats", "media", "float", "inbox", "speak", "wisdom", "minicast", "clean", "feeds", "book", "plan", "clipboard", "awake"] { notch.select(id); await wait(0.9); draw(id) }
@@ -217,16 +228,20 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
             for i in 1...14 { let k = Double(i) / 14; mouse(.leftMouseDragged, CGPoint(x: from.x + (to.x - from.x) * k, y: from.y + (to.y - from.y) * k)); await wait(0.022) }
             await wait(0.12); mouse(.leftMouseUp, to); await wait(0.55)
         }
-        let mid = Q.win.frame.width / 2, top = state.strip + 6 + 36 + 12
-        func spot(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: mid + x, y: top + y) }
-        notch.resize(to: 1, live: false)
-        notch.settings(.home); await wait(1); fits("home tab")
+        // The settings window's own pages, in a panel, so nothing comes forward over what you are doing.
+        let settings = SettingsModel(), box = FloatingPanel(); box.setFrame(NSRect(origin: NSPoint(x: 60, y: 60), size: SettingsView.size), display: false)
+        box.contentView = NSHostingView(rootView: SettingsView(model: settings)); box.orderFrontRegardless(); box.makeKey(); notch.undo.begin()
+        var top = 0.0
+        // Where the editor starts under the page's heading, and the middle of it.
+        func turn(_ id: String, _ y: Double) async { Aim.stage = box; settings.go(id); top = y; await wait(0.9) }
+        func spot(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: 214 + (SettingsView.size.width - 214) / 2 + x, y: top + y) }
+        await turn("home", 102); await click(spot(0, 420)); await wait(0.4)
         let first = HomeBoard.tiles, text = HomeGrid.text(first)
         // The date is first and tall; drag it past the timer.
         await drag(spot(-240, 100), spot(60, 100)); let moved = HomeGrid.text(HomeBoard.tiles)
         check("dragging moves a tile", moved != text && !moved.hasPrefix("sky") && moved.contains("sky"), moved)
         notch.undo.undo(); await wait(0.6); check("undo puts it back", HomeBoard.tiles == first, HomeGrid.text(HomeBoard.tiles))
-        await drag(spot(-240, 100), spot(-240, 260)); check("dragging off removes it", !HomeBoard.tiles.contains { $0.id == "sky" }, HomeGrid.text(HomeBoard.tiles)); fits("removed")
+        await drag(spot(-240, 100), spot(-240, 260)); check("dragging off removes it", !HomeBoard.tiles.contains { $0.id == "sky" }, HomeGrid.text(HomeBoard.tiles))
         notch.undo.undo(); await wait(0.6); check("undo brings it back", HomeBoard.tiles == first)
         await click(spot(-270, 300)); await wait(0.5); check("a click adds a spare tile", HomeBoard.tiles.count == first.count + 1, HomeGrid.text(HomeBoard.tiles))
         for _ in 0..<3 { notch.undo.undo(); await wait(0.5) }
@@ -237,21 +252,27 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         check("a corner changes both sides", sky.wide < 6 && sky.tall < 6, "\(sky)"); await wait(0.3)
         await click(spot(-150, 218)); await wait(0.5); check("a ready-made size", HomeBoard.tiles.first { $0.id == "sky" }.map { $0.wide == 2 && $0.tall == 2 } == true, HomeGrid.text(HomeBoard.tiles))
         for _ in 0..<4 { notch.undo.undo(); await wait(0.45) }; check("undo goes all the way back", HomeBoard.tiles == first, HomeGrid.text(HomeBoard.tiles))
-        notch.settings(.tools); await wait(1); fits("tools tab")
-        let strip = Strip.order.filter(Strip.isOn); print("strip", strip.joined(separator: " "))
-        let pitch = min(40, 612 / Double(strip.count) - 3) + 3, left = -pitch * Double(strip.count) / 2 + pitch / 2
-        await drag(spot(left, 31), spot(left + pitch * 3 + 6, 31)); let after = Strip.order.filter(Strip.isOn)
+        await turn("tools", 102)
+        let strip = Strip.shown; print("strip", strip.joined(separator: " "))
+        let pitch = min(62, (SettingsPage.width - 28) / Double(strip.count) - 4) + 4, left = -pitch * Double(strip.count) / 2 + pitch / 2
+        await drag(spot(left, 42), spot(left + pitch * 3 + 6, 42)); let after = Strip.shown
         check("dragging moves a tool", after != strip && after.first == strip[1] && after.count == strip.count, after.joined(separator: " "))
-        check("the strip follows", NotchController.places.dropFirst().map(\.id) == after)
-        await drag(spot(left, 31), spot(left, 130)); check("dragging off puts a tool away", !Strip.isOn(after[0]), after[0])
-        notch.undo.undo(); await wait(0.5); check("undo brings the tool back", Strip.isOn(after[0]))
-        notch.settings(.closed); await wait(1); fits("closed tab")
+        check("the strip follows", NotchController.places.dropFirst().dropLast().map(\.id) == after)
+        await drag(spot(left, 42), spot(left, 150)); check("dragging off leaves it in All tools", !Strip.shown.contains(after[0]) && Strip.isOn(after[0]), after[0])
+        notch.undo.undo(); await wait(0.5); check("undo brings the tool back", Strip.shown.contains(after[0]))
+        await turn("camera", 102)
         let kinds = Pref.string(Pref.liveKinds); await drag(spot(-295, 145), spot(-295, 290)); check("a live item can be pulled off", Pref.string(Pref.liveKinds) != kinds, Pref.string(Pref.liveKinds))
-        notch.settings(.look); await wait(0.8); fits("look tab"); await click(spot(-150, 22)); await wait(0.6); check("a look is worn", Pref.string(Pref.notchNumbers) != "plain" || Pref.double(Pref.notchGlass) != 0.7, Pref.string(Pref.notchNumbers))
-        notch.settings(.opening); await wait(0.8); fits("opening tab")
-        await click(CGPoint(x: mid + 150, y: top + 18)); await wait(0.6); check("changing how it opens leaves it open", state.open)
+        await turn("look", 102); await click(spot(-150, 22)); await wait(0.6); check("a look is worn", Pref.string(Pref.notchNumbers) != "plain" || Pref.double(Pref.notchGlass) != 0.7, Pref.string(Pref.notchNumbers))
+        for place in SettingsPlace.nook + SettingsPlace.connected + SettingsPlace.tools + SettingsPlace.more where place.id != "mirror" { settings.go(place.id); await wait(0.12); check("\(place.id) has a page", settings.page == place.id) }
+        for (was, now) in ["notch": "home", "folder": "general", "advanced": "energy", "minicast": "tandem", "strip": "tools"] { settings.go(was); check("\(was) still leads somewhere", settings.page == now, settings.page) }
+        Aim.stage = nil; box.orderOut(nil); box.contentView = nil; notch.show(on: screen, takeFocus: true); await wait(1)
+        // The gear opens the settings of the page you are on, and gives the page back.
+        for id in ["timer", "media", "clipboard", "home"] {
+            notch.select(id); await wait(0.4); notch.activate("settings"); await wait(0.6); check("the gear opens \(id)'s own settings", state.page == "options" && state.about == id, "\(state.page) \(state.about)"); fits("options \(id)")
+            check("the strip still says where you are", state.at == id); notch.activate("settings"); await wait(0.5); check("and back to \(id)", state.page == id, state.page)
+        }
         notch.select("feeds"); await wait(1); fits("quick view")
-        let sites = Pref.string(Pref.feedSites), y = state.strip + 6 + 36 + 12 + 38
+        let mid = Q.win.frame.width / 2, sites = Pref.string(Pref.feedSites), y = state.strip + 6 + 36 + 12 + 38
         await drag(CGPoint(x: mid - 228, y: y), CGPoint(x: mid + 10, y: y)); check("dragging moves a site", Pref.string(Pref.feedSites) != sites && FeedsTool.sites().count == 5, Pref.string(Pref.feedSites))
         Welcome.start(); await wait(0.9); fits("welcome")
         for i in 1..<WelcomePage.steps { key(124, "\u{F703}"); await wait(0.7); check("welcome step \(i)", state.step == i, "\(state.step)"); fits("welcome \(i)") }
@@ -334,11 +355,10 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         LiveCenter.perform(NookCommand(tool: "live", action: "side", args: ["left"])); await wait(0.2); check("one side for all again", LiveSide.own().isEmpty && LiveSide.of(.files) == .left)
         plan.toggleDone(mum.id); timer.stop(tea.id); notch.tray.items.clear(); await wait(1.2); check("all gone when done", !NSApp.windows.contains { $0.title.hasPrefix("Nook Live") && $0.isVisible })
         // Every way in leads to the notch.
-        check("tools open in the notch", notch.leads)
     case "routes":
         let speak = model.tool("speak") as! SpeakTool; notch.hide(animated: false); await wait(0.3)
-        for id in ids + ["sky"] where !["home", "mirror", "sky"].contains(id) {
-            model.folder.open(select: id); await wait(0.45); check("\(id) opens in the notch", notch.isOpen && state.page == id && !model.folder.isOpen, "\(state.page) folder \(model.folder.isOpen)"); notch.hide(animated: false); await wait(0.1)
+        for id in Strip.all where Strip.isOn(id) && id != "mirror" {
+            notch.reveal(id); await wait(0.45); check("\(id) opens in the notch", notch.isOpen && state.page == id, state.page); notch.hide(animated: false); await wait(0.1)
         }
         // A question, from being asked to feedback, without leaving the notch.
         let q = speak.question(); speak.ask(q, focus: true); await wait(0.9); check("answering is in the notch", state.page == "speak" && speak.card.session?.prompt.id == q.id && !NSApp.windows.contains { $0.isVisible && $0 is FloatingPanel && $0.title != "Nook Notch" }); fits("answering")
@@ -395,8 +415,8 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         }
         // Low spot: pages shorter than this slide out from under it.
         notch.select("stats"); await wait(0.9); let low = CGPoint(x: Q.win.frame.width / 2 + 200, y: state.size.height - 30); _ = aim(low)
-        check("low spot starts ours", lands(qaPointer), "\(state.page) \(state.size) at \(low)"); await swipe(46, 2); await wait(0.6); check("to awake", state.page == "awake", state.page); check("held when the page shrinks", lands(qaPointer), "\(state.size) at \(low)")
-        await wait(0.8); check("stays open while held", state.open); await swipe(46, 2); await wait(0.6); check("next swipe still counts", state.page == "inbox", state.page)
+        check("low spot starts ours", lands(qaPointer), "\(state.page) \(state.size) at \(low)"); await swipe(46, 2); await wait(0.6); check("to the one before", state.page == ids[ids.firstIndex(of: "stats")! - 1], state.page); check("held when the page shrinks", lands(qaPointer), "\(state.size) at \(low)")
+        await wait(0.8); check("stays open while held", state.open); await swipe(46, 2); await wait(0.6); check("next swipe still counts", state.page == ids[ids.firstIndex(of: "stats")! - 2], state.page)
         // Up and down never close it.
         notch.select("home"); await wait(0.6); _ = aim(CGPoint(x: Q.win.frame.width / 2 - 350, y: 120))
         for dy in [-120.0, 120, -40, 300] { await swipe(1, dy); await wait(0.3) }
@@ -597,6 +617,7 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         // Drawn to files without opening anything: Home with every tile at every ready-made size, and the settings window.
         let out = ProcessInfo.processInfo.environment["OUT"] ?? "."
         func paint<V: View>(_ name: String, _ size: CGSize, _ view: V) async {
+            if let only = ProcessInfo.processInfo.environment["PAGES"]?.split(separator: " "), !only.contains(where: { name.hasPrefix($0) }) { return }
             let w = NSWindow(contentRect: NSRect(origin: NSPoint(x: -9000, y: -9000), size: size), styleMask: [.borderless], backing: .buffered, defer: false)
             let h = NSHostingView(rootView: view.frame(width: size.width, height: size.height).background(Color(white: 0.13)).foregroundStyle(.white, .white.opacity(0.78), .white.opacity(0.6)).environment(\.colorScheme, .dark)); w.isReleasedWhenClosed = false
             h.sizingOptions = []; w.contentView = h; await wait(name.hasPrefix("pages-look") ? 2 : 0.9)
@@ -604,7 +625,7 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
             w.contentView = nil; w.close()
         }
         let want = ProcessInfo.processInfo.environment["PAGES"]?.split(separator: " ").map(String.init)
-        func wanted(_ name: String) -> Bool { want?.contains { name.hasPrefix($0) } ?? true }
+        func wanted(_ name: String) -> Bool { want?.contains { name.hasPrefix($0) || $0.hasPrefix(name) } ?? true }
         if wanted("stack") {
             for height in [5, 6] {
                 let tiles = HomeGrid.tiles("timer:0.7.\(height),book:\(height).7.3")
@@ -616,7 +637,7 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
             let tiles = HomeTile.allCases.reduce([HomeGrid.Tile]()) { all, tile in let s = sizing.size(of: tile); return HomeGrid.add(HomeGrid.Tile(tile.rawValue, wide: s.wide, tall: s.tall), to: all, rows: 6) }
             let size = HomeBoard.size(tiles, rows: 6); await paint("tiles-\(sizing)", CGSize(width: size.width + 30, height: size.height + 30), HomeBoard(tiles: tiles, rows: 6, room: 4000))
         }
-        for section in ["notch", "tools", "shortcuts", "general", "folder", "agents", "energy", "about"] + ToolCard.all where section != "mirror" && wanted("window-" + section) {
+        for section in SettingsPlace.nook.map(\.id) + SettingsPlace.connected.map(\.id) + SettingsPlace.more.map(\.id) + ToolCard.all where section != "mirror" && wanted("window-" + section) {
             let m = SettingsModel(); m.go(section); let tall = ["timer", "book", "float", "awake", "menubar"].contains(section) ? 1500.0 : 1000; await paint("window-" + section, CGSize(width: SettingsView.size.width, height: tall), SettingsView(model: m))
         }
         if wanted("window-search") { let m = SettingsModel(); m.query = "cal"; await paint("window-search", SettingsView.size, SettingsView(model: m)) }
@@ -633,7 +654,10 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         }
         if wanted("pages") {
             for id in ["inbox", "tray", "clipboard", "wisdom", "awake", "media"] { if id == "tray" { await paint("pages-tray", CGSize(width: 640, height: 240), TrayPage(tray: notch.tray)) } else if let t = model.tool(id) { await paint("pages-" + id, CGSize(width: 680, height: 380), t.notchPage()) } }
-            for part in SettingsPage.Part.allCases { state.about = part == .tools ? "float" : nil; state.part = part; await paint("pages-look-\(part)", CGSize(width: 700, height: 460), SettingsPage(state: state)) }
+for step in 0..<WelcomePage.steps { state.step = step; await paint("pages-welcome-\(step)", CGSize(width: 660, height: 400), WelcomePage(state: state)) }
+            for id in ["home", "sky"] + Strip.all { state.about = id; await paint("pages-options-\(id)", CGSize(width: 540, height: 470), QuickOptions(state: state)) }
+            for (n, text) in ["", "whatsapp", "25m tea", "20% of 85", "cal", "set", "call mum tomorrow 4pm"].enumerated() { state.query = text; await paint("pages-all-\(n)", CGSize(width: 680, height: 380), AllToolsPage(state: state)) }
+            state.query = ""
         }
         if wanted("new") {
             let chats = Chats.shared
@@ -712,7 +736,7 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         // The sky drifts for a moment and the dots drip out, then they must be still.
         let moves: Set = ["home", "sky", "settings"]
         for id in (only ?? (ids + ["sky"])).filter({ !["mirror", "settings", "moving"].contains($0) }) { notch.select(id); await wait(moves.contains(id) ? 5.5 : 1.6); let p = await percent(2) { await wait(2) }; print(String(format: "open %@: %.1f%%", id, p)); check("\(id) rests", p < (id == "stats" ? 5 : 2.5), "\(p)") }  // Stats reads everything again every 2 s while you look
-        for part in SettingsPage.Part.allCases where only?.contains("settings") ?? true { notch.settings(part); await wait(moves.contains("settings") ? 5.5 : 1.8); let p = await percent(2) { await wait(2) }; print(String(format: "open settings %@: %.1f%%", part.rawValue, p)); check("settings \(part) rests", p < 2.5, "\(p)") }
+        for part in ["home", "timer", "media"] where only?.contains("settings") ?? true { notch.options(part); await wait(moves.contains("settings") ? 5.5 : 1.8); let p = await percent(2) { await wait(2) }; print(String(format: "open settings %@: %.1f%%", part, p)); check("settings \(part) rests", p < 2.5, "\(p)") }
         if only?.contains("moving") ?? true {
             notch.select("home"); await wait(1.5)
             print(String(format: "swiping pages: %.0f%%", await percent(3) { for _ in 0..<3 { _ = aim(CGPoint(x: Q.win.frame.width / 2, y: 14)); await swipe(-60, 2); await wait(0.45); await swipe(60, 2); await wait(0.45) } }))
@@ -747,15 +771,31 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         let awake = model.tool("awake") as! AwakeTool
         notch.select("awake"); await wait(0.6); await tap("30 min"); check("awake on", awake.state.manual != nil); await tap("Turn off"); check("awake off", awake.state.manual == nil)
         notch.select("clipboard"); await wait(0.6); let n = clips.history.clips.count; await tap("Delete"); check("delete a clip", clips.history.clips.count == n - 1); await tap("Pin"); check("pin a clip", clips.history.clips.contains(where: \.pinned))
+        // Anything taken away can be put back, where it was: by its button, then with ⌘Z.
+        do {
+            let before = clips.history.clips.map(\.id); if let last = before.last { clips.delete(last) }; await wait(0.4); check("a deleted clip is gone", clips.history.clips.count == before.count - 1)
+            await tap("Undo"); check("Undo puts the clip back in its place", clips.history.clips.map(\.id) == before); check("and the offer goes", state.restore == nil)
+            let t = timer.add(seconds: 600, name: "Eggs"); timer.stop(t.id); await wait(0.3); check("a stopped timer is gone", !timer.timers.contains { $0.name == "Eggs" })
+            NSApp.postEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: Q.win.windowNumber, context: nil, characters: "z", charactersIgnoringModifiers: "z", isARepeat: false, keyCode: 6)!, atStart: false); await wait(0.5)
+            check("⌘Z puts the timer back", timer.timers.contains { $0.name == "Eggs" && $0.remaining(at: .now) > 590 }, "\(timer.timers.map(\.name)) offer \(state.restore != nil) says \(state.notice?.text ?? "-") page \(state.page) open \(state.open) field \(((Q.win.firstResponder as? NSTextView)?.string).map { "“\($0)”" } ?? "none")"); timer.stopAll(); notch.forgetRemoved(); await wait(0.3)
+        }
         for clip in clips.history.clips.filter({ !$0.pinned }).prefix(5) { if !state.open { notch.show(on: screen, takeFocus: true) }; notch.select("clipboard"); await wait(0.8); if let b = QAProbe.live.values.first(where: { $0.label == "row " + clip.title && $0.visible }) {
             await click(CGPoint(x: b.frame.midX, y: b.frame.midY)); await wait(0.15); check("click copies \(clip.title)", qaPasteboard.string(forType: .string) == clip.text, qaPasteboard.string(forType: .string) ?? "") } else { check("row \(clip.title)", false) } }
         if !state.open { notch.show(on: screen, takeFocus: true) }; notch.select("clipboard"); await wait(0.8)
         for tab in ["Text", "Links", "Pinned", "All"] { await tap(tab); if let b = QAProbe.live.values.first(where: { $0.label == tab }) { check("tab \(tab)", b.presses > 0) } }
         await tap("Copy"); check("copy a clip", qaPasteboard.string(forType: .string)?.hasPrefix("Clip") == true)
-        notch.settings(.opening); await wait(0.6); await wait(0.3); await tap("Try it"); await wait(1.6); check("try it comes back", state.open && state.page == "look", state.page); fits("try it")
+        notch.select("plan"); await wait(0.6); notch.rehearse(); await wait(1.6); check("try it comes back", state.open && state.page == "plan", state.page); fits("try it")
         notch.select("plan"); await wait(0.6); await tap("Notes"); check("notes tab", plan.tab == .note); await tap("To-dos  4"); check("to-do tab", plan.tab == .todo)
         await tap("Back to Home"); check("back button", state.page == "home")
-        key(0, "b"); await wait(0.4); check("typing opens the line", state.line == "b", "\(state.line ?? "nil")"); key(53, "\u{1B}"); await wait(0.4); check("esc ends the line", state.line == nil)
+// Typing on any page: the first letter isn't lost, fast ones aren't either, and Esc gives the page back.
+        notch.select("plan"); await wait(0.7); key(0, "w"); key(0, "h"); key(0, "a"); await wait(0.05); key(0, "t"); key(0, "s"); key(0, "a"); await wait(0.7)
+        check("typing finds things", state.page == "all" && state.query == "whatsa", "\(state.page) \(state.query)"); fits("typing"); check("WhatsApp is first", Finding.find("whatsapp").first?.title == "WhatsApp", Finding.find("whatsapp").first?.title ?? "none")
+        key(0, "p"); await wait(0.2); check("and takes more letters", state.query == "whatsap", state.query); key(53, "\u{1B}"); await wait(0.5); check("esc gives the page back", state.page == "plan" && state.query.isEmpty, state.page)
+        notch.select("home"); await wait(0.5); let had = timer.timers.count; for c in "9m eggs" { key(0, String(c)); await wait(0.02) }; await wait(0.4); key(36, "\r"); await wait(0.5); check("Return starts the timer", timer.timers.count == had + 1 && state.page == "home", "\(timer.timers.count) \(state.page) \(state.query) first \(String(describing: Q.win.firstResponder).prefix(90)) tile \(notch.keyTile ?? "-")")
+        for c in "6*7" { key(0, String(c)); await wait(0.03) }; await wait(0.3); key(36, "\r"); await wait(0.4); check("a sum is copied", qaPasteboard.string(forType: .string) == "42", qaPasteboard.string(forType: .string) ?? "")
+        for c in "cpu" { key(0, String(c)); await wait(0.03) }; await wait(0.3); key(36, "\r"); await wait(0.6); check("a tool opens by another name", state.page == "stats", state.page); notch.select("home"); await wait(0.4)
+        // What you pick for some letters is first the next time, and stays first as you type on.
+        if let other = Finding.find("ca").dropFirst().first(where: \.learns) { Finding.chose(other, for: "ca"); check("it remembers your pick", Finding.find("ca").first?.id == other.id && Finding.find("ca").map(\.id) == Finding.find("ca").map(\.id), other.title); Finding.forget() }
         // Pointer gone: it closes by itself, quickly.
         notch.hide(); await wait(0.8); notch.show(on: screen); await wait(0.9); qaPointer = NSPoint(x: 5, y: 5); let t = CACurrentMediaTime(); notch.left(screen)
         while state.open, CACurrentMediaTime() - t < 3 { await wait(0.005) }; let shut = CACurrentMediaTime() - t

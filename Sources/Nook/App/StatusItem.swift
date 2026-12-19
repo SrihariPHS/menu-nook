@@ -1,7 +1,8 @@
 import AppKit
 import NookCore
 
-/// The menu bar icon (and any tools pinned out as their own icons).
+/// Nook's own menu bar icon. It only appears on a Mac where no display can show the notch or the
+/// island, so there is always a way in. A click opens Nook.
 ///
 /// Battery: the icon redraws only when something visible would change — a one-shot timer set
 /// for the next 1 % of the soonest timer's ring (or the next second/minute if text is on),
@@ -9,12 +10,10 @@ import NookCore
 final class StatusItemController: NSObject {
     private var item: NSStatusItem?
     private(set) var hiddenForNotch = false
-    private var pinned: [String: NSStatusItem] = [:]
     private var redraw: DispatchSourceTimer?
-    private var folderOpen = false
     private var defaultsObserver: NSObjectProtocol?
 
-    /// The icon's frame on screen: the folder and book zoom from here.
+    /// The icon's frame on screen.
     var buttonRect: NSRect? { item?.isVisible == true ? item?.button?.nookScreenRect : nil }
 
     func containsButton(at point: NSPoint) -> Bool {
@@ -35,19 +34,18 @@ final class StatusItemController: NSObject {
         item.autosaveName = "Nook"
         if let b = item.button {
             b.target = self
-            b.action = #selector(mainClicked(_:))
+            b.action = #selector(clicked(_:))
             b.sendAction(on: [.leftMouseUp, .rightMouseDown])
             (AppModel.shared.tool("float") as? FloatTool)?.edge?.attach(to: b)
             b.setAccessibilityLabel("Nook")
-            b.setAccessibilityHelp(buttonHelp)
-            // Hovering shows hidden menu bar icons (Menu Bar settings). A tracking area costs
-            // nothing until the pointer crosses the icon.
+            b.setAccessibilityHelp("Click to open Nook. Right-click for settings.")
+            // Hovering opens the notch, as it does at the camera. A tracking area costs nothing
+            // until the pointer crosses the icon.
             b.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self, userInfo: nil))
         }
         self.item = item
         syncVisibility()
         refresh()
-        syncPinned()
         defaultsObserver = NotificationCenter.default.addObserver(
             forName: UserDefaults.didChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in
@@ -55,21 +53,16 @@ final class StatusItemController: NSObject {
         }
     }
 
-    /// Never remove the last persistent launcher when displays or island policy change.
+    /// Never remove the last way in when displays or the island's setting change.
     func syncVisibility() {
         guard let item else { return }
-        let accessible = Pref.string(Pref.notchOpen) != "off" && NSScreen.screens.contains {
+        let hidden = NSScreen.screens.contains {
             $0.nookCutout != nil || (Pref.string(Pref.island) == "always" && NotchLayout.island(in: $0.visibleFrame) != nil)
         }
-        let hidden = accessible && Pref.bool(Pref.hideNookIcon)
         let changed = hiddenForNotch != hidden
         hiddenForNotch = hidden
         if item.isVisible == hidden { item.isVisible = !hidden }
-        if changed {
-            syncPinned()
-            refresh()
-            (AppModel.shared.tool("stats") as? StatsTool)?.launcherChanged()
-        }
+        if changed { refresh() }
         if changed, let bar = AppModel.shared.tool("menubar") as? MenuBarTool {
             bar.sections.launcherChanged()
             bar.collapse()
@@ -78,22 +71,7 @@ final class StatusItemController: NSObject {
 
     // MARK: Clicks
 
-    private var clickChoice: StatusClickChoice { StatusClickChoice(stored: Pref.string(Pref.menuBarClick)) }
-    private var buttonHelp: String {
-        let hiding = Pref.bool(Pref.menuBarHide)
-        let primary: String = switch clickChoice.action(hiding: hiding) {
-        case .quick: "the notch"
-        case .icons: "hidden icons"
-        case .folder where clickChoice == .both && hiding: "the folder and hidden icons"
-        default: "the folder"
-        }
-        let alternate = clickChoice == .quick ? "the folder" : "the notch"
-        let drop = Pref.bool("float.edgeDrop") ? " Drop a video or link to float it." : ""
-        let reveal = hiding ? " Option-click to show every icon." : ""
-        return "Click for \(primary). Shift-click for \(alternate)." + reveal + drop + " Right-click for settings."
-    }
-
-    @objc private func mainClicked(_ sender: NSStatusBarButton) {
+    @objc private func clicked(_ sender: NSStatusBarButton) {
         let model = AppModel.shared
         let event = NSApp.currentEvent
         let mousePress = event.flatMap { sender.nookMousePoint(for: $0) } != nil
@@ -102,24 +80,13 @@ final class StatusItemController: NSObject {
         bar?.hoverEnded()
         model.notch.cancelHover()
         if mousePress, event?.type == .rightMouseDown || flags.contains(.control) {
-            model.folder.closePanel()
             model.notch.hide(animated: false)
-            if let event { show(menu: mainMenu(), on: item, pressedBy: event) }
+            if let event { show(menu: menu(), pressedBy: event) }
             return
         }
         if flags.contains(.command) { return }
-
-        switch clickChoice.action(hiding: bar?.sections.isOn == true,
-                                  shift: flags.contains(.shift), option: flags.contains(.option)) {
-        case .allIcons:
-            bar?.show(all: true, reason: .click)
-        case .icons:
-            bar?.toggleFromStatusItem()
-        case .quick:
-            model.notch.clickLauncher(on: sender.window?.screen)
-        case .folder:
-            model.folder.toggle()
-        }
+        if flags.contains(.option), let bar, bar.sections.isOn { return bar.toggle(all: true, reason: .click) }
+        model.notch.clickLauncher(on: sender.window?.screen)
     }
 
     @objc func mouseEntered(with event: NSEvent) {
@@ -135,49 +102,21 @@ final class StatusItemController: NSObject {
         if (event.window?.screen ?? buttonWindow?.screen)?.nookCutout == nil { AppModel.shared.notch.left() }
     }
 
-    private func mainMenu() -> NSMenu {
+    private func menu() -> NSMenu {
         let model = AppModel.shared
-        var items: [NSMenuItem] = [ClosureMenuItem("Open Nook", symbol: "folder") { model.folder.open() }]
-        items.append(ClosureMenuItem("Open the Notch", symbol: "macbook") {
-            model.folder.closePanel()
-            model.notch.toggle(on: self.buttonWindow?.screen, keyboard: true)
-        })
-        if let tool = model.tool("float") as? FloatTool {
-            if let feed = model.tool("feeds"), feed.showsTile {
-                let site = FeedsTool.primary
-                let visible = tool.state.windows.contains { $0.site == site && $0.kind == .web && !$0.hidden }
-                let quickFeed = ClosureMenuItem((visible ? "Hide " : "Open ") + site.name) { tool.toggleFeed(site) }
-                quickFeed.image = feed.menuImage
-                items.append(quickFeed)
-            }
-            if tool.showsTile {
-                items.append(ClosureMenuItem("New Float…", symbol: "pip.enter") {
-                    model.folder.open(select: "float", focusInput: true)
-                })
-            }
-        }
-        items.append(.separator())
-        for tool in model.tools {
-            guard let sub = tool.menu() else { continue }
-            let entry = NSMenuItem(title: tool.name, action: nil, keyEquivalent: "")
-            entry.image = tool.menuImage
-            entry.submenu = sub
-            items.append(entry)
-        }
-        items += [
-            .separator(),
+        return NSMenu(items: [
+            ClosureMenuItem("Open Nook", symbol: "macbook") { model.notch.show(on: self.buttonWindow?.screen, takeFocus: true) },
+            ClosureMenuItem("Settings…", symbol: "gearshape", key: ",") { model.settings.show() },
             ClosureMenuItem(model.updater.available.map { "Update to \($0)" } ?? "Check for Updates…", symbol: "arrow.down.circle") {
                 Task { await model.updater.check(userAsked: true) }
             },
-            ClosureMenuItem("Take the Tour", symbol: "sparkles") { Welcome.start() },
-            ClosureMenuItem("Settings…", symbol: "gearshape", key: ",") { model.settings.show() },
+            .separator(),
             ClosureMenuItem("Quit Nook", key: "q") { NSApp.terminate(nil) },
-        ]
-        return NSMenu(items: items)
+        ])
     }
 
     /// Opens on press, like the system's own menu bar menus.
-    private func show(menu: NSMenu, on item: NSStatusItem?, pressedBy down: NSEvent) {
+    private func show(menu: NSMenu, pressedBy down: NSEvent) {
         guard let item else { return }
         item.menu = menu
         item.button?.performClick(nil)
@@ -185,9 +124,9 @@ final class StatusItemController: NSObject {
         if down.type == .leftMouseDown || down.type == .rightMouseDown { releaseTracking(after: down) }
     }
 
-    /// The button keeps tracking a press after our action runs. When our menu or drag loop has
-    /// already eaten the mouse-up, the button would wait for the next one and hold Nook in
-    /// event-tracking mode (ignoring `nook://` commands and typing). Hand it a mouse-up.
+    /// The button keeps tracking a press after our action runs. When our menu has already eaten the
+    /// mouse-up, the button would wait for the next one and hold Nook in event-tracking mode
+    /// (ignoring `nook://` commands and typing). Hand it a mouse-up.
     private func releaseTracking(after down: NSEvent) {
         let type: NSEvent.EventType = down.type == .rightMouseDown ? .rightMouseUp : .leftMouseUp
         guard let up = NSEvent.mouseEvent(with: type, location: down.locationInWindow, modifierFlags: [],
@@ -196,112 +135,21 @@ final class StatusItemController: NSObject {
         NSApp.postEvent(up, atStart: true)
     }
 
-    /// Pinned tool icon: click, right-click, or press-and-drag (e.g. drag out a timer).
-    @objc private func pinnedClicked(_ sender: NSStatusBarButton) {
-        guard let id = sender.identifier?.rawValue, let tool = AppModel.shared.tool(id),
-              let rect = sender.window?.frame else { return }
-        func activate() {
-            if id == "feeds", let float = AppModel.shared.tool("float") as? FloatTool {
-                float.toggleFeed(FeedsTool.clickedSite, from: rect)
-            } else { tool.click(from: rect) }
-        }
-        // VoiceOver and keyboard activation have no mouse-up to wait for.
-        guard let event = NSApp.currentEvent, [.leftMouseDown, .rightMouseDown].contains(event.type) else { return activate() }
-        if event.type == .rightMouseDown || event.modifierFlags.contains(.control) {
-            let menu = tool.menu() ?? NSMenu()
-            if !menu.items.isEmpty { menu.addItem(.separator()) }
-            menu.addItem(ClosureMenuItem("Unpin " + tool.name, symbol: "pin.slash") {
-                UserDefaults.standard.set(false, forKey: Pref.pinned(id))
-            })
-            show(menu: menu, on: pinned[id], pressedBy: event)
-            return
-        }
-        // Track the press ourselves: a status bar button gives us no drag callbacks.
-        let start = NSEvent.mouseLocation
-        var handler: (any DragHandler)?
-        var dragStarted = false
-        while let e = NSApp.nextEvent(matching: [.leftMouseDragged, .leftMouseUp], until: .distantFuture,
-                                      inMode: .eventTracking, dequeue: true) {
-            let p = NSEvent.mouseLocation
-            if e.type == .leftMouseUp {
-                if let handler { handler.end() } else if !dragStarted { activate() }
-                NSApp.postEvent(e, atStart: true) // let the button's own tracking finish too
-                return
-            }
-            if !dragStarted, hypot(p.x - start.x, p.y - start.y) > 4 {
-                dragStarted = true
-                handler = tool.makeDrag(from: rect)
-            }
-            handler?.update(to: p)
-        }
-    }
-
-    /// A pinned tool's icon follows its symbol (Awake shows a steaming cup while it's on).
-    func refreshPinned(_ id: String) {
-        guard let b = pinned[id]?.button, let tool = AppModel.shared.tool(id) else { return }
-        let name = id == "feeds" ? "Show or hide " + FeedsTool.primary.name : tool.name
-        let image = tool.menuImage
-        b.image = image?.withSymbolConfiguration(.init(pointSize: 14, weight: .medium)) ?? image
-        b.setAccessibilityLabel(name)
-        b.toolTip = tool.tileHint
-    }
-
-    private func syncPinned() {
-        for tool in AppModel.shared.tools {
-            let want = !hiddenForNotch && Pref.bool(Pref.pinned(tool.id))
-            if want, pinned[tool.id] == nil {
-                let it = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-                it.autosaveName = "Nook.\(tool.id)"
-                if let b = it.button {
-                    (tool as? FloatTool)?.edge?.attach(to: b)
-                    b.identifier = NSUserInterfaceItemIdentifier(tool.id)
-                    b.target = self
-                    b.action = #selector(pinnedClicked(_:))
-                    b.sendAction(on: [.leftMouseDown, .rightMouseDown])
-                }
-                pinned[tool.id] = it
-                refreshPinned(tool.id)
-            } else if want {
-                if tool.id == "feeds" { refreshPinned(tool.id) }
-                else { pinned[tool.id]?.button?.toolTip = tool.tileHint }
-            } else if !want, let it = pinned.removeValue(forKey: tool.id) {
-                NSStatusBar.system.removeStatusItem(it)
-            }
-        }
-    }
-
     // MARK: Icon
 
-    /// Redraw now and schedule the next visible change, if any.
     /// Any defaults write lands here (Plan's draft writes one per keystroke), so only redraw
-    /// when a setting the menu bar shows actually changed.
+    /// when a setting the icon shows actually changed.
     private var lastPrefs: [String] = []
     private func prefsChanged() {
-        let now = [Pref.timerMenuBar, Pref.ringSteps, Pref.precision, Pref.feedSites, Pref.menuBarClick, Pref.notchOpen, Pref.island].map(Pref.string)
-            + [Pref.menuBarHide, Pref.hideNookIcon, "float.edgeDrop"].map { Pref.bool($0) ? "1" : "0" }
-            + AppModel.shared.tools.map { Pref.bool(Pref.pinned($0.id)) ? "1" + Pref.string($0.shortcutKey) : "0" }
+        let now = [Pref.timerMenuBar, Pref.ringSteps, Pref.precision, Pref.island].map(Pref.string)
         guard now != lastPrefs else { return }
         lastPrefs = now
         syncVisibility()
         AppModel.shared.notch.islands?.refreshActivity()
-        item?.button?.setAccessibilityHelp(buttonHelp)
         refresh()
-        syncPinned()
     }
 
-    func setFolderOpen(_ open: Bool) {
-        guard folderOpen != open, let button = item?.button else { return }
-        folderOpen = open
-        if button.image === Self.folderIcon || button.image === Self.openIcon {
-            button.image = open ? Self.openIcon : Self.folderIcon
-        }
-        guard Motion.moves else { return }
-        let pulse = CAKeyframeAnimation(keyPath: "transform.translation.y")
-        pulse.values = open ? [0, -1.7, 0.7, 0] : [0, 1.3, 0]
-        pulse.duration = open ? 0.28 : 0.18
-        button.layer?.add(pulse, forKey: "nookFolder")
-    }
-
+    /// Redraw now and schedule the next visible change, if any.
     func refresh() {
         redraw?.cancel()
         redraw = nil
@@ -309,9 +157,8 @@ final class StatusItemController: NSObject {
         let mode = MenuBarCountdown.current(Pref.timerMenuBar)
         guard mode != .off, AppModel.shared.notch.islands?.showsIntegratedTimer != true,
               let timer = (AppModel.shared.tool("timer") as? TimerTool)?.soonest else {
-            button.image = folderOpen ? Self.openIcon : Self.folderIcon
-            let alternate = clickChoice == .quick ? "folder" : "the notch"
-            button.toolTip = "Nook · Shift-click for " + alternate + (Pref.bool(Pref.menuBarHide) ? " · Option-click to show every icon" : " · Right-click for settings")
+            button.image = Self.icon
+            button.toolTip = "Nook · Right-click for settings"
             button.setAccessibilityValue(nil)
             button.title = ""
             button.imagePosition = .imageOnly
@@ -349,15 +196,12 @@ final class StatusItemController: NSObject {
         redraw = t
     }
 
-    static let folderIcon = folderSymbol("folder")
-    static let openIcon = folderSymbol("folder.fill")
-
-    private static func folderSymbol(_ name: String) -> NSImage {
-        let config = NSImage.SymbolConfiguration(pointSize: 15, weight: .medium)
-        let img = NSImage(systemSymbolName: name, accessibilityDescription: "Nook")!.withSymbolConfiguration(config)!
+    static let icon: NSImage = {
+        let config = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
+        let img = NSImage(systemSymbolName: "rectangle.topthird.inset.filled", accessibilityDescription: "Nook")!.withSymbolConfiguration(config)!
         img.isTemplate = true
         return img
-    }
+    }()
 
     /// Template ring: faint track, remaining time as a solid arc from 12 o'clock.
     static func ring(progress: Double, paused: Bool) -> NSImage {

@@ -12,7 +12,6 @@ final class TemplateTool: NookTool {
     let id = "template"
     let name = "Template"
     let symbol = "square.dashed"
-    var hasPanel: Bool { true }
     var badge: String? { count == 0 ? nil : "\(count)" }
 
     private(set) var count = 0

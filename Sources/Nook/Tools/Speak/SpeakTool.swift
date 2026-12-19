@@ -3,7 +3,7 @@ import NookCore
 import SwiftUI
 
 /// Speaking practice. Questions arrive on a schedule that is an ordinary repeating Timer (you
-/// can see, pause or stop it in the Timer panel), so there's no second scheduler: zero extra
+/// can see, pause or stop it on the Timer page), so there's no second scheduler: zero extra
 /// wakeups. Answers are typed or dictated, then coached on-device.
 @Observable
 final class SpeakTool: NookTool {
@@ -11,7 +11,6 @@ final class SpeakTool: NookTool {
     let name = "Speak"
     let symbol = "text.bubble"
     var tint: Color { .purple }
-    var hasPanel: Bool { true }
 
     private(set) var state = SpeakState()
     /// A question that arrived and hasn't been answered: it waits as a dot by the camera for an hour.
@@ -83,32 +82,22 @@ final class SpeakTool: NookTool {
     func ask(_ prompt: SpeakPrompt, focus: Bool) {
         let notch = AppModel.shared.notch
         // Halfway through one already: that one comes back.
-        guard !card.isShowing else { if focus, notch.leads { notch.select(id) }; return }
+        guard !card.isShowing else { if focus { notch.select(id) }; return }
         state.asked[prompt.id] = .now
         saveSoon()
-        if notch.leads {
-            waiting = nil
-            if focus {
-                card.begin(SpeakSession(prompt: prompt, phase: .asking), tool: self)
-                notch.select(id)
-            } else {
-                waiting = (prompt, .now + 3600)
-                notch.showWhisper("ask", stays: false)
-            }
-            return
+        waiting = nil
+        if focus {
+            card.begin(SpeakSession(prompt: prompt, phase: .asking), tool: self)
+            notch.select(id)
+        } else {
+            waiting = (prompt, .now + 3600)
+            notch.showWhisper("ask", stays: false)
         }
-        card.show(SpeakSession(prompt: prompt, phase: focus ? .asking : .pill), tool: self)
-        if focus { card.prewarm() }
     }
 
     func review(_ a: SpeakAnswer) {
-        let notch = AppModel.shared.notch
-        if notch.leads {
-            card.begin(SpeakSession(review: a), tool: self)
-            return notch.select(id)
-        }
-        AppModel.shared.folder.close()
-        card.show(SpeakSession(review: a), tool: self)
+        card.begin(SpeakSession(review: a), tool: self)
+        AppModel.shared.notch.select(id)
     }
 
     /// "Later": ask again in 10 minutes by restarting the schedule's countdown that short.
@@ -142,8 +131,7 @@ final class SpeakTool: NookTool {
     // MARK: Tool surface
 
     func click(from origin: NSRect?) {
-        let folder = AppModel.shared.folder
-        if folder.isOpen { folder.toggleSelection(id) } else { folder.open(select: id) }
+        AppModel.shared.notch.flip(id)
     }
 
     func menu() -> NSMenu? {
@@ -155,7 +143,6 @@ final class SpeakTool: NookTool {
         ])
     }
 
-    func panel() -> AnyView { AnyView(SpeakPanel(tool: self)) }
     func settings() -> AnyView { AnyView(SpeakSettingsPage(tool: self)) }
 
     // MARK: Commands
@@ -168,7 +155,7 @@ final class SpeakTool: NookTool {
             guard Speak.within(.now, from: from, to: to), timer?.focusing != true else { return }
             ask(focus: SpeakArrival.current(Pref.speakArrival) == .focus)
         case "", "now", "ask": ask(focus: true)
-        case "open": AppModel.shared.folder.open(select: id)
+        case "open": AppModel.shared.notch.reveal(id)
         case "stopped": UserDefaults.standard.set(false, forKey: Pref.speakSchedule) // stopped from the Timer panel
         case "every":
             if let minutes = cmd.args.first.flatMap(Int.init), minutes > 0 {
@@ -233,73 +220,6 @@ final class SpeakTool: NookTool {
 
 // MARK: - Folder panel
 
-struct SpeakPanel: View {
-    let tool: SpeakTool
-    @AppStorage(Pref.speakSchedule) private var on = true
-    @AppStorage(Pref.speakEvery) private var every = 60
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Button { tool.ask(focus: true) } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: "text.bubble.fill").font(.system(size: 18))
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("Ask me a question").font(.system(size: 14, weight: .semibold))
-                        Text("Answer by typing or dictating; get a polished version back.")
-                            .font(.system(size: 11)).opacity(0.8)
-                    }
-                    Spacer()
-                }
-                .foregroundStyle(.white)
-                .padding(12)
-                .background(ToolInk(.purple, notch: .white.opacity(0.10)), in: .rect(cornerRadius: 18, style: .continuous))
-            }
-            .buttonStyle(PressableStyle(scale: 0.97))
-
-            HStack(spacing: 8) {
-                Toggle(isOn: Binding(get: { on }, set: { tool.setSchedule($0) })) {
-                    if on, let t = tool.scheduled {
-                        TimelineView(.periodic(from: .now, by: 30)) { ctx in
-                            Text("Next in \(Fmt.minutes(t.remaining(at: ctx.date))) · every \(Fmt.short(Double(every) * 60))")
-                        }
-                    } else {
-                        Text("Questions through the day")
-                    }
-                }
-                .toggleStyle(.switch)
-                .controlSize(.mini)
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
-            }
-
-            if !tool.state.history.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Recent").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
-                    ForEach(tool.state.history.prefix(4)) { a in
-                        Button { tool.review(a) } label: {
-                            HStack(alignment: .top, spacing: 8) {
-                                Image(systemName: a.topic.symbol).foregroundStyle(ToolInk(.purple)).frame(width: 16)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(a.question).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
-                                    Text(a.polished ?? a.answer).font(.system(size: 12, design: .serif)).lineLimit(2)
-                                }
-                                Spacer(minLength: 0)
-                            }
-                            .padding(8)
-                            .background(.primary.opacity(0.051), in: .rect(cornerRadius: 10, style: .continuous))
-                            .contentShape(.rect)
-                        }
-                        .buttonStyle(PressableStyle(scale: 0.98))
-                        .transition(.opacity)
-                    }
-                }
-            }
-        }
-        .padding(14)
-        .panelFrame()
-    }
-}
-
 // MARK: - Settings
 
 struct SpeakSettingsPage: View {
@@ -329,7 +249,7 @@ struct SpeakSettingsPage: View {
             } header: {
                 Text("Questions")
             } footer: {
-                Note("The schedule is a repeating timer called “\(SpeakTool.timerName)”: pause or stop it in the Timer panel like any other. Outside these hours it stays quiet.")
+                Note("The schedule is a repeating timer called “\(SpeakTool.timerName)”: pause or stop it on the Timer page like any other. Outside these hours it stays quiet.")
             }
             Section("Topics") {
                 ForEach(SpeakTopic.allCases, id: \.self) { t in

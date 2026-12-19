@@ -190,7 +190,7 @@ final class ReaderController: NSObject, NSWindowDelegate {
         let inFlight = transition?.current
         if pdfView.document !== doc || loadedID != record.id { updateDocument(doc, record: &record) }
         transition?.finish()
-        AppModel.shared.folder.close()
+        AppModel.shared.notch.putAway()
         let panel = self.panel ?? makePanel()
         let frame = targetFrame()
         place(panel, frame)

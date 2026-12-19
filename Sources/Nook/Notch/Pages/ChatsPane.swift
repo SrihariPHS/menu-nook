@@ -239,7 +239,7 @@ private struct Composer: View {
         .padding(13)
         .animation(Motion.page, value: person.files)
         .animation(Motion.page, value: person.hasDraft)
-        .modifier(Types(focus: $focused, draft: person.draft))
+        .modifier(Types(focus: $focused, draft: { person.draft }))
         // Taking focus selects what's there, and the next key would wipe the draft.
         .onChange(of: focused) { _, on in if on { NotchController.caretToEnd(of: person.draft); DispatchQueue.main.async { NotchController.caretToEnd(of: person.draft) } } }
         .contextMenu {

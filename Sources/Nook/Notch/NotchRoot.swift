@@ -13,6 +13,7 @@ struct PageRoot: View {
     var body: some View {
         content
             .environment(\.arrived, state.arrived)
+            .environment(\.pageID, id)
             .modifier(Scaled(scale: state.scale))
             .padding(.top, state.strip + 6)
             .padding(.horizontal, 20)
@@ -25,11 +26,12 @@ struct PageRoot: View {
         switch id {
         case "home": HomePage(state: state)
         case "sky": SkyPage()
-        case "look": SettingsPage(state: state)
+        case "all": AllToolsPage(state: state)
         case "welcome": WelcomePage(state: state)
         case "drop": DropPage(state: state)
         case "tray": TrayPage(tray: AppModel.shared.notch.tray)
         case "media": MediaPage()
+        case "options": QuickOptions(state: state)
         case "whisper": WhisperPage(state: state)
         case "ask": AskPage()
         case "alert": AlertPage()
@@ -37,6 +39,11 @@ struct PageRoot: View {
         default: if let tool = AppModel.shared.tool(id) { tool.notchPage() }
         }
     }
+}
+
+extension EnvironmentValues {
+    /// The page a view is on, which may not be the one showing.
+    @Entry var pageID: String?
 }
 
 /// The dock with room under it for the names that appear on hover.
@@ -60,7 +67,7 @@ struct StripLead: View {
                     Button { notch.back() } label: {
                         Image(systemName: "chevron.left").font(.system(size: 11, weight: .bold)).frame(width: 22, height: 24)
                     }
-                    .buttonStyle(SoftPress()).accessibilityLabel("Back to Home").help("Home  Esc")
+                    .buttonStyle(SoftPress()).accessibilityLabel(state.page == "options" ? "Back" : "Back to Home").help(state.page == "options" ? "Back  Esc" : "Home  Esc")
                     .transition(.blurFade)
                 }
                 Text(state.page == "home" ? Self.greeting : place.name)
@@ -69,12 +76,17 @@ struct StripLead: View {
                     .lineLimit(1)
                     .contentTransition(.opacity)
                     .accessibilityAddTraits(.isHeader)
+                // Their own words are enough while there is something to say.
                 if let notice = state.notice {
                     Label(notice.text, systemImage: notice.symbol)
                         .font(.system(size: 11.5, weight: .semibold))
                         .foregroundStyle(.white)
                         .lineLimit(1)
                         .transition(.blurFade)
+                    if state.restore != nil {
+                        Button { notch.undoRemoved() } label: { Text("Undo").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.black).padding(.horizontal, 9).frame(height: 20).background(.white.opacity(0.92), in: .capsule) }
+                            .buttonStyle(SoftPress(scale: 0.92)).help("Put it back  ⌘Z").transition(.blurFade)
+                    }
                 }
                 Spacer(minLength: 0)
             }
@@ -97,16 +109,15 @@ struct StripLead: View {
 }
 
 struct StripTail: View {
-    static let width: CGFloat = 112
+    static let width: CGFloat = 80
     let state: NotchController.State
 
     var body: some View {
         let notch = AppModel.shared.notch
             HStack(spacing: 2) {
                 Spacer(minLength: 0)
-                strip("magnifyingglass", "Type a timer, to-do, link or tool  ⌘F") { notch.beginLine("") }
-                strip("gearshape.fill", state.page == "look" ? "Close settings" : "Settings: arrange, resize and restyle  ⌘,") { notch.activate("settings") }
-                strip(state.pinned ? "pin.fill" : "pin", state.pinned ? "Stays open. Click to let it close by itself" : "Keep open") {
+                strip("gearshape.fill", Strip.all.contains(state.page) ? "\(NotchController.place(state.page)?.name ?? "Nook") settings  ⌘," : "Settings  ⌘,", lit: state.page == "options") { notch.activate("settings") }
+                strip(state.pinned ? "pin.fill" : "pin", state.pinned ? "Stays open. Click to let it close by itself" : "Keep open", lit: state.pinned) {
                     state.pinned.toggle()
                 }
             }
@@ -115,20 +126,20 @@ struct StripTail: View {
             .frame(maxHeight: .infinity)
     }
 
-    private func strip(_ symbol: String, _ help: String, action: @escaping () -> Void) -> some View {
-        StripButton(symbol: symbol, help: help, action: action)
+    private func strip(_ symbol: String, _ help: String, lit: Bool, action: @escaping () -> Void) -> some View {
+        StripButton(symbol: symbol, help: help, lit: lit, action: action)
     }
 }
 
 private struct StripButton: View {
-    let symbol: String, help: String
+    let symbol: String, help: String, lit: Bool
     let action: () -> Void
     @State private var over = false
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol).font(.system(size: 11.5, weight: .semibold))
                 .contentTransition(Motion.moves ? .symbolEffect(.replace) : .opacity)
-                .foregroundStyle(.white.opacity(over ? 1 : 0.66))
+                .foregroundStyle(.white.opacity(over || lit ? 1 : 0.66))
                 .frame(width: 28, height: 24)
                 .background(.white.opacity(over ? 0.14 : 0), in: .capsule)
         }

@@ -46,74 +46,26 @@ final class LookUndo {
     }
 }
 
-/// The notch, set up in the notch: drag what it holds, and see every change as you make it.
-struct SettingsPage: View {
-    let state: NotchController.State
-    /// In the settings window, which has the rest below it.
-    var inWindow = false
-    static let width: CGFloat = 632, tall: CGFloat = 344
+/// The parts of Settings you change by hand and see change: each keeps its own keys, for Undo and Reset.
+enum SettingsPage {
+    static let width: CGFloat = 632
 
     enum Part: String, CaseIterable {
-        case home = "Home", tools = "Tools", closed = "When closed", look = "Look", opening = "Opening"
+        case home, tools, camera, look, opening
         var keys: [String] {
             switch self {
             case .home: [Pref.notchGrid, Pref.notchRows, Pref.notchHome, Pref.notchHomeSizes, Pref.notchHomeHeight]
             case .tools: Strip.keys + [Pref.notchStripSize]
-            case .closed: [Pref.notchActivity, Pref.liveKinds, Pref.liveShape, Pref.liveDial, Pref.liveMorph, Pref.liveSize, Pref.liveColour, Pref.liveSide, Pref.liveSides, Pref.notchPlace, Pref.liveTimers, Pref.livePicks, Pref.liveSkips, Pref.liveCharge, Pref.liveWords, Pref.liveLead, Pref.notchLevels]
-            case .look: [Pref.notchNumbers, Pref.notchCalendar, Pref.notchWeight, Pref.notchGlass, Pref.notchTiles, Pref.notchCorners, Pref.notchLooks]
-            case .opening: [Pref.notchOpen, Pref.notchStart, Pref.notchOpening, Pref.notchOpenSpeed, Pref.notchCloseSpeed, Pref.notchHoverDelay, Pref.notchLeaveDelay, Pref.notchSwipeClose]
+            case .camera: [Pref.notchActivity, Pref.liveKinds, Pref.liveShape, Pref.liveDial, Pref.liveMorph, Pref.liveSize, Pref.liveColour, Pref.liveSide, Pref.liveSides, Pref.notchPlace, Pref.liveTimers, Pref.livePicks, Pref.liveSkips, Pref.liveCharge, Pref.liveWords, Pref.liveLead, Pref.notchLevels]
+            case .look: [Pref.notchNumbers, Pref.notchCalendar, Pref.notchWeight, Pref.notchGlass, Pref.notchTiles, Pref.notchCorners, Pref.notchLooks, Pref.motion, Pref.accent]
+            case .opening: [Pref.notchOpen, Pref.notchStart, Pref.notchOpening, Pref.notchOpenSpeed, Pref.notchCloseSpeed, Pref.notchHoverDelay, Pref.notchLeaveDelay, Pref.notchSwipeClose, Pref.notchType, Pref.island, Pref.preferIsland, "float.edgeDrop"]
             }
         }
-    }
-    @State private var part = Part?.some(.home)
-
-    var body: some View {
-        let undo = AppModel.shared.notch.undo
-        VStack(spacing: 12) {
-            LensPicker(options: Part.allCases.map { ($0, $0.rawValue) }, selection: $part)
-            ZStack(alignment: .top) {
-                switch part ?? .home {
-                case .home: ArrangeHome(state: state).transition(.blurFade)
-                case .tools: ArrangeTools(state: state).transition(.blurFade)
-                case .closed: ClosedSettings(state: state).transition(.blurFade)
-                case .look: LookSettings(state: state).transition(.blurFade)
-                case .opening: OpeningSettings().transition(.blurFade)
-                }
+        func reset() {
+            withAnimation(Motion.layout) {
+                keys.filter { $0 != Pref.notchLooks }.forEach(UserDefaults.standard.removeObject)
+                if self == .look { AppModel.shared.notch.resize(to: 1, live: false) }
             }
-            .frame(width: Self.width, height: Self.tall, alignment: .top)
-            HStack(spacing: 6) {
-                HoodButton(title: "Undo", symbol: "arrow.uturn.backward", label: true) { withAnimation(Motion.layout) { undo.undo() } }
-                    .opacity(undo.steps.isEmpty ? 0.4 : 1).disabled(undo.steps.isEmpty)
-                HoodButton(title: "Reset", symbol: "arrow.counterclockwise", label: true, action: reset)
-                Spacer(minLength: 0)
-                if part == .opening { HoodButton(title: "Try it", symbol: "play.fill", filled: true, label: true) { AppModel.shared.notch.rehearse() }.transition(.blurFade) }
-                if !inWindow { HoodButton(title: "More settings…", symbol: "macwindow", label: true) { AppModel.shared.settings.show() } }
-            }
-        }
-        .frame(width: Self.width)
-        .animation(Motion.page, value: part)
-        .onAppear { undo.begin(); if state.about != nil { part = .tools } }
-        .onChange(of: state.part, initial: true) { _, asked in if let asked { part = asked; state.part = nil } }
-        .onChange(of: state.about) { _, about in if about != nil { part = .tools } }
-        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).receive(on: RunLoop.main)) { _ in undo.changed() }
-        .modifier(LookKeys(on: !inWindow) { by in
-            let all = Part.allCases, i = all.firstIndex(of: part ?? .home)! + by
-            if all.indices.contains(i) { withAnimation(Motion.page) { part = all[i] } }
-        })
-    }
-
-    private struct LookKeys: ViewModifier {
-        let on: Bool, move: @MainActor (Int) -> Void
-        func body(content: Content) -> some View { if on { content.pageKeys("look", move: move) } else { content } }
-    }
-
-    private func reset() {
-        guard let part else { return }
-        withAnimation(Motion.layout) {
-            // Put back first, so what was paused with a tool starts again.
-            if part == .tools { Strip.all.forEach { if Strip.hidden($0) { Strip.set($0, true) } } }
-            part.keys.filter { $0 != Pref.notchLooks }.forEach(UserDefaults.standard.removeObject)
-            if part == .look { AppModel.shared.notch.resize(to: 1, live: false) }
         }
     }
 }
@@ -121,7 +73,7 @@ struct SettingsPage: View {
 // MARK: Parts
 
 /// A name, its control, and what it is set to.
-private struct Row<C: View>: View {
+struct EditRow<C: View>: View {
     let title: String
     var value: String?
     @ViewBuilder let control: C
@@ -191,7 +143,7 @@ struct ArrangeHome: View {
                 .frame(width: SettingsPage.width, height: Self.stage)
                 .background(.white.opacity(0.05), in: .rect(cornerRadius: 20, style: .continuous))
             sizes.frame(width: SettingsPage.width, height: 35)
-            Row("Home’s height", "\(rows)") {
+            EditRow("Home’s height", "\(rows)") {
                 LineSlider(name: "Height of Home", value: Binding(get: { Double(rows) }, set: { tall = $0 }), range: Double(HomeGrid.rows.lowerBound)...Double(HomeGrid.rows.upperBound), detents: HomeGrid.rows.count - 1)
             }
             Wrap { ForEach(spare) { Chip(label: $0.label, symbol: $0.symbol).modifier(Arrangeable(id: $0.rawValue, removable: false)).transition(.blurFade) } }
@@ -278,118 +230,65 @@ struct ArrangeHome: View {
 
 // MARK: Tools
 
-/// The strip under the notch: which tools are in it, in what order, and each one's shortcut.
-private struct ArrangeTools: View {
+/// The strip under the notch: which tools are in it, and in what order.
+struct ArrangeTools: View {
     let state: NotchController.State
     @AppStorage(Pref.notchStripSize) private var size = 34.0
+    @AppStorage(Pref.notchStripNames) private var named = true
     @State private var board = Arranging()
-    @State private var picked = "timer"
-    private static let stage: CGFloat = 62
-
-    private func place(_ id: String) -> (name: String, symbol: String) { NotchController.made(id).map { ($0.name, $0.symbol) } ?? (id, "square") }
+    private static let stage: CGFloat = 84
 
     var body: some View {
         let _ = state.arranged
-        let order = Strip.order, on = order.filter(Strip.isOn), off = order.filter { !Strip.isOn($0) }
-        let side = min(40, (SettingsPage.width - 20) / CGFloat(max(1, on.count)) - 3)
+        let shown = Strip.shown, wide = min(62, (SettingsPage.width - 28) / CGFloat(max(1, shown.count)) - 4)
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 3) {
-                ForEach(on, id: \.self) { id in
-                    Image(systemName: place(id).symbol).font(.system(size: side * 0.44, weight: .medium))
-                        .frame(width: side, height: side)
-                        .background(.white.opacity(picked == id ? 0.24 : 0.07), in: .rect(cornerRadius: side * 0.3, style: .continuous))
-                        .modifier(Arrangeable(id: id)).help(place(id).name)
-                        .transition(.blurFade)
-                }
+            HStack(spacing: 4) {
+                ForEach(shown, id: \.self) { id in face(id, wide).modifier(Arrangeable(id: id)).help(ToolCard.name(id)).transition(.blurFade) }
+                if shown.isEmpty { Hint("Nothing here. Type a tool’s name to open it.") }
             }
             .frame(width: SettingsPage.width, height: Self.stage)
             .background(.white.opacity(0.05), in: .rect(cornerRadius: 20, style: .continuous))
-            inspector
-            Row("Icon size", "\(Int(size.rounded()))") { LineSlider(name: "Icon size", value: $size, range: 28...46, detents: 18) }
-            Hint(off.isEmpty ? "Drag to rearrange. Drag a tool off the strip to put it away." : "Drag to rearrange, drag off to put away, or add one of these:")
-            Wrap { ForEach(off, id: \.self) { id in Chip(label: place(id).name, symbol: place(id).symbol).modifier(Arrangeable(id: id, removable: false)).transition(.blurFade) } }
-                .frame(width: SettingsPage.width, height: 66, alignment: .topLeading)
+            Hint("Drag to rearrange, or drag one off. Everything you leave out still opens when you type its name.").frame(height: 24)
+            EditRow("Icon size", "\(Int(size.rounded()))") {
+                HStack(spacing: 16) {
+                    LineSlider(name: "Icon size", value: $size, range: 28...46, detents: 18)
+                    Toggle(isOn: $named) { Text("Names") }.toggleStyle(HoodSwitch()).fixedSize()
+                }
+            }
         }
-        .animation(Motion.layout, value: on)
-        .arranges(board, moved: move) { id in
-            Image(systemName: place(id).symbol).font(.system(size: side * 0.46, weight: .medium)).frame(width: side, height: side)
-                .background(.white.opacity(0.28), in: .rect(cornerRadius: side * 0.3, style: .continuous))
-                .background(.black.opacity(0.7), in: .rect(cornerRadius: side * 0.3, style: .continuous))
-        }
+        .animation(Motion.layout, value: shown)
+        .arranges(board, moved: move) { id in face(id, wide).background(.black.opacity(0.7), in: .rect(cornerRadius: 14, style: .continuous)) }
         .onAppear {
-            if let about = state.about { picked = about }
-            board.tap = { id in
-                if Strip.isOn(id) { withAnimation(Motion.hover) { picked = id } } else { set(id, true) }
-            }
-            board.name = { place($0).name }
-            board.nudge = { id, by in
-                let on = Strip.order.filter(Strip.isOn)
-                if let i = on.firstIndex(of: id) { withAnimation(Motion.layout) { Strip.put(id, at: i + by) } }
-            }
+            board.tap = { AppModel.shared.settings.show($0) }
+            board.remove = { id in withAnimation(Motion.layout) { Strip.drop(id) } }
+            board.name = { ToolCard.name($0) }
+            board.nudge = { id, by in if let i = Strip.shown.firstIndex(of: id) { withAnimation(Motion.layout) { Strip.put(id, at: i + by) } } }
         }
-        .onChange(of: state.about) { _, about in if let about { picked = about } }
     }
 
-    private var inspector: some View {
-        let p = place(picked), isOn = Strip.isOn(picked)
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 11) {
-                Image(systemName: p.symbol).font(.system(size: 17, weight: .medium)).frame(width: 26)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(p.name).font(.system(size: 14, weight: .semibold))
-                    Hint(Strip.blurb(picked))
-                }
-                Spacer(minLength: 8)
-                Toggle(isOn: Binding(get: { isOn }, set: { set(picked, $0) })) { EmptyView() }.toggleStyle(HoodSwitch())
-                    .accessibilityLabel("\(p.name) in the strip").help(isOn ? "Turn off" : "Turn on")
-            }
-            HStack(spacing: 8) {
-                HoodRecorder(key: Strip.shortcut(picked)).id(picked)
-                Hint(Strip.shortcutDoes(picked).prefix(1).capitalized + Strip.shortcutDoes(picked).dropFirst())
-                Spacer(minLength: 0)
-                ForEach(LiveKind.of(picked).prefix(2)) { LiveChip(kind: $0) }
-                if AppModel.shared.tool(picked) != nil {
-                    HoodButton(title: "Options…", symbol: "slider.horizontal.3", label: true) { AppModel.shared.settings.show(picked) }
-                }
-            }
+    private func face(_ id: String, _ wide: CGFloat) -> some View {
+        VStack(spacing: 4) {
+            Image(systemName: ToolCard.symbol(id)).font(.system(size: 17, weight: .medium)).frame(height: 22)
+            if named { Text(NotchController.made(id)?.name ?? id).font(.system(size: 10.5, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.7) }
         }
-        .padding(.horizontal, 14).frame(height: 98).well(radius: 20)
-        .animation(Motion.page, value: picked)
-    }
-
-    private func set(_ id: String, _ on: Bool) {
-        Haptic.tick(major: false)
-        withAnimation(Motion.layout) { Strip.set(id, on); picked = id }
+        .frame(width: wide, height: 56)
+        .background(.white.opacity(0.09), in: .rect(cornerRadius: 14, style: .continuous))
     }
 
     private func move(_ id: String, _ p: CGPoint) {
-        guard p.y < Self.stage + 8 else { if Strip.isOn(id) { set(id, false) }; return }
-        let others = Strip.order.filter { $0 != id && Strip.isOn($0) }
+        guard p.y < Self.stage + 8 else { if Strip.shown.contains(id) { Haptic.tick(major: false); withAnimation(Motion.layout) { Strip.drop(id) } }; return }
         // All in one row, so only how far along matters.
-        let slot = others.count { board.frame($0).map { $0.midX < p.x } == true }
-        let was = Strip.isOn(id) ? Strip.order.filter(Strip.isOn).firstIndex(of: id) : nil
-        guard slot != was else { return }
+        let slot = Strip.shown.filter { $0 != id }.count { board.frame($0).map { $0.midX < p.x } == true }
+        guard slot != Strip.shown.firstIndex(of: id) else { return }
         Haptic.tick(major: false)
-        withAnimation(Motion.layout) { Strip.put(id, at: slot); Strip.set(id, true); picked = id }
-    }
-}
-
-/// Turns one of a tool's dots on or off without leaving the tool.
-private struct LiveChip: View {
-    let kind: LiveKind
-    @AppStorage(Pref.liveKinds) private var kinds = LiveKind.standard
-    @AppStorage(Pref.notchActivity) private var active = true
-    var body: some View {
-        let on = active && LiveKind.list(kinds).contains(kind)
-        HoodButton(title: kind.label, symbol: on ? "eye.fill" : "eye.slash", filled: on, label: true) { withAnimation(Motion.hover) { LiveCenter.set(kind, !on) } }
-            .help(on ? "Shows beside the camera. Click to hide it." : "Hidden. Click to show it beside the camera.").accessibilityValue(on ? "Shown beside the camera" : "Hidden")
+        withAnimation(Motion.layout) { Strip.put(id, at: slot) }
     }
 }
 
 // MARK: When closed
 
 /// What shows by the camera while the notch is closed, drawn as it will be.
-private struct ClosedSettings: View {
+struct ClosedSettings: View {
     let state: NotchController.State
     @AppStorage(Pref.notchActivity) private var on = true
     @AppStorage(Pref.liveKinds) private var saved = LiveKind.standard
@@ -457,11 +356,11 @@ private struct ClosedSettings: View {
 
     private var style: some View {
         VStack(spacing: 4) {
-            Row("Show them as") { Pick(Pref.liveShape, LiveShape.self) }
-            Row("Where") { if shape == LiveShape.notch.rawValue { Pick(Pref.notchPlace, ActivityPlace.self) } else { SidePick() } }
-            Row("Timers show") { Pick(Pref.liveDial, LiveDial.self) }
-            Row("They appear") { Pick(Pref.liveMorph, LiveMorph.self) }
-            Row("Size", "\(Int((size * 100).rounded()))%") {
+            EditRow("Show them as") { Pick(Pref.liveShape, LiveShape.self) }
+            EditRow("Where") { if shape == LiveShape.notch.rawValue { Pick(Pref.notchPlace, ActivityPlace.self) } else { SidePick() } }
+            EditRow("Timers show") { Pick(Pref.liveDial, LiveDial.self) }
+            EditRow("They appear") { Pick(Pref.liveMorph, LiveMorph.self) }
+            EditRow("Size", "\(Int((size * 100).rounded()))%") {
                 HStack(spacing: 16) {
                     LineSlider(name: "Size", value: $size, range: 0.7...1.2, detents: 20)
                     Toggle(isOn: $colour) { Text("Colour") }.toggleStyle(HoodSwitch()).fixedSize()
@@ -475,13 +374,13 @@ private struct ClosedSettings: View {
         if kinds.contains(picked) {
             Group {
                 switch picked {
-                case .timer: Row("Which timers") { Pick(Pref.liveTimers, LiveTimers.self) }
-                case .charging: Row("Show the battery") { Pick(Pref.liveCharge, LiveCharge.self) }
-                case .reminder: Row("From") { Pick(Pref.liveLead, LiveLead.self) }
-                case .word: Row("Show a word") { Pick(Pref.liveWords, LiveWords.self) }
+                case .timer: EditRow("Which timers") { Pick(Pref.liveTimers, LiveTimers.self) }
+                case .charging: EditRow("Show the battery") { Pick(Pref.liveCharge, LiveCharge.self) }
+                case .reminder: EditRow("From") { Pick(Pref.liveLead, LiveLead.self) }
+                case .word: EditRow("Show a word") { Pick(Pref.liveWords, LiveWords.self) }
                 case .music: Hint("Shows while Music or Spotify is playing.")
                 case .video: Hint("Shows while a floating video is open.")
-                case .event: Hint(UserDefaults.standard.bool(forKey: Pref.planAgenda) ? "Shows what’s next today, as early as reminders do." : "First turn on today’s calendar in Settings → Plan.")
+                case .event: Hint(UserDefaults.standard.bool(forKey: Pref.planAgenda) ? "Shows what’s next today, as early as reminders do." : "First turn on today’s calendar under Plan.")
                 case .sound: Hint("Says where sound plays when headphones connect or leave.")
                 case .sharing: Hint("Shows while ClipSync shares the clipboard with your other Mac.")
                 case .files: Hint("Shows while there are files in the tray.")
@@ -622,7 +521,7 @@ nonisolated struct NotchLook: Codable, Hashable, Identifiable {
     }
 }
 
-private struct LookSettings: View {
+struct LookSettings: View {
     let state: NotchController.State
     @AppStorage(Pref.notchNumbers) private var numbers = Lettering.plain.rawValue
     @AppStorage(Pref.notchCalendar) private var calendar = Lettering.wide.rawValue
@@ -659,13 +558,13 @@ private struct LookSettings: View {
             HStack(alignment: .top, spacing: 14) {
                 sample.frame(width: 176, height: 280)
                 VStack(spacing: 5.8) {
-                    Row("Numbers") { Pick(Pref.notchNumbers, Lettering.self) }
-                    Row("Date") { Pick(Pref.notchCalendar, Lettering.self) }
-                    Row("Weight") { Pick(Pref.notchWeight, LetterWeight.self) }
-                    Row("Size", "\(Int((state.scale * 100).rounded()))%") { LineSlider(name: "Size", value: Binding(get: { state.scale }, set: { AppModel.shared.notch.resize(to: $0, live: false) }), range: 0.85...1.2, detents: 14) }
-                    Row("Clear glass", "\(Int((glass * 100).rounded()))%") { LineSlider(name: "Clear glass", value: $glass, range: 0.2...1) }
-                    Row("Lighter tiles", "\(Int((tiles / 0.24 * 100).rounded()))%") { LineSlider(name: "Lighter tiles", value: $tiles, range: 0...0.24, detents: 24) }
-                    Row("Round corners", "\(Int((corners * 100).rounded()))%") { LineSlider(name: "Round corners", value: $corners, range: 0.3...1.3, detents: 20) }
+                    EditRow("Numbers") { Pick(Pref.notchNumbers, Lettering.self) }
+                    EditRow("Date") { Pick(Pref.notchCalendar, Lettering.self) }
+                    EditRow("Weight") { Pick(Pref.notchWeight, LetterWeight.self) }
+                    EditRow("Size", "\(Int((state.scale * 100).rounded()))%") { LineSlider(name: "Size", value: Binding(get: { state.scale }, set: { AppModel.shared.notch.resize(to: $0, live: false) }), range: 0.85...1.2, detents: 14) }
+                    EditRow("Clear glass", "\(Int((glass * 100).rounded()))%") { LineSlider(name: "Clear glass", value: $glass, range: 0.2...1) }
+                    EditRow("Lighter tiles", "\(Int((tiles / 0.24 * 100).rounded()))%") { LineSlider(name: "Lighter tiles", value: $tiles, range: 0...0.24, detents: 24) }
+                    EditRow("Round corners", "\(Int((corners * 100).rounded()))%") { LineSlider(name: "Round corners", value: $corners, range: 0.3...1.3, detents: 20) }
                 }
             }
         }
@@ -707,28 +606,30 @@ private struct LookSettings: View {
 
 // MARK: Opening
 
-private struct OpeningSettings: View {
+struct OpeningSettings: View {
     @AppStorage(Pref.notchOpen) private var mode = "hover"
     @AppStorage(Pref.notchOpenSpeed) private var openSpeed = 1.0
     @AppStorage(Pref.notchCloseSpeed) private var closeSpeed = 1.0
     @AppStorage(Pref.notchHoverDelay) private var hoverDelay = 0.08
     @AppStorage(Pref.notchLeaveDelay) private var leaveDelay = 0.12
     @AppStorage(Pref.notchSwipeClose) private var swipeClose = false
+    @AppStorage(Pref.notchType) private var type = true
 
     var body: some View {
         VStack(spacing: 2.6) {
-            Row("Opens with") { LensPicker(options: [("hover", "Pointing or a click"), ("click", "Only a click")], selection: Binding(get: { mode }, set: { mode = $0 ?? mode })) }
-            Row("Opens on") { Pick(Pref.notchStart, NotchStart.self) }
-            Row("Movement") { Pick(Pref.notchOpening, NotchOpening.self) }
-            Row("Opening speed", times(openSpeed)) { LineSlider(name: "Opening speed", value: $openSpeed, range: 0.5...2, detents: 15) }
-            Row("Closing speed", times(closeSpeed)) { LineSlider(name: "Closing speed", value: $closeSpeed, range: 0.5...2, detents: 15) }
+            EditRow("Opens with") { LensPicker(options: [("hover", "Pointing or a click"), ("click", "Only a click")], selection: Binding(get: { mode }, set: { mode = $0 ?? mode })) }
+            EditRow("Opens on") { Pick(Pref.notchStart, NotchStart.self) }
+            EditRow("Movement") { Pick(Pref.notchOpening, NotchOpening.self) }
+            EditRow("Opening speed", times(openSpeed)) { LineSlider(name: "Opening speed", value: $openSpeed, range: 0.5...2, detents: 15) }
+            EditRow("Closing speed", times(closeSpeed)) { LineSlider(name: "Closing speed", value: $closeSpeed, range: 0.5...2, detents: 15) }
             Group {
-                Row("Wait to open", seconds(hoverDelay)) { LineSlider(name: "Wait to open", value: $hoverDelay, range: 0...0.5, detents: 25) }
-                Row("Wait to close", seconds(leaveDelay)) { LineSlider(name: "Wait to close", value: $leaveDelay, range: 0...1, detents: 25) }
+                EditRow("Wait to open", seconds(hoverDelay)) { LineSlider(name: "Wait to open", value: $hoverDelay, range: 0...0.5, detents: 25) }
+                EditRow("Wait to close", seconds(leaveDelay)) { LineSlider(name: "Wait to close", value: $leaveDelay, range: 0...1, detents: 25) }
             }
             .opacity(mode == "hover" ? 1 : 0.4).disabled(mode != "hover")
-            Row("Swipe up") { LensPicker(options: [(false, "Does nothing"), (true, "Closes the notch")], selection: Binding(get: { swipeClose }, set: { swipeClose = $0 ?? false })) }
-            Row("Shortcut") { HStack { HoodRecorder(key: Pref.shortcutNotch); Spacer(minLength: 0) } }
+            EditRow("Typing") { LensPicker(options: [(true, "As soon as it opens"), (false, "After a click")], selection: Binding(get: { type }, set: { type = $0 ?? true })) }
+            EditRow("Swipe up") { LensPicker(options: [(false, "Does nothing"), (true, "Closes the notch")], selection: Binding(get: { swipeClose }, set: { swipeClose = $0 ?? false })) }
+            EditRow("Shortcut") { HStack { HoodRecorder(key: Pref.shortcutNotch); Spacer(minLength: 0) } }
         }
         .animation(Motion.page, value: mode)
     }

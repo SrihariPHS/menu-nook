@@ -9,15 +9,13 @@ import SwiftUI
 @Observable
 final class WisdomTool: NookTool {
     let id = "wisdom"
-    let name = "Wisdom"
+    let name = "Quotes"
     let symbol = "quote.opening"
     var tint: Color { .orange }
-    var hasPanel: Bool { true }
 
     private(set) var state = WisdomState()
 
     @ObservationIgnored private let store = JSONStore<WisdomState>.appSupport("wisdom")
-    @ObservationIgnored let card = WisdomCardController()
     @ObservationIgnored private var saveWork: DispatchWorkItem?
 
     var timer: TimerTool? { AppModel.shared.tool("timer") as? TimerTool }
@@ -87,15 +85,10 @@ final class WisdomTool: NookTool {
             guard let self else { return }
             let notch = AppModel.shared.notch
             // Asked for with the notch open on something else: its own page has a line ready.
-            if notch.leads, notch.isOpen, notch.state.page != "whisper" { return notch.select(id) }
-            guard let line = fresh(not: whisper ?? card.line) else { return }
-            // From the notch when there is one; the card is for a menu bar without it.
-            if notch.leads {
-                withAnimation(Motion.page) { whisper = line }
-                notch.showWhisper(stays: WisdomStay.current(Pref.wisdomStay) != .fade)
-            } else {
-                card.show(line, tool: self)
-            }
+            if notch.isOpen, notch.state.page != "whisper" { return notch.select(id) }
+            guard let line = fresh(not: whisper) else { return }
+            withAnimation(Motion.page) { whisper = line }
+            notch.showWhisper(stays: WisdomStay.current(Pref.wisdomStay) != .fade)
         }
     }
 
@@ -175,30 +168,20 @@ final class WisdomTool: NookTool {
 
     // MARK: Tool surface
 
-    /// Settings → Wisdom → "Clicking the tile": a new line on the card at the top, or the panel.
     func click(from origin: NSRect?) {
-        let folder = AppModel.shared.folder
-        if WisdomClick.current(Pref.wisdomClick) == .card {
-            folder.close()
-            show()
-        } else if folder.isOpen {
-            folder.toggleSelection(id)
-        } else {
-            folder.open(select: id)
-        }
+        AppModel.shared.notch.flip(id)
     }
 
     func menu() -> NSMenu? {
         NSMenu(items: [
             ClosureMenuItem("Show a line now", symbol: "quote.opening") { self.show() },
-            ClosureMenuItem("Open Wisdom", symbol: "quote.bubble") { AppModel.shared.folder.open(select: self.id) },
+            ClosureMenuItem("Open Quotes", symbol: "quote.bubble") { AppModel.shared.notch.reveal(self.id) },
             ClosureMenuItem("Lines through the day", checked: Pref.bool(Pref.wisdomSchedule)) {
                 self.setSchedule(!Pref.bool(Pref.wisdomSchedule))
             },
         ])
     }
 
-    func panel() -> AnyView { AnyView(WisdomPanel(tool: self)) }
     func settings() -> AnyView { AnyView(WisdomSettingsPage(tool: self)) }
 
     // MARK: Commands
@@ -207,13 +190,12 @@ final class WisdomTool: NookTool {
         switch cmd.action.lowercased() {
         case "fire":
             let from = UserDefaults.standard.integer(forKey: Pref.wisdomFrom), to = UserDefaults.standard.integer(forKey: Pref.wisdomTo)
-            guard Speak.within(.now, from: from, to: to), !card.isShowing, !AppModel.shared.notch.isOpen, (AppModel.shared.tool("timer") as? TimerTool)?.focusing != true else { return }
+            guard Speak.within(.now, from: from, to: to), !AppModel.shared.notch.isOpen, (AppModel.shared.tool("timer") as? TimerTool)?.focusing != true else { return }
             show()
         case "", "now", "show": show()
         case "close":
-            card.dismiss()
             if AppModel.shared.notch.state.page == "whisper" { AppModel.shared.notch.hide() }
-        case "open": AppModel.shared.folder.open(select: id)
+        case "open": AppModel.shared.notch.reveal(id)
         case "add": add(cmd.args.first ?? "", source: cmd.args.dropFirst().first ?? "")
         case "stopped": UserDefaults.standard.set(false, forKey: Pref.wisdomSchedule)
         case "every":
@@ -276,7 +258,7 @@ final class WisdomTool: NookTool {
     var cliUsage: [String] {
         [
             "nook wisdom [status] [--json]             schedule and line counts",
-            "nook wisdom now                           show a line of wisdom now (again: another)",
+            "nook wisdom now                           show a quote now (again: another)",
             "nook wisdom close                         close the card",
             "nook wisdom today                         the line of the day",
             "nook wisdom add <text> [-- source]        keep a line of your own",
@@ -287,67 +269,6 @@ final class WisdomTool: NookTool {
 }
 
 // MARK: - Folder panel
-
-struct WisdomPanel: View {
-    let tool: WisdomTool
-    @AppStorage(Pref.wisdomSchedule) private var on = true
-    @AppStorage(Pref.wisdomEvery) private var every = 120
-    @State private var line: WisdomLine?
-    @State private var text = ""
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if let line {
-                WisdomQuote(line: line, size: 18)
-                    .id(line.id)
-                    .transition(.blurFade)
-                HStack(spacing: 8) {
-                    WisdomButton(tool.isKept(line) ? "Kept in Plan" : "Keep", symbol: tool.isKept(line) ? "checkmark" : "bookmark") {
-                        withAnimation(Motion.pop) { tool.keep(line) }
-                    }
-                    WisdomButton("Another", symbol: "arrow.clockwise") {
-                        withAnimation(Motion.pop) { self.line = tool.fresh(not: line) }
-                    }
-                    Spacer()
-                }
-            }
-
-            TextField("Keep a line of your own…", text: $text)
-                .textFieldStyle(.plain)
-                .font(.system(size: 13, design: .serif))
-                .padding(.horizontal, 10)
-                .padding(.vertical, 7)
-                .background(.quaternary.opacity(0.35), in: .rect(cornerRadius: 9, style: .continuous))
-                .onSubmit {
-                    if let added = tool.add(text, source: "You") { withAnimation(Motion.pop) { line = added } }
-                    text = ""
-                }
-
-            Toggle(isOn: Binding(get: { on }, set: { tool.setSchedule($0) })) {
-                if on, let t = tool.scheduled {
-                    TimelineView(.periodic(from: .now, by: 30)) { ctx in
-                        Text("Next in \(Fmt.minutes(t.remaining(at: ctx.date))) · every \(Fmt.short(Double(every) * 60))")
-                    }
-                } else {
-                    Text("Lines through the day")
-                }
-            }
-            .toggleStyle(.switch)
-            .controlSize(.mini)
-            .font(.system(size: 12))
-            .foregroundStyle(.secondary)
-
-            Text("\(Wisdom.classics.count) classics · \(tool.state.found.count) from your books · \(tool.state.saved.count) kept")
-                .font(.system(size: 11))
-                .foregroundStyle(.tertiary)
-                .contentTransition(.numericText())
-        }
-        .padding(14)
-        .panelFrame(.leading)
-        // A new line every time the panel opens, never the same one twice in a row.
-        .onAppear { if line == nil { line = tool.fresh() } }
-    }
-}
 
 /// The quote itself, set like a book's epigraph.
 struct WisdomQuote: View {
@@ -418,7 +339,6 @@ struct WisdomSettingsPage: View {
             Section {
                 Toggle("Show lines through the day", isOn: Binding(get: { on }, set: { tool.setSchedule($0) }))
                 Choose("Every", selection: Binding(get: { every }, set: { every = $0; tool.syncSchedule() }), menu: true, options: [1, 3, 5, 10, 15, 30, 45, 60, 90, 120, 180, 240, 360].map { ($0, Fmt.short(Double($0) * 60)) })
-                ChoicePicker("Clicking the Wisdom tile", key: Pref.wisdomClick, WisdomClick.self, segmented: false)
                 LabeledContent("Between") {
                     HStack {
                         DatePicker("", selection: minutes($from), displayedComponents: .hourAndMinute).labelsHidden()
@@ -430,7 +350,7 @@ struct WisdomSettingsPage: View {
             } header: {
                 Text("Schedule")
             } footer: {
-                Note("The schedule is a repeating timer called “\(WisdomTool.timerName)”: pause or stop it in the Timer panel like any other.")
+                Note("The schedule is a repeating timer called “\(WisdomTool.timerName)”: pause or stop it on the Timer page like any other.")
             }
             Section {
                 Toggle("Classics (Marcus Aurelius, Seneca, Lao Tzu…)", isOn: $classics)

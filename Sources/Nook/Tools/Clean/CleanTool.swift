@@ -10,7 +10,6 @@ final class CleanTool: NookTool {
     let name = "Clean"
     var symbol: String { until == nil ? "keyboard" : "lock.fill" }
     var tint: Color { Color(red: 0.36, green: 0.72, blue: 0.78) }
-    var hasPanel: Bool { true }
     var showsTile: Bool { Pref.bool(Pref.cleanShow) }
 
     private(set) var until: Date?
@@ -59,7 +58,7 @@ final class CleanTool: NookTool {
     func perform(_ cmd: NookCommand) {
         switch cmd.action.lowercased() {
         case "off": unlock()
-        default: AppModel.shared.folder.open(select: id); lock()
+        default: AppModel.shared.notch.reveal(id); lock()
         }
     }
     func cli(_ cmd: NookCommand) -> CLIResult {

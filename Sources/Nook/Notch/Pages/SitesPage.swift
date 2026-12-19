@@ -110,7 +110,7 @@ struct SitesPage: View {
         }
         Divider()
         if let w = tool.state.windows.first(where: { $0.site == site }) { Button("Close its window") { tool.close(w.id) } }
-        if sites.count > 1 { Button("Remove from Quick View", role: .destructive) { remove(site.rawValue) } }
+        if sites.count > 1 { Button("Take it off this page", role: .destructive) { remove(site.rawValue) } }
     }
 
     private func move(_ id: String, _ p: CGPoint) {

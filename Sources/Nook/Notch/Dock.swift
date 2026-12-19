@@ -1,39 +1,56 @@
 import NookCore
 import SwiftUI
 
-/// The tools, engraved in one clear tray. Start typing and the tray becomes a
-/// line that understands what you mean.
+/// The tools, engraved in one clear tray, with a place to type anything at the end.
 struct Dock: View {
     let state: NotchController.State
-
-    private var typing: Bool { state.line != nil }
+    /// How wide the last place in the strip is: where you type, or look for anything.
+    static let finder: CGFloat = 148
 
     var body: some View {
-        ZStack {
-            if typing {
-                CommandLine(state: state).id(state.lineTurn).frame(width: 520).transition(.blurFade)
-            } else {
-                HStack(spacing: 3) {
-                    let _ = state.arranged, places = NotchController.places
-                    ForEach(Array(places.enumerated()), id: \.element.id) { i, place in
-                        if i > 0, places[i - 1].group != place.group { divider }
-                        DockTile(state: state, place: place, number: i + 1, side: Strip.side)
-                            .transition(.blurFade)
-                    }
-                }
-                .padding(.horizontal, 8)
-                .transition(.blurFade)
+        HStack(spacing: 3) {
+            let _ = state.arranged, places = NotchController.places
+            ForEach(Array(places.enumerated()), id: \.element.id) { i, place in
+                if place.id == "all" { divider; Finder(state: state, number: i + 1) }
+                else { DockTile(state: state, place: place, number: i + 1, side: Strip.side, named: Strip.named).transition(.blurFade) }
             }
         }
+        .padding(.horizontal, 8)
         .frame(height: NotchController.dockHeight)
         .fixedSize()
         .background { DockGlass() }
-        .animation(Motion.page, value: typing)
         .animation(Motion.layout, value: state.arranged)
     }
 
     private var divider: some View {
         Capsule().fill(.white.opacity(0.16)).frame(width: 1, height: 18).padding(.horizontal, 4).accessibilityHidden(true)
+    }
+}
+
+/// Says you can just type, and opens everything when you click it.
+private struct Finder: View {
+    let state: NotchController.State, number: Int
+    @State private var over = false
+    var body: some View {
+        let here = state.page == "all"
+        Button { AppModel.shared.notch.activate("all") } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").font(.system(size: 13, weight: .semibold))
+                Text(state.numbers && number < 10 ? "All tools  ⌘\(number)" : "Type anything").font(.system(size: 12.5, weight: .semibold)).lineLimit(1).contentTransition(.opacity)
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(.white.opacity(here || over ? 1 : 0.82))
+            .padding(.horizontal, 13).frame(width: Dock.finder, height: min(40, Strip.place.height))
+            .background(.white.opacity(here ? 0.22 : over ? 0.16 : 0.09), in: .capsule)
+            .contentShape(.capsule)
+        }
+        .buttonStyle(SoftPress(scale: 0.96))
+        .notchHover { over = $0; AppModel.shared.notch.pointed(at: $0 ? "all" : nil) }
+        .contextMenu { MenuLines(menu: ToolMenus.strip("all")) }
+        .animation(Motion.hover, value: over).animation(Motion.page, value: here)
+        .help("Every tool, and whatever you type  ⌘F")
+        .accessibilityLabel("All tools").accessibilityHint("Type an app, a timer, a to-do or a question")
+        .accessibilityAddTraits(here ? .isSelected : [])
     }
 }
 
@@ -59,40 +76,48 @@ private struct DockTile: View {
     let place: NotchController.Place
     let number: Int
     let side: CGFloat
+    let named: Bool
     @State private var over = false
     @State private var pressed = false
 
     var body: some View {
-        let here = state.page == place.id
+        let here = state.at == place.id
         let tool = AppModel.shared.tool(place.id)
-        let shape = RoundedRectangle(cornerRadius: side * 0.30, style: .continuous)
+        let size = Strip.place, shape = RoundedRectangle(cornerRadius: named ? 13 : side * 0.30, style: .continuous)
         ZStack {
             shape.fill(.white.opacity(here ? 0.22 : over ? 0.14 : 0))
-            Image(systemName: place.symbol).font(.system(size: side * 0.46, weight: .medium)).contentTransition(Motion.moves ? .symbolEffect(.replace) : .opacity)
+            VStack(spacing: 2) {
+                Image(systemName: place.symbol).font(.system(size: side * (named ? 0.42 : 0.46), weight: .medium)).contentTransition(Motion.moves ? .symbolEffect(.replace) : .opacity)
+                    .frame(height: named ? side * 0.62 : nil)
+                if named {
+                    Text(state.numbers && number < 10 ? "⌘\(number)" : place.name).font(.system(size: 10.5, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8).contentTransition(.opacity)
+                }
+            }
             .foregroundStyle(.white.opacity(here || over ? 1 : 0.82))
         }
-        .frame(width: side - 4, height: side - 4)
+        .frame(width: size.width - (named ? 0 : 4), height: size.height - (named ? 0 : 4))
         .overlay(alignment: .topTrailing) {
             // Something is running or waiting there. Home and the tooltip say what.
             if place.id != "book", tool?.badge != nil {
-                Circle().fill(.white).frame(width: 5, height: 5).offset(x: -3, y: 3).transition(.blurFade)
+                Circle().fill(.white).frame(width: 5, height: 5).offset(x: named ? -size.width / 2 + 16 : -3, y: named ? 6 : 3).transition(.blurFade)
             }
         }
         // Grows where it is, so the target never slides out from under the pointer.
-        .scaleEffect(Motion.moves ? (pressed ? 0.86 : over ? 1.13 : 1) : 1)
-        .frame(width: side, height: side)
+        .scaleEffect(Motion.moves ? (pressed ? (named ? 0.93 : 0.86) : over && !named ? 1.13 : 1) : 1)
+        .frame(width: size.width, height: size.height)
         .overlay(alignment: .bottom) {
-            if over, !pressed {
+            // With names showing there is only something to add when there is a badge to explain.
+            if state.numbers && !named && number < 10 || over && !pressed && (!named || tool?.badge != nil && place.id != "book") {
                 HStack(spacing: 5) {
-                    Text(place.name)
+                    if !named, !state.numbers || over { Text(place.name) }
                     if let badge = tool?.badge { Text(badge).monospacedDigit().foregroundStyle(.white.opacity(0.78)) }
-                    if number < 10 { Text("⌘\(number)").foregroundStyle(.white.opacity(0.55)) }
+                    if number < 10, !named { Text("⌘\(number)").foregroundStyle(.white.opacity(state.numbers ? 1 : 0.55)) }
                 }
                 .font(.system(size: 11, weight: .semibold))
                 .fixedSize()
                 .padding(.horizontal, 9).frame(height: 22)
                 .background(.black.opacity(0.82), in: .capsule)
-                .offset(y: side + 3)
+                .offset(y: size.height - 11 + 14)
                 .transition(.blurFade)
                 .allowsHitTesting(false)
             }
@@ -117,85 +142,3 @@ private struct DockTile: View {
     }
 }
 
-private struct CommandLine: View {
-    let state: NotchController.State
-    @FocusState private var focused: Bool
-
-    private var text: String { state.line ?? "" }
-    private var command: QuickCommand? { QuickCommand.parse(text, tools: NotchController.lineNames, people: Chats.shared.people, now: .now) }
-
-    var body: some View {
-        let meaning = state.lineFailed.map { (symbol: "exclamationmark.triangle.fill", text: $0) } ?? meaning
-        HStack(spacing: 10) {
-            Image(systemName: meaning?.symbol ?? "sparkle.magnifyingglass")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(.white)
-                .contentTransition(Motion.moves ? .symbolEffect(.replace) : .opacity)
-                .frame(width: 22)
-            TextField("25m tea, a link, a to-do, or a tool’s name", text: Binding(get: { text }, set: { new in
-                // A field that has just been put away still reports its text once more.
-                guard state.line != nil else { return }
-                state.line = new
-                state.lineFailed = nil
-            }))
-                .textFieldStyle(.plain)
-                .font(.system(size: 15, weight: .medium))
-                .focused($focused)
-                .accessibilityLabel("Type a timer, link, to-do or tool name")
-            if let meaning {
-                Text(meaning.text)
-                    .font(.system(size: 11.5, weight: .semibold)).lineLimit(1)
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 9).frame(height: 24)
-                    .background(.white.opacity(0.14), in: .capsule)
-                    .fixedSize()
-                    .contentTransition(.opacity)
-                Image(systemName: "return").font(.system(size: 11, weight: .bold)).foregroundStyle(.white.opacity(0.5))
-            }
-        }
-        .padding(.horizontal, 15)
-        .animation(Motion.hover, value: meaning?.text)
-        .onAppear { focused = true }
-        // Taking focus selects what's there; the first letter must survive the second.
-        .onChange(of: focused) { _, on in
-            guard on else { return }
-            caretToEnd()
-            DispatchQueue.main.async { caretToEnd() }
-        }
-    }
-
-    private func caretToEnd() { NotchController.caretToEnd(of: text) }
-
-    private var meaning: (symbol: String, text: String)? {
-        switch command {
-        case nil: nil
-        case .timer(let input, let name):
-            ("timer", {
-                let what = switch input { case .duration(let s): Fmt.short(s); default: "until " + input.endDate(after: .now).formatted(date: .omitted, time: .shortened) }
-                return name.isEmpty ? "Timer, \(what)" : "\(name), \(what)"
-            }())
-        case .link(let url): ("pip.enter", "Open \(url.host() ?? "link")")
-        case .tool(let id) where NotchController.siteNamed(id) != nil: ("globe", "Open \(NotchController.siteNamed(id)!.name)")
-        case .tool(NotchController.messages): ("message.fill", "Open Messages")
-        case .tool("today"): ("sun.horizon.fill", "Open Today")
-        case .about(let when): ("bell.fill", PlanInput.parse("x " + when, now: .now).remindAt.map { "Remind me " + PlanTool.when($0) } ?? "Choose when")
-        case .study(let words): ("graduationcap.fill", { let s = StudyPlan.parse(words); return "Study, \(s.plan.rounds) × \(Fmt.short(s.plan.focus))" }())
-        case .message(let id, _): ("paperplane.fill", "Write to \(Chats.shared.person(id)?.name ?? "them")")
-        case .tool(let id): NotchController.place(id).map { ($0.symbol, "Open \($0.name)") }
-        case .note: ("note.text", "Save as a note")
-        case .remember: ("textformat.abc", "Remember it for me")
-        case .todo(_, let at): ("checklist", at.map { "To-do, " + PlanTool.when($0) } ?? "Add to-do")
-        }
-    }
-}
-
-extension NotchController {
-    /// Only undoes what focusing selected: all of it. A caret you have put somewhere stays there.
-    static func caretToEnd(of text: String) {
-        let all = NSRange(location: 0, length: text.utf16.count)
-        guard all.length > 0 else { return }
-        for editor in NSApp.windows.compactMap({ $0.firstResponder as? NSTextView }) where editor.string == text && editor.selectedRange() == all {
-            editor.setSelectedRange(NSRange(location: all.length, length: 0))
-        }
-    }
-}

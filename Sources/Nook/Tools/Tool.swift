@@ -3,7 +3,7 @@ import NookCore
 import SwiftUI
 
 /// The contract every Nook tool follows. To add a tool: copy `Tools/_Template`, rename it,
-/// and add it to `Registry.makeTools()`. It then shows up in the folder, Settings and `nook help`.
+/// and add it to `Registry.makeTools()`. It then shows up in the notch, Settings and `nook help`.
 ///
 /// Only `id`, `name`, `symbol`, `settings()`, `cli(_:)` and `cliUsage` are required;
 /// everything else has a sensible default below.
@@ -21,30 +21,16 @@ protocol NookTool: AnyObject {
     var tileIcon: AnyView? { get }
     /// False hides the tile (an opt-in tool that is off). It keeps its Settings page and commands.
     var showsTile: Bool { get }
-    /// A folder of apps (Apps, Menu Bar): `tileIcon` is a preview grid, drawn larger, and clicking
-    /// opens `contents` as tiles in place of Nook's own, bursting out of this tile like an iOS folder.
-    var isFolder: Bool { get }
-    /// What a folder opens into: each one an ordinary tile (click, right-click, drop all work).
-    var contents: [any NookTool] { get }
-    /// A small control shown beside the open folder's back button (Menu Bar: tuck icons away).
-    var folderAccessory: AnyView? { get }
-    /// Draws the inside of the tile (icon and name) itself, for tiles that change (Book's shelf).
-    var tileFace: AnyView? { get }
-    /// A two-finger sideways swipe that starts on this tile is the tile's, not the folder's pages.
+    /// A two-finger sideways swipe that starts on this tile is the tile's, and doesn't change page.
     var swipesOnTile: Bool { get }
     /// While the fingers move: how far, in points (positive is rightward).
     func tileSwipe(drag: CGFloat)
     /// Fingers up: `flick` is the last movement, so a quick flick counts too.
     func tileSwipeEnded(drag: CGFloat, flick: CGFloat)
-    /// If true, clicking the tile toggles `panel()` inside the folder.
-    var hasPanel: Bool { get }
-    /// The panel has no card of its own: the tile stretches into it and shrinks back on close.
-    /// The panel reads `\.panelMorph` and draws itself between the tile's rect and its own.
-    var panelMorphs: Bool { get }
 
     /// App launch: load state, schedule work. Not called in CLI mode, so keep `init` cheap.
     func start()
-    /// Tile (or pinned menu bar icon) clicked. `origin` is its rect on screen.
+    /// Its tile was clicked. `origin` is its rect on screen.
     func click(from origin: NSRect?)
     /// Press-and-drag began on the tile. Return nil to ignore drags.
     func makeDrag(from origin: NSRect) -> (any DragHandler)?
@@ -52,7 +38,7 @@ protocol NookTool: AnyObject {
     func menu() -> NSMenu?
     func acceptsDrop(_ urls: [URL]) -> Bool
     func drop(_ urls: [URL])
-    /// Shown under the tiles when `hasPanel` and selected.
+    /// Its page in the notch, for a tool without one of its own in `notchPage()`.
     func panel() -> AnyView
     /// This tool's page in the Settings window.
     func settings() -> AnyView
@@ -104,17 +90,11 @@ extension NookTool {
     var badge: String? { nil }
     var tileIcon: AnyView? { nil }
     var showsTile: Bool { true }
-    var isFolder: Bool { false }
-    var contents: [any NookTool] { [] }
-    var folderAccessory: AnyView? { nil }
-    var tileFace: AnyView? { nil }
     var swipesOnTile: Bool { false }
     func tileSwipe(drag: CGFloat) {}
     func tileSwipeEnded(drag: CGFloat, flick: CGFloat) {}
-    var hasPanel: Bool { false }
-    var panelMorphs: Bool { false }
     func start() {}
-    func click(from origin: NSRect?) { if hasPanel || isFolder { AppModel.shared.folder.toggleSelection(id) } }
+    func click(from origin: NSRect?) { AppModel.shared.notch.flip(id) }
     func makeDrag(from origin: NSRect) -> (any DragHandler)? { nil }
     func menu() -> NSMenu? { nil }
     func acceptsDrop(_ urls: [URL]) -> Bool { false }
@@ -124,7 +104,7 @@ extension NookTool {
     func willTerminate() {}
 }
 
-/// Receives a drag that started on a tile or a pinned menu bar icon. Points are in screen space.
+/// Receives a drag that started on a tile. Points are in screen space.
 protocol DragHandler: AnyObject {
     func update(to screenPoint: NSPoint)
     func end()

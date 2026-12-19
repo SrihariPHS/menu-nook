@@ -12,8 +12,9 @@ private extension ContainerValues {
 
 /// Sections as quiet panels, each row with its name on the left and its control on the right.
 struct HoodForm: FormStyle {
+    var gap: CGFloat = 24
     func makeBody(configuration: Configuration) -> some View {
-        VStack(alignment: .leading, spacing: 24) {
+        VStack(alignment: .leading, spacing: gap) {
             Group(sections: configuration.content) { sections in
                 ForEach(sections) { section in
                     VStack(alignment: .leading, spacing: 8) {

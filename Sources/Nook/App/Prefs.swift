@@ -4,18 +4,14 @@ import SwiftUI
 /// Every setting key in one place. Values live in UserDefaults (`defaults read app.nook.Nook`).
 nonisolated enum Pref {
     // General
-    static let folderLayout = "general.folderLayout"          // FolderLayout
-    static let folderAway = "general.folderAway"              // FolderAway
-    static func pinned(_ toolID: String) -> String { "general.pinned.\(toolID)" }
     static let updates = "general.updates"                    // UpdateMode
-    static let folderPages = "general.pages"                  // Bool: swipe between pages
     static let onboarded = "general.onboarded"                // Bool: the tour has run
     static let carried = "general.carried"                    // Bool: settings from before 1.6 were moved
     static let reopen = "general.reopen"                      // [selected tile, quit time] if quit while open
     static let loginItem = "general.loginItem"                // Bool: you want Nook at login (macOS's own entry can go stale)
     static let installedAt = "general.installedAt"            // path Nook last ran from (moved: re-point the login item)
 
-    static let notchOpen = "notch.open"                     // hover, click or off
+    static let notchOpen = "notch.open"                     // hover or click
     static let notchOpening = "notch.opening"                // NotchOpening: pour or bloom
     static let notchNumbers = "notch.numbers"                // Lettering: the notch's numbers and titles
     static let notchCalendar = "notch.calendar"              // Lettering: the date
@@ -27,8 +23,10 @@ nonisolated enum Pref {
     static let notchHomeHeight = "notch.homeHeight"          // Double 170…260; these three are how Home was kept before notchGrid
     static let notchGrid = "notch.homeGrid"                  // "sky:0.6.6,timer:0.9.6": row, width and height in squares (HomeGrid)
     static let notchRows = "notch.homeRows"                  // Double 2…9: how tall Home is, in squares
-    static let notchStrip = "notch.strip"                    // comma-separated tools, in your order
-    static let notchStripHidden = "notch.stripHidden"        // tools without a switch of their own that you took off
+    static let notchStrip = "notch.strip"                    // the strip's order before All tools; read once, to start the next
+    static let notchStripPicks = "notch.stripPicks"          // comma-separated tools in the strip, in your order; "none" for an empty one
+    static let notchStripNames = "notch.stripNames"          // Bool: names under its icons
+    static let notchStripHidden = "notch.stripHidden"        // tools without a switch of their own that you turned off
     static let notchStripSize = "notch.stripSize"            // Double 28…46: how big its icons are
     static let notchTiles = "notch.tiles"                    // Double 0…0.24: how light tiles are
     static let notchCorners = "notch.corners"                // Double 0.3…1.3: how round they are
@@ -36,12 +34,14 @@ nonisolated enum Pref {
     static let notchLooks = "notch.looks"                    // Data: looks you saved
     static let feedSites = "feeds.sites"                     // comma-separated FeedSites, in order
     static let mediaApp = "media.app"                        // MusicApp you used last
+    static let musicPlayer = "music.player"                  // MusicPlayer: either, or only one of them
+    static let musicVolume = "music.volume"                  // Bool: a volume slider on the Music page
+    static let notchType = "notch.type"                      // Bool: takes the keyboard when it opens under the pointer
     static let notchHoverDelay = "notch.hoverDelay"          // Double seconds at the camera before it opens
     static let notchLeaveDelay = "notch.leaveDelay"          // Double seconds after the pointer leaves before it closes
     static let notchOpenSpeed = "notch.openSpeed"            // Double 0.5…2, 1 is normal
     static let notchCloseSpeed = "notch.closeSpeed"          // Double 0.5…2, 1 is normal
     static let notchSwipeClose = "notch.swipeClose"          // Bool: two fingers up puts it away
-    static let hideNookIcon = "notch.hideMenuIcon"
     static let island = "notch.island"                        // activity, always or never
     static let preferIsland = "notch.preferIsland"
     static let notchActivity = "notch.activity"
@@ -70,18 +70,17 @@ nonisolated enum Pref {
     static let inboxTab = "inbox.tab"                         // "chats" or "mail"
     static let chatHistory = "inbox.chatHistory"              // Bool: read recent conversations in Messages (needs Full Disk Access)
     static let chatDirect = "inbox.sendDirectly"              // Bool: send through Messages without opening it
+    static let syncOn = "clipsync.on"                        // Bool: ClipSync is connected to Nook
     static let clipSyncKeep = "clipboard.syncKeep"            // Bool: reconnect to the paired Mac
     static let clipSyncUnused = "clipboard.syncUnused"        // Int minutes without a copy before it turns itself off, 0 never
     static let shortcutNotch = "shortcut.notch"
 
     // Mirror (camera), off until you turn it on
     static let mirrorShow = "mirror.show"                     // Bool
-    static let mirrorSize = "mirror.size"                     // MirrorSize
     static let mirrorFlip = "mirror.flip"                     // Bool: flipped like a real mirror
     static let mirrorSaveTo = "mirror.saveTo"                 // MirrorSaveTo: where the save button puts photos
 
     // Clipboard history
-    static let clipSyncControls = "clipboard.clipSyncControls"
     static let feedsShow = "feeds.show"
     static let inboxShow = "inbox.show"
     static let miniCastShow = "miniCastShow"
@@ -119,9 +118,7 @@ nonisolated enum Pref {
     static let menuBarHide = "menubar.hide"                   // Bool: tuck icons behind Nook
     static let menuBarKnownItems = "menubar.knownItems"       // [key: name]: icons seen on the bar (hidden ones can't be seen)
     static let menuBarLayout = "menubar.layout"               // [key: BarSection]: where you want each icon
-    static let menuBarTile = "menubar.tile"                   // Bool: the Menu Bar tile
     static let menuBarAlways = "menubar.always"               // Bool: an always-hidden section too
-    static let menuBarClick = "menubar.click"                 // NookClick: what clicking Nook shows
     static let menuBarHover = "menubar.hover"                 // Bool: hovering over Nook's icon shows hidden icons
     static let menuBarHoverDelay = "menubar.hoverDelay"       // Double seconds
     static let menuBarHoverEmpty = "menubar.hoverEmpty"       // Bool: hovering an empty part of the menu bar
@@ -166,10 +163,8 @@ nonisolated enum Pref {
     static let awakeWhileDownloading = "awake.whileDownloading" // Bool: while Downloads has a file arriving
 
     // Appearance
-    static let style = "appearance.style"                     // AppStyle
     static let motion = "appearance.motion"                   // MotionMode
     static let accent = "appearance.accent"                   // Accent
-    static let tileSize = "appearance.tileSize"               // TileSize
 
     // Timer
     static let timerScale = "timer.scale"                     // DragScaleMode
@@ -238,7 +233,6 @@ nonisolated enum Pref {
     static let wisdomSaved = "wisdom.saved"                   // Bool
     static let wisdomStay = "wisdom.stay"                     // WisdomStay
     static let wisdomInPlan = "wisdom.inPlan"                 // Bool: line of the day at the top of Plan
-    static let wisdomClick = "wisdom.click"                   // WisdomClick
 
     // Advanced: efficiency
     static let ringSteps = "advanced.ringSteps"               // RingSteps
@@ -254,7 +248,6 @@ nonisolated enum Pref {
     static let shortcutBook = "shortcut.book"
     static let shortcutPlan = "shortcut.plan"
     static let shortcutTimer = "shortcut.timer"
-    static let shortcutFolder = "shortcut.folder"
     static let shortcutMenuBar = "shortcut.menubar"
     static let shortcutAwake = "shortcut.awake"
     static let shortcutFloat = "shortcut.float"
@@ -265,10 +258,11 @@ nonisolated enum Pref {
         let d = UserDefaults.standard
         // Scrolling used to copy without being asked to. It still does for anyone who was used to it.
         if d.bool(forKey: onboarded), d.object(forKey: clipboardFlip) == nil { d.set(true, forKey: clipboardFlip) }
+        // The menu bar folder went, and with it the ways round the notch.
+        if d.string(forKey: notchOpen) == "off" { d.set("click", forKey: notchOpen) }
         guard !d.bool(forKey: carried) else { return }
         d.set(true, forKey: carried)
         guard d.bool(forKey: onboarded) else { return }
-        if d.object(forKey: clipSyncControls) == nil { d.set(true, forKey: clipSyncControls) }
         if d.object(forKey: feedSites) == nil {
             let primary = FeedSite(rawValue: string("feeds.primary")) ?? .x
             d.set(([primary] + FeedSite.first.filter { $0 != primary }).map(\.rawValue).joined(separator: ","), forKey: feedSites)
@@ -283,23 +277,16 @@ nonisolated enum Pref {
 
     static func register() {
         carryOver()
-        // "expressive" was renamed "animated".
-        if string(style) == "expressive" { UserDefaults.standard.set(AppStyle.animated.rawValue, forKey: style) }
         UserDefaults.standard.register(defaults: [
-            folderLayout: FolderLayout.row.rawValue,
-            folderAway: FolderAway.far.rawValue,
             updates: UpdateMode.automatic.rawValue,
-            folderPages: false,
             ringSteps: RingSteps.smooth.rawValue,
             precision: Precision.exact.rawValue,
             useAI: true,
             readerMemory: ReaderMemory.keep.rawValue,
             mirrorShow: false,
-            mirrorSize: MirrorSize.medium.rawValue,
             mirrorFlip: false,
             mirrorSaveTo: MirrorSaveTo.pictures.rawValue,
             clipboardShow: true,
-            clipSyncControls: false,
             miniCastShow: false, flickShow: false, flickUnused: 0, tandemUnused: 15, clipSyncUnused: 240,
             clipboardWatch: ClipboardWatch.often.rawValue,
             clipboardKeep: ClipboardKeep.medium.rawValue,
@@ -321,9 +308,7 @@ nonisolated enum Pref {
             statsBluetooth: false,
             statsPublicIP: false,
             menuBarHide: false,
-            menuBarTile: true,
             menuBarAlways: false,
-            menuBarClick: NookClick.quick.rawValue,
             menuBarHover: true,
             menuBarHoverDelay: 0.5,
             menuBarHoverEmpty: false,
@@ -336,9 +321,10 @@ nonisolated enum Pref {
             "float.autoVideo": true,
             floatShow: true,
             inboxShow: true,
+            musicPlayer: MusicPlayer.either.rawValue, musicVolume: true, notchType: true,
             notchOpen: "hover", notchOpening: "pour", notchNumbers: "plain", notchCalendar: "wide", notchWeight: "medium", notchScale: 1.0, notchGlass: 0.7, island: "always", preferIsland: false, notchActivity: true,
-            notchHoverDelay: 0.08, notchLeaveDelay: 0.12, notchOpenSpeed: 1.0, notchCloseSpeed: 1.0, notchSwipeClose: false, hideNookIcon: true, shortcutNotch: "",
-            notchHome: HomeTile.standard, notchHomeSizes: "", notchHomeHeight: 184.0, notchGrid: "", notchRows: 0.0, notchStrip: "", notchStripHidden: "", notchStripSize: 34.0,
+            notchHoverDelay: 0.08, notchLeaveDelay: 0.12, notchOpenSpeed: 1.0, notchCloseSpeed: 1.0, notchSwipeClose: false, shortcutNotch: Shortcut(keyCode: 45, modifiers: [.command, .option], display: "N").stored,
+            notchHome: HomeTile.standard, notchHomeSizes: "", notchHomeHeight: 184.0, notchGrid: "", notchRows: 0.0, notchStrip: "", notchStripHidden: "", notchStripSize: 34.0, notchStripPicks: "", notchStripNames: true,
             notchTiles: 0.10, notchCorners: 1.0, notchStart: NotchStart.home.rawValue, feedSites: FeedSite.first.map(\.rawValue).joined(separator: ","),
             liveKinds: LiveKind.standard, liveShape: LiveShape.dot.rawValue, liveDial: LiveDial.both.rawValue, liveMorph: LiveMorph.drip.rawValue, liveSize: 1.0, liveColour: true, liveSide: LiveSide.right.rawValue, liveTimers: LiveTimers.next.rawValue,
             livePicks: "", liveCharge: LiveCharge.moment.rawValue, liveWords: LiveWords.due.rawValue, liveLead: LiveLead.half.rawValue,
@@ -370,10 +356,8 @@ nonisolated enum Pref {
             awakeWhileCharging: false,
             awakeWhileDisplay: false,
             awakeWhileDownloading: false,
-            style: AppStyle.glass.rawValue,
             motion: MotionMode.bouncy.rawValue,
             accent: Accent.blue.rawValue,
-            tileSize: TileSize.medium.rawValue,
             timerScale: "progressive",
             timerSensitivity: 9.0,
             timerLinearMax: 60,
@@ -417,7 +401,6 @@ nonisolated enum Pref {
             wisdomSaved: true,
             wisdomStay: WisdomStay.fade.rawValue,
             wisdomInPlan: true,
-            wisdomClick: WisdomClick.card.rawValue,
             shortcutWisdom: "",
             planStartMinutes: 25,
             planFinished: FinishedTodos.nextDay.rawValue,
@@ -431,7 +414,6 @@ nonisolated enum Pref {
             shortcutX: Shortcut(keyCode: 126, modifiers: [.option], display: "↑").stored,
             shortcutBook: Shortcut(keyCode: 11, modifiers: [.command, .option], display: "B").stored,
             shortcutTimer: Shortcut(keyCode: 17, modifiers: [.command, .option], display: "T").stored,
-            shortcutFolder: "",
         ])
     }
 
@@ -486,18 +468,6 @@ nonisolated enum ReaderMemory: String, Choice {
     var label: String { self == .keep ? "After 2 minutes" : "Right away" }
 }
 
-nonisolated enum FolderLayout: String, Choice {
-    case row, grid
-    var label: String { self == .row ? "Row" : "Grid" }
-}
-
-nonisolated enum FolderAway: String, Choice {
-    case never, near, far
-    var label: String { ["Never", "A little away", "Far away"][Self.allCases.firstIndex(of: self)!] }
-    /// Points between the pointer and the folder's edge before it closes.
-    var distance: CGFloat? { [nil, 60, 160][Self.allCases.firstIndex(of: self)!] }
-}
-
 nonisolated enum SpeakArrival: String, Choice {
     case wait, focus
     var label: String { self == .wait ? "Show it; open when I click" : "Open ready to answer" }
@@ -524,30 +494,14 @@ nonisolated enum WisdomStay: String, Choice {
     var label: String { self == .fade ? "Fades after a while" : "Stays until I close it" }
 }
 
-nonisolated enum WisdomClick: String, Choice {
-    case card, panel
-    var label: String { self == .card ? "Shows a new line at the top" : "Opens the panel in the folder" }
-}
-
 nonisolated enum FinishedTodos: String, Choice {
     case nextDay, keep
     var label: String { self == .nextDay ? "Hide the next day" : "Keep until cleared" }
 }
 
-nonisolated enum AppStyle: String, Choice {
-    case glass, hybrid, animated
-    var label: String { ["Liquid Glass", "Hybrid", "Animated"][Self.allCases.firstIndex(of: self)!] }
-}
-
 nonisolated enum MotionMode: String, Choice {
     case bouncy, calm, reduced
     var label: String { rawValue.capitalized }
-}
-
-nonisolated enum TileSize: String, Choice {
-    case small, medium, large
-    var label: String { rawValue.capitalized }
-    var side: CGFloat { [64, 76, 90][Self.allCases.firstIndex(of: self)!] }
 }
 
 nonisolated enum Accent: String, Choice {
@@ -581,7 +535,7 @@ nonisolated enum MenuBarCountdown: String, Choice {
         case .ring: "Progress ring"
         case .minutes: "Ring + minutes"
         case .seconds: "Ring + seconds"
-        case .off: "Folder icon only"
+        case .off: "Nothing"
         }
     }
 }

@@ -8,7 +8,6 @@ final class InboxTool: NookTool {
     let symbol = "envelope"
     var tint: Color { .blue }
     var showsTile: Bool { Pref.bool(Pref.inboxShow) }
-    var hasPanel: Bool { true }
     func panel() -> AnyView { AnyView(InboxPage().padding(14)) }
     func settings() -> AnyView { AnyView(InboxSettings()) }
     func start() { Chats.shared.start() }
@@ -27,8 +26,8 @@ final class InboxTool: NookTool {
             _ = chats.add(cmd.args[0], service, cmd.args[2...].joined(separator: " "))
         case "mail", "chats":
             d.set(cmd.action.lowercased(), forKey: Pref.inboxTab)
-            AppModel.shared.folder.open(select: id)
-        default: AppModel.shared.folder.open(select: id)
+            AppModel.shared.notch.reveal(id)
+        default: AppModel.shared.notch.reveal(id)
         }
     }
 

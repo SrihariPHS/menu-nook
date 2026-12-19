@@ -35,7 +35,7 @@ struct StatsPanel: View {
             .fixedSize(horizontal: false, vertical: true)
         }
         .padding(14)
-        .morphCard()
+        .frame(width: width)
         .onAppear { tool.panelAppeared() }
         .pageKeys("stats", move: { by in
             let all = StatsTab.allCases, i = (all.firstIndex(of: tool.tab) ?? 0) + by

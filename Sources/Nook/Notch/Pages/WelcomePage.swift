@@ -2,7 +2,7 @@ import NookCore
 import ServiceManagement
 import SwiftUI
 
-/// First run: what Nook is, your tools, a go at it, and a few choices. `nook tour` shows it again.
+/// First run. Each step shows one thing by doing it, then you can. `nook tour` shows it again.
 enum Welcome {
     static func startIfFirstRun() {
         guard !Pref.bool(Pref.onboarded) else { return }
@@ -16,33 +16,33 @@ enum Welcome {
     }
     static func finish() {
         UserDefaults.standard.set(true, forKey: Pref.onboarded)
+        ConnectPrompt.settled()
         AppModel.shared.notch.state.touring = false
         AppModel.shared.notch.back()
     }
 }
 
 struct WelcomePage: View {
-    let state: NotchController.State
-    static let steps = 4
-    @AppStorage(Pref.notchLevels) private var levels = false
-    @AppStorage(Pref.planReminders) private var reminders = false
-    @AppStorage(Pref.weather) private var weather = false
-    @State private var login = SMAppService.mainApp.status == .enabled
-    @State private var loginFailed = false
+    @Bindable var state: NotchController.State
+    static let steps = 6
+    private static let wide: CGFloat = 620, tall: CGFloat = 330
 
-    private var camera: String { state.floating ? "island" : "camera" }
+    private var place: String { state.floating ? "island" : "camera" }
+    private var last: Bool { state.step == Self.steps - 1 }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(spacing: 12) {
             ZStack(alignment: .topLeading) {
                 switch state.step {
-                case 0: hello.transition(.blurFade)
-                case 1: tools.transition(.blurFade)
-                case 2: practice.transition(.blurFade)
-                default: choices.transition(.blurFade)
+                case 0: step("Nook lives behind your \(place)", "It stays out of the way until you want it. There is nothing to learn but this:") { OpeningDemo() }
+                case 1: step("Type anything", "As soon as Nook opens you can type. It shows what it will do before you press Return.") { TypingDemo(state: state) }
+                case 2: step("Websites in small windows", "Keep a chat, a feed or a video beside your work instead of buried in browser tabs.") { SitesDemo() }
+                case 3: step("Books that keep your place", "Drop a PDF on the \(place) to add it. Close it any time and it opens at the same page.") { BookDemo() }
+                case 4: step("What will you use most?", "Your picks sit in the strip under Nook. Everything else is still there when you type its name.") { Uses() }
+                default: step("You’re ready", "The gear at the top right has the settings for whatever page you’re on. These apps work with Nook too, if you want them.") { Finishing() }
                 }
             }
-            .frame(width: 600, height: 252, alignment: .topLeading)
+            .frame(width: Self.wide, height: Self.tall, alignment: .topLeading)
             HStack(spacing: 6) {
                 HStack(spacing: 6) {
                     ForEach(0..<Self.steps, id: \.self) { i in
@@ -51,132 +51,445 @@ struct WelcomePage: View {
                 }
                 .accessibilityElement().accessibilityLabel("Step \(state.step + 1) of \(Self.steps)")
                 Spacer()
-                if state.step < Self.steps - 1 { HoodButton(title: "Skip", symbol: "forward.end.fill", label: true, action: Welcome.finish) }
+                if !last { HoodButton(title: "Skip", symbol: "forward.end.fill", label: true, action: Welcome.finish) }
                 if state.step > 0 { HoodButton(title: "Back", symbol: "chevron.left", label: true) { turn(-1) } }
-                HoodButton(title: state.step == Self.steps - 1 ? "Start using Nook" : "Next", symbol: state.step == Self.steps - 1 ? "checkmark" : "chevron.right", filled: true, label: true) {
-                    state.step == Self.steps - 1 ? Welcome.finish() : turn(1)
-                }
+                HoodButton(title: last ? "Start using Nook" : "Next", symbol: last ? "checkmark" : "chevron.right", filled: true, label: true) { last ? Welcome.finish() : turn(1) }
             }
         }
-        .frame(width: 600)
+        .frame(width: Self.wide)
         .animation(Motion.page, value: state.step)
-        .pageKeys("welcome", move: { by in turn(by) }, enter: { state.step == Self.steps - 1 ? Welcome.finish() : turn(1); return true })
+        .pageKeys("welcome", move: { by in turn(by) }, enter: { last ? Welcome.finish() : turn(1); return true })
     }
 
     private func turn(_ by: Int) { withAnimation(Motion.page) { state.step = min(Self.steps - 1, max(0, state.step + by)) } }
 
-    private func title(_ words: String, _ detail: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(words).titled(26).accessibilityAddTraits(.isHeader)
-            Text(detail).font(.system(size: 13, weight: .medium)).foregroundStyle(.white.opacity(0.82)).fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(.bottom, 14)
-    }
-
-    private var hello: some View {
+    private func step(_ title: String, _ detail: String, @ViewBuilder _ content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            title("Welcome to Nook", "Timers, reading, to-dos and more, behind the \(camera) whenever you need them.")
-            HStack(spacing: 10) {
-                way("cursorarrow.rays", "Point to open", "Move to the \(camera) from any app. Click it to keep Nook open.")
-                way("arrow.down.to.line", "Pull for a timer", "Press the \(camera), pull down to a time and let go.")
-                way("play.rectangle.on.rectangle.fill", "Drop to play", "Drag a video, link or file onto the \(camera).")
+            Text(title).titled(26).accessibilityAddTraits(.isHeader)
+            Text(detail).font(.system(size: 13.5, weight: .medium)).foregroundStyle(.white.opacity(0.82)).fixedSize(horizontal: false, vertical: true).padding(.top, 4).padding(.bottom, 16)
+            content().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+        .transition(.blurFade)
+    }
+}
+
+// MARK: - Opening
+
+/// A screen with a pointer that goes to the camera: it opens, it shuts when the pointer leaves, and
+/// a pull sets a timer. The words beside it say each as it happens.
+private struct OpeningDemo: View {
+    private enum Beat: Int, CaseIterable { case away, over, left, pulled }
+    private static let says: [(String, String, String)] = [("cursorarrow.rays", "Point at it to open", "Move up to the camera from any app. Move away and it closes."),
+                                                           ("pin.fill", "Click to keep it open", "Click the camera, or anything inside. Esc closes it."),
+                                                           ("arrow.down.to.line", "Pull down for a timer", "Press on the camera and drag down to a time.")]
+    @State private var beat = Beat.away
+    private var now: Int { beat == .pulled ? 2 : 0 }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 26) {
+            screen.frame(width: 292, height: 232)
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(Array(Self.says.enumerated()), id: \.offset) { i, line in
+                    HStack(alignment: .top, spacing: 13) {
+                        Image(systemName: line.0).font(.system(size: 17, weight: .medium)).frame(width: 24, height: 22)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(line.1).font(.system(size: 14.5, weight: .semibold))
+                            Text(line.2).font(.system(size: 12.5, weight: .medium)).foregroundStyle(.white.opacity(0.8)).fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 13).padding(.vertical, 11)
+                    .background(.white.opacity(beat != .away && beat != .left && now == i ? 0.14 : 0), in: .rect(cornerRadius: 18, style: .continuous))
+                    .accessibilityElement(children: .combine)
+                }
+            }
+        }
+        .animation(Motion.page, value: now)
+        .task {
+            while !Task.isCancelled {
+                for (next, wait) in [(Beat.over, 1.0), (.left, 2.4), (.pulled, 1.3), (.away, 2.6)] {
+                    try? await Task.sleep(for: .seconds(wait))
+                    if Task.isCancelled { return }
+                    withAnimation(Motion.moves ? .spring(duration: 0.6, bounce: 0.12) : .easeOut(duration: 0.2)) { beat = next }
+                }
             }
         }
     }
-    private func way(_ symbol: String, _ name: String, _ detail: String) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Image(systemName: symbol).font(.system(size: 26, weight: .medium)).frame(height: 46, alignment: .leading)
-            Text(name).font(.system(size: 14.5, weight: .semibold))
-            Text(detail).font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.8)).fixedSize(horizontal: false, vertical: true)
+
+    private var screen: some View {
+        let open = beat == .over, pulled = beat == .pulled
+        return RoundedRectangle(cornerRadius: 20, style: .continuous).fill(.white.opacity(0.1))
+            .overlay(alignment: .top) { Rectangle().fill(.white.opacity(0.07)).frame(height: 17) }
+            .overlay(alignment: .top) {
+                // The camera, and what comes out of it.
+                UnevenRoundedRectangle(bottomLeadingRadius: open ? 20 : 8, bottomTrailingRadius: open ? 20 : 8, style: .continuous).fill(.black)
+                    .overlay(alignment: .bottom) {
+                        HStack(spacing: 7) { ForEach(0..<3, id: \.self) { i in RoundedRectangle(cornerRadius: 9, style: .continuous).fill(.white.opacity(0.2)).frame(width: i == 1 ? 76 : 48, height: 52) } }.padding(.bottom, 12).opacity(open ? 1 : 0)
+                    }
+                    .frame(width: open ? 212 : 62, height: open ? 94 : 18)
+            }
+            .overlay(alignment: .top) {
+                Capsule().fill(.orange).frame(width: 3, height: pulled ? 92 : 0).offset(y: 18).opacity(pulled ? 1 : 0)
+            }
+            .overlay(alignment: .top) {
+                Text("25 min").font(.system(size: 17, weight: .semibold)).monospacedDigit().padding(.horizontal, 12).frame(height: 34).background(.black, in: .capsule).offset(y: 124).opacity(pulled ? 1 : 0)
+            }
+            .overlay(alignment: .top) {
+                Image(systemName: "cursorarrow").font(.system(size: 21, weight: .semibold)).foregroundStyle(.white)
+                    .offset(x: beat == .away || beat == .left ? 78 : 12, y: beat == .away || beat == .left ? 150 : pulled ? 102 : 10)
+            }
+            .clipShape(.rect(cornerRadius: 20, style: .continuous))
+            .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Typing
+
+/// Types a few things by itself, with the answers Nook really gives on this Mac. Any key you press
+/// takes over, because it is the same box.
+private struct TypingDemo: View {
+    let state: NotchController.State
+    private static let lines = [("whatsapp", "A name opens an app, a website or one of Nook’s tools."), ("25m tea", "A time starts a timer. So do 1h30 and 3:30pm."),
+                                ("call mum tomorrow 4pm", "Anything with a day or a time becomes a reminder."), ("20% of 85", "A sum gives you the answer, ready to paste.")]
+    @State private var text = ""
+    @State private var found: [Finding] = []
+    @State private var meaning = lines[0].1
+
+    var body: some View {
+        let done = state.tried.contains("type")
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                Image(systemName: "magnifyingglass").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white.opacity(0.85))
+                HStack(spacing: 2) {
+                    Text(text).font(.system(size: 18, weight: .medium))
+                    Capsule().fill(.white).frame(width: 2, height: 22).phaseAnimator([1.0, 0.25]) { $0.opacity($1) } animation: { _ in .easeInOut(duration: 0.55) }
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 16).frame(height: 48).well(radius: 18, lit: true)
+            ForEach(found) { f in
+                HStack(spacing: 12) {
+                    Group {
+                        if let art = f.art { ArtIcon(image: art, size: 28) } else if let site = f.site { SiteMark(site: site, size: 19) } else { Image(systemName: f.symbol).font(.system(size: 16, weight: .medium)) }
+                    }
+                    .frame(width: 30)
+                    Text(f.title).font(.system(size: 14.5, weight: .semibold)).lineLimit(1)
+                    Text(f.detail).font(.system(size: 12.5, weight: .medium)).foregroundStyle(.white.opacity(0.72)).lineLimit(1)
+                    Spacer(minLength: 0)
+                    if f.id == found.first?.id { Text("Return").font(.system(size: 11, weight: .semibold)).padding(.horizontal, 8).frame(height: 21).background(.white.opacity(0.16), in: .capsule) }
+                }
+                .padding(.horizontal, 14).frame(height: 44)
+                .background(.white.opacity(f.id == found.first?.id ? 0.14 : 0), in: .rect(cornerRadius: 15, style: .continuous))
+                .transition(.blurFade)
+            }
+            Spacer(minLength: 0)
+            Text(meaning).font(.system(size: 15, weight: .semibold)).id(meaning).transition(.blurFade)
+            Label(done ? "You’ve got it" : "Your turn. Start typing now, and press Esc to come back here", systemImage: done ? "checkmark.circle.fill" : "keyboard")
+                .font(.system(size: 12.5, weight: .medium)).foregroundStyle(.white.opacity(0.82)).contentTransition(Motion.moves ? .symbolEffect(.replace) : .opacity)
         }
-        .padding(16).frame(maxWidth: .infinity, minHeight: 166, alignment: .topLeading).well(radius: 22)
+        .animation(Motion.page, value: found.map(\.id))
+        .animation(Motion.page, value: meaning)
         .accessibilityElement(children: .combine)
+        .task {
+            while !Task.isCancelled {
+                for (line, says) in Self.lines {
+                    meaning = says
+                    for i in line.indices {
+                        text = String(line[...i])
+                        found = Array(Finding.find(text).filter { $0.kind != .web }.prefix(2))
+                        try? await Task.sleep(for: .milliseconds(line[i] == " " ? 120 : 75))
+                        if Task.isCancelled { return }
+                    }
+                    try? await Task.sleep(for: .seconds(2.6))
+                    if Task.isCancelled { return }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Websites
+
+/// A window grows out of each site in turn. Click one and the real thing opens.
+private struct SitesDemo: View {
+    private static let sites: [FeedSite] = [.instagram, .x, .pinterest, .youtube, .whatsapp, .reddit]
+    @State private var at = 0
+    @State private var shown = false
+    @State private var held = false
+
+    var body: some View {
+        let site = Self.sites[at]
+        HStack(alignment: .top, spacing: 26) {
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(88), spacing: 10), count: 3), spacing: 10) {
+                ForEach(Array(Self.sites.enumerated()), id: \.element) { i, s in
+                    Button {
+                        let from = AppModel.shared.notch.anchor
+                        AppModel.shared.notch.state.tried.insert("site")
+                        (AppModel.shared.tool("float") as? FloatTool)?.showFeed(s, from: from)
+                    } label: {
+                        VStack(spacing: 8) {
+                            SiteMark(site: s, size: 26)
+                            Text(s.name).font(.system(size: 11.5, weight: .semibold)).lineLimit(1)
+                        }
+                        .frame(width: 88, height: 88).well(radius: 22, lit: at == i)
+                    }
+                    .buttonStyle(SoftPress(scale: 0.94))
+                    .notchHover { over in held = over; if over { show(i) } }
+                    .accessibilityLabel("Open \(s.name) in a small window")
+                }
+            }
+            .fixedSize()
+            .overlay(alignment: .bottomLeading) {
+                Text("Drag one anywhere. The pin keeps it on top, and it comes back as you left it.").font(.system(size: 12.5, weight: .medium)).foregroundStyle(.white.opacity(0.82))
+                    .fixedSize(horizontal: false, vertical: true).frame(width: 284, alignment: .leading).offset(y: 46)
+            }
+            MiniSite(site: site)
+                .frame(width: 288, height: 232)
+                .scaleEffect(shown || !Motion.moves ? 1 : 0.5, anchor: .leading).opacity(shown ? 1 : 0)
+                .id(site).transition(.blurFade)
+                .accessibilityHidden(true)
+        }
+        .task {
+            try? await Task.sleep(for: .seconds(0.35))
+            withAnimation(Motion.spring(0.5, bounce: 0.2)) { shown = true }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(2.4))
+                if Task.isCancelled { return }
+                if !held { show((at + 1) % Self.sites.count) }
+            }
+        }
     }
 
-    private var tools: some View {
-        // The ones that need another app are left for Settings.
-        let offered = Strip.all.filter { !["minicast", "flick"].contains($0) }, _ = state.arranged
-        return VStack(alignment: .leading, spacing: 0) {
-            title("Choose your tools", "Click to turn each one on or off, and watch the strip below. You can change this any time in Settings.")
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 5), spacing: 8) {
-                ForEach(offered, id: \.self) { id in
-                    if let place = NotchController.made(id) {
-                        let on = Strip.isOn(id)
-                        Button { Haptic.tick(major: false); withAnimation(Motion.layout) { Strip.set(id, !on) } } label: {
-                            HStack(spacing: 7) {
-                                Image(systemName: place.symbol).font(.system(size: 13, weight: .semibold)).frame(width: 19)
-                                Text(place.name).font(.system(size: 12, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.85)
-                                Spacer(minLength: 0)
-                            }
-                            .foregroundStyle(on ? .black : .white)
-                            .padding(.horizontal, 10).frame(height: 50)
-                            .background(.white.opacity(on ? 0.92 : 0.10), in: .rect(cornerRadius: 15, style: .continuous))
-                        }
-                        .buttonStyle(SoftPress(scale: 0.95)).help(Strip.blurb(id))
-                        .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+    private func show(_ i: Int) {
+        guard i != at else { return }
+        withAnimation(Motion.page) { at = i }
+    }
+}
+
+/// What each site looks like from across the room: its shapes, with nothing made up in them.
+private struct MiniSite: View {
+    let site: FeedSite
+    private static let photos: [[Color]] = [[Color(red: 0.98, green: 0.65, blue: 0.4), Color(red: 0.83, green: 0.3, blue: 0.45)], [Color(red: 0.4, green: 0.7, blue: 0.85), Color(red: 0.16, green: 0.36, blue: 0.6)],
+                                            [Color(red: 0.6, green: 0.78, blue: 0.5), Color(red: 0.2, green: 0.45, blue: 0.36)], [Color(red: 0.95, green: 0.83, blue: 0.6), Color(red: 0.76, green: 0.52, blue: 0.3)]]
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 6) {
+                SiteMark(site: site, size: 12)
+                Text(site.name).font(.system(size: 11.5, weight: .semibold))
+                Spacer()
+                Image(systemName: "pin.fill").font(.system(size: 9)).opacity(0.7)
+                Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).opacity(0.7)
+            }
+            .padding(.horizontal, 13).frame(height: 32)
+            Color(white: 0.96).overlay(alignment: .top) { feed.padding(10) }.clipped()
+        }
+        .background(Color(white: 0.16))
+        .clipShape(.rect(cornerRadius: 22, style: .continuous))
+    }
+
+    @ViewBuilder private var feed: some View {
+        switch site {
+        case .instagram:
+            VStack(alignment: .leading, spacing: 9) {
+                HStack(spacing: 8) { ForEach(0..<6, id: \.self) { i in dot(30, i).padding(2.5).overlay { Circle().strokeBorder(LinearGradient(colors: [.orange, .pink, .purple], startPoint: .bottomLeading, endPoint: .topTrailing), lineWidth: 1.5) } } }
+                HStack(spacing: 7) { dot(20, 1); bar(70) }
+                photo(0).frame(height: 118)
+            }
+        case .pinterest:
+            HStack(alignment: .top, spacing: 8) {
+                VStack(spacing: 8) { photo(1).frame(height: 74); photo(3).frame(height: 110) }
+                VStack(spacing: 8) { photo(2).frame(height: 112); photo(0).frame(height: 72) }
+                VStack(spacing: 8) { photo(3).frame(height: 56); photo(1).frame(height: 128) }
+            }
+        case .youtube:
+            VStack(alignment: .leading, spacing: 8) {
+                photo(1).frame(height: 124).overlay { Image(systemName: "play.fill").font(.system(size: 20)).foregroundStyle(.white).frame(width: 46, height: 46).background(.black.opacity(0.5), in: .circle) }
+                HStack(spacing: 8) { dot(24, 2); VStack(alignment: .leading, spacing: 5) { bar(150); bar(90) } }
+            }
+        case .whatsapp:
+            VStack(spacing: 8) {
+                bubble(120, mine: false); bubble(150, mine: true); bubble(90, mine: false); bubble(128, mine: true)
+            }
+        default:
+            VStack(alignment: .leading, spacing: 14) {
+                ForEach(0..<3, id: \.self) { i in
+                    HStack(alignment: .top, spacing: 9) {
+                        dot(26, i)
+                        VStack(alignment: .leading, spacing: 6) { bar(80, dark: true); bar(180); bar(i == 1 ? 110 : 150); if i == 0 { photo(2).frame(height: 54) } }
                     }
                 }
             }
         }
     }
+    private func dot(_ size: CGFloat, _ i: Int) -> some View { Circle().fill(LinearGradient(colors: Self.photos[i % 4], startPoint: .top, endPoint: .bottom)).frame(width: size, height: size) }
+    private func photo(_ i: Int) -> some View { RoundedRectangle(cornerRadius: 10, style: .continuous).fill(LinearGradient(colors: Self.photos[i], startPoint: .topLeading, endPoint: .bottomTrailing)) }
+    private func bar(_ wide: CGFloat, dark: Bool = false) -> some View { Capsule().fill(.black.opacity(dark ? 0.55 : 0.16)).frame(width: wide, height: 7) }
+    private func bubble(_ wide: CGFloat, mine: Bool) -> some View {
+        HStack {
+            if mine { Spacer(minLength: 0) }
+            VStack(alignment: .leading, spacing: 5) { bar(wide - 24); bar(wide - 60) }.padding(11).background(mine ? Color(red: 0.84, green: 0.96, blue: 0.8) : .white, in: .rect(cornerRadius: 12, style: .continuous))
+            if !mine { Spacer(minLength: 0) }
+        }
+    }
+}
 
-    private var practice: some View {
-        let timers = AppModel.shared.tool("timer") as? TimerTool
-        return VStack(alignment: .leading, spacing: 0) {
-            title("Try it", "Two things worth knowing. Each one ticks when you’ve done it.")
-            VStack(spacing: 10) {
-                lesson("pull", "arrow.down.to.line", "Press the \(camera) and pull down", "The time grows as you pull. Let go to start.")
-                lesson("type", "keyboard", "Type 25m tea, then press Return", "Links, to-dos and tool names work the same way.")
+// MARK: - Book
+
+/// A book opens, a page turns, it closes, and it opens again where it was. It waits on each so
+/// there is time to see it.
+private struct BookDemo: View {
+    private static let size = CGSize(width: 150, height: 204)
+    private static let text = ["Alice was beginning to get very tired of sitting by her sister on the bank, and of having nothing to do: once or twice she had peeped into the book her sister was reading, but it had no pictures in it.",
+                               "“without pictures or conversations?” So she was considering in her own mind (as well as she could, for the hot day made her feel very sleepy and stupid), whether to make a daisy-chain,",
+                               "when suddenly a White Rabbit with pink eyes ran close by her. There was nothing so very remarkable in that; nor did Alice think it so very much out of the way to hear the Rabbit say to itself, “Oh dear! Oh dear! I shall be late!”",
+                               "but when the Rabbit actually took a watch out of its waistcoat-pocket, and looked at it, and then hurried on, Alice started to her feet, for she had never before seen a rabbit with a watch."]
+    private enum Beat: Int { case shut, open, turned, shutAgain, back }
+    @State private var beat = Beat.shut
+    @State private var again = 0
+
+    private var isOpen: Bool { [.open, .turned, .back].contains(beat) }
+    private var turned: Bool { beat.rawValue >= Beat.turned.rawValue }
+    private var words: String {
+        switch beat {
+        case .shut: "Open a book"
+        case .open: "Page 12. Read for a while"
+        case .turned: "Turn to page 14"
+        case .shutAgain: "Close it and get on with your day"
+        case .back: "Open it again: still page 14"
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 34) {
+            ZStack {
+                // Two pages side by side, hinged in the middle. The cover folds over the left one.
+                page(turned ? 3 : 1, number: turned ? 15 : 13).scaleEffect(isOpen ? 1 : 0.985, anchor: .leading).offset(x: Self.size.width / 2)
+                if isOpen { page(turned ? 2 : 0, number: turned ? 14 : 12).offset(x: -Self.size.width / 2).transition(.opacity) }
+                leaf.offset(x: Self.size.width / 2)
+                cover.offset(x: Self.size.width / 2)
             }
-            if !state.tried.isEmpty, let timers, !timers.timers.isEmpty {
-                HoodButton(title: timers.timers.count == 1 ? "Stop the timer" : "Stop the timers", symbol: "stop.fill", label: true) { timers.timers.forEach { timers.stop($0.id) } }
-                    .padding(.top, 10).transition(.blurFade)
+            .offset(x: isOpen ? 0 : -Self.size.width / 2)
+            .frame(width: Self.size.width * 2 + 8, height: Self.size.height + 14)
+            VStack(alignment: .leading, spacing: 14) {
+                Text(words).font(.system(size: 19, weight: .semibold)).contentTransition(.opacity).fixedSize(horizontal: false, vertical: true).id(words).transition(.blurFade)
+                Text("Found a line you like? Select it and press ⌘K, and Nook keeps it for you.").font(.system(size: 12.5, weight: .medium)).foregroundStyle(.white.opacity(0.78)).fixedSize(horizontal: false, vertical: true)
+                HoodButton(title: "Watch again", symbol: "arrow.counterclockwise", label: true) { again += 1 }.opacity(beat == .back ? 1 : 0).disabled(beat != .back)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .animation(Motion.page, value: words)
+        .accessibilityElement(children: .combine)
+        .task(id: again) {
+            beat = .shut
+            for (next, wait) in [(Beat.open, 0.8), (.turned, 2.2), (.shutAgain, 2.2), (.back, 1.5)] {
+                try? await Task.sleep(for: .seconds(wait))
+                if Task.isCancelled { return }
+                withAnimation(Motion.moves ? .spring(duration: 0.95, bounce: 0.06) : .easeOut(duration: 0.2)) { beat = next }
             }
         }
-        .animation(Motion.page, value: state.tried)
-    }
-    private func lesson(_ id: String, _ symbol: String, _ name: String, _ detail: String) -> some View {
-        let done = state.tried.contains(id)
-        return HStack(spacing: 13) {
-            Image(systemName: symbol).font(.system(size: 19, weight: .medium)).frame(width: 30)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(name).font(.system(size: 14, weight: .semibold))
-                Text(detail).font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.8))
-            }
-            Spacer()
-            Image(systemName: done ? "checkmark.circle.fill" : "circle").font(.system(size: 21, weight: .medium)).foregroundStyle(.white.opacity(done ? 1 : 0.4))
-                .contentTransition(Motion.moves ? .symbolEffect(.replace) : .opacity).symbolEffect(.bounce, value: done)
-        }
-        .padding(.horizontal, 16).frame(height: 64).well(radius: 20, lit: done)
-        .accessibilityElement(children: .combine).accessibilityValue(done ? "Done" : "Not done yet")
     }
 
-    private var choices: some View {
+    /// The page in the air while it turns. Flat on either side it looks like the ones beneath.
+    @ViewBuilder private var leaf: some View {
+        if isOpen, Motion.moves {
+            page(1, number: 13).modifier(Turning(angle: turned ? -180 : 0) { page(2, number: 14) })
+        }
+    }
+    private var cover: some View {
+        RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(red: 0.16, green: 0.25, blue: 0.33))
+            .overlay(alignment: .topLeading) { VStack(alignment: .leading, spacing: 4) { Text("Alice’s Adventures\nin Wonderland").font(.system(size: 15, weight: .semibold, design: .serif)); Text("Lewis Carroll").font(.system(size: 11, weight: .medium, design: .serif)).opacity(0.8) }.padding(16) }
+            .foregroundStyle(Color(red: 0.95, green: 0.9, blue: 0.78))
+            .frame(width: Self.size.width, height: Self.size.height)
+            .modifier(Turning(angle: isOpen ? -180 : 0) { Color.clear })
+            .opacity(isOpen && !Motion.moves ? 0 : 1)
+    }
+    private func page(_ i: Int, number: Int) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            title("A few choices", "All optional. Everything else is behind the gear at the top right.")
-            VStack(alignment: .leading, spacing: 12) {
-                Toggle(loginFailed ? "macOS didn’t allow that. Try System Settings, Login Items." : "Open Nook when I log in", isOn: Binding(get: { login }, set: setLogin))
-                Toggle("Show volume and brightness changes by the \(camera)", isOn: $levels)
-                Toggle("Keep to-dos in Apple Reminders too, so they’re on my phone", isOn: $reminders)
-                HStack(spacing: 10) {
-                    HoodButton(title: weather ? WeatherStore.shared.place?.name ?? "Choose your city" : "Choose your city", symbol: "location.fill", label: true) { AppModel.shared.notch.select("sky") }
-                    Text("for the weather on Home").font(.system(size: 12.5, weight: .medium)).foregroundStyle(.white.opacity(0.8))
+            Text(Self.text[i]).font(.system(size: 10.5, design: .serif)).lineSpacing(2.6)
+            Spacer(minLength: 0)
+            Text("\(number)").font(.system(size: 9, weight: .medium, design: .serif)).opacity(0.55).frame(maxWidth: .infinity)
+        }
+        .foregroundStyle(Color(white: 0.14))
+        .padding(.horizontal, 14).padding(.top, 15).padding(.bottom, 9)
+        .frame(width: Self.size.width, height: Self.size.height)
+        .background(Color(red: 0.97, green: 0.95, blue: 0.91), in: .rect(cornerRadius: 5, style: .continuous))
+    }
+}
+
+/// Turns about its left edge, showing something else once it is past upright.
+private struct Turning<Back: View>: ViewModifier, Animatable {
+    var angle: Double
+    @ViewBuilder var back: () -> Back
+    nonisolated var animatableData: Double { get { angle } set { angle = newValue } }
+    func body(content: Content) -> some View {
+        let over = angle < -90
+        ZStack {
+            content.opacity(over ? 0 : 1)
+            back().scaleEffect(x: -1).opacity(over ? 1 : 0)
+        }
+        .overlay(Color.black.opacity(0.22 * sin(abs(angle) * .pi / 180)).allowsHitTesting(false).clipShape(.rect(cornerRadius: 5)))
+        .rotation3DEffect(.degrees(angle), axis: (0, 1, 0), anchor: .leading, perspective: 0.35)
+    }
+}
+
+// MARK: - Choosing
+
+/// What people want it for, not the names of tools.
+private struct Uses: View {
+    private static let all: [(title: String, detail: String, symbol: String, tools: [String])] = [
+        ("Timers and focus", "Tea, study, the oven", "timer", ["timer"]),
+        ("To-dos and notes", "With reminders", "checklist", ["plan"]),
+        ("Everything I copy", "To paste again later", "doc.on.clipboard", ["clipboard"]),
+        ("Reading", "PDFs, on the same page", "book.closed.fill", ["book"]),
+        ("Music", "Play, skip and volume", "music.note", ["media"]),
+        ("Websites", "In small windows", "macwindow.on.rectangle", ["feeds"]),
+        ("Messages and mail", "Write and see what’s new", "envelope.fill", ["inbox"]),
+        ("Files on the move", "Hold them, then AirDrop", "tray.full.fill", ["tray"]),
+    ]
+    var body: some View {
+        let _ = AppModel.shared.notch.state.arranged, shown = Strip.shown
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 10) {
+            ForEach(Self.all, id: \.title) { use in
+                let on = use.tools.allSatisfy(shown.contains)
+                Button {
+                    Haptic.tick(major: false)
+                    withAnimation(Motion.layout) { for id in use.tools { if on { Strip.drop(id) } else { Strip.set(id, true); Strip.add(id) } } }
+                } label: {
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack { Image(systemName: use.symbol).font(.system(size: 19, weight: .medium)); Spacer(); Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.system(size: 17, weight: .medium)).opacity(on ? 1 : 0.35).contentTransition(Motion.moves ? .symbolEffect(.replace) : .opacity) }
+                        Spacer(minLength: 0)
+                        Text(use.title).font(.system(size: 13, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.85)
+                        Text(use.detail).font(.system(size: 11, weight: .medium)).opacity(0.75).lineLimit(1).minimumScaleFactor(0.85)
+                    }
+                    .foregroundStyle(on ? .black : .white)
+                    .padding(13).frame(height: 102)
+                    .background(.white.opacity(on ? 0.92 : 0.10), in: .rect(cornerRadius: 20, style: .continuous))
                 }
-                HStack(spacing: 10) {
-                    HoodRecorder(key: Pref.shortcutNotch)
-                    Text("to open Nook from the keyboard").font(.system(size: 12.5, weight: .medium)).foregroundStyle(.white.opacity(0.8))
-                }
+                .buttonStyle(SoftPress(scale: 0.95))
+                .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
             }
-            .toggleStyle(HoodSwitch())
         }
     }
+}
 
-    private func setLogin(_ on: Bool) {
+/// Opens at login, and the other apps Nook works with.
+private struct Finishing: View {
+    @State private var login = SMAppService.mainApp.status == .enabled
+    @State private var failed = false
+    var body: some View {
+        VStack(spacing: 8) {
+            Toggle(failed ? "macOS didn’t allow that. Try System Settings, Login Items." : "Open Nook when I log in", isOn: Binding(get: { login }, set: set))
+                .toggleStyle(HoodRowSwitch()).font(.system(size: 14, weight: .semibold)).padding(.horizontal, 14).frame(height: 48).well(radius: 18)
+            ForEach(ConnectedApp.allCases) { ConnectCard(app: $0, roomy: false) }
+        }
+    }
+    private func set(_ on: Bool) {
         UserDefaults.standard.set(on, forKey: Pref.loginItem)
         do {
             if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
-            loginFailed = false
-        } catch { loginFailed = true }
+            failed = false
+        } catch { failed = true }
         login = SMAppService.mainApp.status == .enabled
     }
 }

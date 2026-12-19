@@ -195,7 +195,8 @@ static float3 sky(float2 uv, constant U &u) {
   float isDay = step(0.0, u.sun);
   float veil = 1 - grey * .82;
   c += mix(moonTint * .16, sunTint * .42, isDay) * exp(-d * mix(7.5, 3.6, isDay)) * veil;
-  float disc = smoothstep(.098, .088, d);
+  // A cloudy sky only glows where the sun is. Drawn through cloud it looks like a stain.
+  float disc = smoothstep(.098, .088, d) * (1 - smoothstep(.2, .5, u.cloud));
   float crescent = disc * (1 - smoothstep(.098, .086, length(p - orb - float2(.045, -.022))));
   c = mix(c, mix(moonTint, sunTint * 1.08, isDay), mix(crescent, disc, isDay) * veil);
   // Two layers of cloud at different depths, lit from the orb's side.

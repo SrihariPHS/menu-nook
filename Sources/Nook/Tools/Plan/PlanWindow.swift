@@ -4,7 +4,7 @@ import SwiftUI
 
 /// A to-do or note in its own resizable glass window, for longer writing.
 final class PlanWindows {
-    private var open: [UUID: (panel: FloatingPanel, model: CardModel)] = [:]
+    private var open: [UUID: (panel: FloatingPanel, model: NoteModel)] = [:]
 
     func open(_ id: UUID, tool: PlanTool) {
         if let w = open[id] {
@@ -12,13 +12,13 @@ final class PlanWindows {
             w.panel.makeKey()
             return
         }
-        AppModel.shared.folder.close()
+        AppModel.shared.notch.putAway()
         let panel = FloatingPanel(resizable: true)
         panel.level = .floating
         panel.hasShadow = true
         panel.isMovableByWindowBackground = true
         panel.minSize = NSSize(width: 320, height: 280)
-        let model = CardModel()
+        let model = NoteModel()
         panel.onEscape = { [weak self] in self?.close(id) }
         panel.contentView = NSHostingView(rootView: NoteWindowView(tool: tool, id: id, model: model) { [weak self] in self?.close(id) })
         let screen = NSScreen.main?.visibleFrame ?? .zero
@@ -41,10 +41,12 @@ final class PlanWindows {
     }
 }
 
+@Observable private final class NoteModel { var visible = false }
+
 private struct NoteWindowView: View {
     let tool: PlanTool
     let id: UUID
-    let model: CardModel
+    let model: NoteModel
     let close: () -> Void
 
     var body: some View {

@@ -14,10 +14,15 @@ struct Types: ViewModifier {
     let focus: FocusState<Bool>.Binding
     var always = true
     /// What is already typed there. Taking focus selects it, and the next key would wipe it.
-    var draft: String?
+    var draft: (@MainActor () -> String)?
+    /// The page it is on. Pages are kept while you are on another, and must leave the keyboard there.
+    @Environment(\.pageID) private var page
+    private struct Turn: Equatable { let focus: Int, here: Bool }
     func body(content: Content) -> some View {
-        content.task(id: AppModel.shared.folder.model.focusRequest) {
-            guard always || AppModel.shared.folder.model.focusRequest > 0 else { return }
+        let state = AppModel.shared.notch.state, turn = Turn(focus: state.focus, here: page.map { $0 == state.page } ?? true)
+        content.task(id: turn) {
+            guard turn.here else { focus.wrappedValue = false; return }
+            guard always || turn.focus > 0 else { return }
             focus.wrappedValue = true
             await settle()
             guard !Task.isCancelled, !AppModel.shared.notch.typing else { return }
@@ -29,7 +34,7 @@ struct Types: ViewModifier {
     }
     /// Focus can go and come back without SwiftUI reporting a change, so look at the caret itself.
     private func settle() async {
-        for _ in 0..<5 { try? await Task.sleep(for: .milliseconds(16)); if let draft { NotchController.caretToEnd(of: draft) } }
+        for _ in 0..<5 { try? await Task.sleep(for: .milliseconds(16)); if let draft { NotchController.caretToEnd(of: draft()) } }
     }
 }
 

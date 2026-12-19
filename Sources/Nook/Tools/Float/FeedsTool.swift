@@ -6,11 +6,10 @@ import SwiftUI
 /// where it was. Its id stays "feeds" so shortcuts and commands from before keep working.
 final class FeedsTool: NookTool {
     let id = "feeds"
-    let name = "Quick View"
+    let name = "Websites"
     let symbol = "macwindow.on.rectangle"
     var tint: Color { .cyan }
     var showsTile: Bool { Pref.bool(Pref.feedsShow) }
-    var hasPanel: Bool { true }
 
     static func sites(_ saved: String = Pref.string(Pref.feedSites)) -> [FeedSite] {
         var seen = Set<FeedSite>()
@@ -31,7 +30,7 @@ final class FeedsTool: NookTool {
     }
 
     func click(from origin: NSRect?) {
-        AppModel.shared.folder.close()
+        AppModel.shared.notch.putAway()
         Self.float?.showFeed(origin == nil ? Self.primary : Self.clickedSite, from: origin)
     }
     func menu() -> NSMenu? {
@@ -41,11 +40,10 @@ final class FeedsTool: NookTool {
             return item
         } + [
             .separator(),
-            ClosureMenuItem("All sites…", symbol: "square.grid.2x2") { AppModel.shared.folder.open(select: self.id) },
-            ClosureMenuItem("Quick View settings…", symbol: "gearshape") { AppModel.shared.settings.show(self.id) }
+            ClosureMenuItem("All sites…", symbol: "square.grid.2x2") { AppModel.shared.notch.reveal(self.id) },
+            ClosureMenuItem("Websites settings…", symbol: "gearshape") { AppModel.shared.notch.options(self.id) }
         ])
     }
-    func panel() -> AnyView { Self.float.map { AnyView(FeedPanel(tool: $0)) } ?? AnyView(EmptyView()) }
     func settings() -> AnyView { AnyView(FeedSettings()) }
     func perform(_ cmd: NookCommand) {
         guard let site = FeedSite(rawValue: cmd.action.lowercased()) else { return click(from: nil) }
@@ -53,64 +51,10 @@ final class FeedsTool: NookTool {
     }
     func cli(_ cmd: NookCommand) -> CLIResult {
         let names = FeedSite.allCases.map(\.rawValue), want = cmd.action.lowercased()
-        return ["", "open"].contains(want) || names.contains(want) ? .forward("Opened \(FeedSite(rawValue: want)?.name ?? "Quick View").")
+        return ["", "open"].contains(want) || names.contains(want) ? .forward("Opened \(FeedSite(rawValue: want)?.name ?? "Websites").")
             : .failure("Usage: nook feeds [\(names.joined(separator: "|"))]")
     }
-    var cliUsage: [String] { ["nook feeds [instagram|whatsapp|youtube|x|…]  open a site in Quick View"] }
-}
-
-struct FeedPanel: View {
-    let tool: FloatTool
-    @State private var entry = ""
-    @FocusState private var focused: Bool
-    @AppStorage("feeds.filter") private var filter = false
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                ForEach(FeedsTool.sites().prefix(5), id: \.self) { site in
-                    Button { AppModel.shared.folder.close(); tool.showFeed(site) } label: {
-                        VStack(spacing: 5) {
-                            SiteMark(site: site, size: 18).frame(height: 20)
-                            Text(site.name).font(.caption).lineLimit(1)
-                        }
-                        .frame(maxWidth: .infinity).padding(.vertical, 9).background(.primary.opacity(0.07), in: .rect(cornerRadius: 12))
-                    }.buttonStyle(PressableStyle())
-                }
-            }
-            HStack {
-                TextField("Paste a site or search the web", text: $entry)
-                    .textFieldStyle(.roundedBorder).focused($focused).onSubmit(open)
-                Button("Open", action: open).disabled(entry.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-            let saved = tool.sitePages
-            if !saved.isEmpty {
-                ScrollView(.horizontal) {
-                    HStack {
-                        ForEach(saved, id: \.self) { b in
-                            Button(b.title) { tool.open(b.url, kind: .web) }.buttonStyle(ChipStyle())
-                        }
-                    }
-                }.fixedSize(horizontal: false, vertical: true)
-            }
-            HStack {
-                Toggle("Filter X posts", isOn: $filter).toggleStyle(.switch).controlSize(.small)
-                Spacer()
-                Button("Edit exclusions…") { AppModel.shared.settings.show("feeds") }.buttonStyle(ChipStyle())
-            }
-            let pages = tool.state.windows.filter { $0.kind == .web }
-            if !pages.isEmpty {
-                ScrollView { VStack(spacing: 2) { ForEach(pages) { WindowRow(tool: tool, w: $0) } } }
-                    .frame(height: CGFloat(min(pages.count, 4)) * 32)
-            } else {
-                Note("Drag the header to move. Press the down arrow to scroll automatically. Scrolling by hand stops it.")
-            }
-        }
-        .padding(14).panelFrame()
-        .onAppear { focused = true }
-        .animation(Motion.layout, value: tool.state.windows.map(\.id))
-    }
-
-    private func open() { if tool.open(entry, kind: .web) { entry = "" } }
+    var cliUsage: [String] { ["nook feeds [instagram|whatsapp|youtube|x|…]  open a site in a small window"] }
 }
 
 private struct FeedSettings: View {
@@ -122,7 +66,7 @@ private struct FeedSettings: View {
     var body: some View {
         Form {
             Section {
-                LabeledContent("Choose and arrange sites") { Button("Open Quick View") { AppModel.shared.notch.select("feeds") } }
+                LabeledContent("Choose and arrange sites") { Button("Open Websites") { AppModel.shared.notch.select("feeds") } }
                 Note("The shortcut opens the first site in your list. Each site remembers its size and position, and you stay signed in. Sites open only when you do.")
             }
             Section("X account") {

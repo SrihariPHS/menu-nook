@@ -3,101 +3,6 @@ import NookCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The Awake panel in the folder: one big switch, lengths, and what's keeping the Mac awake.
-struct AwakePanel: View {
-    let tool: AwakeTool
-    @AppStorage(Pref.awakeScreen) private var screen = true
-    @AppStorage(Pref.awakeLid) private var lid = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 10) {
-                Image(systemName: statusSymbol)
-                    .font(.system(size: 22, weight: .medium))
-                    .foregroundStyle(tool.reason == nil ? Color.secondary : Color.orange)
-                    .frame(width: 30)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(title).font(.headline)
-                    Text(detail).font(.callout).foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 0)
-                if tool.state.manual != nil {
-                    Button("Stop") { tool.end() }
-                        .help("End the manual session. Any active automatic rule can continue.")
-                } else {
-                    Button("Start") { tool.begin(for: AwakeTool.defaultLength) }
-                        .disabled(tool.blockedBatteryPercent != nil)
-                        .help("Start an Awake session using the default duration.")
-                }
-            }
-            HStack(spacing: 6) {
-                ForEach(AwakeTool.lengths.prefix(3), id: \.0) { label, minutes in
-                    Button(label) { start(minutes) }
-                }
-                Menu("More…") {
-                    ForEach(AwakeTool.lengths.dropFirst(3), id: \.0) { label, minutes in
-                        Button(label) { start(minutes) }
-                    }
-                }
-                .fixedSize()
-                .accessibilityLabel("More durations")
-            }
-            .disabled(tool.blockedBatteryPercent != nil)
-            HStack(spacing: 14) {
-                Toggle("Keep screen on", isOn: $screen)
-                if tool.lidHelperInstalled {
-                    Toggle("Lid closed", isOn: $lid)
-                        .help("Allow Awake to keep the Mac awake with the lid closed.")
-                } else {
-                    Button("Closed-lid settings…") { AppModel.shared.settings.show(tool.id) }
-                }
-            }
-            .toggleStyle(.checkbox)
-            .font(.callout)
-        }
-        .buttonStyle(.bordered)
-        .padding(14)
-        .panelFrame()
-    }
-
-    private var statusSymbol: String {
-        if tool.blockedBatteryPercent != nil { return "battery.25percent" }
-        if tool.assertionFailed { return "exclamationmark.circle" }
-        return tool.reason == nil ? "cup.and.saucer" : "cup.and.heat.waves.fill"
-    }
-
-    private var title: String {
-        if tool.blockedBatteryPercent != nil { return "Paused for low battery" }
-        if tool.assertionFailed { return "Couldn’t keep Mac awake" }
-        return tool.reason == nil ? "Sleep allowed" : "Staying awake"
-    }
-
-    private var detail: String {
-        if let percent = tool.blockedBatteryPercent {
-            let floor = Pref.string(Pref.awakeBatteryFloor)
-            return "Battery at \(percent)%. Awake pauses at \(floor)% on battery power."
-        }
-        if tool.assertionFailed {
-            return "macOS didn’t apply the sleep setting."
-        }
-        switch tool.reason {
-        case nil: return tool.manualStoppedForBattery ? "Low battery ended your last session." : "Start a session or choose a duration."
-        case .manual(let until):
-            guard let until else { return "Until you stop it" }
-            let day: Date.FormatStyle.DateStyle = Calendar.current.isDateInToday(until) ? .omitted : .abbreviated
-            return "Until \(until.formatted(date: day, time: .shortened))"
-        case .app(let name): return "While \(name) is open"
-        case .schedule: return "On your schedule"
-        case .charging: return "While connected to power"
-        case .display: return "With an external display"
-        case .download: return "While a file downloads"
-        }
-    }
-
-    private func start(_ minutes: Int?) { tool.begin(for: minutes.map { TimeInterval($0 * 60) }) }
-}
-
 struct AwakeSettingsPage: View {
     let tool: AwakeTool
     @AppStorage(Pref.awakeShow) private var show = true
@@ -110,12 +15,10 @@ struct AwakeSettingsPage: View {
     @AppStorage(Pref.awakeWhileCharging) private var whileCharging = false
     @AppStorage(Pref.awakeWhileDisplay) private var whileDisplay = false
     @AppStorage(Pref.awakeWhileDownloading) private var whileDownloading = false
-    @AppStorage(Pref.pinned("awake")) private var pinned = false
 
     var body: some View {
         Form {
             Section {
-                Toggle("Own icon in the menu bar (click to start or stop)", isOn: $pinned)
                 Choose("Default session length", selection: $defaultLength, menu: true, options: AwakeTool.lengths.map { (String($0.1 ?? 0), $0.0) })
                 Toggle("Keep the screen on too", isOn: $screen)
                 Note("Off: the screen can dim and sleep, but the Mac keeps running (downloads, music, servers).")

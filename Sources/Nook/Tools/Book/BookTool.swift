@@ -129,6 +129,8 @@ final class BookTool: NookTool {
         record.lastOpened = .now
         state.upsert(record)
         state.shelve(record.id)
+        // The first one added is the one Home offers to read.
+        if state.current == nil { state.currentID = record.id }
         commit(record)
         if page != nil, record.id == state.currentID, reader.isOpen { reader.go(toPage: record.pageIndex) }
         return record
@@ -217,10 +219,19 @@ final class BookTool: NookTool {
     func remove(_ id: UUID) {
         if pendingShelfReadID == id { cancelPendingRead() }
         if state.currentID == id, reader.isOpen { reader.close(animated: true) }
+        let was = state
         state.unshelve(id)
         state.records.removeAll { $0.id == id }
         if state.currentID == id { state.currentID = state.recent.first?.id }
         saveNow()
+        guard let record = was.records.first(where: { $0.id == id }) else { return }
+        AppModel.shared.notch.removed("Removed") { [weak self] in
+            guard let self, !state.records.contains(where: { $0.id == id }) else { return }
+            state.records.append(record)
+            if was.shelfIDs.contains(id) { state.shelf = was.shelfIDs.filter { one in state.records.contains { $0.id == one } } }
+            if was.currentID == id { state.currentID = id }
+            saveNow()
+        }
     }
 
     // MARK: Shelf
@@ -228,7 +239,6 @@ final class BookTool: NookTool {
     var shelf: [BookRecord] { state.shelfIDs.compactMap { id in state.records.first { $0.id == id } } }
 
     var swipesOnTile: Bool { state.shelfIDs.count > 1 }
-    var tileFace: AnyView? { AnyView(BookTileFace(tool: self)) }
 
     func tileSwipe(drag: CGFloat) {
         if !dragging { passed = 0 }
@@ -263,7 +273,6 @@ final class BookTool: NookTool {
         guard let id = from.stepped(by) else { return }
         if state.shelf == nil { state.shelf = state.shelfIDs }
         direction = by < 0 ? -1 : 1
-        AppModel.shared.folder.record("book swap")
         select(id, reading: readerOpen, animated: animated, fromShelf: true)
         Haptic.tick(major: false)
     }
@@ -385,7 +394,7 @@ final class BookTool: NookTool {
     // MARK: Tool surface
 
     func click(from origin: NSRect?) {
-        AppModel.shared.folder.close()
+        AppModel.shared.notch.putAway()
         guard state.current != nil else { return chooseFile(from: origin) }
         reader.toggle(from: origin, animated: true)
     }
@@ -412,9 +421,7 @@ final class BookTool: NookTool {
                 guard readable else { continue }
                 if let intent, readIntent == intent, index == ordered.count - 1 {
                     open(url: url, from: AppModel.shared.status.buttonRect)
-                } else if let record = add(url: url), !openingFirst, state.currentID == nil, readIntent == nil {
-                    select(record.id, reading: false, animated: false)
-                }
+                } else { _ = add(url: url) }
             }
             if let intent, readIntent == intent { cancelPendingRead() }
         }

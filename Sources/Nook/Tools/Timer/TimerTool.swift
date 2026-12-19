@@ -13,7 +13,6 @@ final class TimerTool: NookTool {
     let name = "Timer"
     let symbol = "timer"
     var tint: Color { .orange }
-    var hasPanel: Bool { true }
 
     private(set) var timers: [NookTimer] = []
     /// Newest timer, so its row can offer the name field.
@@ -163,10 +162,19 @@ final class TimerTool: NookTool {
 
     /// Stopping a tool's timer by hand tells that tool (Speak turns its schedule off).
     func stop(_ id: UUID, notifyOwner: Bool = true) {
-        let owner = timers.first { $0.id == id }?.owner
-        if let t = timers.first(where: { $0.id == id }) { count(t, t.focused(at: .now)) }
+        let was = timers.first { $0.id == id }, owner = was?.owner
+        if let was { count(was, was.focused(at: .now)) }
         withAnimation(Motion.exit) { timers.removeAll { $0.id == id } }
         changed()
+        // Its end is a time of day, so one put back is still right. Study time is already counted,
+        // and a tool's own timer is switched back on where it was switched off.
+        if let was, was.study == nil, owner == nil {
+            AppModel.shared.notch.removed(was.name.isEmpty ? "Timer stopped" : "\(was.name) stopped") { [weak self] in
+                guard let self, !timers.contains(where: { $0.id == was.id }) else { return }
+                timers.append(was)
+                changed()
+            }
+        }
         if notifyOwner, let owner { AppModel.shared.tool(owner)?.perform(NookCommand(tool: owner, action: "stopped")) }
     }
 
@@ -264,16 +272,14 @@ final class TimerTool: NookTool {
     // MARK: Tool surface
 
     func click(from origin: NSRect?) {
-        let folder = AppModel.shared.folder
-        if folder.isOpen { folder.toggleSelection(id) } else { folder.open(select: id) }
+        AppModel.shared.notch.flip(id)
     }
 
     func makeDrag(from origin: NSRect) -> (any DragHandler)? { PullDragSession.timer(self, origin: origin) }
 
     func menu() -> NSMenu? {
-        let folder = AppModel.shared.folder
         func ask(_ mode: InputMode) -> @MainActor () -> Void {
-            { self.inputMode = mode; folder.open(select: self.id, focusInput: true) }
+            { self.inputMode = mode; AppModel.shared.notch.reveal(self.id, typing: true) }
         }
         let every = NSMenu(items: [(900.0, "15 minutes"), (1800, "30 minutes"), (3600, "1 hour"), (7200, "2 hours")].map { s, title in
             ClosureMenuItem(title) { self.add(seconds: s, repeatEvery: s) }
@@ -305,7 +311,6 @@ final class TimerTool: NookTool {
         return NSMenu(items: items)
     }
 
-    func panel() -> AnyView { AnyView(TimersView(tool: self, folder: AppModel.shared.folder.model)) }
     func settings() -> AnyView { AnyView(TimerSettingsPage()) }
 
     // MARK: Commands
@@ -355,7 +360,7 @@ final class TimerTool: NookTool {
         switch action {
         case .list, .studied: break
         case .study(let words): study(words)
-        case .open: AppModel.shared.folder.open(select: id)
+        case .open: AppModel.shared.notch.reveal(id)
         case let .start(t, name):
             if case .duration(let s) = t { add(seconds: s, name: name) } else { add(endingAt: t.endDate(after: .now), name: name) }
         case let .every(s, name): add(seconds: s, name: name, repeatEvery: s)
@@ -423,7 +428,7 @@ final class TimerTool: NookTool {
             "nook timer daily <9:00> [name]            every day at a time",
             "nook timer study [25/5x4] [subject]       rounds of focus with breaks; skip <name> goes on early",
             "nook timer studied [--json]               what you studied today",
-            "nook timer open                           show timers in the folder",
+            "nook timer open                           show timers",
         ]
     }
 

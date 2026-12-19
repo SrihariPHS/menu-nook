@@ -26,7 +26,7 @@ struct ReaderView: View {
         .overlay(alignment: .bottom) { chrome(pagePill) }
         .overlay {
             if model.kept {
-                Label("Kept as wisdom", systemImage: "quote.opening")
+                Label("Kept in Quotes", systemImage: "quote.opening")
                     .font(.system(size: 13, weight: .semibold))
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
@@ -125,7 +125,7 @@ struct ReaderView: View {
                 Text("No bookmarks yet. Press ⌘D on a page.")
             }
             Divider()
-            Button("Keep selected text as wisdom  ⌘K") { controller.keepSelection() }
+            Button("Keep selected text in Quotes  ⌘K") { controller.keepSelection() }
             ForEach(model.bookmarks, id: \.self) { p in
                 Button("Page \(p + 1)") { controller.go(toPage: p) }
             }

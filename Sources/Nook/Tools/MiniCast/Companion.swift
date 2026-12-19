@@ -145,9 +145,7 @@ final class MiniCastTool: NookTool {
     let name = "Tandem"
     let symbol = "macbook.and.iphone"
     var showsTile: Bool { Pref.bool(Pref.miniCastShow) }
-    var hasPanel: Bool { true }
     var tint: Color { .indigo }
-    func panel() -> AnyView { AnyView(MiniCastPanel()) }
     func settings() -> AnyView { AnyView(MiniCastSettings()) }
     func start() { TandemService.shared.start() }
     func willTerminate() { TandemService.shared.willTerminate() }
@@ -184,12 +182,12 @@ final class MiniCastTool: NookTool {
     func perform(_ cmd: NookCommand) {
         let service = TandemService.shared, words = cmd.args.joined(separator: " ")
         switch cmd.action.lowercased() {
-        case "on": Task { if await !service.turnOn() { AppModel.shared.folder.open(select: "minicast") } }
+        case "on": Task { if await !service.turnOn() { AppModel.shared.notch.reveal("minicast") } }
         case "off": Task { await service.look(); await service.turnOff() }
         case "add": service.add()
         case "app", "open-tandem": service.setUp()
         case "unused": if let m = OnDemand.minutes(words) { UserDefaults.standard.set(m, forKey: Pref.tandemUnused); service.rest() }
-        case "open", "devices", "": if let d = Self.device(words), !words.isEmpty { service.open(d) } else { AppModel.shared.folder.open(select: "minicast") }
+        case "open", "devices", "": if let d = Self.device(words), !words.isEmpty { service.open(d) } else { AppModel.shared.notch.reveal("minicast") }
         default: break
         }
     }
@@ -223,23 +221,6 @@ private struct TandemControls: View {
             }
         }
         .task { await service.look() }
-    }
-}
-
-private struct MiniCastPanel: View {
-    @State private var showViewer = MiniCastViewer.shared.active
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            TandemControls()
-            CompanionControls(app: .tandem)
-            Divider()
-            DisclosureGroup("MiniCast, the older way", isExpanded: $showViewer) {
-                if showViewer { MiniCastControls().padding(.top, 8) }
-            }
-        }
-        .padding(14)
-        .panelFrame(.leading)
     }
 }
 

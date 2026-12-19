@@ -135,7 +135,7 @@ final class IslandShelf: NSObject {
         if Self.beside, connection(on: screen) != nil, let seam = screen.nookConnection {
             return seam.insetBy(dx: -Self.wing, dy: 0)
         }
-        guard Pref.bool(Pref.hideNookIcon), connection(on: screen) != nil, let seam = screen.nookConnection,
+        guard connection(on: screen) != nil, let seam = screen.nookConnection,
               seam.width >= NotchLayout.islandSize.width,
               seam.minY - NotchLayout.activityHeight >= screen.visibleFrame.minY else { return nil }
         return NSRect(x: seam.minX, y: seam.minY - NotchLayout.activityHeight,
@@ -527,7 +527,7 @@ struct IslandPill: View {
                 .contentShape(.capsule)
             }
             .accessibilityHint("Show Quick Actions")
-            .contextMenu { if !preview { Button("Notch settings…") { AppModel.shared.notch.select("look") } } }
+            .contextMenu { if !preview { Button("Notch settings…") { AppModel.shared.settings.show("camera") } } }
             .onHover { inside in
                 guard !preview else { return }
                 over = inside

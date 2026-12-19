@@ -10,7 +10,7 @@
 ## What this project shows
 
 - **Native macOS engineering.** Swift 6 with strict concurrency checking, AppKit and SwiftUI
-  working together, Liquid Glass, a menu bar status item, global hotkeys, notifications,
+  working together, Liquid Glass, global hotkeys, notifications,
   Accessibility and the camera.
 - **Motion design held to a standard.** Spring-based, interruptible animations built from shared
   motion tokens, with Reduced Motion respected. A frame-by-frame check (`scripts/frame-check.sh`)
@@ -25,19 +25,38 @@
   installer, in-app self-updates and a changelog, with no zip to download.
 - **Connected, opt-in.** Two-way sync with Apple Reminders and Calendar through EventKit. It's
   driven only by change notifications, and the merge rules are pure and unit-tested.
-- **On-device AI.** Apple's on-device model coaches spoken answers and picks lines of wisdom.
+- **On-device AI.** Apple's on-device model coaches spoken answers and picks quotes from your books.
   These features run locally. Web windows connect to the sites you open. ClipSync, Tandem and MiniCast use the network when you start a session, and Flick sends what you ask to your own Codex or Claude account.
 
 ## What it is
 
-Open Nook from the camera notch, or a floating island on displays without one.
+Nook lives behind the camera. Point at it and it opens; move away and it closes. Displays without
+a notch get a small floating island instead.
 
-<p align="center"><img src="docs/images/plan.jpg" width="520" alt="Nook open on Plan, with to-dos under the tool tiles"></p>
+<p align="center"><img src="docs/images/home.jpg" width="760" alt="Nook open on Home, with the weather, a timer dial, a book, the next to-do and the clipboard"></p>
 
-- **Timer**: press on the tile and drag down to set it. Repeating and daily timers too.
+- **Type anything.** As soon as it opens you can type, and it shows what it will do before you press Return:
+  - a name opens an app, a website or one of Nook's tools: `whatsapp`, `calendar`, `stats`
+  - a time starts a timer: `25m tea`, `1h30`, `3:30pm call`
+  - a day or a time makes a reminder: `call mum tomorrow 4pm`
+  - a sum gives the answer: `20% of 85`
+  - anything else can be kept as a to-do or looked up on the web
+  - the same letters always give the same answer, and what you picked last time comes first. That is
+    kept on this Mac.
+- **The strip** underneath holds the few tools you use every day. The rest are one word away, or under
+  **Type anything**, by what they are for.
+- **The gear** has the few settings people change for the page you are on: its shortcut, what shows beside the
+  camera, which music app. **All settings** goes to the rest of them, in one window.
+- **Undo** (⌘Z) brings back a clip, a timer, a person, a book or a to-do you took away, until Nook closes.
+
+<p align="center">
+  <img src="docs/images/typing.jpg" width="49%" alt="Typing cal finds Calculator, Calendar and Plan">
+  <img src="docs/images/gear.jpg" width="40%" alt="Music's own settings, in the notch">
+</p>
+
+- **Timer**: turn the dial, pull down from the camera, or type it. Repeating and daily timers too.
 - **Book**: a Quick Look–style PDF reader that keeps your place and tells you how long is left.
-  Reading a few? Swipe two fingers across the Book tile to switch between up to six books on
-  your shelf (put them in your order in Settings).
+  Reading a few? Keep up to six on your shelf and put them in your order in Settings.
 - **Plan**: quick to-dos and notes with reminders. A to-do's Start runs a timer named after it.
   Optional, off until you turn it on: to-dos sync both ways with a “Nook” list in Apple
   Reminders (so they're on your phone), timed ones go on a “Nook” calendar, and Plan can show
@@ -50,19 +69,16 @@ Open Nook from the camera notch, or a floating island on displays without one.
   you're studying. `study chemistry 25/5x4` works too. Quotes and speaking questions wait while you focus.
 - **Speak**: now and then, a big open question to answer out loud. An on-device coach polishes
   your answer in a calm, sure voice.
-- **Wisdom**: a quiet line on a schedule (every minute to every few hours), drawn from timeless
+- **Quotes**: a quiet line on a schedule (every minute to every few hours), drawn from timeless
   classics, the books you're reading and lines you keep. Kept lines go to Plan as notes to remember.
-- **Menu Bar** groups icons into shown, hidden and always hidden sections. Settings → Menu Bar
-  controls whether opening the folder reveals icons, how long to hover and when to hide them
-  again. Moving icons and opening another app’s menu require macOS Accessibility access.
+- **Menu bar icons** (off) hides other apps' icons until you want them. Moving icons and opening another app's
+  menu need macOS Accessibility access.
 - **The notch** is where everything lives. Click the camera (or hover, if you prefer) and it pours
   open: black at the camera, melting into clear glass.
   - **Home** shows the weather and date, a timer dial, the book you're in, your next to-do and your
     clipboard. Scroll through the clipboard and stop on a clip to copy it. Turn the dial by dragging or with two fingers; pull down from it to take a timer
     away in your hand.
-  - **Type anything** while it's open: `25m tea`, a link, `call mum tomorrow 4pm`, or a tool's name.
-  - The strip underneath opens each tool: Timer, Book, Plan, Clipboard, Tray, Float, Music, Quick View,
-    Inbox, Awake, Stats, Mirror, Speak, Wisdom, Flick, Tandem and Clean. **⌘1–9** switches, two fingers
+  - **⌘1–9** goes to a place in the strip (hold ⌘ to see the numbers), two fingers
     sideways or **←** and **→** move along, **↑** and **↓** move within a page, Return acts and Esc goes back.
   - **Drag files, videos or links to the camera** to play them in their own window, park them in the tray or AirDrop them.
   - **While it's closed**, timers, a video, what's playing, the battery when you plug in, a to-do
@@ -70,41 +86,36 @@ Open Nook from the camera notch, or a floating island on displays without one.
     pills or as part of the notch, to the right, to the left or below. Point at one for the rest of it
     and a button. Drag one along the row, to the other side, or away to hide it (and Undo). Each tool's
     settings have its switch. Choose one timer, all of them, or only the ones you pick.
-  - **The gear** sets the notch up in the notch. Drag Home's tiles and the strip's tools into place,
-    pull a tile's edges or corner to make it any size, drag one off to remove it, give any tool a shortcut, choose or save
-    a look, and set how it opens. **Undo** (⌘Z) takes back any of it. Drag a lower corner to resize the notch.
-  - Displays without a notch use a floating island. Option-click the camera to show or hide your
-    other menu bar icons, and turn off **Use the notch only** to bring back the menu bar icon.
+  - Arrange Home and the strip by dragging, in Settings. Drag a lower corner of the notch to resize it.
   - **Weather** shows now, the hours ahead and the next seven days. Click a day, or press ↑ and ↓, for its
     hours and details. It comes from Open-Meteo and is off until you choose a city. It's fetched when you open
     the notch, never in the background.
-- **Float** plays YouTube, video links and local media. Paste with ⌘V, choose Open file or
+- **Videos** plays YouTube, video links and local media. Paste with ⌘V, choose Open file or
   pick a video on YouTube. Drag the picture to move it. Click or press Space to play or pause.
   J and L jump ten seconds, arrow keys jump five seconds and M toggles mute. Drag the timeline
   to preview a time, then release to seek. Open **…** for speed, captions, window options and
   the full page. Use ⌘L to change links.
-  - Click Nook, then press **⌘V** to open a copied link. This works in Quick Actions
-    and the folder. Text fields keep their normal paste behaviour.
-  - Drop a link or movie onto the camera, island or Nook icon. With files you choose: Float, Tray or
+  - With Nook open, press **⌘V** to play a copied link. Text fields keep their normal paste behaviour.
+  - Drop a link or movie onto the camera or island. With files you choose: play it, Tray or
     AirDrop. The tray keeps references across restarts. Delete removes one and **⌘Z** brings it back;
     the original files never change.
   - As you move a video or page, a corner preview shows where it will land. Hold **⌥ Option**
     to place it freely or **⌘ Command** to snap even with automatic snapping off. Option
     wins if both are held. **Esc** cancels. You can also pick **Move to Corner** under **…**.
-  - Open an SRT or VTT file for a local video. Settings → Float places captions over the picture,
+  - Open an SRT or VTT file for a local video. Settings → Videos places captions over the picture,
     below it or in a separate window. Web captions and playback depend on the site.
   - Hidden windows pause media by default. URLs and window positions are saved locally. Change
-    restoration in Settings → Float.
+    restoration in Settings → Videos.
   - On a page, Attach opens the file picker, downloads go to Downloads, and calls ask before using the camera or microphone.
-- **Quick View** opens Instagram, WhatsApp, YouTube, X, Pinterest, TikTok, Reddit, Threads, Facebook,
+- **Websites** opens Instagram, WhatsApp, YouTube, X, Pinterest, TikTok, Reddit, Threads, Facebook,
   Messenger, Telegram, Discord, LinkedIn, Snapchat or any page you add in its own small window. Press
   Edit to add, remove and drag them into order. **⌥↑** opens the first. Each site
   remembers its own frame. Drag the header to move it, click the down arrow to scroll and use
   **…** for speed or phone layout. A click, keystroke or manual scroll takes over.
   - To sign in inside Nook, right-click X and choose **Sign in to X** and use the email, username or phone option on X.
     For Google, choose **Use browser**. Browser sessions stay separate from Nook. The Google popup cannot replace your timeline.
-  - Give any tool a shortcut in the notch's settings, or in Settings → Shortcuts. A shortcut in use is flagged.
-  - Use Settings → Quick View to exclude words, phrases, @accounts or reposts on X. Toggle the
+  - Give any tool a shortcut with the gear on its page, or in Settings → Shortcuts. A shortcut in use is flagged.
+  - Use Settings → Websites to exclude words, phrases, @accounts or reposts on X. Toggle the
     filter from the page menu. Filtering changes the local display and depends on X’s page layout.
 - **Inbox** is for writing to people. Add someone once, with the app you use for them, then click them and type.
   What you typed stays until you send it, even if Nook quits. Add files with the paperclip or from a right-click.
@@ -133,21 +144,19 @@ Open Nook from the camera notch, or a floating island on displays without one.
   The panel shows the active reason, end time and any low-battery limit.
   Closed-lid operation is optional. Review the system-wide permission in Settings → Awake before
   setting it up. Regular sessions work without installing the closed-lid helper.
-- **Clipboard → ClipSync** pairs two Macs, once you turn on **Share what I copy with another computer** in
-  Clipboard's settings. Choose Create code
-  in Nook on one Mac and Join on the other. Nook uses the code to encrypt the connection.
-  While paired, new text and image copies overwrite the other clipboard and can enter its local
-  history. Existing history, files and copies marked as concealed or transient stay out of sync.
-  Disconnect when finished. Sharing stops at screen sleep or quit.
-  - **ClipSync** joins a ClipSync 2 hub on a Mac, Windows or Linux computer. Run `clipsync invite` there and enter its
-    address and code in Nook once. Encrypted, with the hub's key remembered in your keychain.
-  - Sharing turns itself off after 4 hours without a copy; change that beside it.
-  - **Older ClipSync** is the first version of the app. It is unencrypted. Use it only on a trusted private network.
+- **Music** shows what is playing in Music or Spotify, with the volume. Use the gear to show only one of them.
+- **ClipSync** shares what you copy with your phone and other computers. Connect it under Connected apps.
+  - **A phone** needs nothing installed. Scan the code with its camera and a page opens with the newest copy on it, and
+    sends back what you paste there. Phone and Mac have to be on the same network, and a phone only lets a page use its
+    clipboard when you tap.
+  - Macs, Windows and Linux computers join with a one-time code. Copies are encrypted, and ones marked as private
+    by password managers are never sent.
+  - Sharing turns itself off after 4 hours without a copy. Two Macs running Nook can also pair directly.
 - **Tandem** shows your phone or another computer in its own Nook window, with no browser. It is off, and uses no battery,
   until you turn it on or choose a device. It turns itself off after 15 minutes without a screen open; choose 1 hour, 4 hours
   or never in its settings. **Add a device** sets up another one. Needs the separate Tandem app.
   If Tandem starts when you log in, **Only when I need it** changes that.
-- **Flick** controls this Mac by talking or typing. Turn it on in **Settings → Tools** and it becomes a page in the notch:
+- **Flick** controls this Mac by talking or typing. Connect it under **Connected apps** and it becomes a page in the notch:
   ask, talk, attach a file, see what it's doing, stop it. Its questions come down from the notch, and Return never answers
   them. While it works it waits beside the camera. ⌘→ and ⌘. open it there. Turn it off and Flick goes back to its own
   window. Needs the separate [Flick](https://github.com/SrihariPHS/Flick) app, which asks once before it lets Nook in.
@@ -159,19 +168,11 @@ Open Nook from the camera notch, or a floating island on displays without one.
   look. Shows you as others see you on a call (or flipped, in Settings). The small save button keeps a
   photo; drag the photo, or the mirror itself, anywhere to drop one there.
 
-Two-finger swipe between pages of tiles if you turn Pages on, and a short welcome in the notch on first launch.
+**Connected apps.** Flick, ClipSync and Tandem each work by themselves. The welcome and Settings can install
+Flick and ClipSync for you, and if Nook finds one already on your Mac it asks once whether to connect it. Disconnecting
+leaves the app as it was.
 
-Settings (⌘,) has four tabs, Notch, Tools, Shortcuts and General, and a search for all of it.
-General → Energy shows background activity and controls for energy use and Apple Intelligence.
-
-<p align="center">
-  <img src="docs/images/menubar.jpg" width="48%" alt="The Menu Bar folder open, with Tucking on">
-</p>
-<p align="center">
-  <img src="docs/images/timer.jpg" width="40%" alt="Timer with running timers">
-  <img src="docs/images/folder.jpg" width="40%" alt="The folder's tool tiles">
-</p>
-<p align="center"><img src="docs/images/wisdom-card.jpg" width="440" alt="A Wisdom card below the menu bar"></p>
+Settings (⌘,) is one window with a sidebar and a search. Every setting is there.
 
 ## Install
 
@@ -193,10 +194,8 @@ everyone: `scripts/release.sh 1.2.0 "What changed"`.
 
 ## Keyboard setup
 
-Use the arrow keys to highlight folder tiles and Return or Space to open one.
-In Settings → Book, choose a PDF
-and click **Try shortcut** to preview the keyboard animation. The same shortcut opens and
-closes the reader. Nook preserves an existing custom shortcut and respects Reduce Motion.
+**⌥⌘N** opens Nook ready to type. Any tool can have a shortcut of its own: press the gear on its page.
+A shortcut another app already uses is flagged.
 
 ## Control it from the terminal
 
@@ -216,7 +215,7 @@ nook notch close
 nook feeds instagram            # or whatsapp, youtube, x, pinterest, tiktok, reddit…
 nook live timers all            # what shows by the camera; also list, show, hide, shape, side, dial, morph
 nook live side left video       # just the one; or "side left" for all of them
-nook notch settings             # arrange, resize and restyle the notch
+nook notch settings             # settings for the page you are on; nook settings opens the window
 nook inbox write mum on my way  # gets it ready; nothing is sent until you send it
 nook inbox unread               # counts from the apps that are open
 nook plan about tomorrow 4pm    # remind me about what's in front of me
@@ -256,6 +255,6 @@ published version and can replace local work in Applications.
 ```bash
 swift test                  # core logic
 scripts/float-check.sh      # offline windows, media, sample mail and loopback transfers, needs ffmpeg and a desktop
-scripts/frame-check.sh      # frame-by-frame motion check (notch, folder, panels, cards, reader zoom)
+scripts/frame-check.sh      # frame-by-frame motion check (notch, cards, reader zoom)
 scripts/energy-check.sh 30  # idle CPU and wakeups
 ```

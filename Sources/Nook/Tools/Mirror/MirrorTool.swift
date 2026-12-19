@@ -4,11 +4,11 @@ import NookCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// A small camera mirror in the folder, to check how you look before a call. Off until you turn
+/// A small camera mirror to check how you look before a call. Off until you turn
 /// it on in Settings → Mirror. It grows out of its tile, and keeps a photo when you ask: the small
 /// save button, or drag the mirror itself out to Finder, Messages or anywhere that takes a picture.
 ///
-/// Battery and privacy: the camera runs only while the mirror is on screen. Closing the folder
+/// Battery and privacy: the camera runs only while the mirror is on screen. Closing it
 /// unmounts the view, which stops the session at once (the green camera light goes out). Photos
 /// are taken only when you ask; nothing streams frames to Nook in between.
 @Observable
@@ -17,8 +17,6 @@ final class MirrorTool: NookTool {
     let name = "Mirror"
     let symbol = "person.crop.square"
     var tint: Color { .pink }
-    var hasPanel: Bool { true }
-    var panelMorphs: Bool { true }
     var showsTile: Bool { Pref.bool(Pref.mirrorShow) }
     /// Exists only while the mirror is on screen: closing takes the session apart and frees its
     /// buffers (kept, a camera session holds on to well over 100 MB).
@@ -44,11 +42,11 @@ final class MirrorTool: NookTool {
         case "on", "off": UserDefaults.standard.set(cmd.action.lowercased() == "on", forKey: Pref.mirrorShow)
         case "", "open", "show":
             UserDefaults.standard.set(true, forKey: Pref.mirrorShow)
-            AppModel.shared.folder.open(select: id)
+            AppModel.shared.notch.reveal(id)
         case "photo":
             UserDefaults.standard.set(true, forKey: Pref.mirrorShow)
             photoPending = true
-            if AppModel.shared.folder.model.selected != id || !AppModel.shared.folder.isOpen { AppModel.shared.folder.open(select: id) }
+            AppModel.shared.notch.reveal(id)
         default: break
         }
     }
@@ -56,22 +54,14 @@ final class MirrorTool: NookTool {
     func cli(_ cmd: NookCommand) -> CLIResult {
         switch cmd.action.lowercased() {
         case "", "open", "show": .forward("Opened the mirror.")
-        case "on": .forward("The Mirror tile is in the folder.")
-        case "off": .forward("The Mirror tile is hidden.")
+        case "on": .forward("Mirror is on.")
+        case "off": .forward("Mirror is off.")
         case "photo": .forward("Taking a photo; it goes to \(MirrorSaveTo.current(Pref.mirrorSaveTo).label).")
         default: .failure("Usage: nook mirror [open|on|off|photo]")
         }
     }
 
     var cliUsage: [String] { ["nook mirror [open|on|off|photo]           camera mirror (off until you turn it on); photo saves one"] }
-}
-
-nonisolated enum MirrorSize: String, Choice {
-    case small, medium, large
-    var label: String { rawValue.capitalized }
-    /// Large fills a tool panel's width (`FolderView.panelWidth`, less the mirror's margin), so
-    /// opening the mirror never widens the folder.
-    var width: CGFloat { [240, 296, FolderView.panelWidth - 24][Self.allCases.firstIndex(of: self)!] }
 }
 
 // MARK: - Camera
@@ -337,13 +327,6 @@ final class MirrorLayerView: NSView, NSDraggingSource, NSFilePromiseProviderDele
 
 // MARK: - Views
 
-/// A rounded rect anywhere in the view's space (it may reach outside its frame while morphing).
-nonisolated struct MorphShape: Shape {
-    var rect: CGRect
-    var radius: CGFloat
-    func path(in _: CGRect) -> Path { Path(roundedRect: rect, cornerRadius: radius, style: .continuous) }
-}
-
 private struct Shot: Equatable {
     let url: URL
     let thumb: NSImage
@@ -352,9 +335,7 @@ private struct Shot: Equatable {
 
 private struct MirrorPanel: View {
     let tool: MirrorTool
-    @AppStorage(Pref.mirrorSize) private var sizeRaw = MirrorSize.medium.rawValue
     @AppStorage(Pref.mirrorFlip) private var flip = false
-    @Environment(\.panelMorph) private var morph
     @State private var live = false
     /// On screen. Permission can be given after you have moved on, and must not start the camera then.
     @State private var here = false
@@ -368,28 +349,17 @@ private struct MirrorPanel: View {
 
     @Environment(\.panelWidth) private var panelWidth
     /// The notch has room for a proper look at yourself.
-    private var width: CGFloat { panelWidth > 400 ? panelWidth - 24 : (MirrorSize(rawValue: sizeRaw) ?? .medium).width }
+    private var width: CGFloat { panelWidth - 24 }
     private var height: CGFloat { (width * 0.62).rounded() }
 
     var body: some View {
-        // Where the mirror is this frame: from the tile's square to its own rect (see PanelMorph).
-        let final = CGRect(x: (morph.width - width) / 2, y: 12, width: width, height: height)
-        let now = morph.width > 0 ? morph.rect(for: final) : final
-        let scale = max(now.width / width, now.height / height, 0.01)
-        let clip = MorphShape(rect: now.offsetBy(dx: -final.minX, dy: -final.minY), radius: morph.radius(to: 16))
-        // Controls arrive once the mirror has nearly grown, and leave first.
-        let controls = min(max((morph.progress - 0.7) / 0.3, 0), 1)
         picture
             .frame(width: width, height: height)
-            .scaleEffect(scale)
-            .offset(x: now.midX - final.midX, y: now.midY - final.midY)
-            .clipShape(clip)
-            .overlay { clip.stroke(.primary.opacity(0.1), lineWidth: 0.5) }
+            .clipShape(.rect(cornerRadius: 16, style: .continuous))
             .overlay(alignment: .bottomTrailing) {
-                if access == .authorized { saveButton.opacity(controls).allowsHitTesting(controls > 0.5) }
+                if access == .authorized { saveButton }
             }
-            .overlay(alignment: .bottomLeading) { thumbnail.opacity(controls) }
-            .opacity(min(1, morph.progress / 0.15))
+            .overlay(alignment: .bottomLeading) { thumbnail }
             .padding(12)
             .animation(Motion.layout, value: width)
             .onAppear { here = true; begin() }
@@ -424,7 +394,7 @@ private struct MirrorPanel: View {
                 ProgressView().controlSize(.small)
             }
             // Made once the camera runs: made earlier, the preview layer waits on the session's
-            // setup and stalls the folder the first time the mirror opens.
+            // setup and stalls the notch the first time the mirror opens.
             if access == .authorized && live, let camera {
                 CameraPreview(camera: camera, flip: flip, aspect: width / height)
                     .help("Drag out to drop a photo anywhere")
@@ -544,7 +514,6 @@ private struct MirrorSettingsPage: View {
     var body: some View {
         Form {
             Section {
-                ChoicePicker("Size", key: Pref.mirrorSize, MirrorSize.self)
                 Toggle("Flip it like a real mirror", isOn: $flip)
             } footer: {
                 Note("A quick look at yourself before a call. Unflipped, you see yourself as others do on a call. The camera turns on only while the mirror is showing and goes off the moment the folder closes.")
@@ -555,7 +524,7 @@ private struct MirrorSettingsPage: View {
                 Note("The small save button keeps a photo of what the mirror shows; drag the photo that appears, or the mirror itself, to put one anywhere. Nothing is saved unless you ask. Also: nook mirror photo.")
             }
             if show {
-                Section { Button("Open the Mirror") { AppModel.shared.folder.open(select: "mirror") } }
+                Section { Button("Open the Mirror") { AppModel.shared.notch.reveal("mirror") } }
             }
         }
     }

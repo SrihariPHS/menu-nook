@@ -2,13 +2,13 @@ import AppKit
 import NookCore
 import SwiftUI
 
-/// Stats: the Mac's vital signs in the folder, like the Stats app. CPU (per core, efficiency and
+/// Stats: the Mac's vital signs, like the Stats app. CPU (per core, efficiency and
 /// performance, frequency, load), GPU, memory (pressure, compressed, swap), disk (space,
 /// read/write), network (speed, Wi-Fi, addresses), battery (health, cycles, power), every
 /// temperature sensor, fans, Bluetooth batteries, and the processes behind each. Optionally a
 /// compact readout in the menu bar. Off until you turn it on.
 ///
-/// Battery: Stats reads nothing unless its panel is open or the menu bar readout is on. Then it
+/// Battery: Stats reads nothing unless its page is open or the menu bar readout is on. Then it
 /// reads once per interval (1, 2 or 5 s, with leeway) on a background queue; the expensive
 /// parts (every process, sensors) only when what shows them is on screen.
 @Observable
@@ -17,8 +17,6 @@ final class StatsTool: NookTool {
     let name = "Stats"
     let symbol = "gauge.with.dots.needle.50percent"
     var tint: Color { .blue }
-    var hasPanel: Bool { true }
-    var panelMorphs: Bool { true }
     var showsTile: Bool { Pref.bool(Pref.statsShow) }
     var badge: String? { nil }
 
@@ -42,7 +40,7 @@ final class StatsTool: NookTool {
         prefObserver = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.rearm() }
         }
-        bar.onClick = { AppModel.shared.folder.open(select: "stats") }
+        bar.onClick = { AppModel.shared.notch.reveal("stats") }
         rearm()
     }
 
@@ -57,9 +55,8 @@ final class StatsTool: NookTool {
         rearm()
     }
 
-    func launcherChanged() { rearm() }
 
-    private var barOn: Bool { !AppModel.shared.status.hiddenForNotch && Pref.bool(Pref.statsShow) && Pref.bool(Pref.statsBar) }
+    private var barOn: Bool { Pref.bool(Pref.statsShow) && Pref.bool(Pref.statsBar) }
 
     /// One repeating read while something shows the numbers; none otherwise.
     private func rearm() {
@@ -141,12 +138,12 @@ final class StatsTool: NookTool {
         case "", "open", "show":
             d.set(true, forKey: Pref.statsShow)
             if let t = cmd.args.first.flatMap({ StatsTab(rawValue: $0.lowercased()) }) { tab = t }
-            AppModel.shared.folder.open(select: id)
+            AppModel.shared.notch.reveal(id)
         default:
             if let t = StatsTab(rawValue: cmd.action.lowercased()) {
                 d.set(true, forKey: Pref.statsShow)
                 tab = t
-                AppModel.shared.folder.open(select: id)
+                AppModel.shared.notch.reveal(id)
             }
         }
     }
@@ -164,7 +161,7 @@ final class StatsTool: NookTool {
             Thread.sleep(forTimeInterval: 1)
             let s = sampler.sample(needs)
             return .output(cmd.json ? StatsText.json(s) : StatsText.plain(s))
-        case "open", "show", "on", "off": return .forward(cmd.action.lowercased() == "off" ? "Stats is hidden." : "Stats is in the folder.")
+        case "open", "show", "on", "off": return .forward(cmd.action.lowercased() == "off" ? "Stats is off." : "Stats is on.")
         case "bar": return .forward(cmd.args.first?.lowercased() == "off" ? "Menu bar readout off." : "Menu bar readout on.")
         default:
             if StatsTab(rawValue: cmd.action.lowercased()) != nil { return .forward("Opened Stats.") }
@@ -405,7 +402,7 @@ private struct StatsSettingsPage: View {
                 ChoicePicker("Update", key: Pref.statsInterval, StatsInterval.self, segmented: false)
                 ChoicePicker("Temperatures in", key: Pref.statsUnit, TempUnit.self)
             } footer: {
-                Note("CPU, GPU, memory, disk, network, battery, temperatures, fans and Bluetooth batteries, with the processes behind each. Stats reads nothing unless its panel is open or the menu bar readout is on. Also: nook stats.")
+                Note("CPU, GPU, memory, disk, network, battery, temperatures, fans and Bluetooth batteries, with the processes behind each. Stats reads nothing unless its page is open or the menu bar readout is on. Also: nook stats.")
             }
             Section {
                 Toggle("Show a readout in the menu bar", isOn: $bar).disabled(!show)

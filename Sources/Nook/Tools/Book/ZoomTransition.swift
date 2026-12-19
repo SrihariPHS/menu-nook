@@ -149,7 +149,6 @@ final class FrameProbe: NSObject {
     /// Animated values views report while a probe runs (SwiftUI interpolates them per frame).
     static var values: [String: Double] = [:]
     static var isRecording: Bool { active != nil }
-    /// While frames are logged, the folder and its cards open as they do on a Mac with no notch, so they can be measured.
     static var isOn: Bool { UserDefaults.standard.bool(forKey: "debugFrames") }
 
     private var link: CADisplayLink?

@@ -44,7 +44,6 @@ enum DropSpot: String, CaseIterable, Identifiable {
 final class NotchController: NSObject {
     struct Place: Identifiable, Equatable {
         let id: String, name: String, symbol: String
-        var group = 0
     }
 
     @Observable final class State {
@@ -69,12 +68,15 @@ final class NotchController: NSObject {
         var pinned = false
         var keyboard = false
         var hovered: String?
-        /// The line being typed; nil when the dock is showing.
-        var line: String?
-        var lineFailed: String?
-        /// A new field for every line, so one typed while the last is still fading gets the keyboard.
-        var lineTurn = 0
+        /// What is typed on All tools, why it couldn't be done, and the page it was typed from.
+        var query = ""
+        var failed: String?
+        var origin: String?
+        /// The page whose own settings are showing.
+        var about = "home"
         var notice: (text: String, symbol: String)?
+        /// Puts back what was just taken away, while that can still be done.
+        var restore: (() -> Void)?
         /// A drag is over the notch: what it can become, and the spot under the pointer.
         var offers: Set<DropSpot> = []
         var spot: DropSpot?
@@ -82,14 +84,15 @@ final class NotchController: NSObject {
         var focus = 0
         /// Bumped when the strip is arranged, so it is drawn again.
         var arranged = 0
-        /// The tool Settings was opened from.
-        var about: String?
-        /// The part of Settings asked for.
-        var part: SettingsPage.Part?
+        /// ⌘ is held, so the strip shows each one's number.
+        var numbers = false
         /// How far through the welcome, whether it is still going, and what you have tried in it.
         var step = 0
         var touring = false
         var tried: Set<String> = []
+
+        /// The place in the strip you are at. A page's settings belong to that page.
+        var at: String { page == "options" ? about : page }
     }
 
     @Observable final class Tray {
@@ -112,7 +115,7 @@ final class NotchController: NSObject {
     static let canvas = CGSize(width: 1200, height: 800)
     /// The dock floats this far below the hood.
     static let dockGap: CGFloat = 9
-    static var dockHeight: CGFloat { Strip.side + 16 }
+    static var dockHeight: CGFloat { Strip.place.height + 16 }
 
     let state = State()
     let undo = LookUndo()
@@ -139,11 +142,6 @@ final class NotchController: NSObject {
     private var turnedAt: NSPoint?
 
     var isOpen: Bool { state.open }
-    /// Tools open here rather than in the old folder whenever there is a notch, or an island, to open.
-    var leads: Bool {
-        guard Pref.string(Pref.notchOpen) != "off", !FrameProbe.isOn else { return false }
-        return state.open || NSScreen.screens.contains { $0.nookCutout != nil } || Pref.string(Pref.island) != "never"
-    }
     var screen: NSScreen? { panel?.isVisible == true ? panel?.screen : nil }
     func owns(_ window: NSWindow?) -> Bool { window != nil && window === panel }
     private var edge: FloatDrop? { (AppModel.shared.tool("float") as? FloatTool)?.edge }
@@ -157,29 +155,37 @@ final class NotchController: NSObject {
 
     static let home = Place(id: "home", name: "Home", symbol: "house.fill")
 
-    /// Home, then the strip in your order.
-    static var places: [Place] { [home] + Strip.order.filter(Strip.isOn).compactMap(made) }
+    static let every = Place(id: "all", name: "All tools", symbol: "magnifyingglass")
+
+    /// Home, your strip, whatever is open that isn't in it, then everything. Arrows, swipes and ⌘1
+    /// to ⌘9 all follow this.
+    static var places: [Place] {
+        let shown = Strip.shown, page = AppModel.shared.notch.state.at
+        let visiting = Strip.all.contains(page) && !shown.contains(page) ? [page] : []
+        return [home] + (shown + visiting).compactMap(made) + [every]
+    }
     /// Every place that can be opened, in the strip or not.
-    private static var reachable: [Place] { [home] + Strip.order.filter(Strip.reachable).compactMap(made) }
+    private static var reachable: [Place] { [home, every] + Strip.all.filter(Strip.reachable).compactMap(made) }
 
     static func made(_ id: String) -> Place? {
-        // Until you arrange it yourself, a line parts the everyday tools from the rest.
-        let group = Strip.arranged ? 1 : ["awake", "stats", "mirror", "speak", "wisdom", "flick", "minicast", "clean"].contains(id) ? 2 : 1
         switch id {
-        case "tray": return Place(id: id, name: "Tray", symbol: "tray.fill", group: group)
-        case "media": return Place(id: id, name: "Music", symbol: "music.note", group: group)
-        default: return AppModel.shared.tool(id).map { Place(id: id, name: $0.name, symbol: $0.symbol, group: group) }
+        case "tray": return Place(id: id, name: "Tray", symbol: "tray.fill")
+        case "media": return Place(id: id, name: "Music", symbol: "music.note")
+        case "menubar": return Place(id: id, name: "Menu bar", symbol: "menubar.rectangle")
+        default: return AppModel.shared.tool(id).map { Place(id: id, name: $0.name, symbol: $0.symbol) }
         }
     }
 
-    static func place(_ id: String) -> Place? { reachable.first { $0.id == id } ?? extras.first { $0.id == id } }
+    static func place(_ id: String) -> Place? {
+        if id == "options" { let about = AppModel.shared.notch.state.about; return Place(id: id, name: (Strip.all.contains(about) ? ToolCard.name(about) : place(about)?.name ?? "Nook") + " settings", symbol: "gearshape.fill") }
+        return reachable.first { $0.id == id } ?? extras.first { $0.id == id }
+    }
     /// Pages reached from Home rather than the dock.
     private static let extras = [Place(id: "sky", name: "Weather", symbol: "cloud.sun.fill"),
-                                 Place(id: "look", name: "Settings", symbol: "gearshape.fill"),
                                  Place(id: "welcome", name: "Welcome", symbol: "hand.wave.fill"),
                                  Place(id: "drop", name: "Drop it here", symbol: "arrow.down.circle.fill")]
     /// What `nook notch <name>` accepts. It runs in the CLI too, so it can't ask the app.
-    static let commands = ["home", "sky", "look", "settings", "tray", "media", "task", "note", "today"]
+    static let commands = ["home", "all", "sky", "settings", "tray", "media", "task", "note", "today"]
 
     // MARK: Geometry (screen coordinates)
 
@@ -197,7 +203,7 @@ final class NotchController: NSObject {
         let width = max(r.width, dockWidth * state.scale)
         return NSRect(x: r.midX - width / 2, y: r.minY, width: width, height: r.height).insetBy(dx: -10, dy: -8)
     }
-    var dockWidth: CGFloat { CGFloat(Self.places.count + 1) * (Strip.side + 3) + 46 }
+    var dockWidth: CGFloat { CGFloat(Self.places.count - 1) * (Strip.place.width + 3) + Dock.finder + 40 }
 
     func configureIslands(on screens: [NSScreen], mode: String, integrateCamera: Bool = false) {
         islands?.stop()
@@ -255,7 +261,7 @@ final class NotchController: NSObject {
             let point = pointer()
             guard NotchLayout.hoverHit(point, in: hoverTarget(on: screen, fromIsland: fromIsland)), !hoverIsBlocked(at: point), !Self.menuIsOpen,
                   Pref.string(Pref.notchOpen) == "hover", NSEvent.pressedMouseButtons == 0,
-                  timerDrag == nil, !AppModel.shared.folder.isOpen else { return }
+                  timerDrag == nil else { return }
             show(on: screen)
         }
     }
@@ -309,7 +315,7 @@ final class NotchController: NSObject {
     @ObservationIgnored var picking = false
 
     private func hideIfOutside(click: Bool = false) {
-        guard state.open, !picking, state.page != "alert", timerDrag == nil, beforeDrag == nil, click || (!state.pinned && state.line == nil) else { return }
+        guard state.open, !picking, state.page != "alert", timerDrag == nil, beforeDrag == nil, click || (!state.pinned && state.query.isEmpty) else { return }
         let p = NSEvent.mouseLocation
         guard !NotchLayout.hoverHit(p, in: hotRect), host?.holds(p) != true, !NotchLayout.hoverHit(p, in: panel?.screen?.nookCutout),
               islands?.activityButtonRect?.contains(p) != true,
@@ -327,7 +333,7 @@ final class NotchController: NSObject {
     // MARK: Clicks and pulls from the camera
 
     private var swipeAvailable: Bool { timerDrag == nil && NSEvent.pressedMouseButtons == 0 && beforeDrag == nil }
-    var canSwipeOpen: Bool { !state.open && swipeAvailable && !AppModel.shared.folder.isOpen && Pref.string(Pref.notchOpen) == "hover" }
+    var canSwipeOpen: Bool { !state.open && swipeAvailable && Pref.string(Pref.notchOpen) == "hover" }
     func openBySwipe(on screen: NSScreen) { if canSwipeOpen { show(on: screen) } }
 
     private func closeBySwipe() {
@@ -344,7 +350,6 @@ final class NotchController: NSObject {
         let model = AppModel.shared
         if modifiers.contains(.option), let bar = model.tool("menubar") as? MenuBarTool, bar.sections.isOn {
             hide(animated: false)
-            model.folder.closePanel()
             bar.toggle(all: true, reason: .click)
         } else {
             clickLauncher(on: screen)
@@ -353,7 +358,6 @@ final class NotchController: NSObject {
 
     /// A click pins a hover preview open and takes the keyboard. A second click closes it.
     func clickLauncher(on screen: NSScreen?) {
-        AppModel.shared.folder.closePanel()
         let keyboard = NSApp.currentEvent?.type == .keyDown
         if isOpen, screen == nil || self.screen == screen {
             if state.pinned { hide(animated: !keyboard) } else { pin() }
@@ -371,7 +375,7 @@ final class NotchController: NSObject {
 
     func startTimerDrag(_ timer: TimerTool, from origin: NSRect) -> PullDragSession {
         cancelHover()
-        let session = PullDragSession.timer(timer, origin: origin, showFolder: false)
+        let session = PullDragSession.timer(timer, origin: origin)
         timerDrag = session
         return session
     }
@@ -397,18 +401,26 @@ final class NotchController: NSObject {
         if !state.open { show(keyboard: keyboard, takeFocus: true) }
         pin()
         if focusInput {
-            AppModel.shared.folder.model.focusRequest += 1
             state.focus += 1
         }
         go(to: id, keyboard: keyboard)
     }
 
+    /// Opens a tool with the keyboard, from a shortcut, a menu, a command or another tool.
+    func reveal(_ id: String, typing: Bool = false) { select(id, focusInput: typing, keyboard: typing) }
+    /// The same, or closes it when it is what you are looking at.
+    func flip(_ id: String) { if state.open, state.page == id { hide() } else { select(id, keyboard: true) } }
+    /// Done here: what you asked for happens somewhere else.
+    func putAway() { if state.open { hide() } }
+
     private func go(to id: String, keyboard: Bool = false) {
         guard state.page != id else { return }
-        if state.line != nil { endLine() }
         panel?.makeFirstResponder(nil)
-        let ids = Self.places.map(\.id)
-        state.direction = (ids.firstIndex(of: id) ?? 0) >= (ids.firstIndex(of: state.page) ?? 0) ? 1 : -1
+        let ids = Self.places.map(\.id), was = state.page, here = state.at
+        // Something that isn't in the strip arrives just before All tools, and a page's settings
+        // arrive after it.
+        state.direction = id == "options" ? 1 : was == "options" ? -1 : (ids.firstIndex(of: id) ?? ids.count - 1) >= (ids.firstIndex(of: here) ?? 0) ? 1 : -1
+        if was == "all" { (state.query, state.failed, state.origin) = ("", nil, nil) }
         noticeWork?.cancel()
         if state.page == "alert" { ringing.items = [] }
         withAnimation(keyboard ? .easeOut(duration: 0.1) : Motion.page) {
@@ -419,9 +431,15 @@ final class NotchController: NSObject {
         host?.turn(animated: !keyboard)
     }
 
-    func settings(_ part: SettingsPage.Part) { state.about = nil; state.part = part; select("look") }
+    func back() { go(to: state.page == "options" ? state.about : state.touring && state.page != "welcome" ? "welcome" : "home") }
 
-    func back() { go(to: state.touring && state.page != "welcome" ? "welcome" : "home") }
+    /// The few settings people change for what they are looking at, without leaving it. Everything
+    /// else is one button further, in the settings window.
+    func options(_ id: String) {
+        guard id != "options", Self.place(id) != nil else { return }
+        state.about = id
+        select("options")
+    }
 
     /// What the dock and Home do with a click. A few tools act at once instead of opening.
     func activate(_ id: String, keyboard: Bool = false) {
@@ -431,9 +449,10 @@ final class NotchController: NSObject {
         case "note": select("plan", focusInput: true, keyboard: keyboard); (model.tool("plan") as? PlanTool)?.show(.note)
         case "today": select("plan", keyboard: keyboard); (model.tool("plan") as? PlanTool)?.today = true
         case "settings":
-            if state.open, state.page == "look" { return go(to: state.about ?? "home") }
-            state.about = state.open && Strip.all.contains(state.page) ? state.page : nil
-            select("look", keyboard: keyboard)
+            guard state.open, !Self.quiet.contains(state.page), !["welcome", "drop"].contains(state.page) else { return model.settings.show() }
+            // Again puts it back.
+            if state.page == "options" { back() } else { options(state.page == "all" ? "home" : state.page) }
+        case "all": select(id, focusInput: true, keyboard: keyboard)
         case "welcome": Welcome.start()
         case "book" where (model.tool("book") as? BookTool)?.state.current != nil:
             hide()
@@ -488,13 +507,38 @@ final class NotchController: NSObject {
         if !live { state.sizing = false; UserDefaults.standard.set(Double(new), forKey: Pref.notchScale) }
     }
 
-    func confirm(_ text: String, symbol: String = "checkmark") {
+    func confirm(_ text: String, symbol: String = "checkmark") { say(text, symbol, for: 1.9) }
+
+    private func say(_ text: String, _ symbol: String, for seconds: Double) {
         noticeWork?.cancel()
         withAnimation(Motion.page) { state.notice = (text, symbol) }
         AccessibilityNotification.Announcement(text).post()
         let work = DispatchWorkItem { [weak self] in withAnimation(Motion.page) { self?.state.notice = nil } }
         noticeWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.9, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
+    }
+
+    private var lapsed: (() -> Void)?
+    /// Something was taken away. Undo, or ⌘Z, puts it back for as long as the notch is open, or the
+    /// next thing is taken away; `gone` is for what may only then be thrown out for good.
+    func removed(_ text: String, gone: (() -> Void)? = nil, restore: @escaping () -> Void) {
+        forgetRemoved()
+        guard state.open else { gone?(); return }
+        (lapsed, state.restore) = (gone, restore)
+        say(text, "trash", for: 6)
+    }
+    func undoRemoved() {
+        guard let restore = state.restore else { return }
+        (state.restore, lapsed) = (nil, nil)
+        withAnimation(Motion.layout) { restore() }
+        confirm("Put back", symbol: "arrow.uturn.backward")
+    }
+    /// It can't be put back any more.
+    func forgetRemoved() {
+        state.restore = nil
+        let done = lapsed
+        lapsed = nil
+        done?()
     }
 
     /// Says something for a moment, opening for it if it was closed.
@@ -587,35 +631,53 @@ final class NotchController: NSObject {
     private static let site = "site:"
     static let messages = "messages"
     static func siteNamed(_ id: String) -> FeedSite? { id.hasPrefix(site) ? FeedSite(rawValue: String(id.dropFirst(site.count))) : nil }
-    private static let aliases = ["feeds": ["websites", "sites"], "inbox": ["mail", "email", "chats", "people"], "clipboard": ["copied", "paste"], "book": ["read", "pdf"],
+    private static let aliases = ["all": ["tools", "apps", "search", "find"], "menubar": ["icons"], "feeds": ["quick view", "sites"], "inbox": ["mail", "email", "chats", "people"], "clipboard": ["copied", "paste"], "book": ["read", "pdf"],
                                   "awake": ["caffeine", "amphetamine"], "minicast": ["phone", "android"], "mirror": ["camera"], "media": ["spotify", "song"],
-                                  "wisdom": ["quote"], "plan": ["todos", "tasks", "notes", "calendar"], "clean": ["keyboard"], "stats": ["cpu", "memory"],
-                                  "float": ["video"]]
+                                  "wisdom": ["wisdom", "quote"], "plan": ["todos", "tasks", "notes", "calendar"], "clean": ["keyboard"], "stats": ["cpu", "memory"],
+                                  "float": ["float", "video"]]
 
+    /// Types it for you on All tools, from whatever page is showing. Esc goes back there.
     func beginLine(_ text: String) {
         guard state.open else { return }
-        pin()
-        state.lineFailed = nil
-        if state.line == nil { state.lineTurn += 1 }
-        withAnimation(Motion.page) { state.line = text }
+        let from = state.page == "all" ? state.origin : state.page
+        select("all", focusInput: true, keyboard: true)
+        (state.query, state.failed, state.origin) = (text, nil, from)
+        lineBegan = ProcessInfo.processInfo.systemUptime
+    }
+    private var lineBegan = 0.0
+
+    /// Letters typed while the box is still taking the keyboard. It selects what is there as it does, or
+    /// is a letter behind, and the next one would wipe the rest. They join on here until it has caught up.
+    private func joins(_ event: NSEvent, _ field: NSTextView?) -> Bool {
+        guard state.page == "all", !state.query.isEmpty, event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return false }
+        if let field {
+            guard ProcessInfo.processInfo.systemUptime - lineBegan < 0.8, !field.hasMarkedText() else { return false }
+            guard field.string != state.query || field.selectedRange().length == field.string.utf16.count else { return false }
+        }
+        if event.keyCode == 51 { state.query.removeLast(); return true }
+        guard let text = event.characters, let first = text.unicodeScalars.first, !CharacterSet.controlCharacters.contains(first), !(0xF700...0xF8FF).contains(first.value) else { return false }
+        state.query += text
+        return true
     }
 
     /// A field has the keyboard.
     var typing: Bool { panel?.firstResponder is NSTextView }
 
     func endLine() {
-        panel?.makeFirstResponder(nil)
-        withAnimation(Motion.page) { state.line = nil; state.lineFailed = nil }
+        let origin = state.origin
+        (state.query, state.failed, state.origin) = ("", nil, nil)
+        if state.page == "all", let origin { go(to: origin, keyboard: true) }
     }
 
     func commitLine() {
-        guard let line = state.line, let command = QuickCommand.parse(line, tools: Self.lineNames, people: Chats.shared.people, now: .now) else { return endLine() }
+        let line = state.query
+        guard let command = QuickCommand.parse(line, tools: Self.lineNames, people: Chats.shared.people, now: .now) else { return endLine() }
         let model = AppModel.shared
         switch command {
         case .timer(let input, let name):
             guard let timers = model.tool("timer") as? TimerTool else { return }
             if let problem = timers.submit(line.lowercased().hasPrefix("timer ") ? String(line.dropFirst(6)) : line, mode: .once) {
-                state.lineFailed = problem
+                state.failed = problem
                 return
             }
             _ = input
@@ -623,7 +685,7 @@ final class NotchController: NSObject {
             endLine()
             confirm(name.isEmpty ? "Timer started" : "\(name) started", symbol: "timer")
         case .link(let url):
-            guard let tool = model.tool("float") as? FloatTool, tool.open(url.absoluteString, from: anchor) else { state.lineFailed = "Nook can’t open that link"; return }
+            guard let tool = model.tool("float") as? FloatTool, tool.open(url.absoluteString, from: anchor) else { state.failed = "Nook can’t open that link"; return }
             hide()
         case .tool(let id):
             endLine()
@@ -669,7 +731,7 @@ final class NotchController: NSObject {
         let field = panel?.firstResponder as? NSTextView
         if field?.hasMarkedText() == true { return false }
         if event.keyCode == 53 {
-            if state.line != nil { endLine() }
+            if state.page == "all", state.origin != nil || !state.query.isEmpty { endLine() }
             else if state.page == "remind", let beforeQuestion { self.beforeQuestion = nil; go(to: beforeQuestion) }
             else if Self.quiet.contains(state.page) { hide() }
             else if state.page != "home" { back() }
@@ -678,11 +740,15 @@ final class NotchController: NSObject {
         }
         if flags == .command, let k = event.charactersIgnoringModifiers?.lowercased() {
             if k == "," { activate("settings"); return true }
-            if k == "z", state.page == "look", field == nil { withAnimation(Motion.layout) { undo.undo() }; return true }
-            if k == "l", field == nil || state.line != nil { activate("float", keyboard: true); return true }
-            if k == "f", state.page == "home" { beginLine(""); return true }
-            if field == nil, k == "t" || k == "n" { activate(k == "t" ? "task" : "note", keyboard: true); return true }
-            if state.page == "tray", field == nil, k == "z" { if !event.isARepeat { tray.items.undoRemoval() }; return true }
+            if k == "l", field == nil || state.page == "all" { activate("float", keyboard: true); return true }
+            if k == "f" { activate("all", keyboard: true); return true }
+            if field == nil || state.page == "all", k == "t" || k == "n" { activate(k == "t" ? "task" : "note", keyboard: true); return true }
+            if k == "z", field.map(\.string.isEmpty) ?? true {
+                if event.isARepeat { return true }
+                if state.restore != nil { undoRemoved(); return true }
+                if state.page == "tray" { tray.items.undoRemoval(); return true }
+                if let plan = AppModel.shared.tool("plan") as? PlanTool, plan.undo != nil { plan.restoreUndo(); return true }
+            }
             if let n = Int(k), n >= 1 {
                 let places = Self.places
                 if places.indices.contains(n - 1) { select(places[n - 1].id, keyboard: true) }
@@ -690,17 +756,17 @@ final class NotchController: NSObject {
             }
             return false
         }
-        if flags.isEmpty, state.line == nil, field.map(\.string.isEmpty) ?? true {
+        if flags.isEmpty, field.map(\.string.isEmpty) ?? true {
             if (123...126).contains(event.keyCode) { arrow(event.keyCode); return true }
             if event.keyCode == 36 || event.keyCode == 76, !event.isARepeat, pageKeys?.enter?() == true { return true }
         }
-        guard field == nil else {
-            if state.line != nil, event.keyCode == 36 || event.keyCode == 76 {
-                if !event.isARepeat { commitLine() }
-                return true
-            }
-            return false
+        // What you typed there has results to move through.
+        if flags.isEmpty, state.page == "all" {
+            if [125, 126].contains(event.keyCode) { arrow(event.keyCode); return true }
+            if event.keyCode == 36 || event.keyCode == 76 { if !event.isARepeat { _ = pageKeys?.enter?() }; return true }
         }
+        if joins(event, field) { return true }
+        guard field == nil else { return false }
         if state.page == "tray", flags.isEmpty, let file = tray.items.selected {
             switch event.keyCode {
             case 51, 117: if !event.isARepeat { withAnimation(Motion.layout) { tray.items.remove(file) } }; return true
@@ -719,6 +785,17 @@ final class NotchController: NSObject {
             return true
         }
         return false
+    }
+
+    private var counting: DispatchWorkItem?
+    /// Holding ⌘ for a moment shows the strip's numbers. A quick ⌘C doesn't.
+    private func held(_ flags: NSEvent.ModifierFlags) {
+        counting?.cancel()
+        let on = flags.intersection([.command, .option, .control, .shift]) == .command
+        guard on != state.numbers else { return }
+        let work = DispatchWorkItem { [weak self] in withAnimation(Motion.hover) { self?.state.numbers = on } }
+        counting = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + (on ? 0.25 : 0), execute: work)
     }
 
     private var pageKeys: PageKeys? { (state.page == "home" ? keyTile.flatMap { keys[$0] } : nil) ?? keys[state.page] }
@@ -740,7 +817,7 @@ final class NotchController: NSObject {
             return
         }
         let ids = Self.places.map(\.id)
-        let i = (ids.firstIndex(of: state.page) ?? 0) + by
+        let i = (ids.firstIndex(of: state.at) ?? 0) + by
         guard ids.indices.contains(i) else {
             // Nothing further: lean that way and settle back.
             if keyboard, Motion.moves { host?.pull(CGFloat(-by) * 14, animated: false); host?.pull(0, animated: true) }
@@ -786,11 +863,11 @@ final class NotchController: NSObject {
             let tile = still ? nil : (hit as? TileCatcher.CatcherView)?.handlers?.id
             swipeTile = tile.flatMap { AppModel.shared.tool($0) }.flatMap { $0.swipesOnTile ? $0 : nil }
             // Found by place and fed by hand, so it answers whether or not the notch has the keyboard.
-            catcher = still || state.line != nil ? nil : host.catcher(at: point)
+            catcher = still || !state.query.isEmpty ? nil : host.catcher(at: point)
             let claimed = !still && (catcher?.sideways == true || Self.scrollsSideways(hit))
-            swipe = swipeTile != nil || (!claimed && state.line == nil && swipeAvailable) ? SectionSwipe() : nil
+            swipe = swipeTile != nil || (!claimed && state.query.isEmpty && swipeAvailable) ? SectionSwipe() : nil
         }
-        let free = Pref.bool(Pref.notchSwipeClose) && !Self.scrollsVertically(hit) && state.line == nil && Pref.string(Pref.notchOpen) != "off" && swipeAvailable
+        let free = Pref.bool(Pref.notchSwipeClose) && !Self.scrollsVertically(hit) && state.query.isEmpty && swipeAvailable
         if upward.update(with: event, eligible: free, toward: .up) {
             endSwipe(cancelled: true)
             closeBySwipe()
@@ -851,14 +928,13 @@ final class NotchController: NSObject {
 
     func show(on screen: NSScreen? = nil, keyboard: Bool = false, takeFocus: Bool = false, page: String? = nil) {
         guard let s = screen ?? self.screen ?? NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main else { return }
-        AppModel.shared.folder.closePanel()
         if panel != nil, home != s { hide(animated: false); unmount() }
         cancelHover()
         token += 1
         let wasOpen = state.open, fresh = panel == nil
         if !wasOpen {
             state.pinned = false
-            state.line = nil
+            (state.query, state.failed, state.origin) = ("", nil, nil)
             state.notice = nil
             state.hovered = nil
             state.page = page ?? startPage
@@ -888,6 +964,21 @@ final class NotchController: NSObject {
             }
         }
         if !state.pinned { after(5) { [weak self] in self?.hideIfOutside() } }
+        AppList.shared.refresh()
+        listen(in: 0.3)
+    }
+
+    /// Takes the keyboard once it has opened under the pointer, so you can just type. Whatever you
+    /// are in the middle of typing somewhere else is left to finish there first.
+    private func listen(in delay: Double) {
+        guard Pref.bool(Pref.notchType), panel?.isKeyWindow == false else { return }
+        let id = token
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self, token == id, state.open, let panel, !panel.isKeyWindow, !Self.quiet.contains(state.page), NotchLayout.hoverHit(NSEvent.mouseLocation, in: hotRect) else { return }
+            guard CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown) > 1 else { return listen(in: 0.6) }
+            panel.makeKey()
+            armArrows()
+        }
     }
 
     /// Home, or the page you left it on. The mirror never opens by itself: it is a camera.
@@ -933,9 +1024,10 @@ final class NotchController: NSObject {
         w.onScroll = { [weak self] in self?.scroll($0) == true }
         w.onKey = { [weak self] in self?.key($0) == true }
         w.onEscape = { [weak self] in self?.hide() }
+        w.onModifiersChanged = { [weak self] in self?.held($0) }
         w.onClose = { [weak self] in self?.hide() }
         w.onPaste = { [weak self] in
-            guard let self, state.line == nil, Pref.bool(Pref.floatShow), let url = FloatTool.clipboardLink(),
+            guard let self, state.page != "all", !typing, Pref.bool(Pref.floatShow), let url = FloatTool.clipboardLink(),
                   let float = AppModel.shared.tool("float") as? FloatTool, float.open(url, from: anchor) else { return false }
             hide()
             return true
@@ -1008,6 +1100,8 @@ final class NotchController: NSObject {
         QuickLook.close()
         state.open = false
         state.pinned = false
+        counting?.cancel()
+        state.numbers = false
         if state.page == "home" || Strip.all.contains(state.page) { last = state.page }
         armArrows()
         host?.updateHotArea(nil)
@@ -1018,7 +1112,6 @@ final class NotchController: NSObject {
             return shut()
         }
         let id = token
-        if state.line != nil { withAnimation(Motion.hover) { state.line = nil } }
         host.open(false, Motion.drain)
         DispatchQueue.main.asyncAfter(deadline: .now() + host.settles) { [weak self] in
             guard let self, token == id, !state.open else { return }
@@ -1029,12 +1122,13 @@ final class NotchController: NSObject {
     /// Off the screen, with nothing left running. The views wait a little in case it is wanted
     /// again, which makes that instant, and then their memory goes back.
     private func shut() {
+        forgetRemoved()
         panel?.orderOut(nil)
         ringing.items = []
         host?.rest()
         aim?.cancel()
         state.page = "home"
-        state.line = nil
+        (state.query, state.failed, state.origin) = ("", nil, nil)
         state.notice = nil
         state.offers = []
         state.spot = nil

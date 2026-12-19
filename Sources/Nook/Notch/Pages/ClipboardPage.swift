@@ -11,7 +11,7 @@ struct ClipboardPage: View {
     @State private var selected: UUID?
     /// Chosen with the arrows, so the list follows; under the pointer it must not.
     @State private var keyed = false
-    @AppStorage(Pref.clipSyncControls) private var offered = false
+    @State private var host = SyncHost.shared
     @State private var sync = false
     @AppStorage(Pref.clipboardKeep) private var keep = ClipboardKeep.medium.rawValue
     /// Only what came from this app.
@@ -44,15 +44,15 @@ struct ClipboardPage: View {
             HStack(spacing: 8) {
                 WellField(prompt: "Search what you copied", symbol: "magnifyingglass", text: $query, focus: $focused) { if let current { copy(current) } }
                     .onKeyPress(.downArrow) { move(1, clips) }.onKeyPress(.upArrow) { move(-1, clips) }
-                if offered { HoodButton(title: ClipSession.shared.connected ? "ClipSync is on" : "ClipSync", symbol: ClipSession.shared.connected ? "checkmark.arrow.trianglehead.counterclockwise" : "arrow.trianglehead.2.clockwise") { withAnimation(Motion.page) { sync.toggle() } } }
+                HoodButton(title: host.anyoneHere ? "Sharing copies. Click for your devices" : "Copy to your phone or another computer", symbol: "iphone.and.arrow.forward", filled: host.anyoneHere) { withAnimation(Motion.page) { sync.toggle() } }
                 HoodButton(title: "Copy words from the screen", symbol: "text.viewfinder") { ScreenPick.text() }
                 HoodButton(title: "Copy a colour from the screen", symbol: "eyedropper.halffull") { ScreenPick.colour() }
                 if tool.history.clips.contains(where: { !$0.pinned }) {
                     HoodButton(title: "Clear all but pinned", symbol: "trash") { tool.clear() }
                 }
             }
-            if sync, offered {
-                SyncControls().padding(14).frame(maxWidth: .infinity, alignment: .leading).well(radius: 18).transition(.blurFade)
+            if sync {
+                SyncPane().padding(14).frame(maxWidth: .infinity, alignment: .leading).well(radius: 18).transition(.blurFade)
             }
             HStack(spacing: 8) {
                 LensPicker(options: Kind.allCases.map { ($0, $0.label) }, selection: $kind)
@@ -196,7 +196,7 @@ private struct ClipRow: View {
             .contentShape(.rect)
         }
         .buttonStyle(SoftPress(scale: 0.98))
-        .notchHover(hover)
+        .notchHover { hover($0) }
         .privacySensitive()
     }
 }
@@ -253,5 +253,30 @@ private struct ClipDetail: View {
         .padding(12)
         .frame(maxHeight: .infinity)
         .well(radius: 20)
+    }
+}
+
+/// Your devices, or the way to get them here.
+private struct SyncPane: View {
+    @State private var host = SyncHost.shared
+    var body: some View {
+        Group {
+            switch host.stage {
+            case .on, .starting: SyncDevices()
+            case .busy: asks("ClipSync is already running by itself", "Use it here instead") { host.start(takeOver: true) }
+            case .off where SyncHost.wanted: asks(host.problem ?? "Sharing is resting", "Start again") { host.start() }
+            default: asks(ConnectedApp.clipsync.here ? "Connect ClipSync to copy here and paste on your phone" : "ClipSync copies between this Mac, your phone and other computers", ConnectedApp.clipsync.state == .found && SyncHost.binary != nil ? "Connect" : "Set it up…") {
+                if ConnectedApp.clipsync.state == .found, SyncHost.binary != nil { host.turn(true) } else { AppModel.shared.settings.show("clipsync") }
+            }
+            }
+        }
+        .onAppear { host.resume() }
+    }
+    private func asks(_ words: String, _ title: String, _ act: @escaping () -> Void) -> some View {
+        HStack(spacing: 12) {
+            Text(words).font(.system(size: 13, weight: .semibold))
+            Spacer(minLength: 8)
+            HoodButton(title: title, symbol: "link", filled: true, label: true, action: act)
+        }
     }
 }

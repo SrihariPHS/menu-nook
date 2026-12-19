@@ -3,30 +3,47 @@ import NookCore
 import ServiceManagement
 import SwiftUI
 
-/// Where the settings window is. Any page can be asked for by name: "timer", "shortcuts", "notch".
+/// One page of the settings window. Every setting Nook has is on one of these, and nowhere else.
+struct SettingsPlace: Identifiable, Hashable {
+    let id: String, title: String, symbol: String
+    var detail = ""
+
+    static let nook: [SettingsPlace] = [
+        .init(id: "home", title: "Home", symbol: "house.fill", detail: "What the first page shows, and how big each part is."),
+        .init(id: "tools", title: "Tools", symbol: "square.grid.2x2.fill", detail: "Turn tools on or off, and choose the few that stay under the notch."),
+        .init(id: "camera", title: "Beside the camera", symbol: "inset.filled.topthird.rectangle", detail: "What you can see while Nook is closed."),
+        .init(id: "look", title: "Look", symbol: "paintbrush.fill", detail: "Letters, glass, size and movement."),
+        .init(id: "opening", title: "Opening", symbol: "cursorarrow.rays", detail: "How it opens and closes, and on which screens."),
+        .init(id: "shortcuts", title: "Shortcuts", symbol: "command", detail: "Keys that work from any app."),
+    ]
+    static let connected: [SettingsPlace] = ConnectedApp.allCases.map { .init(id: $0.rawValue, title: $0.name, symbol: $0.symbol, detail: $0.blurb) }
+    /// The ones that need another app are under Connected apps.
+    static var tools: [SettingsPlace] { Strip.all.filter { !Strip.connected.contains($0) }.map { .init(id: $0, title: ToolCard.name($0), symbol: ToolCard.symbol($0), detail: Strip.blurb($0)) } }
+    static let more: [SettingsPlace] = [
+        .init(id: "general", title: "General", symbol: "gearshape.fill", detail: "Login, updates and starting again."),
+        .init(id: "energy", title: "Energy", symbol: "leaf.fill", detail: "What Nook uses, and everything that can cost battery."),
+        .init(id: "agents", title: "Commands", symbol: "terminal.fill", detail: "Run Nook from a terminal, a script or an agent."),
+        .init(id: "about", title: "About", symbol: "info.circle.fill"),
+    ]
+    static func named(_ id: String) -> SettingsPlace? { (nook + connected + tools + more).first { $0.id == id } }
+}
+
+/// Where the settings window is. Any page can be asked for by name: "timer", "shortcuts", "flick".
 @Observable
 final class SettingsModel {
-    enum Tab: String, CaseIterable { case notch = "Notch", tools = "Tools", shortcuts = "Shortcuts", general = "General" }
-    enum More: String, CaseIterable { case general = "Nook", folder = "Menu bar", agents = "Agents", energy = "Energy", about = "About" }
-    var tab = Tab.notch
-    var more = More.general
-    /// The tool whose options are open.
-    var tool: String?
+    private(set) var page = "home"
     var query = ""
+    /// Names pages have had before, so old links and commands still land somewhere sensible.
+    private static let before = ["notch": "home", "strip": "tools", "closed": "camera", "live": "camera", "displays": "opening", "folder": "general", "appearance": "look", "advanced": "energy", "minicast": "tandem"]
 
     func go(_ section: String) {
         query = ""
-        switch section {
-        case "notch", "home", "look": (tab, tool) = (.notch, nil)
-        case "tools": (tab, tool) = (.tools, nil)
-        case "shortcuts": tab = .shortcuts
-        case "general": (tab, more) = (.general, .general)
-        case "folder", "appearance": (tab, more) = (.general, .folder)
-        case "agents": (tab, more) = (.general, .agents)
-        case "advanced", "energy": (tab, more) = (.general, .energy)
-        case "about": (tab, more) = (.general, .about)
-        default: if ToolCard.all.contains(section) { (tab, tool) = (.tools, section) }
-        }
+        let id = Self.before[section] ?? section
+        if SettingsPlace.named(id) != nil { page = id }
+    }
+    func step(_ by: Int) {
+        let all = (SettingsPlace.nook + SettingsPlace.connected + SettingsPlace.tools + SettingsPlace.more).map(\.id), i = (all.firstIndex(of: page) ?? 0) + by
+        if all.indices.contains(i) { page = all[i] }
     }
 }
 
@@ -39,8 +56,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
     func show(_ section: String? = nil) {
         if let section { withAnimation(window == nil ? nil : Motion.page) { model.go(section) } }
+        if window == nil { AppModel.shared.notch.undo.begin() }
         AppModel.shared.notch.hide(animated: false)
-        AppModel.shared.folder.releaseForSettings()
         let w = window ?? makeWindow()
         if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
         if w.isMiniaturized { w.deminiaturize(nil) }
@@ -74,13 +91,13 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         w.isOpaque = false
         w.backgroundColor = .clear
         // The editors are one width, so only the height is yours to choose.
-        w.minSize = NSSize(width: SettingsView.size.width, height: 480)
+        w.minSize = NSSize(width: SettingsView.size.width, height: 520)
         w.maxSize = NSSize(width: SettingsView.size.width, height: 1400)
         let host = NSHostingView(rootView: SettingsView(model: model))
         host.sizingOptions = []
         w.contentView = host
         w.center()
-        w.setFrameAutosaveName("NookSettingsWindow")
+        w.setFrameAutosaveName("NookSettings2")
         w.delegate = self
         window = w
         return w
@@ -99,30 +116,22 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 struct SettingsView: View {
     @Bindable var model: SettingsModel
     @FocusState private var searching: Bool
-    static let size = CGSize(width: 704, height: 640)
+    private static let side: CGFloat = 214
+    static let size = CGSize(width: side + SettingsPage.width + 56, height: 700)
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
+        HStack(spacing: 0) {
+            sidebar.frame(width: Self.side)
             ScrollView {
                 Group {
-                    if !model.query.trimmingCharacters(in: .whitespaces).isEmpty { SearchResults(model: model) }
-                    else {
-                        switch model.tab {
-                        case .notch: NotchTab()
-                        case .tools: if let tool = model.tool { ToolOptions(id: tool) { withAnimation(Motion.page) { model.tool = nil } }.id(tool) } else { ToolGrid { id in withAnimation(Motion.page) { model.tool = id } } }
-                        case .shortcuts: ShortcutsPage()
-                        case .general: GeneralTab(model: model)
-                        }
-                    }
+                    if searched { SearchResults(model: model) } else { SettingsBody(id: model.page) }
                 }
-                .transition(.blurFade)
                 .formStyle(HoodForm())
                 .frame(width: SettingsPage.width)
-                .padding(.top, 6).padding(.bottom, 30)
+                .padding(.top, 26).padding(.bottom, 34)
                 .frame(maxWidth: .infinity)
             }
-            .id("\(model.tab)\(model.tool ?? "")\(model.more)")
+            .id(searched ? "search" : model.page)
             .scrollEdgeEffectStyle(.soft, for: .top)
             .transition(.blurFade)
         }
@@ -132,43 +141,72 @@ struct SettingsView: View {
         .foregroundStyle(.white, .white.opacity(0.78), .white.opacity(0.6))
         .tint(.white)
         .environment(\.colorScheme, .dark)
-        .animation(Motion.page, value: model.tab)
-        .animation(Motion.page, value: model.tool)
-        .animation(Motion.page, value: model.more)
+        .animation(Motion.page, value: model.page)
+        .animation(Motion.page, value: searched)
+        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).receive(on: RunLoop.main)) { _ in AppModel.shared.notch.undo.changed() }
         .background {
-            // ⌘1 to ⌘4 for the tabs, ⌘F to search, ⌘[ back, ⌘W to close: there is no menu to hold them.
+            // ⌘F to search, ⌘↑ and ⌘↓ between pages, ⌘Z, ⌘W to close: there is no menu to hold them.
             Group {
-                ForEach(Array(SettingsModel.Tab.allCases.enumerated()), id: \.offset) { i, tab in
-                    Button("") { pick(tab) }.keyboardShortcut(KeyEquivalent(Character("\(i + 1)")))
-                }
                 Button("") { searching = true }.keyboardShortcut("f")
-                Button("") { model.tool = nil }.keyboardShortcut("[")
+                Button("") { model.step(-1) }.keyboardShortcut(.upArrow)
+                Button("") { model.step(1) }.keyboardShortcut(.downArrow)
+                Button("") { withAnimation(Motion.layout) { AppModel.shared.notch.undo.undo() } }.keyboardShortcut("z")
                 Button("") { AppModel.shared.settings.close() }.keyboardShortcut("w")
             }
             .opacity(0).accessibilityHidden(true)
         }
     }
 
-    private func pick(_ tab: SettingsModel.Tab) {
-        withAnimation(Motion.page) {
-            model.query = ""
-            // Choosing the tab you are on goes back to its first page.
-            if model.tab == tab || tab == .tools { model.tool = nil }
-            model.tab = tab
+    private var searched: Bool { !model.query.trimmingCharacters(in: .whitespaces).isEmpty }
+
+    private var sidebar: some View {
+        VStack(spacing: 10) {
+            // The window's own buttons sit here, and it is moved by this.
+            Color.clear.frame(height: 34).contentShape(.rect).gesture(WindowDragGesture())
+            WellField(prompt: "Search", symbol: "magnifyingglass", text: $model.query, focus: $searching, submit: { if let first = SettingsIndex.find(model.query).first { withAnimation(Motion.page) { model.go(first.section) } } })
+                .onExitCommand { model.query = ""; searching = false }
+            ScrollViewReader { scroller in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 1) {
+                        group(nil, SettingsPlace.nook)
+                        group("Connected apps", SettingsPlace.connected)
+                        group("Each tool", SettingsPlace.tools)
+                        group("Nook itself", SettingsPlace.more)
+                    }
+                    .padding(.bottom, 16)
+                }
+                .scrollIndicators(.never).scrollEdgeEffectStyle(.soft, for: .all)
+                .onChange(of: model.page, initial: true) { _, page in withAnimation(Motion.page) { scroller.scrollTo(page) } }
+            }
         }
+        .padding(.leading, 14).padding(.trailing, 4)
     }
 
-    private var header: some View {
-        HStack(spacing: 14) {
-            LensPicker(options: SettingsModel.Tab.allCases.map { ($0, $0.rawValue) }, selection: Binding(get: { model.query.isEmpty ? model.tab : nil }, set: { if let t = $0 { pick(t) } })).frame(width: 372)
-            WellField(prompt: "Search", symbol: "magnifyingglass", text: $model.query, focus: $searching, submit: { if let first = SettingsIndex.find(model.query).first { withAnimation(Motion.page) { model.go(first.section, part: first.part) } } })
-                .onExitCommand { model.query = ""; searching = false }
+    @ViewBuilder private func group(_ title: String?, _ places: [SettingsPlace]) -> some View {
+        if let title { Text(title).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.white.opacity(0.6)).padding(.leading, 10).padding(.top, 14).padding(.bottom, 4).accessibilityAddTraits(.isHeader) }
+        ForEach(places) { place in SideRow(place: place, here: !searched && model.page == place.id) { withAnimation(Motion.page) { model.go(place.id) } }.id(place.id) }
+    }
+}
+
+private struct SideRow: View {
+    let place: SettingsPlace, here: Bool
+    let open: () -> Void
+    @State private var over = false
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: 10) {
+                Image(systemName: place.symbol).font(.system(size: 13, weight: .medium)).frame(width: 20)
+                Text(place.title).font(.system(size: 13, weight: here ? .semibold : .medium)).lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(.white.opacity(here || over ? 1 : 0.84))
+            .padding(.horizontal, 10).frame(height: 30)
+            .background(.white.opacity(here ? 0.18 : over ? 0.08 : 0), in: .rect(cornerRadius: 10, style: .continuous))
+            .contentShape(.rect)
         }
-        .frame(width: SettingsPage.width - 72)
-        .padding(.leading, 72)
-        .frame(maxWidth: .infinity).padding(.top, 10).padding(.bottom, 12)
-        .background { Color.clear.contentShape(.rect).gesture(WindowDragGesture()) }
-        .onChange(of: searching) { _, on in if on { withAnimation(Motion.page) { } } }
+        .buttonStyle(SoftPress(scale: 0.98))
+        .onHover { over = $0 }.animation(Motion.hover, value: over)
+        .accessibilityAddTraits(here ? .isSelected : [])
     }
 }
 
@@ -191,15 +229,121 @@ private struct SettingsGlass: View {
     }
 }
 
-// MARK: - Notch
+// MARK: - Pages
 
-/// The same editors as in the notch, then what it does on each display.
-private struct NotchTab: View {
+/// A page: its name, what it is for, then everything in it.
+private struct SettingsBody: View {
+    let id: String
     var body: some View {
-        VStack(spacing: 26) {
-            SettingsPage(state: AppModel.shared.notch.state, inWindow: true)
-            Form { NotchSettings() }
+        let state = AppModel.shared.notch.state, place = SettingsPlace.named(id)
+        if let place {
+            VStack(alignment: .leading, spacing: 22) {
+                PageHead(place: place)
+                switch id {
+                case "home": ArrangeHome(state: state); Form { WeatherSection() }
+                case "tools": ArrangeTools(state: state); ToolGrid()
+                case "camera": ClosedSettings(state: state)
+                case "look": LookSettings(state: state); Form { MovementSection() }
+                case "opening": OpeningSettings(); Form { ScreensSection() }
+                case "shortcuts": ShortcutsPage()
+                case "general": GeneralPage()
+                case "energy": AdvancedPage()
+                case "agents": AgentsPage()
+                case "about": AboutPage()
+                default: if let app = ConnectedApp(rawValue: id) { ConnectedPage(app: app) } else { ToolOptions(id: id) }
+                }
+            }
         }
+    }
+}
+
+private struct PageHead: View {
+    let place: SettingsPlace
+    @State private var changed = 0
+    var body: some View {
+        let _ = changed, undo = AppModel.shared.notch.undo, part = SettingsPage.Part(rawValue: place.id), tool = Strip.all.contains(place.id) ? place.id : nil
+        HStack(alignment: .top, spacing: 8) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(place.title).titled(26).accessibilityAddTraits(.isHeader)
+                if !place.detail.isEmpty { Text(place.detail).font(.system(size: 13, weight: .medium)).foregroundStyle(.white.opacity(0.78)).fixedSize(horizontal: false, vertical: true) }
+            }
+            Spacer(minLength: 12)
+            if place.id == "opening" { HoodButton(title: "Try it", symbol: "play.fill", filled: true, label: true) { AppModel.shared.notch.rehearse() } }
+            if part != nil || place.id == "shortcuts" {
+                HoodButton(title: "Undo", symbol: "arrow.uturn.backward") { withAnimation(Motion.layout) { undo.undo() } }.opacity(undo.steps.isEmpty ? 0.4 : 1).disabled(undo.steps.isEmpty)
+            }
+            if let part { HoodButton(title: "Put this page back to normal", symbol: "arrow.counterclockwise") { part.reset() } }
+            if let tool {
+                Toggle(isOn: Binding(get: { Strip.isOn(tool) }, set: { Strip.set(tool, $0) })) { EmptyView() }.toggleStyle(HoodSwitch())
+                    .accessibilityLabel(place.title).help(Strip.isOn(tool) ? "Turn off" : "Turn on").padding(.top, 5)
+            }
+        }
+        .padding(.leading, 4)
+        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).receive(on: RunLoop.main)) { _ in if tool != nil { changed += 1 } }
+    }
+}
+
+// MARK: Home, Look and Opening
+
+private struct WeatherSection: View {
+    @AppStorage(Pref.weather) private var on = false
+    @State private var query = ""
+    @State private var found: [WeatherPlace]?
+    @State private var searching = false
+    @FocusState private var focused: Bool
+    private var store: WeatherStore { .shared }
+
+    var body: some View {
+        Section {
+            LabeledContent("City") {
+                HStack(spacing: 8) {
+                    if on, let place = store.place { Text(place.name).foregroundStyle(.secondary); Button("Turn off") { withAnimation(Motion.layout) { on = false; store.choose(nil) } } }
+                    WellField(prompt: on ? "Change city" : "Type a city, then Return", symbol: "location.fill", text: $query, focus: $focused, submit: search).frame(width: 230)
+                }
+            }
+            if searching { Note("Searching…") }
+            if let found {
+                if found.isEmpty { Note("No city found with that name. Check the spelling.") }
+                ForEach(found.prefix(4)) { place in
+                    LabeledContent { Button("Choose") { withAnimation(Motion.layout) { on = true; store.choose(place); self.found = nil; query = "" } } } label: { Text(place.name); Text(place.region).font(.system(size: 11.5)).foregroundStyle(.secondary) }
+                }
+            }
+        } header: { Text("Weather") } footer: { Note("From Open-Meteo, and only checked when you open the notch.") }
+    }
+
+    private func search() {
+        let name = query.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty, !searching else { return }
+        searching = true
+        Task {
+            let places = await WeatherStore.search(name)
+            searching = false
+            withAnimation(Motion.layout) { found = places ?? [] }
+        }
+    }
+}
+
+private struct MovementSection: View {
+    var body: some View {
+        Section("Movement and colour") {
+            ChoicePicker("Motion", key: Pref.motion, MotionMode.self)
+            if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { Note("Reduce Motion is on in System Settings, so Nook uses gentle fades.") }
+            AccentPicker("Alert colour", key: Pref.accent)
+        }
+    }
+}
+
+private struct ScreensSection: View {
+    @AppStorage(Pref.preferIsland) private var preferIsland = false
+    @AppStorage(Pref.island) private var island = "always"
+    @AppStorage("float.edgeDrop") private var drop = true
+    var body: some View {
+        Section("Screens") {
+            Choose("With a notch", selection: $preferIsland, options: [(false, "Part of the camera"), (true, "Floating island")])
+            Choose(preferIsland ? "Show the island" : "Without a notch, show an island", selection: $island, options: [("activity", "During activity"), ("always", "Always"), ("never", "Never")])
+            if island != "always" { Note("On a screen with neither, a small Nook icon appears in the menu bar so you can always get in.") }
+        }
+        Section("Dragging") { Toggle("Take files, videos and links dragged to the notch", isOn: $drop) }
     }
 }
 
@@ -211,32 +355,32 @@ struct ToolCard: View {
     let open: () -> Void
     @State private var over = false
 
-    static var all: [String] { Strip.order + ["menubar"] }
+    static var all: [String] { Strip.all }
     static func name(_ id: String) -> String { id == "menubar" ? "Menu bar icons" : NotchController.made(id)?.name ?? id }
-    static func symbol(_ id: String) -> String { id == "menubar" ? "menubar.rectangle" : NotchController.made(id)?.symbol ?? "square" }
-    static func blurb(_ id: String) -> String { id == "menubar" ? "Hides other apps’ menu bar icons until you want them." : Strip.blurb(id) }
-    static func isOn(_ id: String) -> Bool { id == "menubar" ? Pref.bool(Pref.menuBarHide) : Strip.isOn(id) }
-    static func set(_ id: String, _ on: Bool) {
-        if id == "menubar" { (AppModel.shared.tool("menubar") as? MenuBarTool)?.setHiding(on) } else { Strip.set(id, on) }
-    }
+    static func symbol(_ id: String) -> String { NotchController.made(id)?.symbol ?? "square" }
 
     var body: some View {
-        let on = Self.isOn(id)
+        let on = Strip.isOn(id), placed = Strip.shown.contains(id)
         Button(action: open) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .top) {
                     Image(systemName: Self.symbol(id)).font(.system(size: 19, weight: .medium)).frame(height: 24).opacity(on ? 1 : 0.5)
                     Spacer()
                     // Its own button, so it flips without opening the card.
-                    Button { withAnimation(Motion.spring(0.3, bounce: 0.2)) { Self.set(id, !on) } } label: { SwitchMark(on: on).scaleEffect(0.84, anchor: .trailing).padding(6).contentShape(.rect) }
+                    Button { withAnimation(Motion.spring(0.3, bounce: 0.2)) { Strip.set(id, !on) } } label: { SwitchMark(on: on).scaleEffect(0.84, anchor: .trailing).padding(6).contentShape(.rect) }
                         .buttonStyle(SoftPress(scale: 0.92)).padding(-6)
                         .accessibilityLabel(Self.name(id)).accessibilityValue(on ? "On" : "Off").help(on ? "Turn off" : "Turn on")
                 }
                 Spacer(minLength: 8)
                 Text(Self.name(id)).font(.system(size: 14, weight: .semibold)).opacity(on ? 1 : 0.7)
-                Text(Self.blurb(id)).font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.7)).lineLimit(3, reservesSpace: true).multilineTextAlignment(.leading).padding(.top, 2)
+                Text(Strip.blurb(id)).font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.7)).lineLimit(2, reservesSpace: true).multilineTextAlignment(.leading).padding(.top, 2)
+                Button { withAnimation(Motion.layout) { if placed { Strip.drop(id) } else { Strip.add(id) } } } label: {
+                    Label(placed ? "In the strip" : "Add to the strip", systemImage: placed ? "checkmark" : "plus").font(.system(size: 11, weight: .semibold)).contentTransition(.opacity)
+                        .padding(.horizontal, 9).frame(height: 24).background(.white.opacity(placed ? 0.2 : 0.09), in: .capsule)
+                }
+                .buttonStyle(SoftPress(scale: 0.94)).opacity(on ? 1 : 0).disabled(!on).padding(.top, 8).help(placed ? "Click to take it off the strip" : "Show it under the notch")
             }
-            .padding(14).frame(maxWidth: .infinity).frame(height: 138)
+            .padding(14).frame(maxWidth: .infinity).frame(height: 152)
             .well(radius: 20, lit: over)
         }
         .buttonStyle(SoftPress(scale: 0.97))
@@ -245,55 +389,41 @@ struct ToolCard: View {
     }
 }
 
+/// Every tool with its switch. Click one for its own page.
 private struct ToolGrid: View {
-    let open: (String) -> Void
     @State private var changed = 0
     var body: some View {
         let _ = changed
-        VStack(alignment: .leading, spacing: 14) {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
-                ForEach(ToolCard.all, id: \.self) { id in ToolCard(id: id) { open(id) } }
-            }
-            Note("Click a tool for its options. Drag them into order under Notch, Tools. Turned off, a tool stops working as well as leaving the notch.").padding(.horizontal, 6)
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
+            ForEach(ToolCard.all, id: \.self) { id in ToolCard(id: id) { AppModel.shared.settings.show(id) } }
         }
         .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).receive(on: RunLoop.main)) { _ in changed += 1 }
     }
 }
 
-/// One tool: what it is, its switch and shortcut, then everything it can be told.
+/// One tool: where it is, its shortcut, then everything it can be told.
 private struct ToolOptions: View {
     let id: String
-    let back: () -> Void
     @State private var changed = 0
     var body: some View {
-        let _ = changed
-        let on = ToolCard.isOn(id)
+        let _ = changed, on = Strip.isOn(id), does = Strip.shortcutDoes(id)
         VStack(alignment: .leading, spacing: 24) {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(spacing: 14) {
-                    HoodButton(title: "All tools", symbol: "chevron.left", action: back)
-                    Image(systemName: ToolCard.symbol(id)).font(.system(size: 24, weight: .medium)).frame(width: 34)
-                    Text(ToolCard.name(id)).titled(24)
-                    Spacer()
-                    Toggle(isOn: Binding(get: { on }, set: { ToolCard.set(id, $0) })) { EmptyView() }.toggleStyle(HoodSwitch())
-                        .accessibilityLabel(ToolCard.name(id)).help(on ? "Turn off" : "Turn on")
-                }
-                Text(ToolCard.blurb(id)).font(.system(size: 13, weight: .medium)).foregroundStyle(.white.opacity(0.78))
-                HStack(spacing: 10) {
-                    HoodRecorder(key: id == "menubar" ? Pref.shortcutMenuBar : Strip.shortcut(id))
-                    Text(id == "menubar" ? "Shows or hides the icons" : Strip.shortcutDoes(id).prefix(1).capitalized + Strip.shortcutDoes(id).dropFirst()).font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.78))
+            Form {
+                Section {
+                    LabeledContent { HoodRecorder(key: Strip.shortcut(id)) } label: { Text("Shortcut"); Text(does.prefix(1).uppercased() + does.dropFirst()).font(.system(size: 11.5)).foregroundStyle(.secondary) }
+                    if on { Toggle("Keep it in the strip under the notch", isOn: Binding(get: { Strip.shown.contains(id) }, set: { if $0 { Strip.add(id) } else { Strip.drop(id) }; changed += 1 })) }
                 }
             }
             if !LiveKind.of(id).isEmpty { LiveSwitches(tool: id) }
+            if id == "media" { Form { Section { MusicOptions() } } }
             if let tool = AppModel.shared.tool(id) { tool.settings() }
-            else { HoodButton(title: "Open \(ToolCard.name(id))", symbol: "arrow.up.right", label: true) { AppModel.shared.notch.select(id) } }
         }
-        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).receive(on: RunLoop.main)) { _ in if ToolCard.isOn(id) != on { changed += 1 } }
+        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).receive(on: RunLoop.main)) { _ in if Strip.isOn(id) != on { changed += 1 } }
     }
 }
 
 /// Whether this tool's things show by the camera while the notch is closed.
-private struct LiveSwitches: View {
+struct LiveSwitches: View {
     let tool: String
     @AppStorage(Pref.liveKinds) private var kinds = LiveKind.standard
     @AppStorage(Pref.notchActivity) private var on = true
@@ -318,63 +448,40 @@ private struct LiveSwitches: View {
     }
 }
 
-// MARK: - General
-
-private struct GeneralTab: View {
-    @Bindable var model: SettingsModel
-    var body: some View {
-        VStack(spacing: 24) {
-            LensPicker(options: SettingsModel.More.allCases.map { ($0, $0.rawValue) }, selection: Binding(get: { model.more }, set: { if let m = $0 { model.more = m } }))
-            switch model.more {
-            case .general: GeneralPage()
-            case .folder: FolderPage()
-            case .agents: AgentsPage()
-            case .energy: AdvancedPage()
-            case .about: AboutPage()
-            }
-        }
-    }
-}
-
 // MARK: - Search
 
 /// What can be found, in the words people use for it.
 struct SettingsIndex: Identifiable {
     let title: String, words: String, section: String
-    var part: SettingsPage.Part?
+    var isTool = false
     var id: String { title + section }
-    var symbol: String { part != nil || section == "notch" ? "macbook" : section == "shortcuts" ? "command" : ToolCard.all.contains(section) ? ToolCard.symbol(section) : "gearshape" }
-    var place: String {
-        if let part { return "Notch, " + part.rawValue }
-        if ToolCard.all.contains(section) { return "Tools, " + ToolCard.name(section) }
-        return ["notch": "Notch", "shortcuts": "Shortcuts", "folder": "General, Menu bar", "advanced": "General, Energy", "agents": "General, Agents", "about": "General, About"][section] ?? "General"
-    }
+    var symbol: String { SettingsPlace.named(section)?.symbol ?? "gearshape" }
+    var place: String { SettingsPlace.named(section)?.title ?? "General" }
 
     static let all: [SettingsIndex] = [
-        .init(title: "Arrange Home", words: "tiles size resize small wide tall layout widgets height order", section: "notch", part: .home),
-        .init(title: "Tools in the strip", words: "icons order dock hide size", section: "notch", part: .tools),
-        .init(title: "What shows beside the camera", words: "live dots pills timer music charging battery reminders word headphones airpods calendar island closed standby colour size", section: "notch", part: .closed),
-        .init(title: "Glass, corners and letters", words: "look font numbers calendar weight bold clear theme style transparency tiles", section: "notch", part: .look),
-        .init(title: "Opening and closing", words: "hover click speed delay swipe animation pour grow", section: "notch", part: .opening),
-        .init(title: "Weather and city", words: "temperature forecast location", section: "notch"),
-        .init(title: "Displays and the floating island", words: "external monitor screen", section: "notch"),
-        .init(title: "Volume and brightness by the camera", words: "sound levels", section: "notch"),
-        .init(title: "Dragging files to the notch", words: "drop video link tray airdrop", section: "notch"),
-        .init(title: "Hide Nook’s menu bar icon", words: "notch only status", section: "notch"),
+        .init(title: "Arrange Home", words: "tiles size resize small wide tall layout widgets height order", section: "home"),
+        .init(title: "Tools in the strip", words: "icons order dock hide size", section: "tools"),
+        .init(title: "What shows beside the camera", words: "live dots pills timer music charging battery reminders word headphones airpods calendar island closed standby colour size", section: "camera"),
+        .init(title: "Glass, corners and letters", words: "look font numbers calendar weight bold clear theme style transparency tiles", section: "look"),
+        .init(title: "Opening and closing", words: "hover click speed delay swipe animation pour grow", section: "opening"),
+        .init(title: "Weather and city", words: "temperature forecast location", section: "home"),
+        .init(title: "Displays and the floating island", words: "external monitor screen", section: "opening"),
+        .init(title: "Volume and brightness by the camera", words: "sound levels", section: "camera"),
+        .init(title: "Dragging files to the notch", words: "drop video link tray airdrop", section: "opening"),
         .init(title: "Open at login", words: "start startup launch", section: "general"),
         .init(title: "Updates", words: "version install automatically", section: "general"),
-        .init(title: "Motion and accent", words: "animation reduce bouncy calm colour", section: "general"),
+        .init(title: "Motion and accent", words: "animation reduce bouncy calm colour", section: "look"),
         .init(title: "Show the welcome again", words: "tour onboarding introduction", section: "general"),
         .init(title: "Restore default settings", words: "reset clear", section: "general"),
-        .init(title: "Menu bar folder", words: "style tile size layout pin icons", section: "folder"),
-        .init(title: "Memory, CPU and battery use", words: "energy power performance wakeups advanced low thrifty apple intelligence", section: "advanced"),
+        .init(title: "Memory, CPU and battery use", words: "energy power performance wakeups advanced low thrifty apple intelligence", section: "energy"),
         .init(title: "The nook command", words: "cli terminal agents script install", section: "agents"),
         .init(title: "Quit Nook", words: "about version exit", section: "about"),
         .init(title: "All shortcuts", words: "keys keyboard hotkeys record", section: "shortcuts"),
         .init(title: "Timer sound, alerts and haptics", words: "banner glow snooze trackpad drag scale", section: "timer"),
         .init(title: "Reader look and library", words: "book pdf page dark sepia fade locked bookmarks", section: "book"),
         .init(title: "Apple Reminders and Calendar", words: "sync agenda events to-do plan card", section: "plan"),
-        .init(title: "Clipboard history and ClipSync", words: "copy paste maccy share mac windows linux hub pair keep number clips", section: "clipboard"),
+        .init(title: "Clipboard history", words: "copy paste maccy keep number clips nine", section: "clipboard"),
+        .init(title: "Copy between this Mac, your phone and other computers", words: "clipsync share phone iphone android windows linux hub pair qr code clipboard universal", section: "clipsync"),
         .init(title: "Floating videos and subtitles", words: "player captions ads corner picture in picture pip", section: "float"),
         .init(title: "X filters and sign-in", words: "twitter instagram whatsapp sites feeds reposts", section: "feeds"),
         .init(title: "Awake rules and closed lid", words: "sleep caffeine amphetamine battery charging display downloading", section: "awake"),
@@ -385,7 +492,7 @@ struct SettingsIndex: Identifiable {
         .init(title: "Copy words or a colour from the screen", words: "ocr text picture screenshot eyedropper color paste numbers", section: "clipboard"),
         .init(title: "Study sessions", words: "pomodoro focus break rounds subject", section: "timer"),
         .init(title: "Messages, people and mail", words: "inbox chats whatsapp telegram instagram imessage text unread reply favourites contacts full disk access gmail", section: "inbox"),
-        .init(title: "Tandem, and when it turns off", words: "phone android mirror screen viewer minicast computer remote battery auto unused", section: "minicast"),
+        .init(title: "Tandem, and when it turns off", words: "phone android mirror screen viewer minicast computer remote battery auto unused", section: "tandem"),
         .init(title: "Flick in the notch, and when it quits", words: "voice talk control computer use agent codex claude ask assistant", section: "flick"),
         .init(title: "Hide other apps’ menu bar icons", words: "bartender ice hidden divider", section: "menubar"),
     ]
@@ -394,7 +501,7 @@ struct SettingsIndex: Identifiable {
     static func find(_ query: String) -> [SettingsIndex] {
         let typed = query.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber })
         guard !typed.isEmpty else { return [] }
-        let tools = ToolCard.all.map { SettingsIndex(title: ToolCard.name($0), words: ToolCard.blurb($0), section: $0) }
+        let tools = ToolCard.all.map { SettingsIndex(title: ToolCard.name($0), words: Strip.blurb($0), section: $0, isTool: true) }
         return (tools + all).compactMap { item -> (SettingsIndex, Int)? in
             func starts(_ text: String, _ word: Substring) -> Bool { text.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).contains { $0.hasPrefix(word) } }
             guard typed.allSatisfy({ starts(item.title + " " + item.words, $0) }) else { return nil }
@@ -404,20 +511,13 @@ struct SettingsIndex: Identifiable {
     }
 }
 
-extension SettingsModel {
-    func go(_ section: String, part: SettingsPage.Part?) {
-        go(section)
-        if let part { AppModel.shared.notch.state.part = part }
-    }
-}
-
 private struct SearchResults: View {
     let model: SettingsModel
     var body: some View {
         let found = SettingsIndex.find(model.query)
         VStack(spacing: 6) {
             ForEach(found) { item in
-                Button { withAnimation(Motion.page) { model.go(item.section, part: item.part) } } label: {
+                Button { withAnimation(Motion.page) { model.go(item.section) } } label: {
                     HStack(spacing: 13) {
                         Image(systemName: item.symbol).font(.system(size: 15, weight: .medium)).frame(width: 24)
                         VStack(alignment: .leading, spacing: 1) {
@@ -437,7 +537,7 @@ private struct SearchResults: View {
     }
 }
 
-// MARK: - Pages
+// MARK: - Nook itself
 
 struct GeneralPage: View {
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
@@ -461,13 +561,7 @@ struct GeneralPage: View {
                 if let loginError { Note(loginError) }
             }
             UpdatesSection()
-            Section("Look and feel") {
-                ChoicePicker("Motion", key: Pref.motion, MotionMode.self)
-                if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { Note("Reduce Motion is on in System Settings, so Nook uses gentle fades.") }
-                AccentPicker("Accent", key: Pref.accent)
-                Note("The accent colours alerts and the menu bar. The notch and this window stay clear.")
-                Button("Show the welcome again") { Welcome.start() }
-            }
+            Section { LabeledContent("Welcome") { Button("Show it again") { Welcome.start() } } }
             Section {
                 Button("Restore default settings…", role: .destructive) { confirmReset = true }
                     .confirmationDialog("Reset Nook’s settings and shortcuts?", isPresented: $confirmReset) {
@@ -505,116 +599,29 @@ private struct UpdatesSection: View {
     }
 }
 
-private struct PinToggle: View {
-    let tool: any NookTool
-    @AppStorage private var pinned: Bool
-
-    init(tool: any NookTool) {
-        self.tool = tool
-        _pinned = AppStorage(wrappedValue: false, Pref.pinned(tool.id))
-    }
-
-    var body: some View {
-        Toggle(isOn: $pinned) { Label { Text(tool.name) } icon: { tool.glyph(size: 14) } }
-    }
-}
-
-private struct AppearancePreview: View {
-    @AppStorage(Pref.tileSize) private var size = TileSize.medium.rawValue
-    @AppStorage(Pref.motion) private var motion = MotionMode.bouncy.rawValue
-    @AppStorage(Pref.accent) private var accent = Accent.blue.rawValue
-    @State private var selected = 1
-    private let tiles: [(String, String, Color)] = [
-        ("Timer", "timer", .orange), ("Book", "book.closed", .mint), ("Plan", "checklist", .green)
-    ]
-
-    var body: some View {
-        let side = (TileSize(rawValue: size) ?? .medium).side
-        let moves = motion != MotionMode.reduced.rawValue && Motion.moves
-        Group {
-            HStack(spacing: 10) {
-                ForEach(tiles.indices, id: \.self) { i in
-                    let (name, icon, tint) = tiles[i]
-                    Button { withAnimation(Motion.pop) { selected = selected == i ? -1 : i } } label: {
-                        VStack(spacing: 5) {
-                            Image(systemName: icon).font(.system(size: side * 0.32, weight: .medium))
-                                .symbolRenderingMode(.hierarchical)
-                                .frame(height: side * 0.4)
-                            Text(name).font(.system(size: side < 70 ? 10 : 11.5, weight: .semibold, design: .rounded))
-                                .foregroundStyle(Color.primary)
-                        }
-                        .frame(width: side, height: side)
-                        .nookTile(tint: tint, selected: selected == i)
-                    }
-                    .accessibilityLabel("Preview " + name)
-                    .accessibilityAddTraits(selected == i ? .isSelected : [])
-                    .buttonStyle(PressableStyle())
-                    .scaleEffect(moves && selected == i ? 1.05 : 1)
-                    .offset(y: moves && selected == i ? -4 : 0)
-                }
-            }
-        }
-        .nookTray(side: side)
-        .frame(maxWidth: .infinity, minHeight: 122)
-        .background {
-            RadialGradient(colors: [(Accent(rawValue: accent) ?? .blue).color.opacity(0.34), .clear],
-                           center: .center, startRadius: 0, endRadius: 155)
-                .clipShape(.rect(cornerRadius: 16))
-        }
-        .animation(moves ? Motion.layout : nil, value: size)
-        .animation(moves ? Motion.tile : nil, value: moves)
-    }
-}
-
-/// The folder that drops from the menu bar icon, for anyone who keeps it.
-struct FolderPage: View {
-    @AppStorage(Pref.folderPages) private var pages = false
-    @AppStorage(Pref.hideNookIcon) private var hideIcon = true
-
-    var body: some View {
-        Form {
-            Section {
-                AppearancePreview().listRowInsets(EdgeInsets())
-            } header: { Text("Click a tile to try the motion") } footer: {
-                if hideIcon { Note("The folder opens from Nook’s menu bar icon, which is hidden. Turn off “Use the notch only” under Notch to bring it back.") }
-            }
-            Section {
-                ChoicePicker("Style", key: Pref.style, AppStyle.self)
-                ChoicePicker("Tile size", key: Pref.tileSize, TileSize.self)
-                ChoicePicker("Layout", key: Pref.folderLayout, FolderLayout.self)
-                ChoicePicker("Close when the pointer moves", key: Pref.folderAway, FolderAway.self)
-                Toggle("Swipe between pages", isOn: $pages)
-                Button("Preview the folder") { AppModel.shared.folder.open() }
-            }
-            Section {
-                ForEach(AppModel.shared.tools, id: \.id) { PinToggle(tool: $0) }
-            } header: {
-                Text("Pin to the menu bar")
-            } footer: {
-                Note("A pinned tool gets its own menu bar icon. A pinned timer can be dragged straight from the menu bar.")
-            }
-        }
-    }
-}
-
 struct ShortcutsPage: View {
     var body: some View {
         Form {
             Section("Nook") {
-                row("macbook", "Notch", "Opens or closes it", Pref.shortcutNotch)
-                row("folder", "Menu bar folder", "Opens it", Pref.shortcutFolder)
-                row("menubar.rectangle", "Menu bar icons", "Shows or hides them", Pref.shortcutMenuBar)
+                row("macbook", "Nook", "Opens or closes it, from any app", Pref.shortcutNotch)
                 row("bell.fill", "Remind me about this", "Asks when, for the page, file or words in front of you", "shortcut.remind")
             }
             Section {
-                ForEach(Strip.order, id: \.self) { id in
+                ForEach(Strip.all, id: \.self) { id in
                     row(ToolCard.symbol(id), ToolCard.name(id), Strip.shortcutDoes(id).prefix(1).capitalized + Strip.shortcutDoes(id).dropFirst(), Strip.shortcut(id))
                 }
             } header: { Text("Tools") } footer: {
                 Note("Click, then press your keys. Include ⌘, ⌥ or ⌃. Esc cancels.")
             }
+            Section("While Nook is open") {
+                ForEach(Self.inside, id: \.0) { keys, does in
+                    LabeledContent(does) { Text(keys).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(.white.opacity(0.78)) }
+                }
+            }
         }
     }
+    private static let inside = [("⌘F", "Find a tool, an action or a setting"), ("← →", "Next and previous page"), ("⌘1 to ⌘9", "A place in the strip. Hold ⌘ to see the numbers"), ("Just type", "A timer, to-do, link or tool’s name"),
+                                 ("⌘T  ⌘N", "New to-do, new note"), ("⌘,", "Settings for the page you’re on"), ("Esc", "Back to Home, then close")]
     private func row(_ symbol: String, _ name: String, _ does: String, _ key: String) -> some View {
         LabeledContent { HoodRecorder(key: key) } label: {
             HStack(spacing: 13) {

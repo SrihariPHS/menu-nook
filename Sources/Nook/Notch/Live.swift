@@ -211,7 +211,7 @@ final class LiveCenter {
 
     private func settingsChanged() {
         let now = [Pref.notchActivity, Pref.floatShow].map { Pref.bool($0) ? "1" : "0" }
-            + [Pref.liveKinds, Pref.liveSides, Pref.liveSide, Pref.liveTimers, Pref.livePicks, Pref.liveSkips, Pref.liveCharge, Pref.liveWords, Pref.liveLead].map(Pref.string)
+            + [Pref.liveKinds, Pref.liveSides, Pref.liveSide, Pref.liveTimers, Pref.livePicks, Pref.liveSkips, Pref.liveCharge, Pref.liveWords, Pref.liveLead, Pref.musicPlayer].map(Pref.string)
         guard now != prefs else { return }
         prefs = now
         let on = Pref.bool(Pref.notchActivity) ? Set(LiveKind.list()) : []
@@ -274,7 +274,7 @@ final class LiveCenter {
                 let paused = video.video.paused
                 out.append(LiveItem(id: "video", kind: kind, title: video.state.title.isEmpty ? "Floating video" : video.state.title, text: paused ? "Paused" : "Playing", symbol: "pip.fill", paused: paused))
             case .music:
-                if let playing = MusicApp.allCases.compactMap({ music[$0] }).first { out.append(playing) }
+                if let playing = MusicApp.used.compactMap({ music[$0] }).first { out.append(playing) }
             case .charging:
                 guard let percent = battery.percent else { continue }
                 if let low { out.append(LiveItem(id: "battery", kind: kind, title: "Battery at \(low)%", text: "\(low)%", symbol: "battery.25percent", level: Double(low) / 100)) }
@@ -318,7 +318,7 @@ final class LiveCenter {
                 out.append(LiveItem(id: "sound", kind: kind, title: "Sound plays on \(name)", text: name, symbol: symbol))
                 next.append(output.until)
             case .sharing:
-                guard Pref.bool(Pref.clipSyncControls), ClipSession.shared.connected else { continue }
+                guard ClipSession.shared.connected || SyncHost.shared.anyoneHere else { continue }
                 out.append(LiveItem(id: "sharing", kind: kind, title: "Sharing the clipboard", text: "Sharing", symbol: kind.symbol))
             case .files:
                 let count = model.notch.tray.items.files.count
@@ -492,13 +492,13 @@ final class LiveCenter {
             now.state == .paused ? tool.resume(now.id) : tool.pause(now.id)
         case .video: (model.tool("float") as? FloatTool)?.activeVideo?.togglePlay()
         case .music:
-            guard let app = MusicApp.allCases.first(where: { music[$0] != nil }), let process = app.process, let url = process.bundleURL else { return }
+            guard let app = MusicApp.used.first(where: { music[$0] != nil }), let process = app.process, let url = process.bundleURL else { return }
             let pid = process.processIdentifier
             Task.detached(priority: .userInitiated) { _ = MusicApp.send(.play, url: url, pid: pid) }
         case .reminder: if let id = item.plan { (model.tool("plan") as? PlanTool)?.toggleDone(id) }
         case .word: if let id = item.plan { (model.tool("plan") as? PlanTool)?.revised(id) }
         case .awake: (model.tool("awake") as? AwakeTool)?.toggle()
-        case .sharing: ClipSession.shared.stop()
+        case .sharing: ClipSession.shared.stop(); SyncHost.shared.turn(false)
         case .question: (model.tool("speak") as? SpeakTool)?.answerWaiting()
         case .flick: item.paused ? open(item) : FlickLink.shared.act(FlickLink.shared.state.working ? "stop" : "hangup")
         case .charging, .event, .sound, .files, .copied, .unread: break
@@ -850,8 +850,8 @@ struct LiveFace: View {
             }
         }
         Divider()
-        if AppModel.shared.tool(item.kind.tool) != nil { Button("\(NotchController.made(item.kind.tool)?.name ?? "Tool") settings…") { AppModel.shared.settings.show(item.kind.tool) } }
-        Button("Choose what shows here…") { AppModel.shared.notch.settings(.closed) }
+        if AppModel.shared.tool(item.kind.tool) != nil { Button("\(NotchController.made(item.kind.tool)?.name ?? "Tool") settings…") { AppModel.shared.notch.options(item.kind.tool) } }
+        Button("Choose what shows here…") { AppModel.shared.settings.show("camera") }
     }
 
     @ViewBuilder private var glyph: some View {

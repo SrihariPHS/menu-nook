@@ -74,7 +74,7 @@ struct TimerSettingsPage: View {
                 Text("When a timer ends")
             }
 
-            Section("Menu bar") {
+            Section("How it looks beside the camera") {
                 ChoicePicker("Show", key: Pref.timerMenuBar, MenuBarCountdown.self, segmented: false)
                 Note("The ring redraws only when it visibly moves. Seconds update once a second while a timer runs.")
             }

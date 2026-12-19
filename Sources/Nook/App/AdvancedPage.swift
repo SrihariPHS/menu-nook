@@ -30,9 +30,9 @@ struct AdvancedPage: View {
             }
 
             Section("Wakeups") {
-                ChoicePicker("Menu bar ring", key: Pref.ringSteps, RingSteps.self)
+                ChoicePicker("Timer ring", key: Pref.ringSteps, RingSteps.self)
                 Note("While a timer runs, Smooth redraws the ring 100 times, In steps 12, Still never (the ring stays full).")
-                ChoicePicker("Menu bar countdown", key: Pref.timerMenuBar, MenuBarCountdown.self, segmented: false)
+                ChoicePicker("Timer by the camera", key: Pref.timerMenuBar, MenuBarCountdown.self, segmented: false)
                 Note("Seconds wakes Nook every second while a timer runs; minutes, once a minute.")
                 ChoicePicker("Timing", key: Pref.precision, Precision.self)
                 Note("Relaxed lets macOS wake Nook together with other apps. Timers and reminders may land up to 5 seconds late.")
@@ -40,7 +40,7 @@ struct AdvancedPage: View {
 
             Section {
                 Toggle("Speaking questions", isOn: Binding(get: { speak }, set: { tool(SpeakTool.self, "speak")?.setSchedule($0) }))
-                Toggle("Lines of wisdom", isOn: Binding(get: { wisdom }, set: { tool(WisdomTool.self, "wisdom")?.setSchedule($0) }))
+                Toggle("Quotes", isOn: Binding(get: { wisdom }, set: { tool(WisdomTool.self, "wisdom")?.setSchedule($0) }))
                 Toggle("Lines found in your books", isOn: $books)
                 Toggle("Apple Reminders", isOn: $reminders)
                 Toggle("Apple Calendar", isOn: $calendar)
@@ -113,7 +113,7 @@ private struct Usage {
         let mine = timers.filter { $0.owner == nil && $0.state == .running }
         u.waiting.append(("Your timers", mine.isEmpty ? "none" : "\(mine.count), next " + next(mine.compactMap(\.endDate).min())))
         u.waiting.append(("Speaking question", next(timers.first { $0.owner == "speak" }?.endDate)))
-        u.waiting.append(("Line of wisdom", next(timers.first { $0.owner == "wisdom" }?.endDate)))
+        u.waiting.append(("Next quote", next(timers.first { $0.owner == "wisdom" }?.endDate)))
         u.waiting.append(("Plan reminder", next((AppModel.shared.tool("plan") as? PlanTool).flatMap { Plan.nextFire($0.items) })))
         let last = UserDefaults.standard.double(forKey: "updates.lastCheck")
         u.waiting.append(("Update check", UpdateMode.current(Pref.updates) == .off ? "off"

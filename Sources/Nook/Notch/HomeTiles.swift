@@ -18,7 +18,7 @@ nonisolated enum HomeTile: String, Choice {
         case .sky: "Date and weather"
         case .next: "To-do"
         case .week: "Next days"
-        case .sites: "Quick View"
+        case .sites: "Websites"
         case .wisdom: "Quote"
         default: rawValue.capitalized
         }
@@ -239,11 +239,11 @@ struct MusicTile: View {
         let small = size.width < 110 && size.height < 80, tall = size.height >= 110
         SmallTile(page: "media", label: "Open Music", size: size) {
             if small || size.width < 80 && !tall {
-                if model.running { HoodButton(title: model.playing == true ? "Pause" : "Play", symbol: model.symbol) { model.send(.play) } } else { Sign(symbol: model.app.symbol) }
+                if model.running { HoodButton(title: model.playing == true ? "Pause" : "Play", symbol: model.symbol) { model.send(.play) } } else { MusicIcon(app: model.app, size: 30) }
             } else {
                 (tall ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))) {
                     VStack(alignment: .leading, spacing: 1) {
-                        if size.height >= 140 { Image(systemName: model.app.symbol).font(.system(size: 18, weight: .medium)).padding(.bottom, 4) }
+                        if size.height >= 140 { MusicIcon(app: model.app, size: 30).padding(.bottom, 4) }
                         Text(model.track ?? model.app.rawValue).font(.system(size: 13, weight: .semibold)).lineLimit(size.height >= 140 ? 3 : tall ? 2 : 1).contentTransition(.opacity)
                         Text(model.line).font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.78)).lineLimit(1)
                     }
@@ -270,7 +270,7 @@ struct SitesTile: View {
     @AppStorage(Pref.feedSites) private var saved = ""
     var body: some View {
         let across = max(1, Int((size.width - 8) / 42)), down = max(1, Int((size.height - 8) / 42)), sites = Array(FeedsTool.sites(saved).prefix(across * down))
-        SmallTile(page: "feeds", label: "Quick View", size: CGSize(width: 60, height: 100)) {
+        SmallTile(page: "feeds", label: "Websites", size: CGSize(width: 60, height: 100)) {
             Grid(horizontalSpacing: 2, verticalSpacing: 2) {
                 ForEach(Array(stride(from: 0, to: sites.count, by: across)), id: \.self) { start in
                     GridRow {
@@ -345,7 +345,7 @@ struct WisdomTile: View {
     let tool: WisdomTool
     let size: CGSize
     var body: some View {
-        SmallTile(page: "wisdom", label: "Open Wisdom", size: size) {
+        SmallTile(page: "wisdom", label: "Open Quotes", size: size) {
             if size.width < 110, size.height < 110 { Sign(symbol: "quote.opening") }
             else if let line = tool.today {
                 VStack(alignment: .leading, spacing: 3) {

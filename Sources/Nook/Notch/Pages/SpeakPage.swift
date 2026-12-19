@@ -101,7 +101,7 @@ private struct AnswerView: View {
             }
             .padding(.horizontal, 4)
             switch session.phase {
-            case .pill, .asking: asking.transition(.blurFade)
+            case .asking: asking.transition(.blurFade)
             case .clarify: clarify.transition(.blurFade)
             case .thinking, .feedback: feedback.transition(.blurFade)
             }

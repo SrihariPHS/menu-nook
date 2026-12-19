@@ -123,16 +123,39 @@ private struct FloatRow: View {
 
 struct MediaPage: View {
     @State private var model = MusicModel()
+    @AppStorage(Pref.musicPlayer) private var player = MusicPlayer.either.rawValue
+    @AppStorage(Pref.musicVolume) private var volume = true
     private var float: FloatTool? { AppModel.shared.tool("float") as? FloatTool }
 
     var body: some View {
         VStack(spacing: 12) {
             MusicDeck(model: model)
-            LensPicker(options: MusicApp.allCases.map { ($0, $0.rawValue) }, selection: Binding(get: { model.app }, set: { if let new = $0 { model.app = new } }))
+            if volume { VolumeRow() }
+            // Only one, when only one is ever used.
+            if player == MusicPlayer.either.rawValue { LensPicker(options: MusicApp.allCases.map { ($0, $0.rawValue) }, selection: Binding(get: { model.app }, set: { if let new = $0 { model.app = new } })) }
             if let video = float?.activeVideo { VideoDeck(video: video) }
         }
         .frame(width: 480)
         .modifier(FollowsMusic(model: model))
+        .onChange(of: player, initial: true) { if !MusicApp.used.contains(model.app) { model.app = MusicApp.preferred } }
+        .animation(Motion.layout, value: volume)
+        .animation(Motion.layout, value: player)
+    }
+}
+
+private struct VolumeRow: View {
+    @State private var sound = SoundLevel()
+    var body: some View {
+        HStack(spacing: 12) {
+            HoodButton(title: sound.muted ? "Unmute" : "Mute", symbol: LevelWatch.symbol(sound.muted ? .muted : .volume, sound.level ?? 0)) { sound.toggleMute() }
+            if let level = sound.level {
+                LineSlider(name: "Volume", value: Binding(get: { sound.muted ? 0 : level }, set: { sound.set($0) }), range: 0...1, detents: 16)
+                Text(sound.muted ? "Off" : "\(Int((level * 100).rounded()))%").font(.system(size: 12.5, weight: .semibold)).monospacedDigit().contentTransition(.numericText()).frame(width: 42, alignment: .trailing)
+            } else { Text("Change the volume on your speakers").font(.system(size: 12.5, weight: .medium)).foregroundStyle(.white.opacity(0.78)); Spacer(minLength: 0) }
+        }
+        .padding(.horizontal, 12).frame(height: 50).well(radius: 20)
+        .onAppear { sound.watch(true) }
+        .onDisappear { sound.watch(false) }
     }
 }
 
@@ -141,10 +164,7 @@ private struct MusicDeck: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            Image(systemName: model.app.symbol).font(.system(size: 26, weight: .semibold)).foregroundStyle(.white)
-                .symbolEffect(.bounce, value: model.track)
-                .frame(width: 66, height: 66)
-                .background(model.app.tint.mix(with: .black, by: 0.1), in: .rect(cornerRadius: 17, style: .continuous))
+            MusicIcon(app: model.app, size: 66)
             VStack(alignment: .leading, spacing: 2) {
                 Text(model.track ?? model.app.rawValue).font(.system(size: 16, weight: .semibold)).lineLimit(1).contentTransition(.opacity)
                 Text(model.line).font(.system(size: 12.5, weight: .medium)).foregroundStyle(model.problem == nil ? .white.opacity(0.78) : .orange).lineLimit(1)

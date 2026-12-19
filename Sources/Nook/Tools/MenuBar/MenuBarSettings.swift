@@ -6,7 +6,6 @@ struct MenuBarSettingsPage: View {
     let tool: MenuBarTool
     @AppStorage(Pref.menuBarHide) private var hiding = false
     @AppStorage(Pref.menuBarAlways) private var always = false
-    @AppStorage(Pref.menuBarHover) private var hover = true
     @AppStorage(Pref.menuBarHoverDelay) private var hoverDelay = 0.5
     @AppStorage(Pref.menuBarHoverEmpty) private var hoverEmpty = false
     @AppStorage(Pref.menuBarClickEmpty) private var clickEmpty = false
@@ -14,28 +13,13 @@ struct MenuBarSettingsPage: View {
     @AppStorage(Pref.menuBarRehide) private var rehide = RehideMode.smart.rawValue
     @AppStorage(Pref.menuBarRehideAfter) private var rehideAfter = 8.0
     @AppStorage(Pref.menuBarKeep) private var keep = true
-    @AppStorage(Pref.menuBarTile) private var tile = true
     @State private var trusted = AXIsProcessTrusted()
 
     var body: some View {
         Form {
-            Section("Pin to the menu bar") {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 2), spacing: 8) {
-                    ForEach(["feeds", "float", "book", "timer"], id: \.self) { id in
-                        if let tool = AppModel.shared.tool(id) { MenuBarPin(tool: tool) }
-                    }
-                }
-                .padding(.vertical, 5)
-                Note("Pin a tool to open it in one click. Right-click a pinned icon for actions or to unpin it.")
-            }
-
-            Section("Menu bar icons") {
-                ChoicePicker("Clicking Nook shows", key: Pref.menuBarClick, NookClick.self, segmented: false)
-                Toggle("Show the Menu Bar tile in the folder", isOn: $tile)
-                Toggle("Hide icons behind Nook", isOn: $hiding)
+            Section("How it works") {
                 if hiding {
-                    Note("Command-drag icons to the left of the divider to hide them. Option-click Nook to reveal every icon temporarily.")
-                    Button("Restore All Icons") { tool.setHiding(false) }
+                    Note("Command-drag icons to the left of the small arrow in your menu bar to hide them. Click the arrow to see them.")
                 }
                 LabeledContent("Accessibility") {
                     if trusted {
@@ -47,7 +31,7 @@ struct MenuBarSettingsPage: View {
                     }
                 }
                 if !trusted {
-                    Note("Allow Nook to list other apps’ icons, open their menus and arrange them. You can still pin Nook tools and move icons by hand.")
+                    Note("Allow Nook to list other apps’ icons, open their menus and arrange them. You can still move icons by hand.")
                 }
             }
             if hiding {
@@ -70,12 +54,11 @@ struct MenuBarSettingsPage: View {
                         Note("Nook moves icons by dragging them. The pointer may move briefly.")
                     }
                     Toggle("Add an always-hidden section", isOn: $always)
-                    if always { Note("Place rarely used icons left of the double chevron. Option-click Nook to see them.") }
+                    if always { Note("Place rarely used icons left of the double chevron. Option-click the arrow to see them.") }
                 }
 
                 Section("Show hidden icons") {
-                    Toggle("When I hover over Nook’s icon", isOn: $hover)
-                    if hover || hoverEmpty {
+                    if hoverEmpty {
                         LabeledContent("Hover for") {
                             HStack {
                                 LineSlider(name: "Hover delay", value: $hoverDelay, range: 0.1...2, detents: 19).frame(width: 190)
@@ -86,9 +69,8 @@ struct MenuBarSettingsPage: View {
                     Toggle("Hover over an empty area", isOn: $hoverEmpty)
                     Toggle("Click an empty area", isOn: $clickEmpty)
                     Toggle("Scroll over an empty area to show or hide icons", isOn: $scroll)
-                    LabeledContent("Shortcut") { ShortcutRecorder(key: Pref.shortcutMenuBar) }
                     if hoverEmpty || clickEmpty || scroll {
-                        Note("These extra gestures monitor pointer events across apps. For lower power use, hover over Nook’s icon instead.")
+                        Note("These extra gestures monitor pointer events across apps. They use a little more battery than clicking the arrow.")
                     }
                 }
 
@@ -115,40 +97,6 @@ struct MenuBarSettingsPage: View {
             trusted = allowed
             tool.refreshList()
         }
-    }
-}
-
-private struct MenuBarPin: View {
-    let tool: any NookTool
-    @AppStorage private var pinned: Bool
-
-    init(tool: any NookTool) {
-        self.tool = tool
-        _pinned = AppStorage(wrappedValue: false, Pref.pinned(tool.id))
-    }
-
-    var body: some View {
-        Button {
-            withAnimation(Motion.pop) { pinned.toggle() }
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: tool.symbol)
-                Text(tool.name).font(.callout.weight(.medium)).lineLimit(1)
-                Spacer(minLength: 0)
-                Image(systemName: pinned ? "pin.fill" : "plus")
-                    .font(.caption.bold())
-                    .foregroundStyle(pinned ? Color.primary : Color.secondary)
-                    .contentTransition(Motion.moves ? .symbolEffect(.replace) : .opacity)
-            }
-            .padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 34)
-            .contentShape(.capsule)
-            .background(.white.opacity(pinned ? 0.24 : 0.1), in: .capsule)
-        }
-        .buttonStyle(PressableStyle(scale: 0.96))
-        .accessibilityLabel(tool.name)
-        .accessibilityValue(pinned ? "Pinned" : "Not pinned")
-        .accessibilityHint(pinned ? "Remove from the menu bar" : "Pin to the menu bar")
-        .help((pinned ? "Unpin " : "Pin ") + tool.name)
     }
 }
 

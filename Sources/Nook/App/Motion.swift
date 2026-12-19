@@ -15,8 +15,7 @@ enum Motion {
         switch mode {
         case .bouncy:
             // The Animated style is deliberately a touch bouncier.
-            let extra = AppStyle.current(Pref.style) == .animated ? 0.1 : 0
-            return .spring(duration: duration, bounce: min(0.45, bounce + extra))
+            return .spring(duration: duration, bounce: min(0.45, bounce))
         case .calm: return .spring(duration: duration, bounce: min(bounce, 0.08))
         case .reduced: return .easeOut(duration: 0.15)
         }
@@ -41,7 +40,7 @@ enum Motion {
     /// The same springs as numbers, for what Core Animation plays. Reduced Motion keeps a short fade.
     static func tuned(_ duration: Double, _ bounce: Double) -> Spring {
         switch mode {
-        case .bouncy: Spring(duration: duration, bounce: min(0.45, bounce + (AppStyle.current(Pref.style) == .animated ? 0.1 : 0)))
+        case .bouncy: Spring(duration: duration, bounce: min(0.45, bounce))
         case .calm: Spring(duration: duration, bounce: min(bounce, 0.08))
         case .reduced: Spring(duration: 0.14, bounce: 0)
         }

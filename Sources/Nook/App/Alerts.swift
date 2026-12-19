@@ -22,7 +22,6 @@ enum Alerts {
     }
 
     private static var glowWindows: [NSWindow] = []
-    private static var cardPanel: FloatingPanel?
 
     // MARK: Screen-edge glow
 
@@ -52,40 +51,11 @@ enum Alerts {
     /// Takes back one that no longer needs an answer.
     static func clear(_ tag: String) {
         AppModel.shared.notch.withdraw(tag)
-        if cardTag == tag { cardPanel?.orderOut(nil); cardPanel = nil; cardTag = nil }
     }
-    private static var cardTag: String?
 
-    /// `act` gets the chosen action's id. In the notch they wait their turn; on the old card a new
-    /// one replaces the last.
+    /// `act` gets the chosen action's id. A second one waits its turn.
     static func card(_ card: Card, act: @escaping (String) -> Void) {
-        let notch = AppModel.shared.notch
-        if notch.leads { return notch.alert(card, act: act) }
-        cardPanel?.orderOut(nil)
-        let panel = FloatingPanel()
-        panel.level = .modalPanel
-        let model = CardModel()
-        let dismiss: () -> Void = { [weak panel] in
-            withAnimation(Motion.exit) { model.visible = false }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) {
-                panel?.orderOut(nil)
-                if cardPanel === panel { cardPanel = nil }
-            }
-        }
-        panel.onEscape = dismiss
-        panel.contentView = NSHostingView(rootView: CardView(card: card, model: model) { id in
-            act(id)
-            dismiss()
-        })
-        let size = NSSize(width: 400, height: 280)
-        let screen = NSScreen.main?.visibleFrame ?? .zero
-        panel.setFrame(NSRect(x: screen.midX - size.width / 2, y: screen.midY - size.height / 2 + 80,
-                              width: size.width, height: size.height), display: true)
-        panel.orderFrontRegardless()
-        panel.makeKey()
-        cardPanel = panel
-        cardTag = card.tag
-        DispatchQueue.main.async { withAnimation(Motion.pop) { model.visible = true } }
+        AppModel.shared.notch.alert(card, act: act)
     }
 }
 
@@ -114,54 +84,5 @@ struct GlowView: View {
             }
             .onAppear { fired = true }
             .ignoresSafeArea()
-    }
-}
-
-@Observable
-final class CardModel {
-    var visible = false
-}
-
-private struct CardView: View {
-    let card: Alerts.Card
-    let model: CardModel
-    let act: (String) -> Void
-
-    var body: some View {
-        VStack(spacing: 14) {
-            Image(systemName: card.symbol)
-                .font(.system(size: 34, weight: .semibold))
-                .foregroundStyle(card.tint)
-                .symbolEffect(.bounce, value: model.visible)
-            VStack(spacing: 4) {
-                Text(card.title)
-                    .font(.title2.weight(.semibold))
-                    .multilineTextAlignment(.center)
-                    .lineLimit(3)
-                Text(card.subtitle)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-            }
-            HStack(spacing: 8) {
-                ForEach(card.actions) { a in
-                    if a.prominent {
-                        Button(a.title) { act(a.id) }
-                            .keyboardShortcut(.defaultAction)
-                            .buttonStyle(.glassProminent)
-                    } else {
-                        Button(a.title) { act(a.id) }
-                    }
-                }
-            }
-            .buttonStyle(.glass)
-            .controlSize(.large)
-        }
-        .padding(26)
-        .frame(width: 370)
-        .nookSurface(radius: 28)
-        // A modal isn't anchored to a trigger, so it scales from its centre (Emil).
-        .scaleEffect(model.visible || !Motion.moves ? 1 : 0.94)
-        .opacity(model.visible ? 1 : 0)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

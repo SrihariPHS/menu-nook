@@ -1,12 +1,12 @@
 # Nook — guide for agents
 
-Nook is a native macOS menu bar app (Swift 6, AppKit + SwiftUI, macOS 26+). A folder icon in the
-menu bar pops open into tool tiles: **Timer** (drag down from the tile to set it), **Book**
-(a Quick Look–style PDF reader that keeps your place; ⌘K keeps the selected text as wisdom),
-**Plan** (quick to-dos and notes with reminders; a to-do's Start runs a Timer named after it),
-**Speak** (a big, open question now and then to answer out loud or typed; an on-device coach
-polishes the answer) and **Wisdom** (a quiet line on a schedule: timeless classics, lines found in
-the books you're reading, and lines you keep, which go to Plan as notes to remember). This file tells you how to **control**
+Nook is a native macOS notch app (Swift 6, AppKit + SwiftUI, macOS 26+). It opens from the camera, or a
+floating island on other displays, and you can type into it at once: an app, a timer, a to-do, a sum, a tool.
+Its tools are **Timer**, **Book** (a PDF reader that keeps your place; ⌘K keeps the selected text), **Plan**
+(to-dos and notes with reminders), **Clipboard**, **Music**, **Tray**, **Websites**, **Videos**, **Inbox**, **Awake**, **Stats**,
+**Mirror**, **Speak** (a question to answer out loud, with an on-device coach), **Quotes**, and three apps it can connect to:
+**Flick**, **ClipSync** and **Tandem**. In code and commands some keep older ids: Websites is `feeds`, Videos is `float`,
+Music is `media`, Quotes is `wisdom`, Tandem is `minicast`. This file tells you how to **control**
 Nook and how to **add a tool** to it.
 
 ## Control it
@@ -14,7 +14,7 @@ Nook and how to **add a tool** to it.
 Everything a person can do has a command. The CLI is the app's own binary:
 
 ```bash
-nook help                         # full list (install the `nook` link in Settings → Agents)
+nook help                         # full list (install the `nook` link in Settings → Commands)
 nook timer 25m tea                # start a timer; also 1h30, 90s, 3:30pm, "at 9", "in 20m"
 nook timer list --json            # running timers as JSON
 nook timer stop tea               # by id prefix, name, or "all"
@@ -44,17 +44,16 @@ nook stats --json                 # CPU, GPU, memory, disk, network, battery, te
 nook stats on                     # Stats tile (off by default); also open <tab>, bar on|off (menu bar readout), off
 nook notch                        # open the notch; also close, home|sky|settings|tray|media|task|note or a tool
 nook live list --json             # what shows by the camera while closed; also show|hide <kind>, side left [kind], shape, timers, dial, morph, on|off
-nook feeds instagram              # a site in Quick View; also whatsapp, youtube, x, pinterest…
+nook feeds instagram              # a site in a small window; also whatsapp, youtube, x, pinterest…
 nook say 25m tea                  # anything you could type in the notch: a time, a link, a to-do, a tool
 nook weather set Sydney           # weather on Home (off by default); also open, off, list --json
 nook clean                        # lock the keyboard for a minute to wipe it; nook clean off
 nook awake on 2h                  # keep the Mac awake; also off, toggle, status --json
 nook tandem on                    # Tandem (your phone and other computers in Nook windows); also off, open <device>, add, devices|status --json, unused 1h
 nook flick on                     # Flick in the notch (off by default); also off, open, stop, quit, status --json, unused 1h, ask <words> (fills the box, never sends)
-nook folder                       # open the folder; nook folder close; nook folder plan clicks a tile
 nook tour                         # the welcome tour
 nook update                       # install the newest version now; nook version
-nook settings timer               # open a Settings window page; the notch's own settings are `nook notch settings` (advanced: battery, CPU and memory switches)
+nook settings timer               # open a Settings window page (energy: battery, CPU and memory switches); `nook notch settings` is the open page's own few
 ```
 
 Without the link: `/Applications/Nook.app/Contents/MacOS/Nook <same arguments>`.
@@ -81,14 +80,14 @@ scripts/release.sh 1.2.0 "notes"  # build universal, push the app to the dist br
 scripts/install.sh            # what friends run (curl … | bash): installs the newest build from the dist branch
 scripts/notch-check.sh        # presses, swipes, types and times the real notch in an isolated copy; safe to run any time
 scripts/float-check.sh        # floating windows, typing, drops and the island (ONLY="pages island" for parts of it)
-scripts/frame-check.sh        # frame-by-frame: folder, panels, app folders, cards, reader zoom (fails on jumps, clipping, choppiness)
+scripts/frame-check.sh        # frame-by-frame: the notch opening and the reader's zoom (fails on jumps, clipping, choppiness)
 ```
 
 ## Layout
 
 ```
 Sources/NookCore/        pure logic, no UI, fully unit-tested (start here for behaviour)
-Sources/Nook/App/        menu bar item, folder panel, settings window, hotkeys, CLI, motion, styles
+Sources/Nook/App/        settings window, connected apps, hotkeys, CLI, motion, styles
 Sources/Nook/Notch/      the notch: controller, surface, Home, Look and each tool's page (Pages/)
 Sources/Nook/Tools/      one folder per tool; Registry.swift lists them
 Sources/Nook/Tools/_Template/TemplateTool.swift   copy this to make a new tool
@@ -100,8 +99,8 @@ docs/superpowers/        design spec and implementation plan
 
 1. Copy `Sources/Nook/Tools/_Template/` to `Sources/Nook/Tools/<Name>/` and rename the type and `id`.
 2. Add it to `Registry.makeTools()`.
-3. Build. It now appears as a tile in the folder, a page in Settings, a submenu in the menu bar
-   icon's right-click menu, and in `nook help`.
+3. Build. It now has a page in the notch, a page in Settings, a place under Type anything, and its commands in `nook help`.
+   Add its id to `Strip.all` and to a group in `AllToolsPage`.
 
 The `NookTool` protocol (`Sources/Nook/Tools/Tool.swift`) needs only `id`, `name`, `symbol`,
 `settings()`, `cli(_:)` and `cliUsage`. Optional: `badge`, `hasPanel` + `panel()`, `click`,
@@ -113,7 +112,7 @@ dropped on the tile), `perform(_:)` (commands inside the app), `start()`, `willT
 - **Battery first.** Nothing may wake the CPU while Nook is idle. No polling, no repeating timers.
   Schedule one wall-clock `DispatchSourceTimer` for the next real event, with leeway. Install
   event monitors only while your UI is on screen. Views that tick (like a countdown) must live
-  inside the folder or your own window, which are unmounted when closed. Check with
+  inside the notch or your own window, which are unmounted when closed. Check with
   `scripts/energy-check.sh`.
 - **State survives quits.** Keep it in a `JSONStore` (`Sources/NookCore/Support.swift`), save on
   change (debounce rapid changes), and save in `willTerminate()`. Nook treats SIGTERM as a normal quit.
@@ -130,7 +129,7 @@ dropped on the tile), `perform(_:)` (commands inside the app), `start()`, `willT
   you must remove only your own pending requests.
 - **Check motion frame by frame.** `FrameProbe` (in `ZoomTransition.swift`) logs every display
   frame while `defaults write app.nook.Nook debugFrames -bool YES` is set; animate through one
-  `Animatable` value (like `OpenEffect` in `FolderPanel.swift`) so the log shows what is drawn.
+  `Animatable` value  so the log shows what is drawn.
   Add your case to `scripts/frame-check.sh`; one or two runs are enough.
 - **Interruptible motion.** Anything can be clicked again mid-animation. Use springs (they
   retarget), never keyframes for repeatable interactions; guard deferred work with the latest
@@ -141,10 +140,20 @@ dropped on the tile), `perform(_:)` (commands inside the app), `start()`, `willT
   drawn, not from what is animating, so anything pressable must stand on `floor`. And a page must report
   its size through `PageRoot`, or the hood won't fit it. Run `scripts/notch-check.sh` after touching either.
 - **What can be arranged is arranged by hand.** `Arranging` + `.arranges()` (`Notch/Arranging.swift`) is the one drag engine:
-  the strip, Home's tiles, live items and Quick View's sites. Orders are comma-separated ids in `Pref`; the sums are in `Arrange`.
+  the strip, Home's tiles, live items and the Websites page's sites. Orders are comma-separated ids in `Pref`; the sums are in `Arrange`.
   Everything changed in `SettingsPage` is undone by `LookUndo`, so add new keys to a `Part`.
-- **Tools open in the notch.** `folder.open(select:)` sends them there whenever `notch.leads`; only the folder's own icon and tiles
-  open the folder. Alerts and questions are pages too (`Alerts.card`, `NotchController.quiet`). Never show a window of your own for them.
+- **Tools open in the notch**, through `notch.reveal(id)` or `notch.flip(id)`. Alerts and questions are pages too (`Alerts.card`,
+  `NotchController.quiet`). Never show a window of your own for them.
+- **One place to type.** Typing on any page goes to `AllToolsPage`, and `Finding.find` decides the answers. New things to find go there.
+  The order must never depend on what loaded first: scores come from `TypedSearch`, ties from `Finding.Kind`, and a past pick from `TypedHabits`.
+- **Settings live in the window** (`SettingsWindow.swift`), each on one page. The gear shows `QuickOptions`: two to five of the same settings for
+  the page you are on, using the same keys. Never a setting that is only there.
+- **The strip stays short.** `Strip.usual` is what a new Nook shows. A new tool goes under Type anything, not in the strip.
+- **Taking something away can be undone.** Call `notch.removed("Deleted") { put it back }`, and throw files out only in its `gone:`.
+- **Connected apps** (`Connected.swift`) work alone first. Nook asks once, installs only when Install is pressed, and puts things back on
+  Disconnect. Nothing a `nook://` link can reach may install or connect one.
+- **Other pages keep their keyboard to themselves.** Pages stay alive while hidden, so a field that takes focus by itself must use `Types`,
+  which checks `\.pageID`.
 - **Beside the camera** comes from `LiveCenter` (`Notch/Live.swift`): add a `LiveKind` and its case in `make(_:)`, with the next
   moment it changes by itself. Never poll for one. Name its tool in `LiveKind.of` and its switch in `asks`, and it appears in that
   tool's settings. Dragging is `LiveHand`.

@@ -59,9 +59,8 @@ final class Hotkeys {
 
     static let bindings: [(id: UInt32, key: String, action: () -> Void)] = [
         (1, Pref.shortcutBook, { (AppModel.shared.tool("book") as? BookTool)?.toggleFromKeyboard() }),
-        (2, Pref.shortcutTimer, { AppModel.shared.folder.open(select: "timer", focusInput: true) }),
-        (3, Pref.shortcutFolder, { AppModel.shared.folder.toggle() }),
-        (4, Pref.shortcutPlan, { AppModel.shared.folder.open(select: "plan", focusInput: true) }),
+        (2, Pref.shortcutTimer, { AppModel.shared.notch.reveal("timer", typing: true) }),
+                (4, Pref.shortcutPlan, { AppModel.shared.notch.reveal("plan", typing: true) }),
         (5, Pref.shortcutSpeak, { AppModel.shared.tool("speak")?.perform(NookCommand(tool: "speak", action: "now")) }),
         (6, Pref.shortcutWisdom, { AppModel.shared.tool("wisdom")?.perform(NookCommand(tool: "wisdom", action: "now")) }),
         (7, Pref.shortcutMenuBar, { AppModel.shared.tool("menubar")?.perform(NookCommand(tool: "menubar", action: "toggle")) }),
@@ -82,9 +81,10 @@ final class Hotkeys {
     ]
     /// Opens a tool's page, or closes it if it's the one showing.
     private static func flip(_ id: String) {
-        let folder = AppModel.shared.folder, notch = AppModel.shared.notch
-        if notch.isOpen && notch.state.page == id || folder.isOpen && folder.model.selected == id { folder.close() }
-        else if ["tray", "media"].contains(id) { notch.select(id, keyboard: true) } else { folder.open(select: id) }
+        let notch = AppModel.shared.notch
+        // A tool you turned off comes back on when you ask for it by its own shortcut.
+        if !Strip.reachable(id) { Strip.set(id, true) }
+        notch.flip(id)
     }
 
     func install() {

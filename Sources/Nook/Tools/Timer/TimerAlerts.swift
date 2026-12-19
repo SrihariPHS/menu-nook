@@ -134,7 +134,9 @@ final class TimerAlerts: NSObject, UNUserNotificationCenterDelegate {
         switch action {
         case "snooze": tool.snooze(id)
         case "restart": tool.restart(id)
-        case "open": AppModel.shared.folder.open(select: link == nil ? tool.id : "plan")
+        case "open":
+            // To the to-do itself, not just the page it is on.
+            if let link { AppModel.shared.tool("plan")?.perform(NookCommand(tool: "plan", action: "open", args: [link.uuidString])) } else { AppModel.shared.notch.reveal(tool.id) }
         case "markdone":
             if let link { AppModel.shared.tool("plan")?.perform(NookCommand(tool: "plan", action: "done", args: [link.uuidString])) }
             if tool.timers.first(where: { $0.id == id })?.state == .finished { tool.stop(id) }

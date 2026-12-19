@@ -39,13 +39,12 @@ final class PullDragSession: DragHandler {
     private var finished = false
 
     /// The Timer's pull: a timer of the length you let go at.
-    static func timer(_ tool: TimerTool, origin: NSRect, showFolder: Bool = true) -> PullDragSession {
+    static func timer(_ tool: TimerTool, origin: NSRect) -> PullDragSession {
         var scale = DragScale(mode: DragScaleMode.current(Pref.timerScale),
                               pointsPerStep: Pref.double(Pref.timerSensitivity),
                               linearMax: Pref.double(Pref.timerLinearMax) * 60)
         return PullDragSession(origin: origin, measure: { scale.value(dy: $0, dx: $1) }, label: { Fmt.short($0.seconds) }) { v in
             tool.add(seconds: v.seconds)
-            if showFolder { AppModel.shared.folder.open(select: tool.id) }
         }
     }
 
@@ -77,7 +76,7 @@ final class PullDragSession: DragHandler {
         window.orderFrontRegardless()
         withAnimation(Motion.press) { model.visible = true }
 
-        // Esc cancels. Our folder panel is key during a tile drag, so a local monitor sees it.
+        // Esc cancels. Our panel is key during a tile drag, so a local monitor sees it.
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
             guard e.keyCode == 53 else { return e }
             MainActor.assumeIsolated { self?.cancel() }

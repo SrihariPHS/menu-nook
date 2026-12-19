@@ -12,12 +12,9 @@ enum CLI {
             return 0
         }
         switch cmd.tool {
-        case "folder":
-            let done = ["": "Opened the Nook folder.", "close": "Closed the Nook folder."][cmd.action] ?? "Clicked the \(cmd.action) tile."
-            return forward(cmd, done)
-        case "notch":
+        case "folder", "notch":
             guard cmd.args.isEmpty, ["", "show", "toggle", "close"].contains(cmd.action) || NotchController.commands.contains(cmd.action) || Registry.makeTools().contains(where: { $0.id == cmd.action }) else {
-                return fail("Usage: nook notch [show|toggle|close|home|sky|look|tray|media|task|note|<tool>]")
+                return fail("Usage: nook notch [show|toggle|close|home|all|sky|settings|tray|media|task|note|<tool>]")
             }
             return forward(cmd, "Opened in the notch.")
         case "say":
@@ -110,17 +107,16 @@ enum CLI {
     static var usage: String {
         let tools = Registry.makeTools().flatMap(\.cliUsage).map { "  " + $0 }.joined(separator: "\n")
         return """
-        nook — control the Nook menu bar app
+        nook — control Nook
 
         Usage:
         \(tools)
-          nook folder [close|<tool>]                open or close the folder, or click a tile
           nook notch [show|toggle|close]            open the notch
-          nook notch home|sky|settings|tray|media|task|note|<tool>   open it on a page
+          nook notch home|all|sky|settings|tray|media|task|note|<tool>   open it on a page
           nook say <anything>                       like typing in the notch: "25m tea", a link, a to-do
           nook live [list|show|hide|shape|side|timers|dial|morph|on|off]  what shows by the camera while the notch is closed
           nook weather [open|list|off|set <city>]   weather for the week (Open-Meteo, off until you set a city)
-          nook settings [general|shortcuts|folder|<tool>|agents|advanced]
+          nook settings [home|tools|camera|look|opening|shortcuts|clipsync|<tool>|general|energy|agents]
           nook tour                                 show the welcome tour again
           nook update                               install the newest release from GitHub
           nook version

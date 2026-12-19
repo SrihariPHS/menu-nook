@@ -53,6 +53,15 @@ final class Chats {
         return nil
     }
     func remove(_ id: UUID) {
+        guard let i = people.firstIndex(where: { $0.id == id }) else { return }
+        let was = people[i]
+        defer {
+            AppModel.shared.notch.removed("\(was.name) removed") { [weak self] in
+                guard let self, !people.contains(where: { $0.id == id }) else { return }
+                people.insert(was, at: min(i, people.count))
+                saveNow()
+            }
+        }
         withAnimation(Motion.layout) { people.removeAll { $0.id == id }; if current == id { current = nil } }
         saveNow()
     }

@@ -13,7 +13,6 @@ final class PlanTool: NookTool {
     let name = "Plan"
     let symbol = "checklist"
     var tint: Color { .green }
-    var hasPanel: Bool { true }
 
     private(set) var items: [PlanItem] = []
     var tab: PlanItem.Kind = .todo
@@ -191,8 +190,15 @@ final class PlanTool: NookTool {
     }
 
     func clearFinished() {
+        let gone = items.filter { $0.kind == .todo && $0.isDone }
+        guard !gone.isEmpty else { return }
         withAnimation(Motion.exit) { items.removeAll { $0.kind == .todo && $0.isDone } }
         changed(reminders: false)
+        AppModel.shared.notch.removed("Cleared") { [weak self] in
+            guard let self else { return }
+            items += gone.filter { item in !self.items.contains { $0.id == item.id } }
+            changed(reminders: false)
+        }
     }
 
     // MARK: Steps
@@ -358,15 +364,14 @@ final class PlanTool: NookTool {
     // MARK: Tool surface
 
     func click(from origin: NSRect?) {
-        let folder = AppModel.shared.folder
-        if folder.isOpen { folder.toggleSelection(id) } else { folder.open(select: id) }
+        AppModel.shared.notch.flip(id)
     }
 
     func menu() -> NSMenu? {
-        let folder = AppModel.shared.folder
+        let notch = AppModel.shared.notch
         var items: [NSMenuItem] = [
-            ClosureMenuItem("New to-do", symbol: "plus.circle") { self.show(.todo); folder.open(select: self.id, focusInput: true) },
-            ClosureMenuItem("New note", symbol: "note.text.badge.plus") { self.show(.note); folder.open(select: self.id, focusInput: true) },
+            ClosureMenuItem("New to-do", symbol: "plus.circle") { self.show(.todo); notch.reveal(self.id, typing: true) },
+            ClosureMenuItem("New note", symbol: "note.text.badge.plus") { self.show(.note); notch.reveal(self.id, typing: true) },
         ]
         if self.items.contains(where: { $0.kind == .todo && $0.isDone }) {
             items.append(.separator())
@@ -375,23 +380,22 @@ final class PlanTool: NookTool {
         return NSMenu(items: items)
     }
 
-    func panel() -> AnyView { AnyView(PlanView(tool: self, folder: AppModel.shared.folder.model)) }
     func settings() -> AnyView { AnyView(PlanSettingsPage()) }
 
     // MARK: Commands
 
     func perform(_ cmd: NookCommand) {
         let action = cmd.action.lowercased()
-        let folder = AppModel.shared.folder
+        let notch = AppModel.shared.notch
         switch action {
         case "", "open":
             if let target = cmd.args.first.flatMap({ Plan.find($0, in: items) }) {
                 show(target.kind)
                 expanded = target.id
             }
-            folder.open(select: id, focusInput: cmd.args.isEmpty)
+            notch.reveal(id, typing: cmd.args.isEmpty)
             return
-        case "today": folder.open(select: id); today = true; return
+        case "today": notch.reveal(id); today = true; return
         case "about": Remind.about(Remind.inFront(), when: cmd.args.joined(separator: " ")); return
         case "add", "todo": add(cmd.args.joined(separator: " "), kind: .todo); return
         case "note": add(cmd.args.joined(separator: " "), kind: .note); return

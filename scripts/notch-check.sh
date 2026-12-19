@@ -45,13 +45,14 @@ s=s.replace('.menuStyle(.button).buttonStyle(SoftPress())','.menuStyle(.button).
 p='Sources/Nook/Notch/Dial.swift'; s=open(p).read()
 s=s.replace(".buttonStyle(SoftPress(scale: 0.86))",".buttonStyle(SoftPress(scale: 0.86)).environment(\\.qaLabel, \"play\")",1); open(p,'w').write(s)
 p='Sources/Nook/Notch/NotchRoot.swift'; s=open(p).read()
-s=s.replace('.buttonStyle(SoftPress()).accessibilityLabel("Back to Home")','.buttonStyle(SoftPress()).environment(\\.qaLabel, "Back to Home").accessibilityLabel("Back to Home")',1); open(p,'w').write(s)
+s=s.replace('.buttonStyle(SoftPress(scale: 0.92)).help("Put it back','.buttonStyle(SoftPress(scale: 0.92)).environment(\\.qaLabel, "Undo").help("Put it back',1)
+s=s.replace('.buttonStyle(SoftPress()).accessibilityLabel(state.page == "options"','.buttonStyle(SoftPress()).environment(\\.qaLabel, "Back to Home").accessibilityLabel(state.page == "options"',1); open(p,'w').write(s)
 p='Sources/Nook/App/Hotkeys.swift'; s=open(p).read()
 s=s.replace("func arrows(_ action: (@MainActor (UInt16) -> Void)?) {","func arrows(_ action: (@MainActor (UInt16) -> Void)?) {\n        if true { return }"); open(p,'w').write(s)
 p='Sources/Nook/Notch/NotchStage.swift'; s=open(p).read()
 s=s.replace("    // MARK: Pages\n","    var qaShown: Hosted<PageRoot>? { shown }\n    var qaParts: [(String, NSView)] { [(\"glass\", glass), (\"shade\", shade), (\"pages\", pages), (\"lead\", lead), (\"tail\", tail), (\"dock\", dock), (\"c0\", corners[0]), (\"c1\", corners[1])] }\n    var qaFloor: CGRect { floor.path?.boundingBox ?? .zero }\n    var qaPath: CGPath? { (mask.presentation() ?? mask).path }\n    // MARK: Pages\n",1); open(p,'w').write(s)
 P
-swift build -c ${CONFIG:-debug} --product Nook > build.log 2>&1 || { grep error: build.log | sort -u | head -30; exit 1; }
+swift build -c ${CONFIG:-debug} --product Nook -Xswiftc -Xfrontend -Xswiftc -warn-long-expression-type-checking=1200 > build.log 2>&1 || { grep error: build.log | sort -u | head -30; exit 1; }
 mkdir -p $A/Contents/MacOS
 print '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>NotchCheck</string><key>CFBundleIdentifier</key><string>app.nook.NotchCheck</string><key>CFBundleName</key><string>NotchCheck</string><key>CFBundlePackageType</key><string>APPL</string><key>LSUIElement</key><true/><key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict></dict></plist>' > $A/Contents/Info.plist
 cp .build/${CONFIG:-debug}/Nook $A/Contents/MacOS/NotchCheck; codesign --force --sign - $A 2>/dev/null
@@ -77,7 +78,7 @@ fi
 bad=0; pids=()
 run() { local code r=$(mktemp -d $w/runs/XXXXXX); cd $r; cp -R $A Check.app
   plutil -replace CFBundleIdentifier -string app.nook.NotchCheck.$1 Check.app/Contents/Info.plist; codesign --force --sign - Check.app 2>/dev/null
-  PART=$1 perl -e "alarm ${SECS:-110}; exec @ARGV" $r/Check.app/Contents/MacOS/NotchCheck > log 2>&1 && code=0 || code=$?; print "== $1"; grep -v 'buttons$' log || true; return $code }
+  PART=$1 perl -e "alarm ${SECS:-110}; exec @ARGV" $r/Check.app/Contents/MacOS/NotchCheck > log 2>&1 && code=0 || code=$?; print "== $1"; grep -v 'buttons$' log || true; rm -rf $r/Check.app; return $code }
 # A few at a time: timings mean little on a busy Mac.
 # The pretend menu closes every open notch, as a real one would, so it runs by itself.
 batches=("arrows swipes acts map" "reach routes" "cost" "motion press" "settings logic" "live" "hand" "menu"); [[ -n ${PARTS:-} ]] && batches=("$PARTS")

@@ -8,15 +8,19 @@ enum MusicApp: String, CaseIterable, Identifiable {
     case music = "Music", spotify = "Spotify"
     var id: Self { self }
     var bundleID: String { self == .music ? "com.apple.Music" : "com.spotify.client" }
-    var tint: Color { self == .music ? .pink : .green }
     var symbol: String { self == .music ? "music.note" : "waveform" }
     var url: URL? { NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) }
     var process: NSRunningApplication? { NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first }
     var notification: Notification.Name {
         .init(self == .music ? "com.apple.Music.playerInfo" : "com.spotify.client.PlaybackStateChanged")
     }
+    /// Nook has nothing to do with the other one when you only use one.
+    static var used: [Self] { switch MusicPlayer.current(Pref.musicPlayer) { case .either: allCases; case .music: [.music]; case .spotify: [.spotify] } }
+    /// Its own icon, when it is on this Mac.
+    var icon: NSImage? { AppArt.icon(bundleID) }
     /// Whichever is open; with both or neither, the one you used last.
     static var preferred: Self {
+        if used.count == 1 { return used[0] }
         let open = allCases.filter { $0.process != nil }
         return open.count == 1 ? open[0] : MusicApp(rawValue: Pref.string(Pref.mediaApp)) ?? .music
     }
@@ -50,6 +54,19 @@ enum MusicApp: String, CaseIterable, Identifiable {
         } catch {
             return (error as NSError).code == -1743 ? .denied : .unavailable
         }
+    }
+}
+
+nonisolated enum MusicPlayer: String, Choice {
+    case either, music, spotify
+    var label: String { ["Music and Spotify", "Only Music", "Only Spotify"][Self.allCases.firstIndex(of: self)!] }
+}
+
+/// The app's real icon. A plain note stands in for one that isn't on this Mac.
+struct MusicIcon: View {
+    let app: MusicApp, size: CGFloat
+    var body: some View {
+        if let icon = app.icon { ArtIcon(image: icon, size: size) } else { Image(systemName: "music.note").font(.system(size: size * 0.5, weight: .medium)).frame(width: size, height: size) }
     }
 }
 

@@ -15,7 +15,6 @@ sed -i '' 's|let base = FileManager.default.urls(for: .applicationSupportDirecto
 sed -i '' 's/config.websiteDataStore = .default()/config.websiteDataStore = .nonPersistent()/' Sources/Nook/Tools/Float/FloatWeb.swift
 # Unrelated clicks in other apps must not dismiss the isolated test windows.
 sed -i '' 's/if let m = NSEvent.addGlobalMonitorForEvents(matching: clicks/if false, let m = NSEvent.addGlobalMonitorForEvents(matching: clicks/' Sources/Nook/Notch/NotchController.swift
-sed -i '' 's/if let m = NSEvent.addGlobalMonitorForEvents(matching: clicks/if false, let m = NSEvent.addGlobalMonitorForEvents(matching: clicks/' Sources/Nook/App/FolderPanel.swift
 grep -q 'let base = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)' Sources/NookCore/Support.swift
 grep -q 'config.websiteDataStore = .nonPersistent()' Sources/Nook/Tools/Float/FloatWeb.swift
 sed -i '' 's/NSPasteboard.general/qaPasteboard/g' Sources/Nook/Tools/Clipboard/ClipboardTool.swift

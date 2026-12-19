@@ -1,0 +1,291 @@
+import AppKit
+import NookCore
+import SwiftUI
+
+/// The apps Nook works with. Each is whole by itself: connecting shows it in Nook, disconnecting gives
+/// it back its own windows, and Nook never needs any of them.
+enum ConnectedApp: String, CaseIterable, Identifiable {
+    case flick, clipsync, tandem
+    enum State { case missing, found, on, old }
+
+    var id: String { rawValue }
+    var name: String { ["Flick", "ClipSync", "Tandem"][Self.allCases.firstIndex(of: self)!] }
+    var symbol: String { ["cursorarrow.rays", "arrow.trianglehead.2.clockwise", "macbook.and.iphone"][Self.allCases.firstIndex(of: self)!] }
+    var blurb: String {
+        switch self {
+        case .flick: "Control this Mac by talking or typing."
+        case .clipsync: "Copy on one device, paste on another."
+        case .tandem: "Your phone and other computers, in a window here."
+        }
+    }
+    /// What connecting changes, and what it doesn’t.
+    var means: String {
+        switch self {
+        case .flick: "It appears in the notch instead of its own window. Everything else about Flick stays the same."
+        case .clipsync: "What you copy is shared, encrypted, with the phone and computers you add, over your own network."
+        case .tandem: "Its devices open in Nook’s windows. It starts when you need it and stops when you don’t."
+        }
+    }
+    var installs: String? {
+        switch self {
+        case .flick: "Builds it on this Mac, with up to 1 GB of speech models. It takes a few minutes and needs Apple’s Command Line Tools."
+        case .clipsync: "A small download from its own page, checked before it is used."
+        case .tandem: nil
+        }
+    }
+    var page: URL { URL(string: "https://github.com/SrihariPHS/" + ["Flick", "clipsync", "Tandem"][Self.allCases.firstIndex(of: self)!])! }
+    /// Its own installer, the same one its page gives.
+    fileprivate var script: String? {
+        switch self {
+        case .flick: "curl -fsSL https://raw.githubusercontent.com/SrihariPHS/Flick/main/install.sh | bash -s -- --no-open"
+        case .clipsync: "curl -fsSL https://raw.githubusercontent.com/SrihariPHS/clipsync/main/install.sh | bash"
+        case .tandem: nil
+        }
+    }
+    var icon: NSImage? {
+        switch self {
+        case .flick: FlickLink.icon
+        case .clipsync: AppArt.icon(Companion.clipSync.identifier)
+        case .tandem: AppArt.icon(Companion.tandem.identifier)
+        }
+    }
+
+    var here: Bool {
+        switch self {
+        case .flick: FlickLink.url != nil
+        case .clipsync: SyncHost.binary != nil || Companion.clipSync.url != nil
+        case .tandem: TandemService.installed
+        }
+    }
+    var connected: Bool { Pref.bool(self == .flick ? Pref.flickShow : self == .clipsync ? Pref.syncOn : Pref.miniCastShow) }
+    var state: State {
+        guard here else { return .missing }
+        guard connected else { return .found }
+        switch self {
+        case .flick: return FlickLink.shared.stage == .old ? .old : .on
+        case .clipsync: return SyncHost.shared.stage == .old || SyncHost.binary == nil ? .old : .on
+        case .tandem: return .on
+        }
+    }
+
+    func connect() {
+        switch self {
+        case .flick: Strip.set("flick", true); FlickLink.shared.turnOn()
+        case .clipsync: SyncHost.shared.turn(true)
+        case .tandem: Strip.set("minicast", true)
+        }
+    }
+    func disconnect() {
+        switch self {
+        case .flick: Strip.set("flick", false)
+        case .clipsync: SyncHost.shared.turn(false)
+        case .tandem: Task { await TandemService.shared.look(); await TandemService.shared.turnOff() }; Strip.set("minicast", false)
+        }
+    }
+}
+
+// MARK: - Installing
+
+/// Runs an app's own installer when you ask, and says how far it is.
+@Observable
+final class AppInstaller {
+    static let shared = AppInstaller()
+    private(set) var app: ConnectedApp?
+    private(set) var step = ""
+    private(set) var failed: [ConnectedApp: String] = [:]
+    @ObservationIgnored private var process: Process?
+    @ObservationIgnored private var heard = ""
+
+    func install(_ app: ConnectedApp) {
+        guard process == nil, let script = app.script else { return }
+        let p = Process(), out = Pipe()
+        p.executableURL = URL(filePath: "/bin/bash")
+        p.arguments = ["-o", "pipefail", "-c", script]
+        var environment = ProcessInfo.processInfo.environment
+        environment["PATH"] = "\(NSHomeDirectory())/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+        (p.environment, p.currentDirectoryURL) = (environment, URL.homeDirectory)
+        (p.standardInput, p.standardOutput, p.standardError) = (FileHandle.nullDevice, out, out)
+        out.fileHandleForReading.readabilityHandler = { handle in
+            let data = handle.availableData
+            if data.isEmpty { handle.readabilityHandler = nil; return }
+            let words = String(decoding: data, as: UTF8.self)
+            Task { @MainActor in AppInstaller.shared.hear(words) }
+        }
+        p.terminationHandler = { p in let code = p.terminationStatus; Task { @MainActor in AppInstaller.shared.ended(code) } }
+        do { try p.run() } catch { failed[app] = error.localizedDescription; return }
+        heard = ""
+        failed[app] = nil
+        withAnimation(Motion.page) { (process, self.app, step) = (p, app, "Starting…") }
+    }
+    func cancel() { process?.terminate() }
+
+    private func hear(_ words: String) {
+        heard = String((heard + words).suffix(4000))
+        if let line = Self.lines(heard).last { withAnimation(Motion.hover) { step = line } }
+    }
+    private func ended(_ code: Int32) {
+        guard let app else { return }
+        withAnimation(Motion.page) {
+            (process, self.app) = (nil, nil)
+            if code == 0, app.here { app.connect() }
+            else { failed[app] = code == 15 ? nil : Self.lines(heard).last.map { $0.hasPrefix("curl:") ? "Its download page couldn’t be reached. Check your connection, or open its page." : $0 } ?? "The installer stopped early." }
+        }
+    }
+    /// What an installer prints, without its colours, arrows and progress bars.
+    private static func lines(_ text: String) -> [String] {
+        text.replacing(/\u{1B}\[[0-9;]*[A-Za-z]/, with: "").split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces.union(.init(charactersIn: "›"))) }
+            .filter { $0.count > 2 && !$0.contains("##") && $0.contains(where: \.isLetter) }
+    }
+}
+
+// MARK: - Showing one
+
+/// One app and the one thing to do about it: install, connect, update or disconnect.
+struct ConnectCard: View {
+    let app: ConnectedApp
+    var roomy = true
+    @State private var installer = AppInstaller.shared
+    @State private var asked = 0
+
+    var body: some View {
+        let _ = asked, state = app.state, busy = installer.app == app
+        HStack(spacing: 14) {
+            Group {
+                if let icon = app.icon { ArtIcon(image: icon, size: roomy ? 46 : 36).saturation(state == .missing ? 0 : 1) }
+                else { Image(systemName: app.symbol).font(.system(size: roomy ? 25 : 20, weight: .medium)) }
+            }
+            .frame(width: roomy ? 50 : 38)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 7) {
+                    Text(app.name).font(.system(size: roomy ? 16 : 14, weight: .semibold))
+                    if state == .on { Label("Connected", systemImage: "checkmark.circle.fill").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.white.opacity(0.8)) }
+                }
+                Text(busy ? installer.step : installer.failed[app] ?? words(state)).font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.78))
+                    .lineLimit(roomy ? 4 : 2).fixedSize(horizontal: false, vertical: true).contentTransition(.opacity)
+            }
+            Spacer(minLength: 8)
+            if busy {
+                ProgressView().controlSize(.small)
+                HoodButton(title: "Stop", symbol: "xmark", label: true) { installer.cancel() }
+            } else {
+                switch state {
+                case .missing:
+                    if app.installs != nil { HoodButton(title: installer.failed[app] == nil ? "Install" : "Try again", symbol: "arrow.down", filled: true, label: true) { installer.install(app) }.disabled(installer.app != nil) }
+                    HoodButton(title: "Open its page", symbol: "arrow.up.right", label: app.installs == nil) { NSWorkspace.shared.open(app.page) }
+                case .found: HoodButton(title: "Connect", symbol: "link", filled: true, label: true) { withAnimation(Motion.page) { app.connect(); asked += 1 } }
+                case .old:
+                    if app.installs != nil { HoodButton(title: "Update", symbol: "arrow.down", filled: true, label: true) { installer.install(app) }.disabled(installer.app != nil) }
+                    HoodButton(title: "Disconnect", symbol: "xmark") { withAnimation(Motion.page) { app.disconnect(); asked += 1 } }
+                case .on: HoodButton(title: "Disconnect", symbol: "xmark", label: roomy) { withAnimation(Motion.page) { app.disconnect(); asked += 1 } }
+                }
+            }
+        }
+        .padding(roomy ? 16 : 12).frame(maxWidth: .infinity, alignment: .leading).well(radius: roomy ? 22 : 18)
+        .animation(Motion.page, value: busy)
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didLaunchApplicationNotification)) { _ in asked += 1 }
+        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).receive(on: RunLoop.main)) { _ in asked += 1 }
+        .accessibilityElement(children: .contain).accessibilityLabel(app.name)
+    }
+
+    private func words(_ state: ConnectedApp.State) -> String {
+        switch state {
+        case .missing: roomy ? app.blurb + (app.installs.map { " " + $0 } ?? " It isn’t on this Mac.") : app.blurb
+        case .found: roomy ? "It’s on this Mac. " + app.means : "On this Mac. " + app.blurb
+        case .on: roomy ? app.means : app.blurb
+        case .old: "The one on this Mac is from before it could connect to Nook. Update it to carry on."
+        }
+    }
+}
+
+/// Its page in Settings: connect first, then everything it can be told.
+struct ConnectedPage: View {
+    let app: ConnectedApp
+    @State private var changed = 0
+    var body: some View {
+        let _ = changed, on = app.connected
+        VStack(alignment: .leading, spacing: 22) {
+            ConnectCard(app: app)
+            if on {
+                switch app {
+                case .flick: tool("flick")
+                case .clipsync: ClipSyncSettings()
+                case .tandem: tool("minicast")
+                }
+            }
+        }
+        .animation(Motion.page, value: on)
+        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).receive(on: RunLoop.main)) { _ in if app.connected != on { changed += 1 } }
+    }
+    @ViewBuilder private func tool(_ id: String) -> some View {
+        Form {
+            Section { LabeledContent { HoodRecorder(key: Strip.shortcut(id)) } label: { Text("Shortcut"); Text("Opens or closes it").font(.system(size: 11.5)).foregroundStyle(.secondary) } }
+        }
+        if !LiveKind.of(id).isEmpty { LiveSwitches(tool: id) }
+        if let tool = AppModel.shared.tool(id) { tool.settings() }
+    }
+}
+
+private struct ClipSyncSettings: View {
+    @State private var host = SyncHost.shared
+    @AppStorage(Pref.clipSyncUnused) private var unused = 240
+    var body: some View {
+        Form {
+            Section {
+                switch host.stage {
+                case .on, .starting: SyncDevices().padding(.vertical, 12)
+                case .busy:
+                    LabeledContent("ClipSync is already running by itself") { Button("Use it here instead") { host.start(takeOver: true) } }
+                    Note("Only one can look after your devices at a time. They stay paired either way.")
+                case .off: LabeledContent(host.problem ?? "Sharing is resting") { Button("Start again") { host.start() } }
+                case .missing, .old: Note("Install or update ClipSync above, then your devices appear here.")
+                }
+            } header: { Text("Your devices") } footer: { Note("Text and pictures go both ways. Passwords copied from a password manager are never sent, and files stay here.") }
+            Section {
+                Choose("Rest when no device has been around for", selection: $unused, options: OnDemand.choices.map { ($0.minutes, $0.label) }).onChange(of: unused) { host.used() }
+                Note(host.ends.map { "Nothing is connected, so it rests at \($0.formatted(date: .omitted, time: .shortened)). Opening Clipboard wakes it." } ?? "Opening Clipboard wakes it again.")
+            }
+            Section { DisclosureGroup("Two Macs that only have Nook") { SyncControls().padding(.bottom, 8) } }
+        }
+        .onAppear { host.resume() }
+    }
+}
+
+// MARK: - Asking once
+
+/// Notices an app Nook could work with, and asks about it one time.
+enum ConnectPrompt {
+    private static var watching: NSObjectProtocol?
+    private static func key(_ app: ConnectedApp) -> String { "connect.asked." + app.rawValue }
+    private static var fresh: [ConnectedApp] { ConnectedApp.allCases.filter { $0.here && !$0.connected && !Pref.bool(key($0)) } }
+
+    static func start() {
+        // Once you have settled in, and again when one of them is opened for the first time.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 12) { ask() }
+        watching = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main) { note in
+            let id = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier ?? ""
+            MainActor.assumeIsolated {
+                guard FlickLink.identifiers.contains(id) || id == Companion.clipSync.identifier || id == Companion.tandem.identifier else { return }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 4) { ask() }
+            }
+        }
+    }
+    /// The welcome shows them all, so there is nothing left to ask about.
+    static func settled() { ConnectedApp.allCases.filter(\.here).forEach { UserDefaults.standard.set(true, forKey: key($0)) } }
+
+    private static func ask() {
+        let found = fresh
+        guard Pref.bool(Pref.onboarded), let first = found.first, !AppModel.shared.notch.state.open else { return }
+        settled()
+        let names = found.map(\.name).formatted(.list(type: .and)), one = found.count == 1
+        Alerts.card(.init(symbol: first.symbol, tint: .white, title: one ? "\(names) is on this Mac" : "\(names) are on this Mac",
+                          subtitle: one ? first.means : "Connect them to use them from the notch. They keep working by themselves too.",
+                          actions: [.init(id: "no", title: "Not now"), .init(id: "look", title: one ? "Tell me more" : "Choose…"), .init(id: "yes", title: one ? "Connect" : "Connect them all", prominent: true)], tag: "connect")) { id in
+            switch id {
+            case "yes": found.forEach { $0.connect() }; if one, first == .flick { AppModel.shared.notch.select("flick") }
+            case "look": AppModel.shared.settings.show(first.rawValue)
+            default: break
+            }
+        }
+    }
+}
