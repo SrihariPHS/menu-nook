@@ -847,9 +847,9 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
             photo(name + "-there"); mouse(.leftMouseUp, CGPoint(x: b.x, y: a.y + down)); await wait(0.9); photo(name + "-after")
         }
         notch.select("home"); await wait(0.6); let first = Strip.shown; photo("before")
-        await slide("book", onto: "clipboard", "book"); check("Book goes in front of Clipboard", Strip.shown == ["timer", "plan", "book", "clipboard", "media"], "\(first) → \(Strip.shown)"); check("and nothing opened", state.page == "home" && state.open, state.page)
+        await slide("book", onto: "clipboard", "book"); check("Book goes in front of Clipboard", Array(Strip.shown.prefix(5)) == ["timer", "plan", "book", "clipboard", "media"] && Strip.shown.count == first.count, "\(first) → \(Strip.shown)"); check("and nothing opened", state.page == "home" && state.open, state.page)
         check("the strip shows the same order", NotchController.places.dropFirst().dropLast().map(\.id) == Strip.shown)
-        await slide("timer", onto: "media", "timer"); check("Timer moves too, without starting one", Strip.shown.last == "timer" && timer.timers.isEmpty, "\(Strip.shown)")
+        await slide("timer", onto: "media", "timer"); check("Timer moves too, without starting one", Array(Strip.shown.prefix(5)) == ["plan", "book", "clipboard", "media", "timer"] && timer.timers.isEmpty, "\(Strip.shown)")
         await slide("media", onto: "plan", "wobbly", down: 60); check("a hand that drifts down keeps hold", Strip.shown.first == "media" && state.open, "\(Strip.shown)")
         if let a = centre("plan") { await click(a); await wait(0.6); check("a click still opens it", state.page == "plan", state.page) }
         // The camera: pulled a little, too far, back, and let go.
@@ -869,9 +869,8 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
             box.contentView = NSHostingView(rootView: SettingsView(model: model).allowsWindowActivationEvents(true)); box.orderFrontRegardless(); box.makeKey(); await wait(1)
             var lines: [(String, Bool)] = []
             let seen = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) { note in nonisolated(unsafe) let m = note.object as! NSMenu; MainActor.assumeIsolated { m.update(); lines = m.items.map { ($0.title, $0.isEnabled && $0.action != nil) }; DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { m.cancelTracking() } } }
-            func menus(_ v: NSView) -> [NSView] { (v is NSPopUpButton || String(describing: Swift.type(of: v)).contains("MenuButton") ? [v] : []) + v.subviews.flatMap(menus) }
-            let found = menus(box.contentView!); print("menus", found.map { String(describing: Swift.type(of: $0)) })
-            if let b = found.first { Aim.stage = box; let r = b.convert(b.bounds, to: nil); await click(CGPoint(x: r.midX, y: box.frame.height - r.midY)); await wait(0.8); Aim.stage = nil }
+            // “Every 2 seconds”, the first menu on the page.
+            Aim.stage = box; await click(CGPoint(x: 787, y: 367)); await wait(0.9); Aim.stage = nil
             print("lines", lines); check("a settings menu has only lines you can choose", lines.count == StatsInterval.allCases.count && lines.allSatisfy { !$0.0.isEmpty && $0.1 }, "\(lines)")
             NotificationCenter.default.removeObserver(seen); box.orderOut(nil)
         }

@@ -153,6 +153,8 @@ private struct DockTile: View {
         let tool = AppModel.shared.tool(place.id)
         let size = Strip.place, shape = RoundedRectangle(cornerRadius: named ? 13 : side * 0.30, style: .continuous)
         ZStack {
+            // In your hand it passes over the others, so their names mustn't show through.
+            shape.fill(.black.opacity(held ? 0.86 : 0))
             shape.fill(.white.opacity(here ? 0.22 : over || held ? 0.14 : 0))
             VStack(spacing: 2) {
                 Glyph(place.symbol).font(.system(size: side * (named ? 0.42 : 0.46), weight: .medium))
