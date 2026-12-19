@@ -954,10 +954,11 @@ Task { @MainActor in
     let landed = (try? FileManager.default.contentsOfDirectory(atPath: FloatWeb.downloads.path))?.sorted() ?? []
     check(landed == ["hello 2.txt", "hello.txt"] && (try? String(contentsOf: FloatWeb.downloads.appending(path: "hello.txt"), encoding: .utf8)) == "hi there", "A site's downloads land, and never over another file: \(landed)")
     check(!feed.view.isLoading && feed.view.url?.scheme != "data", "Downloading leaves the page where it was")
-    _ = try? await feed.view.evaluateJavaScript("window.dispatchEvent(new WheelEvent('wheel'))")
+    // It has kept moving during the downloads, so look again at the moment of the scroll.
+    let held = try? await feed.view.evaluateJavaScript("window.dispatchEvent(new WheelEvent('wheel'));document.querySelector('main').scrollTop") as? Double
     await wait(0.35)
     let stopped = try? await feed.view.evaluateJavaScript("document.querySelector('main').scrollTop") as? Double
-    check(abs((stopped ?? -100) - (position ?? 0)) < 9, "Manual scrolling takes over")
+    check((held ?? 0) > (position ?? 0) && abs((stopped ?? -100) - (held ?? 0)) < 9, "Manual scrolling takes over")
     _ = try? await feed.view.evaluateJavaScript("""
         document.body.innerHTML = '<article data-testid="tweet"><div data-testid="tweetText">SPOILER post</div></article><article data-testid="tweet"><div data-testid="User-Name">@ok</div></article>';
         """)

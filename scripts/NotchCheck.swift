@@ -536,11 +536,19 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         let boss = Procs.responsible(me), before = Set(Procs.all())
         func pages() -> [pid_t] { Procs.all().filter { !before.contains($0) && Procs.responsible($0) == boss && Procs.path($0).contains("/com.apple.WebKit.") } }
         func say(_ name: String, _ seconds: Double) async {
-            func used() -> [pid_t: UInt64] { Dictionary(uniqueKeysWithValues: (pages() + [me]).map { ($0, Procs.usage($0)?.cpu ?? 0) }) }
-            let was = used(), t = CACurrentMediaTime(); await wait(seconds); let now = used(), took = CACurrentMediaTime() - t
-            func percent(_ ids: [pid_t]) -> Double { Double(ids.reduce(0) { $0 + (now[$1] ?? 0) - min(now[$1] ?? 0, was[$1] ?? 0) }) / 1e9 / took * 100 }
-            func mb(_ ids: [pid_t]) -> Double { Double(ids.reduce(0) { $0 + (Procs.usage($1)?.memory ?? 0) }) / 1_048_576 }
-            print(String(format: "%-34@ Nook %5.1f%% %4.0f MB   %d web processes %5.1f%% %5.0f MB", name as NSString, percent([me]), mb([me]), pages().count, percent(pages()), mb(pages()))); fflush(stdout)
+            // Read every 15 seconds: pages that have gone by the end still count for what they used.
+            var last: [pid_t: UInt64] = [:], mine = 0.0, theirs = 0.0, most = 0.0, count = 0, gone: Double?
+            func look(_ at: Double) {
+                let ids = pages(); var now: [pid_t: UInt64] = [:], memory = 0.0
+                for id in ids + [me] { guard let u = Procs.usage(id) else { continue }; now[id] = u.cpu; if id != me { memory += Double(u.memory) / 1_048_576 } }
+                if at > 0 { for (id, cpu) in now { let d = Double(cpu - min(cpu, last[id] ?? 0)) / 1e9; if id == me { mine += d } else { theirs += d } } }
+                if count > 0, ids.count < count, gone == nil { gone = at }
+                (last, most, count) = (now, max(most, memory), max(count, ids.count))
+            }
+            let t = CACurrentMediaTime(); look(0)
+            while CACurrentMediaTime() - t < seconds { await wait(min(15, seconds - (CACurrentMediaTime() - t))); look(CACurrentMediaTime() - t) }
+            let took = CACurrentMediaTime() - t
+            print(String(format: "%-34@ Nook %5.1f%% %4.0f MB   %d web processes %5.2f%%, most %4.0f MB, %d left", name as NSString, mine / took * 100, Double(Procs.usage(me)?.memory ?? 0) / 1_048_576, count, theirs / took * 100, most, pages().count) + (gone.map { String(format: ", first left after %.0f s", $0) } ?? "")); fflush(stdout)
         }
         await say("nothing open", 5)
         for site in sites { float.showFeed(site) }; await wait(14); await say("open, just looking", 12)
