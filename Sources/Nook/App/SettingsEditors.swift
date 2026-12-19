@@ -430,7 +430,7 @@ private struct LivePreview: View {
     @AppStorage(Pref.liveSize) private var size = 1.0
     @State private var model = LiveRowModel()
     @State private var began = Date.now
-    private static let tall: CGFloat = 78, camera = CGSize(width: 150, height: 32), wing: CGFloat = 62
+    private static let tall: CGFloat = 78, camera = CGSize(width: 150, height: 32)
 
     private var items: [LiveItem] {
         kinds.flatMap { kind -> [LiveItem] in
@@ -458,14 +458,14 @@ private struct LivePreview: View {
     var body: some View {
         let shape = LiveShape(rawValue: shape) ?? .dot, side = shape == .notch ? .right : LiveSide(rawValue: side) ?? .right
         let all = items, mid = SettingsPage.width / 2, half = Self.camera.width / 2, wings = shape == .notch && place == ActivityPlace.beside.rawValue && !all.isEmpty
-        let reach = half + (wings ? Self.wing : 0)
+        let (near, far) = IslandShelf.wings(all.first), reach = half + (wings ? far : 0)
         let wall = switch side { case .right: CGPoint(x: mid + reach, y: 16); case .left: CGPoint(x: mid - reach, y: 16); case .below: CGPoint(x: mid, y: 32) }
         ZStack(alignment: .top) {
             LiveRowView(model: model, shape: shape == .notch ? .dot : shape, side: side, size: 24 * size, wall: wall, preview: true).id(side)
-            WingShape(shown: wings, camera: Self.camera, wing: Self.wing) {
+            WingShape(shown: wings, camera: Self.camera, wing: near, far: far) {
                 if let lead = all.first { LiveFace(item: lead, size: 26, wide: false, full: false, preview: true) }
             } right: {
-                if let lead = all.first { label(lead).frame(maxWidth: Self.wing - 8) }
+                if let lead = all.first { label(lead).frame(maxWidth: max(0, far - 20)) }
             }
             .animation(Motion.notchOpen, value: wings)
             if shape == .notch, !wings, let lead = all.first {

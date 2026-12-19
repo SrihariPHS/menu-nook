@@ -18,6 +18,7 @@ So this round took things away: one way in, one place to type, one settings wind
 | [NotchNook Pro](https://lo.cafe/notchnook) | Monthly or lifetime, 2 Macs | 30+ features, synced lyrics, meeting join buttons, tray, file conversion, approving coding agents | Has most. No lyrics, join button or conversion |
 | [Droppy](https://getdroppy.app) | Once, 2 Macs | 53 switchable parts, tray, clipboard, lock screen, agents, an iPhone app that syncs the clipboard | Phone clipboard now, without an app. No lock screen |
 | [Alcove](https://tryalcove.com) | Once | Polish: live activities, volume and brightness, lock screen | Has live items, volume and brightness |
+| [Boring Notch](https://github.com/TheBoredTeam/boring.notch) | Free, open source | The most popular one: music with synced lyrics and a moving waveform, calendar with Join, choosing where sound plays, a file shelf, a mirror | Now has Join and choosing where sound plays. No lyrics or waveform. Ideas only, no code: its licence (GPL) would then cover Nook |
 | [DynamicLake](https://www.dynamiclake.com) | Paid | Music, calls, notifications, files, Bluetooth | Has all but calls and other apps' notifications |
 | [Bartender Pro](https://www.macrumors.com/2026/05/12/bartender-pro/) | $15 a year, $20 once, $80 lifetime | Menu bar tidying, now with widgets, clipboard, agents and a command bar. Only three sections, each with a shortcut | Hides menu bar icons, but Bartender is better at that one job |
 | [NotchNest](https://apps.apple.com/app/id6747612321) | Paid upgrade | Clipboard, lyrics, notes that sync with Reminders, a pull-down timer | Has all but lyrics |
@@ -40,6 +41,7 @@ other computers in one place. That is the thing to say about Nook, in one senten
 | Shortcuts you had to know | They were only listed in Settings | ⌘ shows numbers on the strip, each tool's hint and gear show its shortcut |
 | Typing sometimes did nothing | After pointing, the keyboard still belonged to the app behind | It can be typed into as soon as it opens, unless you are mid-sentence somewhere else |
 | Names that needed explaining | Quick View, Float, Wisdom | Websites, Videos, Quotes |
+| What shows by the camera couldn't be opened | Pointing at a question, a timer or a file opened Home instead, and long words were cut off | Each side is as wide as what is in it, and pointing at it opens it. The camera still opens Nook |
 | Deleting had no way back | Only the tray and to-dos had one | One Undo, everywhere, and ⌘Z |
 
 ## Doing what you expect
@@ -65,12 +67,11 @@ Each row was followed through the code, and the ones marked *tested* are pressed
 
 In order of how often an ordinary person would notice.
 
-1. **A Join button for meetings.** Nook already reads the calendar when you let it. Two minutes before, show Join beside the camera.
-2. **Copy straight from a phone's share sheet.** The phone page needs a tap to copy, because browsers insist. An Android tile and share
+1. **Copy straight from a phone's share sheet.** The phone page needs a tap to copy, because browsers insist. An Android tile and share
    target in the Tandem app would remove it. An iPhone can do the same with a Shortcut.
-3. **Text you type a lot.** Type `addr` and Return to paste your address. It fits the one box that is already there.
-4. **Lyrics** beside the camera. Three rivals lead with it.
-5. **Change a file's format** from the tray: HEIC to JPG, a video to a smaller one.
-6. **Show what coding agents are doing**, as Flick does now. Useful to developers, invisible to everyone else.
+2. **Text you type a lot.** Type `addr` and Return to paste your address. It fits the one box that is already there.
+3. **Lyrics** beside the camera. Three rivals lead with it.
+4. **Change a file's format** from the tray: HEIC to JPG, a video to a smaller one.
+5. **Show what coding agents are doing**, as Flick does now. Useful to developers, invisible to everyone else.
 
 Not worth doing: a widget shop, lock screen widgets (macOS has them), or more tools in the strip.

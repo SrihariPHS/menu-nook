@@ -42,6 +42,8 @@ p='Sources/Nook/Notch/Pages/ClipboardPage.swift'; s=open(p).read()
 s=s.replace('.buttonStyle(SoftPress(scale: 0.98))','.buttonStyle(SoftPress(scale: 0.98)).environment(\\.qaLabel, "row " + clip.title)',1); open(p,'w').write(s)
 p='Sources/Nook/Notch/Pages/ClipboardPage.swift'; s=open(p).read()
 s=s.replace('.menuStyle(.button).buttonStyle(SoftPress())','.menuStyle(.button).buttonStyle(SoftPress()).environment(\\.qaLabel, "menu")'); open(p,'w').write(s)
+p='Sources/Nook/Notch/Pages/FloatPage.swift'; s=open(p).read()
+s=s.replace('.menuStyle(.button).buttonStyle(SoftPress())','.menuStyle(.button).buttonStyle(SoftPress()).environment(\\.qaLabel, "menu")'); open(p,'w').write(s)
 p='Sources/Nook/Notch/Dial.swift'; s=open(p).read()
 s=s.replace(".buttonStyle(SoftPress(scale: 0.86))",".buttonStyle(SoftPress(scale: 0.86)).environment(\\.qaLabel, \"play\")",1); open(p,'w').write(s)
 p='Sources/Nook/Notch/NotchRoot.swift'; s=open(p).read()
@@ -81,7 +83,7 @@ run() { local code r=$(mktemp -d $w/runs/XXXXXX); cd $r; cp -R $A Check.app
   PART=$1 perl -e "alarm ${SECS:-110}; exec @ARGV" $r/Check.app/Contents/MacOS/NotchCheck > log 2>&1 && code=0 || code=$?; print "== $1"; grep -v 'buttons$' log || true; rm -rf $r/Check.app; return $code }
 # A few at a time: timings mean little on a busy Mac.
 # The pretend menu closes every open notch, as a real one would, so it runs by itself.
-batches=("arrows swipes acts map" "reach routes" "cost" "motion press" "settings logic" "live" "hand" "menu"); [[ -n ${PARTS:-} ]] && batches=("$PARTS")
+batches=("arrows swipes acts map" "reach routes" "cost" "motion press" "settings logic" "live wings" "hand" "menu"); [[ -n ${PARTS:-} ]] && batches=("$PARTS")
 [[ ${PARTS:-} == build ]] && exit 0
 for batch in $batches; do
   pids=(); for p in ${=batch}; do run $p & pids+=($!); done

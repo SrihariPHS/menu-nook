@@ -10,6 +10,10 @@ struct AgendaEvent: Identifiable, Equatable {
     let start: Date
     let end: Date
     let color: Color
+    /// Its call, if it has one.
+    var join: URL? = nil
+    /// From a little before it starts until it ends.
+    var joinsNow: URL? { start.timeIntervalSinceNow < 15 * 60 && end > .now ? join : nil }
 }
 
 /// Plan's connections to Apple Reminders and Calendar. All opt-in (Settings › Plan, or the tour).
@@ -239,7 +243,7 @@ final class PlanLinks {
             .sorted { $0.startDate < $1.startDate }
             .prefix(3)
             .map { AgendaEvent(id: $0.eventIdentifier ?? UUID().uuidString, title: $0.title ?? "Event", start: $0.startDate, end: $0.endDate,
-                               color: Color(cgColor: $0.calendar.cgColor ?? NSColor.systemBlue.cgColor)) }
+                               color: Color(cgColor: $0.calendar.cgColor ?? NSColor.systemBlue.cgColor), join: MeetingLink.find(in: [$0.url?.absoluteString, $0.location, $0.notes])) }
         setAgenda(Array(events))
     }
 
@@ -256,6 +260,11 @@ final class PlanLinks {
         src.setEventHandler { [weak self] in MainActor.assumeIsolated { self?.syncSoon(0) } }
         src.resume()
         agendaTimer = src
+    }
+
+    static func join(_ url: URL) {
+        AppModel.shared.notch.hide()
+        NSWorkspace.shared.open(url)
     }
 
     static func openInCalendar(_ event: AgendaEvent) {

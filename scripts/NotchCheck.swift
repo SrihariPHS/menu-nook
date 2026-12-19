@@ -69,7 +69,7 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
     try? FileManager.default.createDirectory(atPath: "Nook", withIntermediateDirectories: true); sampleWeather()
     let notch = AppModel.shared.notch, state = notch.state, screen = NSScreen.screens.first { $0.nookCutout != nil } ?? NSScreen.main!, model = AppModel.shared
     let timer = model.tool("timer") as! TimerTool, plan = model.tool("plan") as! PlanTool, book = model.tool("book") as! BookTool, clips = model.tool("clipboard") as! ClipboardTool
-    for name in ["One", "Two", "Three"] {
+    for name in ProcessInfo.processInfo.environment["DEMO"] == nil ? ["One", "Two", "Three"] : ["Alice in Wonderland"] {
         let u = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(name + ".pdf")
         var box = CGRect(x: 0, y: 0, width: 420, height: 600); let c = CGContext(u as CFURL, mediaBox: &box, nil)!
         for _ in 0..<20 { c.beginPDFPage(nil); c.endPDFPage() }; c.closePDF(); book.add(url: u, page: 5)
@@ -86,9 +86,9 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         check("\(where_): page in place", abs(Q.host.qaOffset) < 0.5, "offset \(Q.host.qaOffset)")
     }
     // The live items never need the keyboard, so that part can run while someone is typing.
-    if !["live", "hand", "paint", "logic", "web"].contains(part) { notch.show(on: screen, takeFocus: true); await wait(1.2) }
+    if !["live", "wings", "hand", "paint", "logic", "web"].contains(part) { notch.show(on: screen, takeFocus: true); await wait(1.2) }
     // A longer strip than a new Nook has, so more of it is tried.
-    if part != "settings" { UserDefaults.standard.set("timer,plan,clipboard,book,media,float,awake,stats,inbox,minicast", forKey: Pref.notchStripPicks) }
+    if part != "settings", ProcessInfo.processInfo.environment["DEMO"] == nil { UserDefaults.standard.set("timer,plan,clipboard,book,media,float,awake,stats,inbox,minicast", forKey: Pref.notchStripPicks) }
     let ids = NotchController.places.map(\.id)
     switch part {
     case "press":
@@ -113,7 +113,7 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         // The dock, by clicking.
         notch.select("home"); await wait(0.6)
         for id in ids where !["mirror", "book"].contains(id) {
-            guard let f = QATiles.frame(id, in: Q.host) else { check("dock \(id)", false, "no tile"); continue }
+            guard let f = id == "all" ? QAProbe.live.values.first(where: { abs($0.frame.width - Dock.finder) < 2 })?.frame : QATiles.frame(id, in: Q.host) else { check("dock \(id)", false, "no tile"); continue }
             await click(CGPoint(x: f.midX, y: f.midY)); await wait(0.45)
             check("dock click \(id)", state.page == id, "is \(state.page)"); fits("dock")
         }
@@ -311,6 +311,39 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         d.set("timer,reminder,word,charging", forKey: Pref.liveKinds); await wait(0.5)
         check("charging leaves by itself", !LiveCenter.shared.items.contains { $0.kind == .charging })
         plan.toggleDone(mum.id); timer.stop(tea.id); timer.stop(wash.id); await wait(1.3); check("and it all goes when done", shelf() == nil, "\(LiveCenter.shared.items.map(\.title))")
+    case "wings":
+        // The live notch: each side as wide as what is in it, and pointing at it opens what it shows.
+        dom[Pref.notchActivity] = true; dom[Pref.notchOpen] = "hover"; UserDefaults.standard.setVolatileDomain(dom, forName: UserDefaults.argumentDomain)
+        let d = UserDefaults.standard, speak = model.tool("speak") as! SpeakTool, out = ProcessInfo.processInfo.environment["OUT"]
+        guard let camera = screen.nookCutout else { print("SKIP no camera"); break }
+        d.set("notch", forKey: Pref.liveShape); d.set("question", forKey: Pref.liveKinds)
+        notch.hide(animated: false); LiveCenter.shared.start(); notch.configureIslands(on: [screen], mode: "never", integrateCamera: true)
+        let shelf = notch.islands!, left = NSPoint(x: camera.minX - 18, y: camera.midY), right = NSPoint(x: camera.maxX + 24, y: camera.midY), middle = NSPoint(x: camera.midX, y: camera.midY)
+        func photo(_ name: String) async {
+            guard let out, let w = NSApp.windows.first(where: { $0.title == "Nook Live Activity" && $0.isVisible }) else { return }
+            let p = Process(); p.executableURL = URL(filePath: "/usr/sbin/screencapture"); p.arguments = ["-x", "-o", "-l\(w.windowNumber)", out + "/wings-\(name).png"]; try? p.run(); while p.isRunning { await wait(0.02) }
+        }
+        /// Points there, as if arriving along the menu bar.
+        func point(_ p: NSPoint) async { qaPointer = p; notch.entered(screen, fromIsland: true, pointer: { qaPointer }); await wait(0.9) }
+        func away() async { qaPointer = NSPoint(x: 5, y: 5); notch.hide(); await wait(1.1) }
+        speak.ask(focus: false); await wait(0.9); check("a question comes down by itself", state.open && state.page == "ask", state.page); fits("ask"); let asked = speak.waiting?.prompt.text; await away()
+        let drawn = shelf.frame(on: screen)!; print("question wings", camera.minX - drawn.minX, drawn.maxX - camera.maxX); await photo("question")
+        check("left alone it waits by the camera", shelf.hasAttachedActivity(on: screen) && asked != nil)
+        check("its word fits", drawn.maxX - camera.maxX > 60 && drawn.maxX - camera.maxX < 90, "\(drawn)")
+        await point(middle); check("pointing at the camera shows the question", state.open && state.page == "ask", state.page); fits("ask again"); await away()
+        await point(middle); check("once seen, the camera opens Nook as usual", state.page == "home", state.page); await away()
+        await point(left); check("pointing at the bubble opens the question", state.page == "ask", state.page); await away()
+        await point(right); check("pointing at its word opens the question", state.page == "ask", state.page); notch.clickTopEdge(on: screen, modifiers: []); await wait(0.3)
+        speak.answerWaiting(); await wait(0.9); check("Answer is ready to type in", state.page == "speak" && speak.card.session != nil && Q.win.firstResponder is NSTextView, "\(state.page) asking \(speak.card.session != nil) open \(state.open) key \(Q.win.isKeyWindow) first \(String(describing: Q.win.firstResponder).prefix(60))"); speak.card.dismiss(); await away()
+        check("answered, it leaves the camera", !shelf.hasAttachedActivity(on: screen))
+        for kind in ["timer", "awake", "files"] {
+            d.set(kind, forKey: Pref.liveKinds)
+            if kind == "timer" { timer.add(seconds: 1500, name: "Tea") } else if kind == "awake" { (model.tool("awake") as! AwakeTool).begin(for: 7200) } else { notch.tray.items.add([URL(fileURLWithPath: FileManager.default.currentDirectoryPath + "/One.pdf")]) }
+            await wait(1); let r = shelf.frame(on: screen) ?? .zero; print(kind, "wings", camera.minX - r.minX, r.maxX - camera.maxX); await photo(kind)
+            await point(right); let page = ["timer": "timer", "awake": "awake", "files": "tray"][kind]!; check("pointing at \(kind) opens it", state.page == page, state.page); await away()
+            await point(middle); check("the camera still opens Home past \(kind)", state.page == "home", state.page); await away()
+        }
+        timer.stopAll(); notch.tray.items.clear(); (model.tool("awake") as! AwakeTool).end()
     case "hand":
         // Picking the dots up: along the row, to another side, and away. No window takes the keyboard.
         dom[Pref.notchActivity] = true; UserDefaults.standard.setVolatileDomain(dom, forName: UserDefaults.argumentDomain)
@@ -756,7 +789,7 @@ for step in 0..<WelcomePage.steps { state.step = step; await paint("pages-welcom
         // The dial turns at once after a hover, before any click has given the notch the keyboard.
         notch.select("home"); await wait(0.5); notch.hide(); await wait(0.9); notch.show(on: screen); await wait(0.9)
         if state.page == "home", let f = QATiles.dial(in: Q.host.qaShown!) {
-            _ = aim(CGPoint(x: f.midX, y: f.midY)); check("notch has no keyboard", !Q.win.isKeyWindow)
+            _ = aim(CGPoint(x: f.midX, y: f.midY)); check("pointing at it is enough to type", Q.win.isKeyWindow || CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown) < 2)
             UserDefaults.standard.removeObject(forKey: Pref.timerRecent)
             await swipe(-120, 2); await wait(0.8); check("dial swipe stays on Home", state.page == "home", "\(state.page) \(f)")
             notch.pageEnter(); await wait(0.3); let got = timer.timers.first?.duration ?? 0; check("dial turned without a click", got > 0 && got != 1500, "\(got)"); print("dial went to", got / 60); timer.timers.forEach { timer.stop($0.id) }

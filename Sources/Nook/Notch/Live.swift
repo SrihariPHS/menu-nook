@@ -153,6 +153,8 @@ struct LiveItem: Identifiable, Equatable {
     var timer: NookTimer?
     var plan: UUID?
     var paused = false
+    /// The call it joins.
+    var link: URL?
     /// Something was just hidden, and this puts it back.
     var undo = false
 
@@ -167,11 +169,12 @@ struct LiveItem: Identifiable, Equatable {
         case .awake: ("Let it sleep", "moon.zzz.fill")
         case .sharing: ("Stop sharing", "stop.fill")
         case .question: ("Answer", "arrow.up.right")
-        case .charging, .event, .sound, .files, .copied, .unread: nil
+        case .event: link == nil ? nil : ("Join", "video.fill")
+        case .charging, .sound, .files, .copied, .unread: nil
         }
     }
     static func == (a: LiveItem, b: LiveItem) -> Bool {
-        a.id == b.id && a.title == b.title && a.text == b.text && a.symbol == b.symbol && a.level == b.level && a.timer == b.timer && a.paused == b.paused
+        a.id == b.id && a.title == b.title && a.text == b.text && a.symbol == b.symbol && a.level == b.level && a.timer == b.timer && a.paused == b.paused && a.link == b.link
     }
 }
 
@@ -309,7 +312,7 @@ final class LiveCenter {
                 for event in plan.links.agenda where event.start > now - 600 {
                     guard event.start - lead <= now else { next.append(event.start - lead); continue }
                     let left = event.start.timeIntervalSince(now), minutes = Int((left / 60).rounded(.up))
-                    out.append(LiveItem(id: "event" + event.id, kind: kind, title: event.title, text: left > 0 ? "\(minutes) min" : "Now", symbol: "calendar"))
+                    out.append(LiveItem(id: "event" + event.id, kind: kind, title: event.title, text: left > 0 ? "\(minutes) min" : "Now", symbol: event.join == nil ? "calendar" : "video.fill", link: event.join))
                     next.append(left > 0 ? event.start - Double(minutes - 1) * 60 : event.start + 600)
                 }
             case .sound:
@@ -501,30 +504,36 @@ final class LiveCenter {
         case .sharing: ClipSession.shared.stop(); SyncHost.shared.turn(false)
         case .question: (model.tool("speak") as? SpeakTool)?.answerWaiting()
         case .flick: item.paused ? open(item) : FlickLink.shared.act(FlickLink.shared.state.working ? "stop" : "hangup")
-        case .charging, .event, .sound, .files, .copied, .unread: break
+        case .event: if let link = item.link { PlanLinks.join(link) }
+        case .charging, .sound, .files, .copied, .unread: break
         }
     }
 
     /// Opens the page it belongs to.
     func open(_ item: LiveItem) {
-        let notch = AppModel.shared.notch
-        if item.undo { return act(item) }
+        if item.undo || item.kind == .question { return act(item) }
+        AppModel.shared.notch.select(Self.page(of: item))
+    }
+
+    /// Its page, turned to the right part of it.
+    static func page(of item: LiveItem) -> String {
+        let plan = AppModel.shared.tool("plan") as? PlanTool
         switch item.kind {
-        case .timer: notch.select("timer")
-        case .video: notch.select("float")
-        case .music: notch.select("media")
-        case .charging: notch.select(Pref.bool(Pref.statsShow) ? "stats" : "home")
-        case .awake: notch.select("awake")
-        case .question: act(item)
-        case .sound: notch.select("media")
-        case .sharing, .copied: notch.select("clipboard")
-        case .files: notch.select("tray")
-        case .flick: notch.select("flick")
-        case .unread: UserDefaults.standard.set("chats", forKey: Pref.inboxTab); notch.select("inbox")
-        case .event: notch.activate("today")
+        case .timer: return "timer"
+        case .video: return "float"
+        case .music, .sound: return "media"
+        case .charging: return Pref.bool(Pref.statsShow) ? "stats" : "home"
+        case .awake: return "awake"
+        case .question: return "ask"
+        case .sharing, .copied: return "clipboard"
+        case .files: return "tray"
+        case .flick: return "flick"
+        case .unread: UserDefaults.standard.set("chats", forKey: Pref.inboxTab); return "inbox"
+        case .event: plan?.today = true; return "plan"
         case .reminder, .word:
-            notch.select("plan")
-            if let plan = AppModel.shared.tool("plan") as? PlanTool { plan.show(item.kind == .word ? .note : .todo); if plan.expanded != item.plan { plan.expanded = item.plan } }
+            plan?.show(item.kind == .word ? .note : .todo)
+            if plan?.expanded != item.plan { plan?.expanded = item.plan }
+            return "plan"
         }
     }
 

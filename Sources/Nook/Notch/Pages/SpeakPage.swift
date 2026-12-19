@@ -129,7 +129,7 @@ private struct AnswerView: View {
                 }
                 .padding(.horizontal, 10).padding(.vertical, 13)
                 .well(radius: 20, lit: writing)
-                .onAppear { writing = true }
+                .modifier(Types(focus: $writing, draft: { session.answer }))
                 .accessibilityLabel("Your answer")
             if hints, !session.prompt.phrases.isEmpty {
                 Wrap {

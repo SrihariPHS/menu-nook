@@ -194,6 +194,9 @@ struct Finding: Identifiable {
             make("New to-do", "⌘T", "plus.circle", ["task", "add", "reminder"], needs: "plan") { notch.activate("task") },
             make("New note", "⌘N", "note.text.badge.plus", ["write"], needs: "plan") { notch.activate("note") },
             make("Today", "What’s late or due today", "sun.horizon.fill", ["agenda", "due", "calendar"], needs: "plan") { notch.activate("today") },
+            (model.tool("plan") as? PlanTool)?.links.agenda.first { $0.join != nil }.flatMap { event in
+                make("Join " + event.title, event.start <= .now ? "Now" : Fmt.time(event.start), "video.fill", ["meeting", "call", "zoom", "teams", "meet"], needs: "plan") { event.join.map(PlanLinks.join) }
+            },
             make("Remind me about this", "The page, file or words in front of you", "bell.badge", ["later", "reminder"], needs: "plan") { Remind.about(Remind.inFront()) },
             make("Copy words from the screen", "Drag around them", "text.viewfinder", ["ocr", "text", "picture", "screenshot"], needs: "clipboard") { ScreenPick.text() },
             make("Copy a colour from the screen", "Click anywhere", "eyedropper.halffull", ["color", "picker", "hex"], needs: "clipboard") { ScreenPick.colour() },
@@ -258,6 +261,10 @@ struct Finding: Identifiable {
         // One or two letters would match half of these, and nobody types one to find a setting.
         if typed.count > 2 {
             actions.forEach(offer)
+            for id in Output.all where id != Output.device {
+                let (name, symbol) = Sound.describe(id)
+                offer(Finding(kind: .action, title: "Play sound on \(name)", detail: "", symbol: symbol, also: [name, "sound", "speakers", "headphones", "output"]) { Output.use(id); notch.endLine(); notch.confirm("Sound plays on \(name)", symbol: symbol) })
+            }
             for s in SettingsIndex.find(text).filter({ !$0.isTool }).prefix(3) {
                 let f = Finding(kind: .setting, title: s.title, detail: "Settings, " + s.place, symbol: "gearshape") { model.settings.show(s.section) }
                 // By what it is called. One that only mentions the word is for when nothing else fits.

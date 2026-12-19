@@ -937,7 +937,7 @@ final class NotchController: NSObject {
             (state.query, state.failed, state.origin) = ("", nil, nil)
             state.notice = nil
             state.hovered = nil
-            state.page = page ?? startPage
+            state.page = page ?? (keyboard ? nil : pointedPage(on: s)) ?? startPage
             turnedAt = nil
             keyTile = nil
         }
@@ -988,6 +988,12 @@ final class NotchController: NSObject {
         return last
     }
     private var last: String?
+
+    /// What shows by the camera is what opens when you point at it.
+    private func pointedPage(on s: NSScreen) -> String? {
+        guard Pref.bool(Pref.onboarded) else { return nil }
+        return islands?.pointed(at: NSEvent.mouseLocation, on: s).map(LiveCenter.page(of:))
+    }
 
     /// Builds Home while the pointer is still arriving, so opening only has to move it. If you were
     /// just passing, it goes away again.

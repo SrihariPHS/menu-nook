@@ -285,6 +285,7 @@ struct PlanPage: View {
     private var agenda: some View {
         VStack(spacing: 0) {
             ForEach(tool.links.agenda) { event in
+                HStack(spacing: 8) {
                 Button { PlanLinks.openInCalendar(event) } label: {
                     HStack(spacing: 10) {
                         Capsule().fill(event.color).frame(width: 4, height: 16)
@@ -292,9 +293,12 @@ struct PlanPage: View {
                         Text(event.title).lineLimit(1).privacySensitive()
                         Spacer(minLength: 0)
                     }
-                    .font(.system(size: 13, weight: .semibold)).padding(.horizontal, 14).frame(height: 30)
+                    .font(.system(size: 13, weight: .semibold)).padding(.leading, 14).frame(height: event.joinsNow == nil ? 30 : 42).contentShape(.rect)
                 }
                 .buttonStyle(SoftPress(scale: 0.98))
+                if let join = event.joinsNow { HoodButton(title: "Join", symbol: "video.fill", filled: true, label: true) { PlanLinks.join(join) } }
+                }
+                .padding(.trailing, event.joinsNow == nil ? 14 : 6)
             }
         }
         .padding(.vertical, 6).well(radius: 18)

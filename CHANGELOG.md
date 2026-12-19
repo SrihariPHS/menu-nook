@@ -9,6 +9,9 @@ Install or update: `curl -fsSL https://raw.githubusercontent.com/SrihariPHS/menu
 - A short strip: Timer, Plan, Clipboard, Book and Music, with names. Everything else is under “Type anything”, by what it's for. Change the strip in Settings.
 - The gear opens the settings for the page you're on, right there: its shortcut, what shows beside the camera, and the few things people change. “All settings” has the rest, in one window with a sidebar.
 - Music shows the real app's icon, has the volume, and can be only Spotify or only Music.
+- Point at what shows beside the camera and that opens: a question, a timer, files waiting. Each side is only as wide as what is in it, so words aren't cut off.
+- Join a call from your calendar: beside the camera, in Plan and Today, or type “join”.
+- Choose where sound plays, on the Music page or by typing the name of your speakers or headphones.
 - Undo, or ⌘Z, brings back a clip, a timer, a person, a book or finished to-dos you took away.
 - Connected apps: Flick, ClipSync and Tandem still work by themselves. Nook can install Flick and ClipSync, or ask once to connect one you already have.
 - Copy between your Mac and your phone on the same network with ClipSync. Scan a code; there's nothing to install on the phone.

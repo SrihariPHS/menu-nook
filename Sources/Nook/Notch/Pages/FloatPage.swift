@@ -152,8 +152,20 @@ private struct VolumeRow: View {
                 LineSlider(name: "Volume", value: Binding(get: { sound.muted ? 0 : level }, set: { sound.set($0) }), range: 0...1, detents: 16)
                 Text(sound.muted ? "Off" : "\(Int((level * 100).rounded()))%").font(.system(size: 12.5, weight: .semibold)).monospacedDigit().contentTransition(.numericText()).frame(width: 42, alignment: .trailing)
             } else { Text("Change the volume on your speakers").font(.system(size: 12.5, weight: .medium)).foregroundStyle(.white.opacity(0.78)); Spacer(minLength: 0) }
+            let now = Sound.describe(sound.device)
+            Menu {
+                // Read as it opens, so whatever has just connected is there.
+                ForEach(Output.all, id: \.self) { id in
+                    let (name, symbol) = Sound.describe(id)
+                    Toggle(isOn: Binding(get: { id == sound.device }, set: { _ in Output.use(id) })) { Label(name, systemImage: symbol) }
+                }
+            } label: {
+                Image(systemName: now.symbol).font(.system(size: 14, weight: .semibold)).contentTransition(.opacity).frame(width: 34, height: 34).background(.white.opacity(0.12), in: .circle)
+            }
+            .menuStyle(.button).buttonStyle(SoftPress()).menuIndicator(.hidden).fixedSize()
+            .help("Sound plays on \(now.name)").accessibilityLabel("Where sound plays").accessibilityValue(now.name)
         }
-        .padding(.horizontal, 12).frame(height: 50).well(radius: 20)
+        .padding(.leading, 12).padding(.trailing, 8).frame(height: 50).well(radius: 20)
         .onAppear { sound.watch(true) }
         .onDisappear { sound.watch(false) }
     }

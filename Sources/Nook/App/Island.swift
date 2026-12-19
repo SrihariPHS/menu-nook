@@ -101,9 +101,23 @@ final class IslandShelf: NSObject {
 
     func connection(on screen: NSScreen) -> NSRect? { integrateCamera ? screen.nookCutout : nil }
 
+    /// What is drawn there. The window beside the camera is wider, and clear past its ends.
     func frame(on screen: NSScreen) -> NSRect? {
-        panels.first(where: { $0.screen == screen })?.frame
+        guard let window = panels.first(where: { $0.screen == screen }) else { return nil }
+        return Self.beside && connection(on: screen) != nil ? cameraFrame(on: screen) : window.frame
     }
+
+    /// The thing that opens when you point at (or click) what shows by the camera: the wings open what
+    /// is in them, and the camera between them opens Nook as usual. A question waiting for an answer
+    /// has the camera too, until you have seen it.
+    func pointed(at p: NSPoint, on screen: NSScreen) -> LiveItem? {
+        guard let item = status.item, let frame = frame(on: screen), panels.contains(where: { $0.screen == screen && $0.isVisible }),
+              NotchLayout.hoverHit(p, in: frame) else { return nil }
+        if item.kind == .question, seen != item.title { seen = item.title; return item }
+        guard let camera = connection(on: screen), Self.beside else { return nil }
+        return p.x < camera.minX || p.x > camera.maxX ? item : nil
+    }
+    private var seen: String?
 
     func launcherFrame(on screen: NSScreen) -> NSRect? {
         guard var frame = frame(on: screen) else { return nil }
@@ -128,12 +142,26 @@ final class IslandShelf: NSObject {
 
     /// Settings → Notch: activity either side of the camera, or in a strip under it.
     static var beside: Bool { Pref.string(Pref.notchPlace) != "below" }
-    static let wing: CGFloat = 62
+    /// The most the window leaves for a wing.
+    fileprivate static let reach: CGFloat = 150
+
+    /// How wide each wing is: as wide as what is in it, with the same space either side.
+    static func wings(_ item: LiveItem?) -> (left: CGFloat, right: CGFloat) {
+        guard let item else { return (0, 0) }
+        let words = item.timer.map { timer in
+            let seconds = timer.remaining(at: .now), short = seconds > 60 && ProcessInfo.processInfo.isLowPowerModeEnabled
+            let left = (short ? Fmt.minutes(seconds) : Fmt.clock(seconds)).map { $0.isNumber ? "0" : String($0) }.joined()
+            return width(left, .monospacedDigitSystemFont(ofSize: 13, weight: .semibold))
+        } ?? (item.kind == .video ? 12 : width(item.text, .systemFont(ofSize: 12.5, weight: .semibold)))
+        return (38, words == 0 ? 14 : min(reach - 10, words + 24))
+    }
+    private static func width(_ s: String, _ font: NSFont) -> CGFloat { s.isEmpty ? 0 : ceil((s as NSString).size(withAttributes: [.font: font]).width) }
 
     private func cameraFrame(on screen: NSScreen) -> NSRect? {
         guard connection(on: screen) == nil || LiveShape.now == .notch else { return nil }
         if Self.beside, connection(on: screen) != nil, let seam = screen.nookConnection {
-            return seam.insetBy(dx: -Self.wing, dy: 0)
+            let (left, right) = Self.wings(status.item)
+            return NSRect(x: seam.minX - left, y: seam.minY, width: left + seam.width + right, height: seam.height)
         }
         guard connection(on: screen) != nil, let seam = screen.nookConnection,
               seam.width >= NotchLayout.islandSize.width,
@@ -331,8 +359,9 @@ final class IslandShelf: NSObject {
             window.contentView = nil
             return true
         }
-        for screen in screens where frame(on: screen) == nil {
-            guard let bounds = panelFrame(on: screen) else { continue }
+        for screen in screens where !panels.contains(where: { $0.screen == screen }) {
+            guard var bounds = panelFrame(on: screen) else { continue }
+            if Self.beside, connection(on: screen) != nil, let seam = screen.nookConnection { bounds = seam.insetBy(dx: -Self.reach, dy: 0) }
             let window = NSPanel(contentRect: bounds, styleMask: [.borderless, .nonactivatingPanel],
                                  backing: .buffered, defer: false)
             let attached = connection(on: screen) != nil
@@ -478,7 +507,7 @@ struct IslandRoot: View {
     let beside: Bool
 
     var body: some View {
-        if let camera, beside { ActivityWings(status: status, camera: camera, wing: IslandShelf.wing) }
+        if let camera, beside { ActivityWings(status: status, camera: camera) }
         else { IslandPill(status: status, screen: screen, cameraWidth: camera?.width) }
     }
 }

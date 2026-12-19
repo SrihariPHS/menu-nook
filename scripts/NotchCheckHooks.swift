@@ -24,7 +24,7 @@ enum QATiles {
     @MainActor static func frame(_ id: String, in host: NSView, below: Bool = true) -> CGRect? {
         var found: [CGRect] = []
         walk(host) { v in if let c = v as? TileCatcher.CatcherView, c.handlers?.id == id, c.window != nil { let r = c.convert(c.bounds, to: nil); found.append(CGRect(x: r.minX, y: host.frame.height - r.maxY, width: r.width, height: r.height)) } }
-        return found.sorted { $0.minY < $1.minY }.first { below ? $0.width < 60 : $0.width > 60 }
+        return found.sorted { $0.minY < $1.minY }.first { ($0.minY > AppModel.shared.notch.state.size.height - 4) == below }
     }
     @MainActor static func dial(in host: NSView) -> CGRect? {
         var found: CGRect?

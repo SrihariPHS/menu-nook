@@ -152,6 +152,22 @@ enum Output {
         AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &a, 0, nil, &size, &id)
         return id
     }
+    /// Everything sound can play on: what System Settings lists.
+    static var all: [AudioObjectID] {
+        var a = address(kAudioHardwarePropertyDevices, scope: kAudioObjectPropertyScopeGlobal), size = UInt32(0)
+        let system = AudioObjectID(kAudioObjectSystemObject)
+        guard AudioObjectGetPropertyDataSize(system, &a, 0, nil, &size) == noErr, size > 0 else { return [] }
+        var ids = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
+        guard AudioObjectGetPropertyData(system, &a, 0, nil, &size, &ids) == noErr else { return [] }
+        return ids.filter { id in
+            var can = UInt32(0), size = UInt32(MemoryLayout<UInt32>.size), a = address(kAudioDevicePropertyDeviceCanBeDefaultDevice)
+            return AudioObjectGetPropertyData(id, &a, 0, nil, &size, &can) == noErr && can != 0
+        }
+    }
+    static func use(_ device: AudioObjectID) {
+        var id = device, a = address(kAudioHardwarePropertyDefaultOutputDevice, scope: kAudioObjectPropertyScopeGlobal)
+        AudioObjectSetPropertyData(AudioObjectID(kAudioObjectSystemObject), &a, 0, nil, UInt32(MemoryLayout<AudioObjectID>.size), &id)
+    }
     static func read(_ device: AudioObjectID) -> (Double?, Bool?) {
         var level = Float32(0), muted = UInt32(0)
         var size = UInt32(MemoryLayout<Float32>.size), a = address(volume)
@@ -178,7 +194,7 @@ enum Output {
 final class SoundLevel {
     private(set) var level: Double?
     private(set) var muted = false
-    @ObservationIgnored private var device = AudioObjectID(kAudioObjectUnknown)
+    private(set) var device = AudioObjectID(kAudioObjectUnknown)
     @ObservationIgnored private lazy var changed: AudioObjectPropertyListenerBlock = { [weak self] _, _ in MainActor.assumeIsolated { self?.read() } }
     @ObservationIgnored private lazy var swapped: AudioObjectPropertyListenerBlock = { [weak self] _, _ in MainActor.assumeIsolated { self?.follow() } }
 
@@ -255,20 +271,24 @@ struct WingShape<Left: View, Right: View>: View {
     let shown: Bool
     let camera: CGSize
     let wing: CGFloat
+    /// The right one, when it isn't as wide as the left.
+    var far: CGFloat? = nil
     var floating = false
     @ViewBuilder let left: () -> Left
     @ViewBuilder let right: () -> Right
 
     var body: some View {
-        let open = shown || !Motion.moves
-        let hood = Hood(width: camera.width + (open ? wing * 2 : 0), height: camera.height, flare: floating ? 0 : 6, radius: floating ? camera.height / 2 : 10)
+        let open = shown || !Motion.moves, far = far ?? wing, lean = (far - wing) / 2
+        let hood = Hood(width: camera.width + (open ? wing + far : 0), height: camera.height, flare: floating ? 0 : 6, radius: floating ? camera.height / 2 : 10)
         ZStack {
-            HoodShape(hood: hood, floating: floating).fill(.black)
+            HoodShape(hood: hood, floating: floating).fill(.black).offset(x: open ? lean : 0)
             HStack(spacing: 0) {
                 left().frame(width: wing)
                 Color.clear.frame(width: camera.width)
-                right().frame(width: wing)
+                right().frame(width: far)
             }
+            .fixedSize(horizontal: true, vertical: false)
+            .offset(x: lean)
             .opacity(shown ? 1 : 0)
             .blur(radius: open ? 0 : 5)
             .scaleEffect(x: open ? 1 : 0.8)
@@ -280,15 +300,15 @@ struct WingShape<Left: View, Right: View>: View {
     }
 }
 
-/// A running timer or video either side of the camera. Hovering opens the notch.
+/// What is going on, either side of the camera. Pointing at it opens it.
 struct ActivityWings: View {
     let status: IslandShelf.Status
     let camera: CGSize
-    let wing: CGFloat
     @State private var shown = false
 
     var body: some View {
-        WingShape(shown: shown, camera: camera, wing: wing) {
+        let (left, right) = IslandShelf.wings(status.item)
+        WingShape(shown: shown, camera: camera, wing: left, far: right) {
             if let timer = status.timer {
                 CountdownLabel(timer: timer, compact: false, preview: false, cadence: CountdownCadence(mode: .ring, ringSteps: status.cameraRingSteps)) { date, _ in
                     ZStack {
@@ -312,7 +332,7 @@ struct ActivityWings: View {
             } else if let video = status.video {
                 Image(systemName: video.video.paused ? "pause.fill" : "play.fill").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.85))
             } else if let item = status.item {
-                Text(item.text).font(.system(size: 12.5, weight: .semibold)).lineLimit(1).truncationMode(.tail).frame(maxWidth: wing - 8)
+                Text(item.text).font(.system(size: 12.5, weight: .semibold)).lineLimit(1).truncationMode(.tail).frame(maxWidth: max(0, right - 20))
             }
         }
         .contentShape(.rect)

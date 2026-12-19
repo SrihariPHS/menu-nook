@@ -60,6 +60,7 @@ struct TodayView: View {
 private struct EventRow: View {
     let event: AgendaEvent
     var body: some View {
+        HStack(spacing: 8) {
         Button { PlanLinks.openInCalendar(event) } label: {
             HStack(spacing: 12) {
                 Capsule().fill(event.color).frame(width: 4, height: 22).frame(width: 20)
@@ -69,10 +70,16 @@ private struct EventRow: View {
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 14).padding(.vertical, 11).well(radius: 18)
+            .padding(.leading, 14).padding(.vertical, 11).contentShape(.rect)
         }
         .buttonStyle(SoftPress(scale: 0.98)).privacySensitive()
-        .contextMenu { Button("Open in Calendar") { PlanLinks.openInCalendar(event) } }
+        .contextMenu {
+            Button("Open in Calendar") { PlanLinks.openInCalendar(event) }
+            if let join = event.join { Button("Join the call") { PlanLinks.join(join) } }
+        }
+        if let join = event.join { HoodButton(title: "Join", symbol: "video.fill", filled: event.joinsNow != nil, label: true) { PlanLinks.join(join) } }
+        }
+        .padding(.trailing, 10).well(radius: 18)
     }
 }
 
