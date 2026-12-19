@@ -13,16 +13,23 @@ private struct TakesTyping: ViewModifier {
 struct Types: ViewModifier {
     let focus: FocusState<Bool>.Binding
     var always = true
+    /// What is already typed there. Taking focus selects it, and the next key would wipe it.
+    var draft: String?
     func body(content: Content) -> some View {
         content.task(id: AppModel.shared.folder.model.focusRequest) {
             guard always || AppModel.shared.folder.model.focusRequest > 0 else { return }
             focus.wrappedValue = true
-            try? await Task.sleep(for: .milliseconds(80))
+            await settle()
             guard !Task.isCancelled, !AppModel.shared.notch.typing else { return }
             focus.wrappedValue = false
             await Task.yield()
             focus.wrappedValue = true
+            await settle()
         }
+    }
+    /// Focus can go and come back without SwiftUI reporting a change, so look at the caret itself.
+    private func settle() async {
+        for _ in 0..<5 { try? await Task.sleep(for: .milliseconds(16)); if let draft { NotchController.caretToEnd(of: draft) } }
     }
 }
 

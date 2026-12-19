@@ -136,7 +136,7 @@ final class Chats {
     }
     /// Straight from here: only Messages can, only if you said so, and not files, which it loses.
     static func direct(_ p: Person) -> Bool { p.service == .messages && p.files.isEmpty && !p.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && Pref.bool(Pref.chatDirect) }
-    static func place(_ p: Person) -> String { p.service == .link ? (URL(string: p.handle)?.host()?.replacingOccurrences(of: "www.", with: "") ?? "its app") : p.service == .email ? "Mail" : p.service.name }
+    static func place(_ p: Person) -> String { p.service == .link ? (URL(string: p.handle)?.host()?.replacingOccurrences(of: "www.", with: "") ?? "its app") : p.service == .email ? (p.files.isEmpty ? AppArt.name(AppArt.mailer) : nil) ?? "Mail" : p.service.name }
     /// What will happen to the words and files, when it isn't obvious.
     static func note(_ p: Person) -> String? {
         let text = !p.draft.isEmpty, files = !p.files.isEmpty, place = place(p)
@@ -157,7 +157,7 @@ final class Chats {
             return
         }
         if Self.direct(p) { return hand(p, text) }
-        if p.service.carriesFiles, !text.isEmpty || !files.isEmpty, !p.handle.isEmpty {
+        if p.service.carriesFiles, !files.isEmpty || (p.service == .messages && !text.isEmpty), !p.handle.isEmpty {
             let service = NSSharingService(named: p.service == .email ? .composeEmail : .composeMessage)
             service?.recipients = [p.handle]
             let items: [Any] = (text.isEmpty ? [] : [text]) + files

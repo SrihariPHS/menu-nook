@@ -2,6 +2,31 @@ import AppKit
 import NookCore
 import SwiftUI
 
+/// Where the dial is. The mark under the lens is kept apart from the exact place, which changes with every
+/// touch of the trackpad: only the ruler follows that, and the number beside it moves once a mark.
+@Observable
+final class DialTurn {
+    var position: CGFloat {
+        didSet {
+            let new = Self.stop(position), now = CACurrentMediaTime()
+            guard new != stop else { return }
+            if quick != (now - changed < 0.13) { quick.toggle() }
+            changed = now
+            stop = new
+        }
+    }
+    private(set) var stop: Int
+    /// Marks are going by faster than a number can roll to the next. It just changes then: easier to read,
+    /// and the roll is blurred by the CPU.
+    private(set) var quick = false
+    @ObservationIgnored private var changed = 0.0
+    private static func stop(_ p: CGFloat) -> Int { min(max(Int(p.rounded()), 0), DialScale.minutes.count - 1) }
+    init() {
+        let last = (UserDefaults.standard.array(forKey: Pref.timerRecent) as? [Double])?.first { $0 >= 60 } ?? 1500, i = DialScale.index(of: max(1, Int(last / 60)))
+        (position, stop) = (CGFloat(i), i)
+    }
+}
+
 /// A ruler of minutes under a lens. Drag or two-finger swipe it sideways and it coasts to a stop
 /// with a tick you feel at each mark; pull down from it and the timer comes away in your hand.
 struct TimerZone: View {
@@ -12,13 +37,15 @@ struct TimerZone: View {
     var begin: ((Int) -> Void)?
     /// Told the minutes as they change.
     var length: Binding<Int>?
-    @State private var position = CGFloat(DialScale.index(of: max(1, Int(((UserDefaults.standard.array(forKey: Pref.timerRecent) as? [Double])?.first { $0 >= 60 } ?? 1500) / 60))))
+    @State private var dial = DialTurn()
+    /// Read only when something is done with it, never while drawing.
+    private var position: CGFloat { get { dial.position } nonmutating set { dial.position = newValue } }
     @State private var origin: CGFloat?
     @State private var pull: PullDragSession?
     @State private var over = false
     @State private var lastStop = -1
 
-    private var stop: Int { min(max(Int(position.rounded()), 0), DialScale.minutes.count - 1) }
+    private var stop: Int { dial.stop }
     private var minutes: Int { DialScale.minutes[stop] }
 
     var body: some View {
@@ -54,8 +81,8 @@ struct TimerZone: View {
             HStack(alignment: .firstTextBaseline, spacing: 5) {
                 Text("\(minutes)")
                     .lettered(48).monospacedDigit()
-                    .contentTransition(Motion.moves ? .numericText(value: Double(minutes)) : .opacity)
-                    .animation(Motion.tick, value: minutes)
+                    .contentTransition(dial.quick ? .identity : Motion.moves ? .numericText(value: Double(minutes)) : .opacity)
+                    .animation(dial.quick ? nil : Motion.tick, value: minutes)
                 Text("min").font(.system(size: 15, weight: .medium)).foregroundStyle(.white.opacity(0.78))
                 Spacer(minLength: 4)
                 Button(action: start) {
@@ -70,7 +97,7 @@ struct TimerZone: View {
             }
             .padding(.horizontal, 4)
             Spacer(minLength: 6)
-            DialTicks(position: position, lit: over || origin != nil, held: origin != nil ? 1 : over ? 0.35 : 0)
+            LiveTicks(dial: dial, lit: over || origin != nil, held: origin != nil ? 1 : over ? 0.35 : 0)
                 .animation(Motion.rebound, value: origin != nil)
                 .animation(Motion.hover, value: over)
                 .frame(height: 84)
@@ -196,6 +223,12 @@ enum Haptic {
     }
 }
 
+/// The ruler while it is being turned: the one thing that follows every move.
+private struct LiveTicks: View {
+    let dial: DialTurn, lit: Bool, held: CGFloat
+    var body: some View { DialTicks(position: dial.position, lit: lit, held: held) }
+}
+
 /// The ruler. Marks passing under the lens are bent by it: pushed apart, taller and brighter.
 struct DialTicks: View, Animatable {
     static let pitch: CGFloat = 17
@@ -241,16 +274,8 @@ struct DialTicks: View, Animatable {
     var body: some View {
         GeometryReader { g in
             let marks = marks(g.size.width)
-            DialGlass(lines: marks.map(\.line), base: 32, pill: CGSize(width: 80 + 8 * held, height: 46 + 4 * held))
-                .frame(height: 66)
-            Canvas { context, _ in
-                for mark in marks where mark.major {
-                    let m = mark.minutes
-                    let text = Text(m < 60 ? "\(m)" : m % 60 == 0 ? "\(m / 60)h" : "\(m / 60)½h").font(.system(size: 11 + mark.swell * 2, weight: .semibold))
-                        .foregroundStyle(.white.opacity(min(1, 0.62 + mark.swell * 0.4) * mark.edge))
-                    context.draw(text, at: CGPoint(x: mark.line.x, y: 75))
-                }
-            }
+            DialGlass(lines: marks.map(\.line), words: marks.filter(\.major).map { .init(minutes: $0.minutes, x: $0.line.x, size: 11 + $0.swell * 2, shown: min(1, 0.62 + $0.swell * 0.4) * $0.edge) },
+                      base: 32, pill: CGSize(width: 80 + 8 * held, height: 46 + 4 * held))
         }
     }
 }

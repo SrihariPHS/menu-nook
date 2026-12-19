@@ -178,6 +178,25 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         var last = Double(Q.host.seen), worst = 0.0; for i in 0..<12 { if i % 2 == 0 { notch.show(on: screen) } else { notch.hide() }
             let t = CACurrentMediaTime(); while CACurrentMediaTime() - t < 0.11 { let a = CACurrentMediaTime(); await wait(0.004); let n = Double(Q.host.seen); worst = max(worst, abs(n - last) / max(1, (CACurrentMediaTime() - a) / 0.0083)); last = n } }
         print(String(format: "reversals: biggest step %.3f", worst)); check("reversals never jump", worst < 0.2, "\(worst)")
+    case "spin":
+        // Where the time goes while the dial turns: a sample of every thread, to OUT/spin.txt.
+        notch.select("home"); await wait(2)
+        let p = Process(); p.executableURL = URL(filePath: "/usr/bin/sample"); p.arguments = ["\(getpid())", "4", "1", "-mayDie", "-file", (ProcessInfo.processInfo.environment["OUT"] ?? ".") + "/spin.txt"]; p.standardOutput = FileHandle.nullDevice; try? p.run()
+        if let f = QATiles.dial(in: Q.host.qaShown!) { _ = aim(CGPoint(x: f.midX, y: f.midY)); scroll(0, 0, 1); for k in 0..<560 { scroll(k / 100 % 2 == 0 ? -4 : 4, 0, 2); await wait(0.008) }; scroll(0, 0, 4) }
+        while p.isRunning { await wait(0.1) }
+    case "see":
+        // Photographs of the real window, with its glass. PAGES picks them; "dial" is caught while it turns.
+        let out = ProcessInfo.processInfo.environment["OUT"] ?? "."
+        func shoot(_ name: String) async {
+            let p = Process(); p.executableURL = URL(filePath: "/usr/sbin/screencapture"); p.arguments = ["-x", "-o", "-l\(Q.win.windowNumber)", out + "/see-\(name).png"]
+            try? p.run(); while p.isRunning { await wait(0.02) }
+        }
+        for id in ProcessInfo.processInfo.environment["PAGES"]?.split(separator: " ").map(String.init) ?? ids.filter({ $0 != "mirror" }) {
+            if id == "dial" {
+                notch.select("timer"); await wait(1.6)
+                if let f = QATiles.dial(in: Q.host.qaShown!) { _ = aim(CGPoint(x: f.midX, y: f.midY)); scroll(0, 0, 1); for _ in 0..<30 { scroll(-3.7, 0, 2); await wait(0.008) }; await shoot("dial"); scroll(0, 0, 4) }
+            } else { notch.select(id); await wait(1.4); await shoot(id) }
+        }
     case "draw":
         notch.resize(to: 1, live: false)
         _ = (model.tool("float") as! FloatTool)
@@ -347,6 +366,13 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         check("typed words are in the message", state.page == "inbox" && Chats.shared.current == sam && Chats.shared.person(sam)?.draft == "on my way", state.page); fits("writing")
         key(0, "!"); await wait(0.3); check("the next key adds to it", Chats.shared.person(sam)?.draft == "on my way!", "\(Chats.shared.person(sam)?.draft ?? "") key \(Q.win.isKeyWindow) first \(String(describing: Q.win.firstResponder)) ")
         notch.hide(); await wait(0.6); notch.select("inbox"); await wait(0.7); check("it is still there after closing", Chats.shared.person(sam)?.draft.hasPrefix("on my way") == true)
+        // Focusing selects everything, and then one key wipes a saved draft. Both when the box gets the keyboard at once and when it has to ask twice.
+        for twice in [false, true, false, true] {
+            notch.hide(); await wait(0.5); notch.select("inbox")
+            if twice { let t = CACurrentMediaTime(); while CACurrentMediaTime() - t < 0.06 { await wait(0.002); Q.win.makeFirstResponder(nil) } }
+            await wait(0.6); let box = Q.win.firstResponder as? NSTextView
+            check("a saved draft isn't selected", box != nil && box!.selectedRange().length == 0 && box!.selectedRange().location == box!.string.utf16.count, "twice \(twice) \(String(describing: box?.selectedRange()))")
+        }
         Chats.shared.hold("https://example.com", []); await wait(0.7); check("asks who it is for", Chats.shared.holding != nil && Chats.shared.current == nil); fits("holding"); Chats.shared.choose(sam); await wait(0.6); check("and goes in after what was there", Chats.shared.person(sam)?.draft.hasSuffix("\nhttps://example.com") == true && Chats.shared.holding == nil)
         UserDefaults.standard.set("mail", forKey: Pref.inboxTab); await wait(0.6); fits("mail")
     case "swipes":
@@ -506,7 +532,9 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         // What real sites cost while you look, after you put them away, and once they are let go. Needs the internet. Nothing is signed in.
         let float = model.tool("float") as! FloatTool, me = getpid(), sites: [FeedSite] = ProcessInfo.processInfo.environment["PAGES"]?.split(separator: " ").compactMap { FeedSite(rawValue: String($0)) } ?? [.youtube, .instagram]
         let long = Double(ProcessInfo.processInfo.environment["MINUTES"] ?? "1")!
-        func pages() -> [pid_t] { Procs.family(of: me).filter { $0 != me } }
+        // macOS credits a copy started from a shell to the terminal, so look for WebKit's processes that are new since we began and credited to the same app.
+        let boss = Procs.responsible(me), before = Set(Procs.all())
+        func pages() -> [pid_t] { Procs.all().filter { !before.contains($0) && Procs.responsible($0) == boss && Procs.path($0).contains("/com.apple.WebKit.") } }
         func say(_ name: String, _ seconds: Double) async {
             func used() -> [pid_t: UInt64] { Dictionary(uniqueKeysWithValues: (pages() + [me]).map { ($0, Procs.usage($0)?.cpu ?? 0) }) }
             let was = used(), t = CACurrentMediaTime(); await wait(seconds); let now = used(), took = CACurrentMediaTime() - t

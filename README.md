@@ -115,7 +115,7 @@ Open Nook from the camera notch, or a floating island on displays without one.
     | Messages | yes | ready to send, or sent from Nook if you turn that on | yes | yes |
     | WhatsApp, Telegram, Teams | yes | put in the box, you press Send | copied, to paste | yes, while the app is open |
     | Instagram, Messenger | yes | copied, to paste | copied, to paste | from when you last looked |
-    | Email | yes | ready to send | yes | Apple Mail |
+    | Email | yes, in your mail app or Gmail | ready to send | through Apple Mail | Apple Mail |
     | Discord, Slack and others | from the chat's own link | copied, to paste | copied, to paste | yes, while the app is open |
 
     Only Messages lets another app read or send. Nook never says “sent” when it only opened something.

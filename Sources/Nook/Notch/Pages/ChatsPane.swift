@@ -28,10 +28,13 @@ struct ChatsPane: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .well(radius: 20)
             }
-            ScrollView {
-                VStack(spacing: 8) { ForEach(Self.places(saved)) { place in tile(place).frame(height: 44) } }
+            let places = Self.places(saved)
+            Group {
+                // Up to five share the height, as in Mail; more than that scroll.
+                if places.count > 5 {
+                    ScrollView { VStack(spacing: 8) { ForEach(places) { tile($0).frame(height: 50.8) } } }.scrollIndicators(.never).scrollBounceBehavior(.basedOnSize)
+                } else { VStack(spacing: 8) { ForEach(places) { tile($0).frame(maxHeight: 64) }; Spacer(minLength: 0) } }
             }
-            .scrollIndicators(.never).scrollBounceBehavior(.basedOnSize)
             .frame(width: 154)
         }
         .frame(height: 286)
@@ -54,7 +57,7 @@ struct ChatsPane: View {
         } else if reads {
             invitation(history.loaded ? "No conversations yet" : "Getting your messages…", nil, nil) {}
         } else if chats.favourites.isEmpty {
-            invitation("Add someone you write to often", "Click them to write. Nook keeps what you typed until you send it.", "Add a person") { withAnimation(Motion.page) { form = Form() } }
+            invitation("Add someone you write to often", "Click them to write. Nook keeps what you typed until you send it.", "Add a person", symbol: "plus") { withAnimation(Motion.page) { form = Form() } }
         } else {
             invitation("Choose someone to write to", "To also see your newest messages here, let Nook read them. They stay on this Mac.", "Show my messages") { reads = true; history.askForNames() }
         }
@@ -173,7 +176,10 @@ private struct PersonFace: View {
 struct ServiceMark: View {
     let person: Person, size: CGFloat
     var body: some View {
-        if let icon = person.service.apps.lazy.compactMap(AppArt.icon).first { ArtIcon(image: icon, size: size) }
+        // A browser's icon wouldn't say email, so Gmail and the like get an envelope.
+        if person.service == .email, AppArt.mailer == AppArt.browser { Image(systemName: "envelope.fill").font(.system(size: size * 0.5, weight: .bold)).foregroundStyle(.black).frame(width: size, height: size).background(.white, in: .rect(cornerRadius: size * 0.28, style: .continuous)) }
+        else if person.service == .email, let app = AppArt.mailer { ArtIcon(image: NSWorkspace.shared.icon(forFile: app.path), size: size) }
+        else if let icon = person.service.apps.lazy.compactMap(AppArt.icon).first { ArtIcon(image: icon, size: size) }
         else if let site = person.service.site ?? URL(string: person.handle).flatMap(FeedSite.match) {
             SiteMark(site: site, size: size * 0.6).foregroundStyle(.black).frame(width: size, height: size).background(.white, in: .rect(cornerRadius: size * 0.28, style: .continuous))
         } else { Image(systemName: "link").font(.system(size: size * 0.5, weight: .bold)).foregroundStyle(.black).frame(width: size, height: size).background(.white, in: .rect(cornerRadius: size * 0.28, style: .continuous)) }
@@ -233,7 +239,7 @@ private struct Composer: View {
         .padding(13)
         .animation(Motion.page, value: person.files)
         .animation(Motion.page, value: person.hasDraft)
-        .modifier(Types(focus: $focused))
+        .modifier(Types(focus: $focused, draft: person.draft))
         // Taking focus selects what's there, and the next key would wipe the draft.
         .onChange(of: focused) { _, on in if on { NotchController.caretToEnd(of: person.draft); DispatchQueue.main.async { NotchController.caretToEnd(of: person.draft) } } }
         .contextMenu {

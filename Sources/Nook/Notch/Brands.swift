@@ -73,6 +73,9 @@ enum AppArt {
     }
     /// The browser links open in, whichever one you use.
     static var browser: URL? { NSWorkspace.shared.urlForApplication(toOpen: URL(string: "https://example.com")!) }
+    /// Where an email address opens: Mail, or your browser when you use Gmail there.
+    static var mailer: URL? { NSWorkspace.shared.urlForApplication(toOpen: URL(string: "mailto:a@example.com")!) }
+    static func name(_ app: URL?) -> String? { app.map { FileManager.default.displayName(atPath: $0.path).replacingOccurrences(of: ".app", with: "") } }
     static var browserIcon: NSImage? { browser.map { NSWorkspace.shared.icon(forFile: $0.path) } }
     static var browserName: String { browser.map { FileManager.default.displayName(atPath: $0.path).replacingOccurrences(of: ".app", with: "") } ?? "browser" }
 }

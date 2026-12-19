@@ -190,9 +190,12 @@ private struct CommandLine: View {
 }
 
 extension NotchController {
+    /// Only undoes what focusing selected: all of it. A caret you have put somewhere stays there.
     static func caretToEnd(of text: String) {
-        NSApp.windows.lazy.compactMap { $0.firstResponder as? NSTextView }.first { $0.string == text }.map { editor in
-            editor.setSelectedRange(NSRange(location: editor.string.utf16.count, length: 0))
+        let all = NSRange(location: 0, length: text.utf16.count)
+        guard all.length > 0 else { return }
+        for editor in NSApp.windows.compactMap({ $0.firstResponder as? NSTextView }) where editor.string == text && editor.selectedRange() == all {
+            editor.setSelectedRange(NSRange(location: all.length, length: 0))
         }
     }
 }

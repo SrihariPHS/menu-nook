@@ -4,7 +4,7 @@ Install or update: `curl -fsSL https://raw.githubusercontent.com/SrihariPHS/menu
 
 ## Unreleased
 
-- Write to people from Inbox. Add someone once with the app you use for them, then click and type. Nook keeps what you typed until you send it, and opens the right chat in Messages, WhatsApp, Telegram, Teams, Instagram, Messenger or Mail.
+- Write to people from Inbox. Add someone once with the app you use for them, then click and type. Nook keeps what you typed until you send it, and opens the right chat in Messages, WhatsApp, Telegram, Teams, Instagram, Messenger or your email.
 - Unread counts for your chat apps, and your newest Messages with quick replies if you turn that on.
 - “Remind me about this” for the page, file, message or clip in front of you, at a time or when you're next in that app. The to-do takes you back to it.
 - Today, in Plan: what's late and due, your calendar, studying and unread messages in one list.
@@ -19,7 +19,7 @@ Install or update: `curl -fsSL https://raw.githubusercontent.com/SrihariPHS/menu
 - Timers that finish and reminders that are due come down from the notch, one at a time, and give you your page back. Every shortcut, menu and command opens tools in the notch.
 - Home's tiles can be any size: pull an edge or the corner for small, wide, tall or square ones, or click one for ready-made sizes.
 - A new settings window: Notch, Tools, Shortcuts and General, with search.
-- Less work while you use it: the sky rests once it has settled, pages you leave are let go, websites hidden for ten minutes give back their memory, and clipboard checks all but stop while you're away.
+- Less work while you use it: turning the timer dial takes about a third of the effort it did, the sky rests once it has settled, pages you leave are let go, websites hidden for ten minutes give back their memory, and clipboard checks all but stop while you're away.
 - Inbox asks Mail for unread messages rather than looking through the newest eight, keeps each list's answer apart, and says whether Mail is busy, not allowed or not set up.
 - Type “whatsapp”, “youtube” or any other site's name in the notch to open it, or “messages” for Messages. Right-click WhatsApp, Telegram, Discord or Messenger to open its own app instead.
 - Hiding one timer by the camera no longer stops the next ones from showing.
