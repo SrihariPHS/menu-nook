@@ -4,7 +4,7 @@ import SwiftUI
 
 /// Something that needs a minute before it is any use.
 enum Tip: String, CaseIterable, Identifiable {
-    case mail, calendar, people, book, weather, phone
+    case mail, calendar, people, book, paste, words, weather, phone
     var id: String { rawValue }
 
     var title: String {
@@ -13,6 +13,8 @@ enum Tip: String, CaseIterable, Identifiable {
         case .calendar: "See your day"
         case .people: "Message people"
         case .book: "Add a book"
+        case .paste: "Paste for you"
+        case .words: "Copy words you see"
         case .weather: "Weather for your city"
         case .phone: "Copy on one, paste on the other"
         }
@@ -24,6 +26,8 @@ enum Tip: String, CaseIterable, Identifiable {
         case .calendar: "Today’s events beside your to-dos"
         case .people: "In WhatsApp, Messages and other apps"
         case .book: "Any PDF. It opens where you stopped"
+        case .paste: "And hide menu bar icons, if you like"
+        case .words: "From a picture, a video or any window"
         case .weather: "On Home, only checked when you open it"
         case .phone: "Between this Mac and your other devices"
         }
@@ -35,13 +39,15 @@ enum Tip: String, CaseIterable, Identifiable {
         case .calendar: "Nook can show today’s events beside your to-dos. macOS will ask you to allow it once."
         case .people: "Add the people you write to most, and a message is ready in two presses."
         case .book: "Choose any PDF and Nook opens it at the page you stopped on, every time."
+        case .paste: "Choose something you copied and Nook types it into the app you’re in. Drag Nook’s icon into one list in System Settings to allow it."
+        case .words: "Drag over a picture or a video and its words are copied. macOS will ask you to allow it once."
         case .weather: "Choose your city and the week’s weather is on Home."
         case .phone: "Copy on this Mac and paste on your phone or another computer, on the same Wi-Fi."
         }
     }
     var action: String {
         switch self {
-        case .mail, .calendar: "Allow"
+        case .mail, .calendar, .paste, .words: "Allow"
         case .people: "Add"
         case .book: "Choose"
         case .weather: "Choose city"
@@ -54,6 +60,8 @@ enum Tip: String, CaseIterable, Identifiable {
         case .calendar: "calendar"
         case .people: "bubble.left.and.bubble.right.fill"
         case .book: "book.closed.fill"
+        case .paste: "document.on.clipboard"
+        case .words: "text.viewfinder"
         case .weather: "cloud.sun.fill"
         case .phone: "doc.on.clipboard"
         }
@@ -67,6 +75,7 @@ enum Tip: String, CaseIterable, Identifiable {
         case .mail, .people: Strip.isOn("inbox")
         case .calendar: Strip.isOn("plan")
         case .book: Strip.isOn("book")
+        case .paste, .words: Strip.isOn("clipboard")
         case .phone: ConnectedApp.clipsync.here
         case .weather: true
         }
@@ -77,6 +86,8 @@ enum Tip: String, CaseIterable, Identifiable {
         case .calendar: Pref.bool(Pref.planAgenda) || Pref.bool(Pref.planCalendar)
         case .people: !Chats.shared.people.isEmpty
         case .book: (AppModel.shared.tool("book") as? BookTool).map { !$0.state.records.isEmpty } ?? true
+        case .paste: Allow.access.given
+        case .words: Allow.screen.given
         case .weather: Pref.bool(Pref.weather)
         case .phone: ConnectedApp.clipsync.connected
         }
@@ -94,6 +105,8 @@ enum Tip: String, CaseIterable, Identifiable {
             if !notch.state.touring { notch.select("plan") }
         case .people: UserDefaults.standard.set("chats", forKey: Pref.inboxTab); notch.select("inbox")
         case .book: (AppModel.shared.tool("book") as? BookTool)?.chooseFile()
+        case .paste: Allow.ask(.access)
+        case .words: Pref.bool(Pref.screenAsked) ? Allow.ask(.screen) : ScreenPick.allow()
         case .weather: notch.select("sky")
         case .phone: AppModel.shared.settings.show("clipsync")
         }

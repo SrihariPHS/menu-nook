@@ -88,7 +88,7 @@ run() { local code r=$(mktemp -d $w/runs/XXXXXX); cd $r; cp -R $A Check.app
   MallocSpaceEfficient=1 PART=$1 perl -e "alarm ${SECS:-110}; exec @ARGV" $r/Check.app/Contents/MacOS/NotchCheck > log 2>&1 && code=0 || code=$?; print "== $1"; grep -v 'buttons$' log || true; rm -rf $r/Check.app; return $code }
 # A few at a time: timings mean little on a busy Mac.
 # The pretend menu closes every open notch, as a real one would, so it runs by itself.
-batches=("arrows swipes acts map" "reach routes" "cost" "motion press" "settings logic" "live wings" "hand" "menu"); [[ -n ${PARTS:-} ]] && batches=("$PARTS")
+batches=("arrows swipes acts map" "reach routes" "cost" "motion press" "settings logic" "live wings" "hand" "strip" "menu"); [[ -n ${PARTS:-} ]] && batches=("$PARTS")
 [[ ${PARTS:-} == build ]] && exit 0
 for batch in $batches; do
   pids=(); for p in ${=batch}; do run $p & pids+=($!); done

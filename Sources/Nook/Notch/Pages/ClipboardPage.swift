@@ -60,14 +60,14 @@ struct ClipboardPage: View {
                 if apps.count > 1 {
                     Menu {
                         Picker("From", selection: $from) {
-                            Text("Every app").tag(String?.none)
+                            Text("Any app").tag(String?.none)
                             ForEach(apps.prefix(12), id: \.bundle) { app in Text(app.name).tag(String?.some(app.bundle)) }
                         }
                         .pickerStyle(.inline)
                     } label: {
                         HStack(spacing: 6) {
                             if let icon = from.flatMap(AppArt.icon) { ArtIcon(image: icon, size: 18) }
-                            Text(apps.first { $0.bundle == from }?.name ?? "Every app").font(.system(size: 12.5, weight: .semibold)).lineLimit(1).frame(maxWidth: 76)
+                            Setting(name: "From", value: apps.first { $0.bundle == from }?.name ?? "any app")
                         }
                         .fixedSize().padding(.horizontal, 12).frame(height: 36).well(radius: 18)
                     }
@@ -77,7 +77,7 @@ struct ClipboardPage: View {
                 Menu {
                     Picker("Keep the newest", selection: $keep) { ForEach(ClipboardKeep.allCases) { Text($0.label).tag($0.rawValue) } }
                 } label: {
-                    Text("Keep \((ClipboardKeep(rawValue: keep) ?? .medium).count)").font(.system(size: 12.5, weight: .semibold)).monospacedDigit()
+                    Setting(name: "Keeps", value: "last \((ClipboardKeep(rawValue: keep) ?? .medium).count)")
                         .padding(.horizontal, 13).frame(height: 36).well(radius: 18)
                 }
                 .menuStyle(.button).buttonStyle(SoftPress()).menuIndicator(.hidden).fixedSize()
@@ -138,10 +138,9 @@ struct ClipboardPage: View {
                 }
                 .padding(6)
             }
-            .scrollBounceBehavior(.basedOnSize)
+            .scrollWell()
             .onChange(of: selected) { if keyed, let selected { reader.scrollTo(selected) } }
         }
-        .well(radius: 20)
     }
 
     private func move(_ by: Int, _ clips: [Clip]) -> KeyPress.Result {
@@ -175,6 +174,19 @@ struct ClipboardPage: View {
 extension Clip {
     var isLink: Bool { text.map { FloatURL.pastedLink($0) != nil } ?? false }
     var symbol: String { image != nil ? "photo.fill" : files != nil ? "doc.fill" : isLink ? "link" : "text.alignleft" }
+}
+
+/// What a menu is for, and what it is set to.
+private struct Setting: View {
+    let name: String, value: String
+    var body: some View {
+        HStack(spacing: 5) {
+            Text("\(name):").foregroundStyle(.white.opacity(0.72))
+            Text(value).lineLimit(1).frame(maxWidth: 84).fixedSize()
+            Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(.white.opacity(0.72))
+        }
+        .font(.system(size: 12.5, weight: .semibold)).monospacedDigit()
+    }
 }
 
 private struct ClipRow: View {
@@ -214,7 +226,7 @@ private struct ClipDetail: View {
                         Text(text.prefix(4000)).font(.system(size: 12.5, design: text.contains("{") || text.contains("\n    ") ? .monospaced : .default))
                             .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
                     }
-                    .scrollBounceBehavior(.basedOnSize)
+                    .scrollBounceBehavior(.basedOnSize).scrollIndicators(.never)
                 } else if let image = clip.image, let picture = NSImage(contentsOf: ClipboardTool.imageFolder.appendingPathComponent(image)) {
                     Image(nsImage: picture).resizable().scaledToFit().clipShape(.rect(cornerRadius: 10)).frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if let files = clip.files {

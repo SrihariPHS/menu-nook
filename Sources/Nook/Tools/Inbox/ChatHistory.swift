@@ -92,7 +92,6 @@ final class ChatHistory {
     }
 
     static func openAccess() {
-        guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") else { return }
-        NSWorkspace.shared.open(url)
+        Allow.ask(.disk)
     }
 }

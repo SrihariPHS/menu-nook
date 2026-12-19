@@ -105,7 +105,7 @@ private struct CleanPanel: View {
                 Spacer()
                 if tool.refused {
                     HoodButton(title: "Open Settings", symbol: "gearshape.fill", label: true) {
-                        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+                        Allow.ask(.access)
                     }
                 }
                 HoodButton(title: tool.until == nil ? "Lock keyboard" : "Unlock", symbol: tool.until == nil ? "lock.fill" : "lock.open.fill", filled: true, label: true) {

@@ -45,7 +45,7 @@ enum ScreenPick {
 
     /// macOS asks in a window of its own, once. After that only System Settings can change it, so go there. The notch
     /// gets out of the way of both first, and macOS lets Nook look only once Nook has been opened again.
-    private static func allow() {
+    static func allow() {
         let notch = AppModel.shared.notch
         notch.hide()
         Alerts.clear("screen")
@@ -53,7 +53,7 @@ enum ScreenPick {
             let asked = UserDefaults.standard.bool(forKey: Pref.screenAsked)
             UserDefaults.standard.set(true, forKey: Pref.screenAsked)
             if CGRequestScreenCaptureAccess() { return text() }
-            if asked { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!) }
+            if asked { Allow.ask(.screen) }
             waitForAccess()
         }
     }

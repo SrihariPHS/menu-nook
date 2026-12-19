@@ -481,7 +481,7 @@ struct SyncControls: View {
             }
             Text(session.status).font(.callout).foregroundStyle(.secondary).lineLimit(2)
             if !session.active {
-                if !history { Note("Turn on clipboard history first to use its copy detection.") }
+                if !history { Why("Turn on Clipboard first. Sharing sends what it notices you copy.") }
                 Choose("Pair with", selection: $way, options: [(.nook, "Nook"), (.hub, "ClipSync"), (.old, "Older ClipSync")])
                 if way == .hub { hub } else {
                 Note(original ? "Unencrypted. Use only with your own Mac on a trusted private network, with a sync code set." :
@@ -533,6 +533,9 @@ struct SyncControls: View {
             SecureField("The code it shows", text: $code)
             Button("Pair") { UserDefaults.standard.set(true, forKey: Pref.clipSyncKeep); session.pairHub(address, code: code); code = "" }
                 .disabled(!history || SecureLink.address(address) == nil || SecureLink.code(code) == nil)
+            if history, !address.isEmpty || !code.isEmpty, SecureLink.address(address) == nil || SecureLink.code(code) == nil {
+                Why(SecureLink.address(address) == nil ? "Enter the other computer’s name or address." : "Enter the whole code it shows.")
+            }
         }
     }
 }

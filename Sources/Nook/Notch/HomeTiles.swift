@@ -241,7 +241,10 @@ struct MusicTile: View {
         let small = size.width < 110 && size.height < 80, tall = size.height >= 110
         SmallTile(page: "media", label: "Open Music", size: size) {
             if small || size.width < 80 && !tall {
-                if model.running { HoodButton(title: model.playing == true ? "Pause" : "Play", symbol: model.symbol) { model.send(.play) } } else { MusicIcon(app: model.app, size: 30) }
+                if model.running { HoodButton(title: model.playing == true ? "Pause" : "Play", symbol: model.symbol) { model.send(.play) } }
+                else if model.starting { ProgressView().controlSize(.small) }
+                else if model.app.url != nil { HoodButton(title: "Play \(model.app.rawValue)", symbol: "play.fill") { model.playQuietly() } }
+                else { MusicIcon(app: model.app, size: 30) }
             } else {
                 (tall ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))) {
                     VStack(alignment: .leading, spacing: 1) {
@@ -255,13 +258,17 @@ struct MusicTile: View {
                             if size.width >= 130, tall { HoodButton(title: "Previous", symbol: "backward.fill") { model.send(.previous) } }
                             HoodButton(title: model.playing == true ? "Pause" : "Play", symbol: model.symbol, filled: tall) { model.send(.play) }
                             if size.width >= 96 { HoodButton(title: "Next", symbol: "forward.fill") { model.send(.next) } }
-                        } else { HoodButton(title: model.opens, symbol: "arrow.up.right") { model.open() } }
+                        } else if model.starting { ProgressView().controlSize(.small).frame(width: 34, height: 34) }
+                        // Plays where you are. Its own window stays away.
+                        else if model.app.url != nil { HoodButton(title: "Play \(model.app.rawValue)", symbol: "play.fill", filled: true) { model.playQuietly() } }
+                        else { HoodButton(title: model.opens, symbol: "arrow.up.right") { model.open() } }
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             }
         }
         .animation(Motion.page, value: model.track)
+        .animation(Motion.page, value: model.starting)
         .modifier(FollowsMusic(model: model))
     }
 }

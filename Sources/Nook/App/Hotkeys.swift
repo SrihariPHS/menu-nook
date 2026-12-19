@@ -188,6 +188,9 @@ final class KeyRecorder {
         case Pref.shortcutInbox: combo = (34, "I")
         case Pref.shortcutBook: combo = (11, "B")
         case Pref.shortcutFloat: combo = (3, "F")
+        case Pref.shortcutTimer: combo = (17, "T")
+        case Pref.shortcutPlan: combo = (35, "P")
+        case "shortcut.clipboard": return Shortcut(keyCode: 9, modifiers: [.control, .command], display: "V")
         default: return nil
         }
         return Shortcut(keyCode: combo.0, modifiers: [.command, .option], display: combo.1)
@@ -288,6 +291,43 @@ struct ShortcutRecorder: View {
         }
         .animation(Motion.exit, value: recorder.message)
         .onDisappear { recorder.stop() }
+    }
+}
+
+/// The shortcuts worth having first, in two ready-made sets.
+enum ShortcutSet: String, CaseIterable {
+    case letters = "Letters", arrows = "Arrow keys"
+    static let keys = [Pref.shortcutNotch, Pref.shortcutX, Pref.shortcutBook, "shortcut.clipboard", Pref.shortcutTimer, Pref.shortcutPlan]
+    private static let sides = [Pref.shortcutX: (UInt32(126), "↑"), Pref.shortcutBook: (123, "←"), "shortcut.clipboard": (124, "→")]
+    /// What a key is in this set. The arrows are only for what you open again and again.
+    func keys(for key: String) -> Shortcut? {
+        if self == .arrows, let side = Self.sides[key] { return Shortcut(keyCode: side.0, modifiers: [.option], display: side.1) }
+        return KeyRecorder(key: key).suggested
+    }
+    /// The set you have, if it is one of these untouched.
+    static var now: ShortcutSet? { allCases.first { set in [Pref.shortcutX, Pref.shortcutBook].allSatisfy { Pref.string($0) == set.keys(for: $0)?.stored } } }
+    @MainActor func use() {
+        for key in Self.sides.keys { if let new = keys(for: key), AppModel.shared.hotkeys.isAvailable(new, ignoring: key) { UserDefaults.standard.set(new.stored, forKey: key) } }
+    }
+}
+
+/// A shortcut drawn as the keys it is, which go down as you would press them.
+struct KeyCaps: View {
+    let shortcut: Shortcut
+    var down = false
+    var side: CGFloat = 38
+    var body: some View {
+        HStack(spacing: side * 0.14) {
+            ForEach(Array(shortcut.label.enumerated()), id: \.offset) { _, key in
+                Text(String(key)).font(.system(size: side * 0.46, weight: .semibold))
+                    .foregroundStyle(down ? .black : .white)
+                    .frame(width: side, height: side)
+                    .background(.white.opacity(down ? 0.95 : 0.16), in: .rect(cornerRadius: side * 0.28, style: .continuous))
+                    .scaleEffect(down && Motion.moves ? 0.9 : 1)
+            }
+        }
+        .animation(down ? Motion.press : Motion.rebound, value: down)
+        .accessibilityElement().accessibilityLabel(shortcut.label)
     }
 }
 

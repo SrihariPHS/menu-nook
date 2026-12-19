@@ -6,13 +6,15 @@ struct Dock: View {
     let state: NotchController.State
     /// How wide the last place in the strip is: where you type, or look for anything.
     static let finder: CGFloat = 148
+    static let gap: CGFloat = 3
+    @State private var slide = DockSlide()
 
     var body: some View {
-        HStack(spacing: 3) {
-            let _ = state.arranged, places = NotchController.places
+        HStack(spacing: Self.gap) {
+            let _ = (state.arranged, slide.id), places = NotchController.places
             ForEach(Array(places.enumerated()), id: \.element.id) { i, place in
                 if place.id == "all" { divider; Finder(state: state, number: i + 1) }
-                else { DockTile(state: state, place: place, number: i + 1, side: Strip.side, named: Strip.named).transition(.blurFade) }
+                else { DockTile(state: state, slide: slide, place: place, number: i + 1, side: Strip.side, named: Strip.named).transition(.blurFade) }
             }
         }
         .padding(.horizontal, 8)
@@ -24,6 +26,71 @@ struct Dock: View {
 
     private var divider: some View {
         Capsule().fill(.white.opacity(0.16)).frame(width: 1, height: 18).padding(.horizontal, 4).accessibilityHidden(true)
+    }
+}
+
+/// A tool being moved along the strip. It stays under the pointer and the others make room; the order changes once it has
+/// landed, so nothing is laid out again on the way.
+@Observable
+final class DockSlide: DragHandler {
+    private(set) var id: String?
+    private var was = 0
+    private var to = 0
+    @ObservationIgnored private var last = 0
+    private var x: CGFloat = 0
+    @ObservationIgnored private var start: CGFloat?
+    @ObservationIgnored private var step: CGFloat = 1
+    @ObservationIgnored private var scale: CGFloat = 1
+    /// Which time it was taken hold of, so one that is still landing can't put down the next.
+    @ObservationIgnored private var turn = 0
+
+    /// Takes hold of one, if it is a tool in the strip and has somewhere to go.
+    func hold(_ tool: String, scale: CGFloat) -> (any DragHandler)? {
+        land()
+        let row = Strip.shown
+        guard row.count > 1, let at = row.firstIndex(of: tool) else { return nil }
+        (was, to, last, x, start) = (at, at, row.count - 1, 0, nil)
+        turn += 1
+        (step, self.scale) = (Strip.place.width + Dock.gap, scale)
+        Haptic.tick(major: true)
+        withAnimation(Motion.hover) { id = tool }
+        AppModel.shared.notch.sliding = true
+        return self
+    }
+    /// How far a tool is from its own place.
+    func shift(_ tool: String) -> CGFloat {
+        guard let id else { return 0 }
+        if tool == id { return x }
+        guard was != to, let at = Strip.shown.firstIndex(of: tool) else { return 0 }
+        return was < to ? (at > was && at <= to ? -step : 0) : (at >= to && at < was ? step : 0)
+    }
+
+    func update(to point: NSPoint) {
+        guard id != nil else { return }
+        if start == nil { start = point.x }
+        let far = (point.x - start!) / scale, low = -CGFloat(was) * step, high = CGFloat(last - was) * step
+        // It gives a little past either end.
+        x = far < low ? low - 14 * tanh((low - far) / 40) : far > high ? high + 14 * tanh((far - high) / 40) : far
+        let slot = min(last, max(0, was + Int((x / step).rounded())))
+        if slot != to { to = slot; Haptic.tick(major: false) }
+    }
+    func end() {
+        AppModel.shared.notch.sliding = false
+        guard id != nil else { return }
+        let mine = turn
+        withAnimation(Motion.spring(0.3, bounce: 0.2), completionCriteria: .logicallyComplete) { x = CGFloat(to - was) * step } completion: { [self] in if mine == turn { land() } }
+    }
+    func cancel() { to = was; end() }
+
+    private func land() {
+        guard let moved = id else { return }
+        let slot = to, changed = was != to
+        var still = Transaction()
+        still.disablesAnimations = true
+        withTransaction(still) {
+            (id, x, was, to, start) = (nil, 0, 0, 0, nil)
+            if changed { Strip.put(moved, at: slot) }
+        }
     }
 }
 
@@ -73,6 +140,7 @@ private struct DockGlass: View {
 
 private struct DockTile: View {
     let state: NotchController.State
+    let slide: DockSlide
     let place: NotchController.Place
     let number: Int
     let side: CGFloat
@@ -81,11 +149,11 @@ private struct DockTile: View {
     @State private var pressed = false
 
     var body: some View {
-        let here = state.at == place.id
+        let here = state.at == place.id, held = slide.id == place.id, shift = slide.shift(place.id)
         let tool = AppModel.shared.tool(place.id)
         let size = Strip.place, shape = RoundedRectangle(cornerRadius: named ? 13 : side * 0.30, style: .continuous)
         ZStack {
-            shape.fill(.white.opacity(here ? 0.22 : over ? 0.14 : 0))
+            shape.fill(.white.opacity(here ? 0.22 : over || held ? 0.14 : 0))
             VStack(spacing: 2) {
                 Glyph(place.symbol).font(.system(size: side * (named ? 0.42 : 0.46), weight: .medium))
                     .frame(height: named ? side * 0.62 : nil)
@@ -107,7 +175,7 @@ private struct DockTile: View {
         .frame(width: size.width, height: size.height)
         .overlay(alignment: .bottom) {
             // With names showing there is only something to add when there is a badge to explain.
-            if state.numbers && !named && number < 10 || over && !pressed && (!named || tool?.badge != nil && place.id != "book") {
+            if state.numbers && !named && number < 10 || over && !pressed && slide.id == nil && (!named || tool?.badge != nil && place.id != "book") {
                 HStack(spacing: 5) {
                     if !named, !state.numbers || over { Text(place.name) }
                     if let badge = tool?.badge { Text(badge).monospacedDigit().foregroundStyle(.white.opacity(0.78)) }
@@ -128,8 +196,13 @@ private struct DockTile: View {
                             if place.id == "timer", let timer = tool as? TimerTool { return AppModel.shared.notch.startTimerDrag(timer, from: rect) }
                             return tool?.makeDrag(from: rect)
                         }, acceptsDrop: { _ in false }, drop: { _ in }, receivesDrops: false,
-                        dragEnded: { if place.id == "timer" { AppModel.shared.notch.endTimerDrag() } })
+                        dragEnded: { if place.id == "timer" { AppModel.shared.notch.endTimerDrag() } },
+                        slide: { slide.hold(place.id, scale: state.scale) })
         }
+        .scaleEffect(held && Motion.moves ? 1.08 : 1)
+        .offset(x: shift)
+        // What you hold follows your hand; the rest glide out of its way.
+        .animation(held ? nil : Motion.layout, value: shift)
         .notchHover { over = $0; AppModel.shared.notch.pointed(at: $0 ? place.id : nil) }
         .animation(pressed ? .spring(duration: 0.1, bounce: 0) : Motion.rebound, value: pressed)
         .animation(named ? Motion.fade : Motion.hover, value: over)
@@ -138,7 +211,14 @@ private struct DockTile: View {
         .accessibilityLabel(place.name)
         .accessibilityAddTraits(here ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction { AppModel.shared.notch.activate(place.id) }
-        .zIndex(over ? 1 : 0)
+        .accessibilityAction(named: "Move left") { nudge(-1) }
+        .accessibilityAction(named: "Move right") { nudge(1) }
+        .zIndex(held ? 2 : over ? 1 : 0)
+    }
+
+    private func nudge(_ by: Int) {
+        guard let at = Strip.shown.firstIndex(of: place.id), Strip.shown.indices.contains(at + by) else { return }
+        withAnimation(Motion.layout) { Strip.put(place.id, at: at + by) }
     }
 }
 

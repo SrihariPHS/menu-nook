@@ -153,12 +153,16 @@ final class MenuBarTool: NookTool {
         // made (it lands anywhere) or while Nook arranges, positions say nothing about your wishes.
         guard sections.isOn, sections.level == .all, sections.isPlacedRight, IconMover.current == nil,
               let reason, [.hover, .click, .hotkey, .emptyArea, .scroll].contains(reason) else { return }
-        wanted = placed(scanned)
+        let now = placed(scanned)
+        if let seen { wanted = MenuBarLayout.learned(wanted, before: seen, now: now) }
+        seen = now
     }
+    /// Which side each icon was on when these were shown, to tell the ones you move.
+    private var seen: [String: BarSection]?
 
-    /// Your choices, as the icons stand around the dividers now.
+    /// The side of the dividers each icon is on now.
     private func placed(_ scanned: [BarItem]) -> [String: BarSection] {
-        var w = wanted
+        var w: [String: BarSection] = [:]
         for item in scanned where item.movable {
             guard let slot = item.slot else { continue }
             w[item.key] = MenuBarLayout.section(of: slot, hidden: sections.hiddenRect.map(slotOf), always: sections.alwaysRect.map(slotOf))
@@ -173,7 +177,7 @@ final class MenuBarTool: NookTool {
     private func arrowClicked(_ all: Bool) {
         if !hides, sections.isPlacedRight {
             refresh()
-            if AXIsProcessTrusted() { wanted = placed(items) } else { UserDefaults.standard.set(true, forKey: Pref.menuBarByHand) }
+            if AXIsProcessTrusted() { wanted.merge(placed(items)) { $1 } } else { UserDefaults.standard.set(true, forKey: Pref.menuBarByHand) }
             return hide()
         }
         toggle(all: all, reason: .click)
@@ -199,6 +203,7 @@ final class MenuBarTool: NookTool {
     func show(all: Bool = false, reason new: Reason) {
         guard sections.isOn, reason != .arranging else { return }
         // A stronger reason (a hotkey) isn't downgraded by a hover.
+        if reason == nil { seen = nil }
         if reason == nil || new != .hover { reason = new }
         shownAt = Date()
         pointerVisitedBar = pointerInBar
@@ -235,7 +240,9 @@ final class MenuBarTool: NookTool {
 
     func hide() {
         guard !sections.isOn || reason != .arranging else { return }
-        reason = nil
+        // Anything you moved while they were out.
+        if sections.isOn, hides, seen != nil, pointerVisitedBar { refresh() }
+        (reason, seen) = (nil, nil)
         removeMoveMonitors()
         rehideWork?.cancel()
         collapse()
@@ -497,9 +504,15 @@ final class MenuBarTool: NookTool {
             // Say where it really is rather than where it was asked to go.
             if let item = items.first(where: { $0.key == key }), item.frame != nil, let want = wanted[key], section(of: item) != want { stuck = item.name; wanted[key] = section(of: item) }
         }
+        // An icon that should show but ended up behind the arrow would vanish. Try those once more.
+        let lost = items.filter { item in item.movable && wanted[item.key] == .shown && item.slot.map { MenuBarLayout.section(of: $0, hidden: sections.hiddenRect.map(slotOf), always: sections.alwaysRect.map(slotOf)) != .shown } == true }
+        if hides, !lost.isEmpty, !again { again = true; return arrange(only: Set(lost.map(\.key))) }
+        again = false
+        if hides, let first = lost.first, stuck == nil { stuck = first.name }
         if reason == .arranging { reason = nil }
         collapse()
     }
+    private var again = false
 
     /// Choose an icon's section (Settings, its page, `nook menubar move`).
     func place(_ key: String, in section: BarSection) {

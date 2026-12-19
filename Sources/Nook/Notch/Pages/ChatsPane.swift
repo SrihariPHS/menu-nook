@@ -51,9 +51,9 @@ struct ChatsPane: View {
             let what = held.files.isEmpty ? "“" + held.text.prefix(60) + (held.text.count > 60 ? "…”" : "”") : held.files.count == 1 ? held.files[0].lastPathComponent : "\(held.files.count) files"
             invitation(chats.favourites.isEmpty ? "Add the person it’s for" : "Who is it for?", what.replacingOccurrences(of: "\n", with: " ") + "\nNothing is sent until you send it.", "Cancel", symbol: "xmark") { chats.letGo() }
         } else if reads, !history.rows.isEmpty {
-            ScrollView { VStack(spacing: 2) { ForEach(history.rows) { ChatRow(chat: $0) } }.padding(6) }.scrollBounceBehavior(.basedOnSize)
+            ScrollView { VStack(spacing: 2) { ForEach(history.rows) { ChatRow(chat: $0) } }.padding(6) }.scrollBounceBehavior(.basedOnSize).scrollIndicators(.never).rounded(20)
         } else if reads, history.locked {
-            invitation("Allow Nook to see your messages", "In the window that opens, turn on Nook under Full Disk Access. macOS restarts Nook after that.", "Open System Settings") { ChatHistory.openAccess() }
+            invitation("Allow Nook to see your messages", "Nook gives you its icon to drag into System Settings. macOS opens Nook again after that.", "Open System Settings") { ChatHistory.openAccess() }
         } else if reads {
             invitation(history.loaded ? "No conversations yet" : "Getting your messages…", nil, nil) {}
         } else if chats.favourites.isEmpty {

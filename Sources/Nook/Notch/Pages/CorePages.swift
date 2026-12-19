@@ -82,7 +82,7 @@ struct TimerPage: View {
                         ForEach(tool.timers) { RunningTimer(tool: tool, timer: $0).transition(.blurFade) }
                     }
                 }
-                .scrollBounceBehavior(.basedOnSize)
+                .scrollBounceBehavior(.basedOnSize).scrollIndicators(.never).rounded(18)
                 .frame(maxHeight: 250).fixedSize(horizontal: false, vertical: true)
             }
             if Pref.bool(Pref.planUpNext), let plan = AppModel.shared.tool("plan") as? PlanTool, let next = plan.upNext {

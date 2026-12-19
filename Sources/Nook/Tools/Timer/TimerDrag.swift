@@ -16,6 +16,8 @@ final class DragOverlayModel {
     var committed = false
     /// Pulled from the notch: the timer hangs from it like a drop until you let go.
     var camera: CGRect?
+    /// Pulled so far that it came away from the camera.
+    var broken = false
 }
 
 /// One press-and-pull from a tile (or its pinned icon) to release: Timer picks a length, Awake
@@ -95,6 +97,13 @@ final class PullDragSession: DragHandler {
         guard !finished else { return }
         let new = measure(Double(startPoint.y - p.y), Double(p.x - startPoint.x))
         model.current = local(p) // 1:1, never animated
+        if let camera = model.camera {
+            let far = hypot(max(0, abs(model.current.x - model.start.x) - 40), model.current.y - camera.maxY)
+            if model.broken ? far < Goo<Text>.joins : far > Goo<Text>.reach {
+                Haptic.tick(major: true)
+                withAnimation(Motion.moves ? .spring(duration: model.broken ? 0.34 : 0.5, bounce: 0) : nil) { model.broken.toggle() }
+            }
+        }
         if new?.stepIndex != value?.stepIndex || (new == nil) != (value == nil) {
             if abs(p.y - felt) > 2.5 { felt = p.y; Haptic.tick(major: new?.isMajor == true) }
             if let new {
@@ -125,12 +134,14 @@ final class PullDragSession: DragHandler {
         finished = true
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
-        withAnimation(Motion.exit) {
+        // The drop goes back up into the camera, where its timer will be.
+        let home = model.camera != nil && Motion.moves
+        withAnimation(home ? .spring(duration: 0.34, bounce: 0) : Motion.exit) {
             model.committed = committed
             model.visible = false
         }
         let window = window
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { window.orderOut(nil) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + (home ? 0.42 : 0.25)) { window.orderOut(nil) }
     }
 }
 
@@ -198,55 +209,125 @@ private struct Bump: ViewModifier {
     }
 }
 
-/// A drop on a neck that thins as it is pulled: the camera lets go of it. Past its reach the neck breaks.
+/// A drop on a neck that thins as it is pulled. Pulled too far, the neck pinches through: one end springs back into the
+/// camera, the other into the drop, and a bead or two falls between them. Bring the drop back up and they join again.
 private struct DropletView: View {
     let model: DragOverlayModel
     let camera: CGRect
     let bumpScale: CGFloat
     let tint: Color
-
-    /// The camera, the drop, and the neck between them: wide where it leaves the camera, thinning to nothing.
-    private func drop(_ at: CGPoint, _ stretch: CGFloat, _ home: CGPoint) -> Path {
-        let blob = CGRect(x: at.x - 54, y: at.y - 25, width: 108, height: 50), drop = Path(roundedRect: blob, cornerRadius: 25, style: .circular)
-        let body = Path(roundedRect: camera.insetBy(dx: 2, dy: 0), cornerRadius: 10).union(drop)
-        guard stretch < 1 else { return body }
-        let top = camera.maxY - 6, foot = blob.minY + 12, hold = 1 - stretch, wide = min(camera.width / 2 - 8, 60), thin = 4 + 22 * hold * hold
-        guard foot > top else { return body }
-        let neck = Path { p in
-            let y = top + (foot - top) * 0.5, x = (home.x + at.x) / 2
-            p.move(to: CGPoint(x: home.x - wide, y: top))
-            p.addCurve(to: CGPoint(x: x - thin, y: y), control1: CGPoint(x: home.x - wide * 0.45, y: top + 3), control2: CGPoint(x: x - thin, y: y - (y - top) * 0.55))
-            p.addCurve(to: CGPoint(x: at.x - 34, y: foot), control1: CGPoint(x: x - thin, y: y + (foot - y) * 0.6), control2: CGPoint(x: at.x - 22, y: foot - 5))
-            p.addLine(to: CGPoint(x: at.x + 34, y: foot))
-            p.addCurve(to: CGPoint(x: x + thin, y: y), control1: CGPoint(x: at.x + 22, y: foot - 5), control2: CGPoint(x: x + thin, y: y + (foot - y) * 0.6))
-            p.addCurve(to: CGPoint(x: home.x + wide, y: top), control1: CGPoint(x: x + thin, y: y - (y - top) * 0.55), control2: CGPoint(x: home.x + wide * 0.45, y: top + 3))
-            p.closeSubpath()
-        }
-        return body.union(neck)
-    }
+    @State private var kick: CGFloat = 0
 
     var body: some View {
-        let reach: CGFloat = 210
-        let depth = max(0, model.current.y - camera.maxY)
-        let stretch = min(1, depth / reach)
-        let home = CGPoint(x: model.start.x, y: camera.maxY - 14)
-        let at = model.visible || !Motion.moves ? model.current : home
-        ZStack(alignment: .topLeading) {
-            if Motion.moves {
-                drop(at, stretch, home).fill(.black)
-                .allowsHitTesting(false)
-            }
+        Goo(out: model.visible ? 1 : 0, gap: model.broken ? 1 : 0, kick: kick, at: model.current, home: model.start.x, camera: camera) {
             Text(model.label)
                 .font(.system(size: 23, weight: .semibold, design: .rounded)).monospacedDigit()
                 .contentTransition(.numericText())
                 .foregroundStyle(tint.mix(with: .white, by: 0.35))
                 .fixedSize()
-                .padding(.horizontal, Motion.moves ? 0 : 16).padding(.vertical, Motion.moves ? 0 : 9)
-                .background { if !Motion.moves { Capsule().fill(.black) } }
                 .scaleEffect(bumpScale)
-                .position(at)
+        }
+        .onChange(of: model.broken) {
+            guard Motion.moves else { return }
+            kick = model.broken ? 1 : -0.6
+            withAnimation(.spring(duration: 0.5, bounce: 0.55)) { kick = 0 }
+        }
+    }
+}
+
+struct Goo<Words: View>: View, Animatable {
+    /// 0 inside the camera, 1 in your hand.
+    var out: CGFloat
+    /// 0 whole, 1 with both ends gone.
+    var gap: CGFloat
+    /// How hard the drop is still shaking from the break.
+    var kick: CGFloat
+    let at: CGPoint, home: CGFloat, camera: CGRect
+    @ViewBuilder var words: Words
+
+    /// How far it stretches before it breaks, and how near it has to come to join again.
+    nonisolated static var reach: CGFloat { 250 }
+    nonisolated static var joins: CGFloat { 165 }
+    nonisolated var animatableData: AnimatablePair<CGFloat, AnimatablePair<CGFloat, CGFloat>> {
+        get { .init(out, .init(gap, kick)) }
+        set { (out, gap, kick) = (newValue.first, newValue.second.first, newValue.second.second) }
+    }
+
+    var body: some View {
+        let moves = Motion.moves, out = moves ? max(0, out) : 1
+        let spot = CGPoint(x: home + (at.x - home) * out, y: camera.maxY - 14 + (at.y - camera.maxY + 14) * out)
+        // Small enough to disappear into the camera on its way back.
+        let grown = min(1, 0.35 + 0.65 * out), size = CGSize(width: (108 - 15 * kick) * grown, height: (50 + 13 * kick) * grown)
+        ZStack(alignment: .topLeading) {
+            if moves {
+                Path(roundedRect: camera.insetBy(dx: 2, dy: 0), cornerRadius: 10).fill(.black)
+                neck(to: spot, size).fill(.black)
+                Path(roundedRect: CGRect(x: spot.x - size.width / 2, y: spot.y - size.height / 2 + 7 * kick, width: size.width, height: size.height), cornerRadius: size.height / 2, style: .circular).fill(.black)
+            }
+            words
+                .padding(.horizontal, moves ? 0 : 16).padding(.vertical, moves ? 0 : 9)
+                .background { if !moves { Capsule().fill(.black) } }
+                .scaleEffect(grown).opacity(moves ? Double(out * out) : Double(self.out))
+                .position(x: spot.x, y: spot.y + (moves ? 7 * kick : 0))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .opacity(model.visible ? 1 : 0)
+        .allowsHitTesting(false)
+    }
+
+    private func neck(to drop: CGPoint, _ size: CGSize) -> Path {
+        let wide = min(camera.width / 2 - 8, 50), top = camera.maxY - 6
+        // Where it hangs from slides along the camera after your hand, so it leans instead of kinking.
+        let root = CGPoint(x: min(max(drop.x, camera.minX + wide + 4), max(camera.minX + wide + 4, camera.maxX - wide - 4)), y: top)
+        let far = hypot(drop.x - root.x, drop.y - root.y)
+        guard far > 4, drop.y > top else { return Path() }
+        let lean = CGPoint(x: drop.x - root.x, y: drop.y - root.y - far * 0.25), long = max(1, hypot(lean.x, lean.y))
+        let a = CGPoint(x: root.x, y: root.y + far * 0.42), b = CGPoint(x: drop.x - lean.x / long * far * 0.34, y: drop.y - lean.y / long * far * 0.34)
+        func on(_ t: CGFloat) -> (CGPoint, CGVector) {
+            let u = 1 - t
+            let p = CGPoint(x: u * u * u * root.x + 3 * u * u * t * a.x + 3 * u * t * t * b.x + t * t * t * drop.x, y: u * u * u * root.y + 3 * u * u * t * a.y + 3 * u * t * t * b.y + t * t * t * drop.y)
+            let d = CGVector(dx: u * u * (a.x - root.x) + 2 * u * t * (b.x - a.x) + t * t * (drop.x - b.x), dy: u * u * (a.y - root.y) + 2 * u * t * (b.y - a.y) + t * t * (drop.y - b.y))
+            let l = max(0.001, hypot(d.dx, d.dy))
+            return (p, CGVector(dx: -d.dy / l, dy: d.dx / l))
+        }
+        let upright = pow(max(0, lean.y / long), 3)
+        let gap = min(1, max(0, gap)), pull = min(1, far / Self.reach), thin = 3 + 19 * pow(1 - pull, 1.6), whole = 1 - gap
+        func half(_ t: CGFloat) -> CGFloat {
+            let down = t * far, up = (1 - t) * far
+            let mouth = (wide - thin) * pow(max(0, 1 - down / min(54, far * 0.6)), 2.4) * whole
+            // It swells into the top of the drop; coming in from the side there is no room to.
+            let foot = upright * (size.height * 0.46 - min(thin, size.height * 0.4)) * pow(max(0, min(1, 1 - (up - size.height * 0.42) / 34)), 2)
+            return thin + mouth + foot
+        }
+        /// One piece of it, rounded off at the end that has come away, with the bead that surface tension draws there.
+        func piece(_ from: CGFloat, _ to: CGFloat, loose: CGFloat?) -> Path {
+            guard to - from > 0.004 else { return Path() }
+            let steps = 44
+            var left: [CGPoint] = [], right: [CGPoint] = []
+            for i in 0...steps {
+                // Closer together towards the end that has come away, which is the round one.
+                let k = CGFloat(i) / CGFloat(steps), s = loose == nil ? k : loose == to ? 1 - (1 - k) * (1 - k) : k * k
+                let t = from + (to - from) * s, (p, n) = on(t)
+                var w = half(t)
+                if let loose, gap > 0 {
+                    let off = abs(t - loose) * far, bead = min(1, gap * 5) * (0.35 + 0.65 * whole), r = w + 3.5 * bead
+                    w += 3.5 * bead * exp(-pow(max(0, off - r) / 9, 2))
+                    // A half circle at the very end.
+                    if off < r { w *= sqrt(max(0, 1 - pow(1 - off / r, 2))) }
+                }
+                left.append(CGPoint(x: p.x + n.dx * w, y: p.y + n.dy * w)); right.append(CGPoint(x: p.x - n.dx * w, y: p.y - n.dy * w))
+            }
+            return Path { $0.addLines(left + right.reversed()); $0.closeSubpath() }
+        }
+        guard gap > 0 else { return piece(0, 1, loose: nil) }
+        let cut: CGFloat = 0.44, high = cut * whole, low = cut + (1 - cut) * gap
+        var all = piece(0, high, loose: high)
+        all.addPath(piece(low, 1, loose: low))
+        if whole > 0.02 {
+            for (t, r, fall) in [(cut + 0.03, 4.2, 46.0), (cut - 0.06, 2.6, 24.0)] as [(CGFloat, CGFloat, CGFloat)] {
+                let (p, _) = on(t), r = r * min(1, gap * 4) * min(1, whole * 2)
+                all.addEllipse(in: CGRect(x: p.x - r, y: p.y - r + fall * gap * gap, width: r * 2, height: r * 2))
+            }
+        }
+        return all
     }
 }

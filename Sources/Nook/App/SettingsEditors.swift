@@ -624,9 +624,9 @@ struct OpeningSettings: View {
             EditRow("Opening speed", times(openSpeed)) { LineSlider(name: "Opening speed", value: $openSpeed, range: 0.5...2, detents: 15) }
             EditRow("Closing speed", times(closeSpeed)) { LineSlider(name: "Closing speed", value: $closeSpeed, range: 0.5...2, detents: 15) }
             Group {
-                EditRow("Wait to open", seconds(hoverDelay)) { LineSlider(name: "Wait to open", value: $hoverDelay, range: 0...0.5, detents: 25) }
+                if mode == "hover" { EditRow("Wait to open", seconds(hoverDelay)) { LineSlider(name: "Wait to open", value: $hoverDelay, range: 0...0.5, detents: 25) } }
+                else { EditRow("Wait to open") { HStack { Why("Only used when pointing opens it."); Spacer(minLength: 0) } } }
             }
-            .opacity(mode == "hover" ? 1 : 0.4).disabled(mode != "hover")
             EditRow("Closes when", distance < 1 ? "You leave it" : "\(Int(distance)) away") { LineSlider(name: "How far the pointer goes before it closes", value: $distance, range: 0...200, detents: 20) }
             EditRow("Wait to close", seconds(leaveDelay)) { LineSlider(name: "Wait to close", value: $leaveDelay, range: 0...1.5, detents: 30) }
             EditRow("Typing") { LensPicker(options: [(true, "As soon as it opens"), (false, "After a click")], selection: Binding(get: { type }, set: { type = $0 ?? true })) }

@@ -422,7 +422,7 @@ func checkNotchAndDrops() async {
     notch.show(on: screen)
     await wait(0.5)
     guard let panel = sheet(notch) else { return check(false, "Notch appears on command") }
-    check(keyBefore === NSApp.keyWindow && !panel.isKeyWindow, "A preview leaves keyboard focus in place")
+    check(keyBefore === NSApp.keyWindow && !panel.isKeyWindow, "A preview leaves keyboard focus in place (\(keyBefore?.title ?? "none") → \(NSApp.keyWindow?.title ?? "none"), notch \(panel.isKeyWindow), held \(notch.state.held))")
     notch.clickLauncher(on: screen)
     await wait(0.15)
     check(panel.isKeyWindow && notch.state.held && !notch.state.pinned, "A click keeps it open and takes the keyboard")

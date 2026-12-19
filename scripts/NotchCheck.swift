@@ -672,6 +672,13 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         }
         let want = ProcessInfo.processInfo.environment["PAGES"]?.split(separator: " ").map(String.init)
         func wanted(_ name: String) -> Bool { want?.contains { name.hasPrefix($0) || $0.hasPrefix(name) } ?? true }
+        if wanted("goo") {
+            // The pulled timer: near, far, to the side, and coming apart.
+            let cam = CGRect(x: 230, y: 0, width: 190, height: 32)
+            for (n, (x, y, gap, kick, out)) in [(325, 70, 0, 0, 1), (340, 170, 0, 0, 1), (190, 200, 0, 0, 1), (330, 268, 0, 0, 1), (330, 270, 0.12, 0.8, 1), (330, 272, 0.4, 0.3, 1), (330, 274, 0.75, -0.3, 1), (330, 276, 1, 0, 1), (120, 250, 0.3, 0.2, 1), (560, 120, 0, 0, 1), (330, 276, 1, 0, 0.3)].enumerated() as EnumeratedSequence<[(CGFloat, CGFloat, CGFloat, CGFloat, CGFloat)]> {
+                await paint("goo-\(n)", CGSize(width: 650, height: 320), Goo(out: out, gap: gap, kick: kick, at: CGPoint(x: x, y: y), home: 325, camera: cam) { Text("25m").font(.system(size: 23, weight: .semibold, design: .rounded)).foregroundStyle(.orange) }.background(Color(white: 0.6)))
+            }
+        }
         if wanted("stack") {
             for height in [5, 6] {
                 let tiles = HomeGrid.tiles("timer:0.7.\(height),book:\(height).7.3")
@@ -707,6 +714,8 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         if wanted("welcome") {
             UserDefaults.standard.set(true, forKey: Pref.movedHere); state.step = 0; await paint("welcome-moved", CGSize(width: 680, height: 420), WelcomePage(state: state)); UserDefaults.standard.removeObject(forKey: Pref.movedHere)
             for step in 0..<WelcomePage.steps { state.step = step; await paint("welcome-\(step)", CGSize(width: 680, height: 420), WelcomePage(state: state)) }
+            await paint("welcome-allow", CGSize(width: 520, height: 170), AllowPage())
+            await paint("welcome-arrange", CGSize(width: 680, height: 400), ArrangeHome(state: state))
             for tip in Tip.allCases { Tips.shared.preview(tip); await paint("tip-\(tip.rawValue)", CGSize(width: 480, height: 170), TipPage()) }
         }
         if wanted("sky") {
@@ -824,6 +833,47 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
             print(String(format: "opening and closing: %.0f%%", await percent(6) { for _ in 0..<4 { notch.hide(); await wait(0.8); notch.show(on: screen); await wait(0.7) } }))
             layouts()
             notch.hide(); await wait(3); print(String(format: "closed: %.2f%%", await percent(3) { await wait(3) }))
+        }
+    case "strip":
+        // Tools moved along the strip by hand, and the timer pulled until it comes away.
+        func catchers(_ v: NSView) -> [TileCatcher.CatcherView] { (v as? TileCatcher.CatcherView).map { [$0] } ?? v.subviews.flatMap(catchers) }
+        func centre(_ id: String) -> CGPoint? { catchers(Q.host).first { $0.handlers?.id == id && $0.handlers?.slide != nil }.map { v in let r = v.convert(v.bounds, to: nil); return CGPoint(x: r.midX, y: Q.win.frame.height - r.midY) } }
+        func photo(_ name: String) { guard let out = ProcessInfo.processInfo.environment["OUT"], let v = Q.host.qaParts.first(where: { $0.0 == "dock" })?.1, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
+            v.cacheDisplay(in: v.bounds, to: rep); try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out + "/strip-\(name).png")) }
+        func slide(_ id: String, onto other: String, _ name: String, down: Double = 0) async {
+            guard let a = centre(id), let b = centre(other) else { return check("\(name): found in the strip", false, "\(Strip.shown)") }
+            mouse(.leftMouseDown, a); await wait(0.05)
+            for i in 1...14 { let k = Double(i) / 14; mouse(.leftMouseDragged, CGPoint(x: a.x + (b.x - a.x) * k, y: a.y + down * k)); await wait(0.016); if i == 8 { photo(name + "-going") } }
+            photo(name + "-there"); mouse(.leftMouseUp, CGPoint(x: b.x, y: a.y + down)); await wait(0.9); photo(name + "-after")
+        }
+        notch.select("home"); await wait(0.6); let first = Strip.shown; photo("before")
+        await slide("book", onto: "clipboard", "book"); check("Book goes in front of Clipboard", Strip.shown == ["timer", "plan", "book", "clipboard", "media"], "\(first) → \(Strip.shown)"); check("and nothing opened", state.page == "home" && state.open, state.page)
+        check("the strip shows the same order", NotchController.places.dropFirst().dropLast().map(\.id) == Strip.shown)
+        await slide("timer", onto: "media", "timer"); check("Timer moves too, without starting one", Strip.shown.last == "timer" && timer.timers.isEmpty, "\(Strip.shown)")
+        await slide("media", onto: "plan", "wobbly", down: 60); check("a hand that drifts down keeps hold", Strip.shown.first == "media" && state.open, "\(Strip.shown)")
+        if let a = centre("plan") { await click(a); await wait(0.6); check("a click still opens it", state.page == "plan", state.page) }
+        // The camera: pulled a little, too far, back, and let go.
+        notch.select("home"); await wait(0.5); let seam = screen.nookConnection ?? .zero, from = NSPoint(x: seam.midX, y: seam.minY + 8)
+        func pull(_ to: CGFloat, steps: Int = 10) async -> Int {
+            notch.show(on: screen); await wait(0.6); (state.pinned, state.held) = (false, false)
+            guard let s = notch.pullTimer(from: from) else { check("a timer comes away", false); return 0 }
+            for i in 1...steps { s.update(to: NSPoint(x: from.x + 30 * Double(i) / Double(steps), y: from.y - to * Double(i) / Double(steps))); await wait(0.02) }
+            check("Home makes way for it", !state.open); await wait(0.5); check("its window is still there to let go of", Q.win.isVisible)
+            s.end(); notch.endTimerDrag(); await wait(0.6); check("then it goes", !NSApp.windows.contains { $0.title == "Nook Notch" && $0.isVisible })
+            defer { timer.stopAll() }; return timer.timers.count
+        }
+        let near = await pull(150), past = await pull(420); check("pulled a little, a timer starts", near == 1, "\(near)"); check("pulled until it snaps, it still starts", past == 1, "\(past)")
+        // Every line of a settings menu can be chosen, and is one line.
+        do {
+            let box = FloatingPanel(), model = SettingsModel(); box.setFrame(NSRect(origin: NSPoint(x: 60, y: 60), size: SettingsView.size), display: false); model.go("stats")
+            box.contentView = NSHostingView(rootView: SettingsView(model: model).allowsWindowActivationEvents(true)); box.orderFrontRegardless(); box.makeKey(); await wait(1)
+            var lines: [(String, Bool)] = []
+            let seen = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) { note in nonisolated(unsafe) let m = note.object as! NSMenu; MainActor.assumeIsolated { m.update(); lines = m.items.map { ($0.title, $0.isEnabled && $0.action != nil) }; DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { m.cancelTracking() } } }
+            func menus(_ v: NSView) -> [NSView] { (v is NSPopUpButton || String(describing: Swift.type(of: v)).contains("MenuButton") ? [v] : []) + v.subviews.flatMap(menus) }
+            let found = menus(box.contentView!); print("menus", found.map { String(describing: Swift.type(of: $0)) })
+            if let b = found.first { Aim.stage = box; let r = b.convert(b.bounds, to: nil); await click(CGPoint(x: r.midX, y: box.frame.height - r.midY)); await wait(0.8); Aim.stage = nil }
+            print("lines", lines); check("a settings menu has only lines you can choose", lines.count == StatsInterval.allCases.count && lines.allSatisfy { !$0.0.isEmpty && $0.1 }, "\(lines)")
+            NotificationCenter.default.removeObserver(seen); box.orderOut(nil)
         }
     case "reach":
         // On the menu bar, beside the camera and over it, where another window is in the way.

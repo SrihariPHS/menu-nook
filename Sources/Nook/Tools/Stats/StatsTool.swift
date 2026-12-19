@@ -406,6 +406,8 @@ private struct StatsSettingsPage: View {
             }
             Section {
                 Toggle("Show a readout in the menu bar", isOn: $bar).disabled(!show)
+                if !show { Why("Turn Stats on first, at the top of this page.") }
+                else if !bar { Why("Turn on the readout above to choose what it shows.") }
                 Group {
                     Toggle("CPU", isOn: $cpu)
                     Toggle("GPU", isOn: $gpu)

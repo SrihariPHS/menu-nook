@@ -14,8 +14,7 @@ struct MenuBarPage: View {
                 VStack(spacing: 10) {
                     Text("Nook needs your permission to see these icons").font(.system(size: 14, weight: .semibold))
                     HoodButton(title: "Allow it in System Settings", symbol: "hand.raised", filled: true, label: true) {
-                        AppModel.shared.notch.hide()
-                        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+                        Allow.ask(.access)
                     }
                 }
                 .frame(maxWidth: .infinity).frame(height: 120).well(radius: 20)

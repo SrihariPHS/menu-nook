@@ -139,6 +139,8 @@ struct SettingsView: View {
             }
             .id(searched ? "search" : model.page)
             .scrollEdgeEffectStyle(.soft, for: .top)
+            // Clear of the window's round corners.
+            .contentMargins(.vertical, 22, for: .scrollIndicators)
             // The page before it goes at once: two pages at a time cost twice the memory.
             .transition(.asymmetric(insertion: .blurFade, removal: .identity))
         }

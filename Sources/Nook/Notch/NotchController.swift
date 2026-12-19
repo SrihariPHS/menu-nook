@@ -132,6 +132,8 @@ final class NotchController: NSObject {
     private var pending: DispatchWorkItem?
     private var noticeWork: DispatchWorkItem?
     private var timerDrag: PullDragSession?
+    /// A tool is being moved along the strip.
+    var sliding = false
     private var monitors: [Any] = []
     private var dragWork: DispatchWorkItem?
     private var aim: DispatchWorkItem?
@@ -186,6 +188,7 @@ final class NotchController: NSObject {
     /// Pages reached from Home rather than the dock.
     private static let extras = [Place(id: "sky", name: "Weather", symbol: "cloud.sun.fill"),
                                  Place(id: "welcome", name: "Welcome", symbol: "hand.wave.fill"),
+                                 Place(id: "allow", name: "Allow Nook", symbol: "hand.raised.fill"),
                                  Place(id: "drop", name: "Drop it here", symbol: "arrow.down.circle.fill")]
     /// What `nook notch <name>` accepts. It runs in the CLI too, so it can't ask the app.
     static let commands = ["home", "all", "sky", "settings", "tray", "media", "task", "note", "today"]
@@ -343,7 +346,7 @@ final class NotchController: NSObject {
     @ObservationIgnored var picking = false
 
     private func hideIfOutside(click: Bool = false) {
-        guard state.open, !picking, state.page != "alert", click || state.page != "welcome", timerDrag == nil, beforeDrag == nil else { return }
+        guard state.open, !picking, state.page != "alert", click || state.page != "welcome", timerDrag == nil, !sliding, beforeDrag == nil else { return }
         // The pin keeps it open whatever you click. What arrives by itself still goes with a click elsewhere.
         guard click ? !state.pinned || Self.quiet.contains(state.page) : !state.pinned && state.query.isEmpty && !writing else { return }
         let p = NSEvent.mouseLocation
@@ -403,6 +406,8 @@ final class NotchController: NSObject {
     func pullTimer(from point: NSPoint) -> PullDragSession? {
         guard let timer = AppModel.shared.tool("timer") as? TimerTool, let screen = screen ?? NSScreen.screens.first(where: { $0.frame.contains(point) }) else { return nil }
         let top = screen.nookConnection?.minY ?? screen.visibleFrame.maxY
+        // What was open goes back into the camera, so the timer hangs in the clear.
+        if state.open, !state.pinned, !state.touring, !Self.quiet.contains(state.page) { hide() }
         return startTimerDrag(timer, from: NSRect(x: point.x - 1, y: min(point.y, top), width: 2, height: 2))
     }
 
@@ -416,6 +421,7 @@ final class NotchController: NSObject {
     func endTimerDrag() {
         if state.touring { state.tried.insert("pull") }
         timerDrag = nil
+        if shutting { shutting = false; if !state.open { shut() } }
         after(1.6) { [weak self] in self?.hideIfOutside() }
     }
 
@@ -635,6 +641,13 @@ final class NotchController: NSObject {
         if !state.open { show(page: page) }
         pin()
         go(to: page)
+    }
+    /// Finished with a page that was asked for and isn't an answer: back to where you were.
+    func asked(then said: (text: String, symbol: String)?) {
+        if let beforeQuestion { go(to: beforeQuestion); if let said { confirm(said.text, symbol: said.symbol) } }
+        else if let said { go(to: "home"); confirm(said.text, symbol: said.symbol); state.held = false; after(1.6) { [weak self] in self?.hideIfOutside() } }
+        else { hide() }
+        beforeQuestion = nil
     }
     func answered(_ text: String, symbol: String) {
         if state.open, Self.quiet.contains(state.page) {
@@ -996,6 +1009,11 @@ final class NotchController: NSObject {
                 // A shortcut is used too often to be made to wait.
                 host?.open(true, nil)
             } else {
+                if FrameProbe.isOn {
+                    FrameProbe.start("notch open", columns: ["top", "width", "progress", "motion"]) { [weak panel, weak host, animated = Motion.moves] in
+                        [Double(panel?.frame.maxY ?? 0), Double(panel?.frame.width ?? 0), Double(host?.seen ?? 0), animated ? 1 : 0]
+                    }
+                }
                 // Commit the closed frame first, so the first thing drawn is the camera's own shape.
                 CATransaction.flush()
                 host?.open(true, Motion.pour)
@@ -1090,12 +1108,6 @@ final class NotchController: NSObject {
         w.contentView = host
         panel = w
         home = s
-        if UserDefaults.standard.bool(forKey: "debugFrames") {
-            let animated = Motion.moves
-            FrameProbe.start("notch open", columns: ["top", "width", "progress", "motion"]) { [weak w, weak host] in
-                [Double(w?.frame.maxY ?? 0), Double(w?.frame.width ?? 0), Double(host?.seen ?? 0), animated ? 1 : 0]
-            }
-        }
     }
 
     private func installMonitors() {
@@ -1166,9 +1178,11 @@ final class NotchController: NSObject {
         host.open(false, Motion.drain)
         DispatchQueue.main.asyncAfter(deadline: .now() + host.settles) { [weak self] in
             guard let self, token == id, !state.open else { return }
-            shut()
+            // The camera is still in your hand, and taking its window away would let go of it.
+            if timerDrag != nil { shutting = true } else { shut() }
         }
     }
+    private var shutting = false
 
     /// Off the screen, with nothing left running. The views wait a little in case it is wanted
     /// again, which makes that instant, and then their memory goes back.
@@ -1211,6 +1225,8 @@ final class NotchController: NSObject {
     /// Something is being dragged over the camera, the island or the open notch.
     func dragOver(_ sender: NSDraggingInfo, on screen: NSScreen?) -> NSDragOperation {
         dragWork?.cancel()
+        // Nook's own icon, on its way to System Settings.
+        if state.open, state.page == "allow", sender.draggingSource != nil { return [] }
         let offers = FloatDrop.offers(sender.draggingPasteboard, internalDrag: sender.draggingSource != nil)
         let operation = FloatDrop.operation(sender)
         guard Pref.bool("float.edgeDrop"), !offers.isEmpty, !operation.isEmpty else { return [] }

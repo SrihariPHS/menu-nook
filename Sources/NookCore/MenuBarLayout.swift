@@ -48,6 +48,12 @@ public enum MenuBarLayout {
         wanted.merging(items.map { ($0, .shown) }) { yours, _ in yours }
     }
 
+    /// Your choices after a look at the bar: only icons that changed sides since the last look count, because you moved those.
+    /// Where the rest stand says nothing, as macOS puts new icons wherever it likes.
+    public static func learned(_ wanted: [String: BarSection], before: [String: BarSection], now: [String: BarSection]) -> [String: BarSection] {
+        wanted.merging(now.filter { key, side in before[key].map { $0 != side } ?? false }) { $1 }
+    }
+
     /// Icons in the wrong section, in the order to move them: closest to their target first, so
     /// one move doesn't shift the next icon's spot. Only icons listed in `wanted` or `fallback`
     /// are moved; `alwaysHidden` falls back to `hidden` when that section is off.

@@ -33,6 +33,7 @@ struct PageRoot: View {
         case "options": QuickOptions(state: state)
         case "whisper": WhisperPage(state: state)
         case "tip": TipPage()
+        case "allow": AllowPage()
         case "ask": AskPage()
         case "alert": AlertPage()
         case "remind": RemindPage()

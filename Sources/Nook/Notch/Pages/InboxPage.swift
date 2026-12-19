@@ -121,7 +121,7 @@ private struct MailPane: View {
                     ScrollView {
                         VStack(spacing: 2) { ForEach(Array(rows.enumerated()), id: \.offset) { MailRow(message: $0.element) } }.padding(6)
                     }
-                    .scrollBounceBehavior(.basedOnSize)
+                    .scrollBounceBehavior(.basedOnSize).scrollIndicators(.never).rounded(20)
                     .transition(.blurFade)
                 } else { empty.transition(.blurFade) }
             }

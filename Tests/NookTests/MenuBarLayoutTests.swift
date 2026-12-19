@@ -27,6 +27,14 @@ struct MenuBarLayoutTests {
         #expect(MenuBarLayout.moves(items: [a, b, c], hidden: hidden, always: nil, wanted: wanted, fallback: nil).map(\.key) == ["b"])
     }
 
+    @Test func onlyIconsYouMoveChangeYourChoices() {
+        let wanted: [String: BarSection] = ["a": .hidden, "b": .shown]
+        // b stands left of the divider without you having put it there, and c has only just appeared.
+        let before: [String: BarSection] = ["a": .hidden, "b": .hidden]
+        #expect(MenuBarLayout.learned(wanted, before: before, now: ["a": .hidden, "b": .hidden, "c": .hidden]) == wanted)
+        #expect(MenuBarLayout.learned(wanted, before: before, now: ["a": .shown, "b": .hidden]) == ["a": .shown, "b": .shown])
+    }
+
     @Test func onlyMisplacedIconsMoveClosestFirst() {
         let moves = MenuBarLayout.moves(items: [a, b, c], hidden: hidden, always: always,
                                         wanted: ["a": .shown, "b": .hidden, "c": .hidden], fallback: nil)

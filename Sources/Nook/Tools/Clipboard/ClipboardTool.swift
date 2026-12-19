@@ -216,7 +216,7 @@ final class ClipboardTool: NookTool {
         Self.pressPaste()
     }
     static func pressPaste() {
-        guard AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary) else { return }
+        guard AXIsProcessTrusted() else { return Allow.ask(.access) }
         // The keyboard is back with the app in front by then.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
             let source = CGEventSource(stateID: .hidSystemState)
@@ -424,7 +424,7 @@ private struct PasteAccess: View {
     var body: some View {
         Group {
             if allowed { Note("Nook presses ⌘V for you.") }
-            else { LabeledContent("macOS has to allow Nook to paste") { Button("Allow…") { _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary) } } }
+            else { LabeledContent("macOS has to allow Nook to paste") { Button("Allow…") { Allow.ask(.access) } } }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in allowed = AXIsProcessTrusted() }
     }

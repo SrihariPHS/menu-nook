@@ -15,7 +15,11 @@ Install or update: `curl -fsSL https://raw.githubusercontent.com/SrihariPHS/menu
 - Undo, or ⌘Z, brings back a clip, a timer, a person, a book or finished to-dos you took away.
 - Connected apps: Flick, ClipSync and Tandem still work by themselves. Nook can install Flick and ClipSync, or ask once to connect one you already have.
 - Copy between your Mac and your phone on the same network with ClipSync. Scan a code; there's nothing to install on the phone, and ClipSync now comes inside Nook, so there's nothing to install or update on the Mac either.
-- A new welcome. It shows each thing working, then sets Nook up with you: your tools, your Home, your city, how it opens, mail, calendar and the apps it works with.
+- A new welcome. It shows each thing working, with the shortcut that opens it, and what Nook is really using on your Mac. Then you set it up: your tools, a Home you can arrange by hand, shortcuts, your city, mail, calendar and the apps it works with.
+- When macOS wants you to allow something, Nook opens the right list and gives you its icon to drag in.
+- Drag a tool along the strip to put it where you want it. Book before Clipboard, say.
+- A timer pulled from the camera hangs from it and leans after your hand. Pull too far and it snaps, and whatever was open goes away while you pull.
+- A setting you can't change says why, in red.
 - For the first few days Nook reminds you, one at a time, about things you haven't set up. Turn it off from the reminder, in Settings or with `nook tips off`.
 - Plan is one page: to-dos on the left, notes on the right, and you can type either at once. Finished to-dos are out of the way, the quote is gone, and today's calendar is in the same list.
 - Weather is easier to read: now on the left, what to expect in a sentence, the hours ahead, and a row for each day.
@@ -23,7 +27,7 @@ Install or update: `curl -fsSL https://raw.githubusercontent.com/SrihariPHS/menu
 - The notch closes in one smooth movement into the camera. Choose how far the pointer goes before it closes, and how long it waits.
 - The pin keeps Nook open while you use other apps. Clicking inside no longer turns it on by itself.
 - Choosing which menu bar icons are shown or hidden works on macOS 27, and starts with everything shown.
-- Play Spotify or Music without opening its window. If Nook opened it, it quits again once it has been paused for a while.
+- Play Spotify or Music without opening its window, from Home or the Music page. If Nook opened it, it quits again once it has been paused for a while.
 - Copying words or a colour from the screen gets out of the way of macOS's permission question, and offers to open Nook again once you've allowed it.
 - Nook uses far less memory: about 12 MB when it starts, under 40 MB with any page or Settings open, and half the processor time when you swipe. A PDF takes more while it is open and gives it back when you close it.
 - One thing gives way to the next cleanly, without both sets of words showing at once.

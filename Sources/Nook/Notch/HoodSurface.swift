@@ -74,6 +74,8 @@ private struct Rounded: ViewModifier {
 }
 
 extension View {
+    /// A list in a well of its own: rows go under its round corners, and no bar is drawn across them.
+    func scrollWell(_ radius: CGFloat = 20) -> some View { scrollBounceBehavior(.basedOnSize).scrollIndicators(.never).rounded(radius).well(radius: radius) }
     func rounded(_ radius: CGFloat) -> some View { modifier(Rounded(radius: radius)) }
     func well(radius: CGFloat = 18, lit: Bool = false) -> some View { modifier(Well(radius: radius, lit: lit)) }
 }

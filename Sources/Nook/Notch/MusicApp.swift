@@ -111,7 +111,7 @@ final class MusicModel {
 
     var symbol: String { playing == true ? "pause.fill" : playing == false ? "play.fill" : "playpause.fill" }
     var line: String {
-        problem ?? artist ?? (starting ? "Starting…" : running ? "Nothing playing" : app.url != nil ? "Not open" : "Not on this Mac")
+        problem ?? artist ?? (starting ? "Starting…" : running ? "Nothing playing" : app.url != nil ? "Press play to start" : "Not on this Mac")
     }
     /// What the button does while the app isn't running.
     var opens: String { app.url != nil ? "Open" : "Play in browser" }

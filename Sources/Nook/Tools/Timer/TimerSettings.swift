@@ -43,6 +43,7 @@ struct TimerSettingsPage: View {
                 ChoicePicker("Haptics", key: Pref.timerHaptics, HapticStrength.self)
                 Toggle("Tick on every step", isOn: $everyStep)
                     .disabled(haptics == HapticStrength.off.rawValue)
+                if haptics == HapticStrength.off.rawValue { Why("Haptics are off. Choose a strength above first.") }
             } header: {
                 Text("Haptics")
             } footer: {

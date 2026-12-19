@@ -70,11 +70,12 @@ final class FlickPill {
     }
 
     /// Sent, or Esc: back to what it is doing, or away.
-    func stopTyping() {
+    /// `sent`: Flick is about to start on it, so it stays out rather than going in and coming straight back.
+    func stopTyping(sent: Bool = false) {
         withAnimation(Motion.page) { typing = false }
         if panel?.isKeyWindow == true { panel?.resignKey() }
         link.front()
-        if !link.state.active { hide() } else { settle() }
+        if !link.state.active, !sent { hide() } else { settle() }
     }
     func close() {
         dismissed = true
@@ -371,7 +372,7 @@ private struct FlickPillContent: View {
     private func send() {
         guard link.canSend else { return }
         link.submit()
-        pill.stopTyping()
+        pill.stopTyping(sent: true)
     }
 
     private var extras: some View {

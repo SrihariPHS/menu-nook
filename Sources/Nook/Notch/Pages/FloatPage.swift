@@ -76,7 +76,7 @@ struct FloatRows: View {
             VStack(spacing: 6) { ForEach(windows) { FloatRow(tool: tool, w: $0) } }
         }
         .frame(height: min(176, CGFloat(windows.count) * 50 - 6))
-        .scrollBounceBehavior(.basedOnSize)
+        .scrollBounceBehavior(.basedOnSize).scrollIndicators(.never).rounded(15)
     }
 }
 

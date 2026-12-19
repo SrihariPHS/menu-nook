@@ -50,7 +50,7 @@ struct AllToolsPage: View {
             Spacer(minLength: 0)
             // What you opened this way last is one click away; before that, what to try.
             if again.count > 1 {
-                line("Again") { ForEach(again) { f in Press { f.act() } label: { RecentChip(finding: f) }.buttonStyle(SoftPress(scale: 0.95)) } }
+                line("Recents") { ForEach(again) { f in Press { f.act() } label: { RecentChip(finding: f) }.buttonStyle(SoftPress(scale: 0.95)) } }
             } else {
             line("Try typing") {
                 ForEach(Self.examples.prefix(4), id: \.self) { text in

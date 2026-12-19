@@ -149,6 +149,17 @@ struct Note: View {
     }
 }
 
+/// Why the row above is greyed out, in red so it isn't missed.
+struct Why: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View {
+        Text(text).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(Color(red: 1, green: 0.5, blue: 0.46)).fixedSize(horizontal: false, vertical: true)
+            .containerValue(\.isNote, true)
+            .transition(.blurFade)
+    }
+}
+
 // MARK: Choosing
 
 /// One of a few things: side by side when they fit, a menu when they don't.
@@ -173,6 +184,8 @@ struct Choose<Value: Hashable>: View {
             if menu || wants > (title.isEmpty ? 300 : 380) {
                 Menu {
                     Picker(title, selection: $selection) { ForEach(options, id: \.value) { Text($0.label).tag($0.value) } }.pickerStyle(.inline).labelsHidden()
+                        // A menu's lines are the system's own. Drawn as our switches, macOS shows each as two lines you can't choose.
+                        .toggleStyle(.automatic)
                 } label: {
                     HStack(spacing: 7) {
                         Text(options.first { $0.value == selection }?.label ?? "Choose").contentTransition(.opacity)

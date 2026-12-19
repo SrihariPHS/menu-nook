@@ -26,7 +26,7 @@ struct MenuBarSettingsPage: View {
                         Label("Allowed", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
                     } else {
                         Button("Open Privacy Settings") {
-                            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+                            Allow.ask(.access)
                         }
                     }
                 }
@@ -50,6 +50,7 @@ struct MenuBarSettingsPage: View {
                             Spacer()
                             Button("Show all") { tool.show(all: true, reason: .click) }
                         }
+                        if movable.isEmpty { Why("There is nothing to arrange until another app has an icon there.") }
                         Toggle("Keep icons in place when apps open", isOn: $keep)
                         if keep { ChoicePicker("New icons", key: Pref.menuBarNew, NewIcons.self) }
                         Note("Nook moves icons by dragging them. The pointer may move briefly.")

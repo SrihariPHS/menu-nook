@@ -17,6 +17,8 @@ struct TileCatcher: NSViewRepresentable {
     var receivesDrops = true
     var dragEnded: (() -> Void)?
     var dragFromPoint: ((NSPoint) -> (any DragHandler)?)?
+    /// Pulled sideways instead, for what can be moved along a row.
+    var slide: (() -> (any DragHandler)?)?
 
     func makeNSView(context: Context) -> CatcherView { CatcherView() }
     func updateNSView(_ view: CatcherView, context: Context) {
@@ -32,7 +34,7 @@ struct TileCatcher: NSViewRepresentable {
         private var press: (point: NSPoint, tile: NSRect)?
         private var handler: (any DragHandler)?
         private var moved = false
-        private var dragStarted = false
+        private var dragStarted = false, sliding = false
         private let dragThreshold: CGFloat = 4
 
         override init(frame: NSRect) {
@@ -54,7 +56,7 @@ struct TileCatcher: NSViewRepresentable {
             guard let window, let tile = screenRect else { return }
             press = (window.convertPoint(toScreen: event.locationInWindow), tile)
             moved = false
-            dragStarted = false
+            (dragStarted, sliding) = (false, false)
             handlers?.onPress(true)
         }
 
@@ -68,6 +70,9 @@ struct TileCatcher: NSViewRepresentable {
             }
             // A sideways move cancels a Timer click, but only a downward pull starts the ruler.
             // Once pulling, sideways movement can still adjust the timer's scale.
+            if moved, !dragStarted, abs(dx) > abs(down), let along = handlers?.slide?() {
+                (dragStarted, handler, sliding) = (true, along, true)
+            }
             if moved, !dragStarted,
                handlers?.id != "timer" || (down > dragThreshold && down >= abs(dx)) {
                 dragStarted = true
@@ -85,7 +90,7 @@ struct TileCatcher: NSViewRepresentable {
             if let handler {
                 handler.update(to: point)
                 handler.end()
-                handlers?.dragEnded?()
+                if !sliding { handlers?.dragEnded?() }
             } else if !moved, hypot(point.x - press.point.x, point.y - press.point.y) <= dragThreshold {
                 handlers?.onClick(screenRect)
             }
@@ -95,7 +100,7 @@ struct TileCatcher: NSViewRepresentable {
             if event.keyCode == 53, let handler { // Esc mid-drag
                 handler.cancel()
                 self.handler = nil
-                handlers?.dragEnded?()
+                if !sliding { handlers?.dragEnded?() }
             } else {
                 super.keyDown(with: event)
             }

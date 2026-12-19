@@ -24,6 +24,7 @@ struct BookSettingsPage: View {
                     ForEach(others) { r in Button(r.title) { tool.setShelved(r.id, true) } }
                 }
                 .disabled(books.count >= BookState.shelfSize)
+                if books.count >= BookState.shelfSize { Why("The shelf is full. Take a book off it first.") }
             }
             Toggle("The Book tile shows the book's title", isOn: $tileTitle)
         } header: {

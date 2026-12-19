@@ -155,6 +155,71 @@ struct CityField: View {
     }
 }
 
+// MARK: - Shortcuts
+
+/// The few shortcuts worth having, ready to press. Pick a set, or click one and press your own.
+struct ShortcutChoices: View {
+    @State private var looked = 0
+    private static let rows: [(key: String, name: String, detail: String, symbol: String)] = [
+        (Pref.shortcutNotch, "Open Nook", "Ready to type", "rectangle.topthird.inset.filled"), (Pref.shortcutX, "First website", "Press again to hide it", "macwindow.on.rectangle"),
+        (Pref.shortcutBook, "Your book", "At your page", "book.closed.fill"), ("shortcut.clipboard", "Clipboard", "What you copied", "doc.on.clipboard"),
+        (Pref.shortcutTimer, "New timer", "Type a time", "timer"), (Pref.shortcutPlan, "New to-do", "Type it, press Return", "checklist")]
+
+    var body: some View {
+        let _ = looked, set = ShortcutSet.now
+        VStack(spacing: 8) {
+            LensPicker(options: ShortcutSet.allCases.map { ($0, $0.rawValue) }, selection: Binding(get: { set }, set: { $0?.use(); looked += 1 }))
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible())], spacing: 8) {
+                ForEach(Self.rows, id: \.key) { row in ShortcutRow(key: row.key, name: row.name, detail: row.detail, symbol: row.symbol) }
+            }
+            Text(set == .arrows ? "With these, ⌥ and an arrow no longer jumps by a word or paragraph while you type." : "Every tool can have one, in Settings, Shortcuts.")
+                .font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.78)).frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 4).contentTransition(.opacity)
+        }
+        .animation(Motion.page, value: set)
+        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).receive(on: RunLoop.main)) { _ in looked += 1 }
+    }
+}
+
+private struct ShortcutRow: View {
+    let key: String, name: String, detail: String, symbol: String
+    @AppStorage private var stored: String
+    @State private var recorder: KeyRecorder
+    init(key: String, name: String, detail: String, symbol: String) {
+        (self.key, self.name, self.detail, self.symbol) = (key, name, detail, symbol)
+        _stored = AppStorage(wrappedValue: "", key)
+        _recorder = State(initialValue: KeyRecorder(key: key))
+    }
+    var body: some View {
+        let recording = recorder.recording, mine = Shortcut(stored: stored), taken = AppModel.shared.hotkeys.unavailable.contains(key)
+        Press {
+            // The first click takes the keys it shows. After that, a click is for keys of your own.
+            if mine == nil, !recording, let new = recorder.suggested { recorder.assign(new) }
+            else if recording { recorder.stop() } else { AppModel.shared.notch.pin(); recorder.start() } } label: {
+            HStack(spacing: 12) {
+                Glyph(symbol).font(.system(size: 17, weight: .medium)).frame(width: 24)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(name).font(.system(size: 13.5, weight: .semibold))
+                    Text(recorder.message ?? (taken ? "Another app has these keys" : mine == nil ? "Click to use these keys" : detail)).font(.system(size: 11.5, weight: .medium)).foregroundStyle(recorder.message != nil || taken ? .orange : .white.opacity(0.78))
+                }
+                .lineLimit(1)
+                Spacer(minLength: 4)
+                if recording { Text("Press keys").font(.system(size: 12.5, weight: .semibold)).transition(.blurFade) }
+                // Faint: not set yet, only what it could be.
+                else if let keys = mine ?? recorder.suggested { KeyCaps(shortcut: keys, side: 27).opacity(mine == nil ? 0.4 : 1).transition(.blurFade) }
+            }
+            .padding(.horizontal, 14).frame(height: 62).well(radius: 18, lit: recording)
+        }
+        .buttonStyle(SoftPress(scale: 0.97))
+        .contextMenu {
+            if mine == nil, let new = recorder.suggested { Button("Use \(new.label)") { recorder.assign(new) } }
+            if mine != nil { Button("Remove the shortcut") { recorder.clear() } }
+        }
+        .animation(Motion.page, value: recording)
+        .onDisappear { recorder.stop() }
+        .accessibilityLabel("\(name), \(mine?.label ?? "no shortcut")").accessibilityHint("Records a new shortcut")
+    }
+}
+
 // MARK: - Worth setting up
 
 /// What needs a minute before it is any use. Do it here, or be reminded of the rest.
@@ -180,7 +245,7 @@ struct WorthSettingUp: View {
                         if done { Image(systemName: "checkmark.circle.fill").font(.system(size: 19, weight: .medium)).transition(.blurFade).accessibilityLabel("Done") }
                         else { HoodButton(title: tip.action, symbol: "plus", label: true) { tip.act(); looked += 1 } }
                     }
-                    .padding(.horizontal, 13).frame(height: 84).well(radius: 20)
+                    .padding(.horizontal, 13).frame(height: 68).well(radius: 18)
                 }
             }
             Toggle("Remind me about the rest over the next few days", isOn: $remind)

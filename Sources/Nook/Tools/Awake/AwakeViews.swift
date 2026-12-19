@@ -33,6 +33,8 @@ struct AwakeSettingsPage: View {
                     }
                 }
                 Toggle("Stay awake with the lid closed", isOn: $lid).disabled(!tool.lidHelperInstalled)
+                if !tool.lidHelperInstalled { Why("Press Set Up first.") }
+                else if !lid { Why("Turn this on to change the two below.") }
                 Toggle("Only while charging", isOn: $lidOnlyCharging).disabled(!lid)
                 Choose("Stop when the battery reaches", selection: $lidFloor, menu: true, options: ["10", "15", "20", "25", "30", "40", "50"].map { ($0, "\($0)%") })
                 .disabled(!lid)
