@@ -57,6 +57,8 @@ enum ConnectedApp: String, CaseIterable, Identifiable {
         case .tandem: TandemService.installed
         }
     }
+    /// You put it here yourself, so it is worth asking about. ClipSync also comes with Nook, where it just waits.
+    var yours: Bool { self == .clipsync ? SyncHost.installed != nil || Companion.clipSync.url != nil : here }
     var connected: Bool { Pref.bool(self == .flick ? Pref.flickShow : self == .clipsync ? Pref.syncOn : Pref.miniCastShow) }
     var state: State {
         guard here else { return .missing }
@@ -128,7 +130,7 @@ final class AppInstaller {
         withAnimation(Motion.page) {
             (process, self.app) = (nil, nil)
             if code == 0, app.here { app.connect() }
-            else { failed[app] = code == 15 ? nil : Self.lines(heard).last.map { $0.hasPrefix("curl:") ? "Its download page couldn’t be reached. Check your connection, or open its page." : $0 } ?? "The installer stopped early." }
+            else { failed[app] = code == 15 ? nil : Self.lines(heard).last.map { $0.hasPrefix("curl:") ? "It couldn’t be downloaded. Check your connection and try again." : $0 } ?? "The installer stopped early." }
         }
     }
     /// What an installer prints, without its colours, arrows and progress bars.
@@ -172,7 +174,8 @@ struct ConnectCard: View {
                 switch state {
                 case .missing:
                     if app.installs != nil { HoodButton(title: installer.failed[app] == nil ? "Install" : "Try again", symbol: "arrow.down", filled: true, label: true) { installer.install(app) }.disabled(installer.app != nil) }
-                    HoodButton(title: "Open its page", symbol: "arrow.up.right", label: app.installs == nil) { NSWorkspace.shared.open(app.page) }
+                    // Only Tandem, which needs setting up on the other devices too.
+                    if app.installs == nil { HoodButton(title: "How to get it", symbol: "arrow.up.right", label: true) { NSWorkspace.shared.open(app.page) } }
                 case .found: HoodButton(title: "Connect", symbol: "link", filled: true, label: true) { withAnimation(Motion.page) { app.connect(); asked += 1 } }
                 case .old:
                     if app.installs != nil { HoodButton(title: "Update", symbol: "arrow.down", filled: true, label: true) { installer.install(app) }.disabled(installer.app != nil) }
@@ -191,6 +194,7 @@ struct ConnectCard: View {
     private func words(_ state: ConnectedApp.State) -> String {
         switch state {
         case .missing: roomy ? app.blurb + (app.installs.map { " " + $0 } ?? " It isn’t on this Mac.") : app.blurb
+        case .found where !app.yours: roomy ? "Comes with Nook. " + app.means : app.blurb
         case .found: roomy ? "It’s on this Mac. " + app.means : "On this Mac. " + app.blurb
         case .on: roomy ? app.means : app.blurb
         case .old: "The one on this Mac is from before it could connect to Nook. Update it to carry on."
@@ -257,7 +261,7 @@ private struct ClipSyncSettings: View {
 enum ConnectPrompt {
     private static var watching: NSObjectProtocol?
     private static func key(_ app: ConnectedApp) -> String { "connect.asked." + app.rawValue }
-    private static var fresh: [ConnectedApp] { ConnectedApp.allCases.filter { $0.here && !$0.connected && !Pref.bool(key($0)) } }
+    private static var fresh: [ConnectedApp] { ConnectedApp.allCases.filter { $0.yours && !$0.connected && !Pref.bool(key($0)) } }
 
     static func start() {
         // Once you have settled in, and again when one of them is opened for the first time.
@@ -271,7 +275,7 @@ enum ConnectPrompt {
         }
     }
     /// The welcome shows them all, so there is nothing left to ask about.
-    static func settled() { ConnectedApp.allCases.filter(\.here).forEach { UserDefaults.standard.set(true, forKey: key($0)) } }
+    static func settled() { ConnectedApp.allCases.filter(\.yours).forEach { UserDefaults.standard.set(true, forKey: key($0)) } }
 
     private static func ask() {
         let found = fresh

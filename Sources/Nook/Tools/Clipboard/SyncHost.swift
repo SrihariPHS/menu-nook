@@ -43,7 +43,13 @@ final class SyncHost {
     static var binary: URL? {
         // Checks use a stand-in.
         if let test = ProcessInfo.processInfo.environment["NOOK_CLIPSYNC"] { return test.isEmpty ? nil : URL(filePath: test) }
-        return ["\(NSHomeDirectory())/.local/bin/clipsync", "/opt/homebrew/bin/clipsync", "/usr/local/bin/clipsync"].first { FileManager.default.isExecutableFile(atPath: $0) }.map { URL(filePath: $0) }
+        return inside ?? installed
+    }
+    /// The one that comes with Nook, updated whenever Nook is.
+    static let inside = { let url = Bundle.main.bundleURL.appending(path: "Contents/Helpers/clipsync"); return FileManager.default.isExecutableFile(atPath: url.path) ? url : nil }()
+    /// One you installed yourself. It shares its pairings with Nook's.
+    static var installed: URL? {
+        ["\(NSHomeDirectory())/.local/bin/clipsync", "/opt/homebrew/bin/clipsync", "/usr/local/bin/clipsync"].first { FileManager.default.isExecutableFile(atPath: $0) }.map { URL(filePath: $0) }
     }
     var anyoneHere: Bool { devices.contains { $0.here && $0.on } }
     var active: Bool { stage == .on || stage == .starting }

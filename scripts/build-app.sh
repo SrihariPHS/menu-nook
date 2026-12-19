@@ -27,6 +27,13 @@ cp -R docs/licenses $app/Contents/Resources/Licenses
 # Version from VERSION; build number from the commit count, so every build is distinct.
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $(<VERSION)" $app/Contents/Info.plist
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $(git rev-list --count HEAD 2>/dev/null || echo 1)" $app/Contents/Info.plist
+# ClipSync comes inside, so there is nothing to install for it and it is updated with Nook.
+scripts/clipsync.sh ${archs:+--universal}
+if [[ -x build/clipsync ]]; then
+  mkdir -p $app/Contents/Helpers
+  cp build/clipsync $app/Contents/Helpers/clipsync
+  cp build/clipsync-licences.txt $app/Contents/Resources/Licenses/ClipSync-parts.txt
+fi
 [[ -f Resources/AppIcon.icns ]] && cp Resources/AppIcon.icns $app/Contents/Resources/
 [[ -f AGENTS.md ]] && cp AGENTS.md $app/Contents/Resources/
 # Signed as "Nook Developer" when this Mac has that certificate (scripts/make-signing-cert.sh):
@@ -35,10 +42,13 @@ cp -R docs/licenses $app/Contents/Resources/Licenses
 # With an Apple "Developer ID Application" certificate (Apple Developer Program), that wins:
 # hardened runtime and a timestamp, so release.sh can notarize and downloads open without a warning.
 devid=$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/"Developer ID Application:/ { print $2; exit }')
+helper=$app/Contents/Helpers/clipsync
 if [[ -n $devid ]]; then
+  [[ -f $helper ]] && codesign --force --sign "$devid" --options runtime --timestamp --identifier app.nook.Nook.clipsync $helper
   codesign --force --sign "$devid" --options runtime --timestamp --entitlements Resources/Nook.entitlements $app
 else
   identity=$(security find-identity -p codesigning 2>/dev/null | awk '/"Nook Developer"/ { print $2; exit }')
+  [[ -f $helper ]] && codesign --force --sign "${identity:--}" --timestamp=none --identifier app.nook.Nook.clipsync $helper
   codesign --force --sign "${identity:--}" --timestamp=none $app
 fi
 

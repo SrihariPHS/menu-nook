@@ -20,6 +20,7 @@ mkdir -p build
 mv build/changelog CHANGELOG.md
 git commit -qm "Nook $version" VERSION CHANGELOG.md
 scripts/build-app.sh --no-install --universal
+[[ -x build/Nook.app/Contents/Helpers/clipsync ]] || { echo "This build has no ClipSync inside. Put its source beside this folder (or set CLIPSYNC_SOURCE) and install Go."; exit 1; }
 ditto -c -k --keepParent build/Nook.app build/Nook.zip
 # Notarize when signed with a Developer ID and a notary profile was saved once with:
 #   xcrun notarytool store-credentials nook --apple-id <id> --team-id <team>

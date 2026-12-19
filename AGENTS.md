@@ -150,7 +150,7 @@ dropped on the tile), `perform(_:)` (commands inside the app), `start()`, `willT
   the page you are on, using the same keys. Never a setting that is only there.
 - **The strip stays short.** `Strip.usual` is what a new Nook shows. A new tool goes under Type anything, not in the strip.
 - **Taking something away can be undone.** Call `notch.removed("Deleted") { put it back }`, and throw files out only in its `gone:`.
-- **Connected apps** (`Connected.swift`) work alone first. Nook asks once, installs only when Install is pressed, and puts things back on
+- **Connected apps** (`Connected.swift`) work alone first. ClipSync also comes inside Nook (`scripts/clipsync.sh`), so it is never installed or updated by hand. Nook asks once, installs only when Install is pressed, and puts things back on
   Disconnect. Nothing a `nook://` link can reach may install or connect one.
 - **Other pages keep their keyboard to themselves.** Pages stay alive while hidden, so a field that takes focus by itself must use `Types`,
   which checks `\.pageID`.

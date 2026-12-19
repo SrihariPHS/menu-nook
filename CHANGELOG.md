@@ -14,7 +14,7 @@ Install or update: `curl -fsSL https://raw.githubusercontent.com/SrihariPHS/menu
 - Choose where sound plays, on the Music page or by typing the name of your speakers or headphones.
 - Undo, or ⌘Z, brings back a clip, a timer, a person, a book or finished to-dos you took away.
 - Connected apps: Flick, ClipSync and Tandem still work by themselves. Nook can install Flick and ClipSync, or ask once to connect one you already have.
-- Copy between your Mac and your phone on the same network with ClipSync. Scan a code; there's nothing to install on the phone.
+- Copy between your Mac and your phone on the same network with ClipSync. Scan a code; there's nothing to install on the phone, and ClipSync now comes inside Nook, so there's nothing to install or update on the Mac either.
 - A new welcome that shows each thing working, then lets you try it.
 - Quick View is now called Websites, Float is Videos, and Wisdom is Quotes. Old names still find them.
 - Websites such as WhatsApp no longer bring up a keychain password box.

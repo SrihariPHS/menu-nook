@@ -168,8 +168,8 @@ a notch get a small floating island instead.
   look. Shows you as others see you on a call (or flipped, in Settings). The small save button keeps a
   photo; drag the photo, or the mirror itself, anywhere to drop one there.
 
-**Connected apps.** Flick, ClipSync and Tandem each work by themselves. The welcome and Settings can install
-Flick and ClipSync for you, and if Nook finds one already on your Mac it asks once whether to connect it. Disconnecting
+**Connected apps.** Flick, ClipSync and Tandem each work by themselves. ClipSync comes inside Nook, so
+there is nothing to install and it is updated with Nook. The welcome and Settings can install Flick for you, and if Nook finds one already on your Mac it asks once whether to connect it. Disconnecting
 leaves the app as it was.
 
 Settings (⌘,) is one window with a sidebar and a search. Every setting is there.
