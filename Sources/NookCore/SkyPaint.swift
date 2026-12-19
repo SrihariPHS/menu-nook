@@ -130,10 +130,12 @@ public enum SkyPaint {
     // MARK: Sums
 
     private static func picture(_ w: Int, _ h: Int, opaque: Bool = false, _ colour: (Int, F) -> (F, F, F, F)) -> CGImage? {
-        var data = Data(count: w * h * 4)
+        var data = Data(count: w * h * 4), stopped = false
         data.withUnsafeMutableBytes { (out: UnsafeMutableRawBufferPointer) in
             let pixels = out.bindMemory(to: UInt32.self), lanes = F(0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5)
             for y in 0..<h {
+                // A sky nobody will see any more (its size changed, or the page went) stops being painted.
+                if y % 16 == 0, Task.isCancelled { stopped = true; return }
                 var x = 0
                 while x < w {
                     let (r, g, b, a) = colour(y, lanes + Float(x))
@@ -144,7 +146,7 @@ public enum SkyPaint {
                 }
             }
         }
-        guard let provider = CGDataProvider(data: data as CFData), let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        guard !stopped, let provider = CGDataProvider(data: data as CFData), let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
         let kind: CGImageAlphaInfo = opaque ? .noneSkipFirst : .premultipliedFirst
         return CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4, space: space, bitmapInfo: [.byteOrder32Little, CGBitmapInfo(rawValue: kind.rawValue)], provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
     }

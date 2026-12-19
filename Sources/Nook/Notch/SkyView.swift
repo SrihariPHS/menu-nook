@@ -16,6 +16,8 @@ final class SkyPaintView: NSView {
     private let sky = CALayer(), clouds = CALayer(), fall = CALayer(), flash = CALayer()
     private var shown: (scene: SkyScene, size: CGSize)?
     private var job: Task<Void, Never>?
+    /// A new size is painted once it has stayed for a moment: a page settling passes through sizes it never keeps.
+    private var settle: DispatchWorkItem?
     /// Another arrangement of clouds each time Nook opens.
     private static let seed = Float.random(in: 0...200)
     /// The last few, so the same sky is there at once next time.
@@ -44,12 +46,21 @@ final class SkyPaintView: NSView {
     override func layout() { super.layout(); paint() }
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window == nil { job?.cancel(); job = nil } else if shown != nil { drift() } else { paint() }
+        if window == nil { job?.cancel(); job = nil; settle?.cancel() } else if shown != nil { drift() } else { paint() }
     }
 
-    private func paint() {
+    private func paint(settled: Bool = false) {
         let size = CGSize(width: bounds.width.rounded(), height: bounds.height.rounded())
         guard let scene, window != nil, size.width > 4, size.height > 4, shown?.scene != scene || shown?.size != size else { return }
+        // The same sky at another size: stretch what is there now, and paint it afresh only if the size stays.
+        if !settled, let shown, shown.scene == scene {
+            fit(size)
+            settle?.cancel()
+            let work = DispatchWorkItem { [weak self] in self?.paint(settled: true) }
+            settle = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: work)
+            return
+        }
         if let hit = Self.kept.first(where: { $0.scene == scene && $0.size == size }) { return show(hit.made, scene, size) }
         job?.cancel()
         job = Task { [weak self] in
@@ -64,10 +75,7 @@ final class SkyPaintView: NSView {
         // Another day's sky fades in; the same one at another size just fits.
         let fades = shown.map { $0.scene != scene } ?? true
         shown = (scene, size)
-        let tall = size.height * SkyPaint.fallen
-        sky.frame = CGRect(origin: .zero, size: size); flash.frame = sky.frame
-        clouds.frame = CGRect(x: 0, y: 0, width: size.width + SkyPaint.drift, height: size.height)
-        fall.frame = CGRect(x: 0, y: 0, width: size.width + tall * SkyPaint.lean, height: tall)
+        fit(size)
         for (l, image) in [(sky, made.sky), (clouds, made.clouds), (fall, made.fall)] {
             if fades {
                 let t = CATransition()
@@ -76,7 +84,15 @@ final class SkyPaintView: NSView {
             }
             l.contents = image
         }
-        drift()
+        // Only another sky starts drifting afresh; the same one carries on from where it is.
+        if fades || clouds.animation(forKey: "move") == nil { drift() }
+    }
+
+    private func fit(_ size: CGSize) {
+        let tall = size.height * SkyPaint.fallen
+        sky.frame = CGRect(origin: .zero, size: size); flash.frame = sky.frame
+        clouds.frame = CGRect(x: 0, y: 0, width: size.width + SkyPaint.drift, height: size.height)
+        fall.frame = CGRect(x: 0, y: 0, width: size.width + tall * SkyPaint.lean, height: tall)
     }
 
     /// Comes to rest where it is drawn, so stopping is never a jump.

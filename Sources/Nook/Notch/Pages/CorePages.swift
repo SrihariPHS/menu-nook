@@ -48,6 +48,8 @@ struct TimerPage: View {
     @State private var text = ""
     @State private var hint: String?
     @State private var shakes: CGFloat = 0
+    /// The timer that was just started, lit for a moment.
+    @State private var fresh: UUID?
     @FocusState private var focused: Bool
 
     private var recent: [Double] { (UserDefaults.standard.array(forKey: Pref.timerRecent) as? [Double]) ?? [] }
@@ -77,13 +79,28 @@ struct TimerPage: View {
                 .frame(width: 320, height: 176)
             }
             if !tool.timers.isEmpty {
-                ScrollView {
-                    VStack(spacing: 8) {
-                        ForEach(tool.timers) { RunningTimer(tool: tool, timer: $0).transition(.blurFade) }
+                ScrollViewReader { reader in
+                    ScrollView {
+                        VStack(spacing: 8) {
+                            ForEach(tool.timers) { RunningTimer(tool: tool, timer: $0, fresh: fresh == $0.id).transition(.blurFade) }
+                        }
+                    }
+                    .scrollBounceBehavior(.basedOnSize).scrollIndicators(.never).rounded(18)
+                    .frame(maxHeight: 250).fixedSize(horizontal: false, vertical: true)
+                    // A new timer can land below the ones in view: bring it into sight and say it started.
+                    .onChange(of: tool.timers.map(\.id)) { old, new in
+                        guard let added = new.first(where: { !old.contains($0) }), let timer = tool.timers.first(where: { $0.id == added }) else { return }
+                        withAnimation(Motion.page) { reader.scrollTo(added, anchor: .bottom); fresh = added }
+                        if timer.study == nil, let end = timer.endDate {
+                            hint = "Started \(timer.name.isEmpty ? Fmt.short(timer.duration) : timer.name). It ends at \(Fmt.time(end))."
+                        }
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .seconds(2.4))
+                            if fresh == added { withAnimation(Motion.page) { fresh = nil } }
+                            if hint?.hasPrefix("Started") == true { hint = nil }
+                        }
                     }
                 }
-                .scrollBounceBehavior(.basedOnSize).scrollIndicators(.never).rounded(18)
-                .frame(maxHeight: 250).fixedSize(horizontal: false, vertical: true)
             }
             if Pref.bool(Pref.planUpNext), let plan = AppModel.shared.tool("plan") as? PlanTool, let next = plan.upNext {
                 HStack(spacing: 12) {
@@ -149,6 +166,7 @@ struct TimerPage: View {
 private struct RunningTimer: View {
     let tool: TimerTool
     let timer: NookTimer
+    var fresh = false
     @State private var name = ""
     @FocusState private var naming: Bool
 
@@ -184,7 +202,7 @@ private struct RunningTimer: View {
                     HoodButton(title: done ? "Dismiss" : "Stop", symbol: "xmark") { tool.stop(timer.id) }
                 }
             }
-            .padding(.leading, 16).padding(.trailing, 12).frame(height: 60).well(radius: 18)
+            .padding(.leading, 16).padding(.trailing, 12).frame(height: 60).well(radius: 18, lit: fresh)
         }
         .onAppear { name = timer.name }
         .onChange(of: timer.name) { if !naming { name = timer.name } }

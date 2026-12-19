@@ -711,6 +711,19 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
             for (n, text) in ["", "whatsapp", "25m tea", "20% of 85", "cal", "set", "call mum tomorrow 4pm"].enumerated() { state.query = text; await paint("pages-all-\(n)", CGSize(width: 680, height: 380), AllToolsPage(state: state)) }
             state.query = ""
         }
+        if wanted("plan") {
+            // An opened note: plain, being remembered, and a to-do, so the card can be judged for clutter.
+            plan.show(.note)
+            if let a = plan.add("Glib: fluent but shallow", kind: .note, parse: false), let b = plan.add("Foible", kind: .note, parse: false) {
+                plan.update(b.id) { $0.body = "A small weakness in a person's character" }
+                plan.expanded = a.id; await paint("plan-note", CGSize(width: 680, height: 330), PlanPage(tool: plan))
+                plan.setRemembering(a.id, true); await paint("plan-remembering", CGSize(width: 680, height: 360), PlanPage(tool: plan))
+                plan.delete(a.id); plan.delete(b.id)
+            }
+            plan.show(.todo)
+            if let t = plan.add("Call mum tomorrow 4pm", kind: .todo) { plan.expanded = t.id; await paint("plan-todo", CGSize(width: 680, height: 330), PlanPage(tool: plan)); plan.delete(t.id) }
+            plan.expanded = nil
+        }
         if wanted("welcome") {
             UserDefaults.standard.set(true, forKey: Pref.movedHere); state.step = 0; await paint("welcome-moved", CGSize(width: 680, height: 420), WelcomePage(state: state)); UserDefaults.standard.removeObject(forKey: Pref.movedHere)
             for step in 0..<WelcomePage.steps { state.step = step; await paint("welcome-\(step)", CGSize(width: 680, height: 420), WelcomePage(state: state)) }
@@ -868,7 +881,7 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
             let box = FloatingPanel(), model = SettingsModel(); box.setFrame(NSRect(origin: NSPoint(x: 60, y: 60), size: SettingsView.size), display: false); model.go("stats")
             box.contentView = NSHostingView(rootView: SettingsView(model: model).allowsWindowActivationEvents(true)); box.orderFrontRegardless(); box.makeKey(); await wait(1)
             var lines: [(String, Bool)] = []
-            let seen = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) { note in nonisolated(unsafe) let m = note.object as! NSMenu; MainActor.assumeIsolated { m.update(); lines = m.items.map { ($0.title, $0.isEnabled && $0.action != nil) }; DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { m.cancelTracking() } } }
+            let seen = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) { note in nonisolated(unsafe) let m = note.object as! NSMenu; MainActor.assumeIsolated { m.update(); lines = m.items.filter { !$0.isSeparatorItem }.map { ($0.title, $0.isEnabled && $0.action != nil) }; DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { m.cancelTracking() } } }
             // “Every 2 seconds”, the first menu on the page.
             Aim.stage = box; await click(CGPoint(x: 787, y: 367)); await wait(0.9); Aim.stage = nil
             print("lines", lines); check("a settings menu has only lines you can choose", lines.count == StatsInterval.allCases.count && lines.allSatisfy { !$0.0.isEmpty && $0.1 }, "\(lines)")

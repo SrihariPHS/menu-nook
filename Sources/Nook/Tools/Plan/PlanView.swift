@@ -22,7 +22,7 @@ struct PlanRow: View {
                     if !expanded { meta }
                 }
                 Spacer(minLength: 4)
-                trailing
+                if !expanded || item.kind == .note && item.isDue(at: .now) { trailing }
             }
             .contentShape(.rect)
             .onTapGesture { tool.toggleExpanded(item.id) }
@@ -276,8 +276,50 @@ struct PlanDetail: View {
         }
     }
 
-    private var reminder: some View {
-        HStack(spacing: 6) {
+    @ViewBuilder private var reminder: some View {
+        if item.kind == .note, let step = item.remember {
+            remembering(step)
+        } else {
+            reminderChips
+        }
+    }
+
+    /// What remembering does, in one line: when the note comes back, and how many times are left.
+    private func remembering(_ step: Int) -> some View {
+        let later = Plan.rememberDays.dropFirst(step + 1).map(String.init)
+        return VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 6) {
+                Glyph("brain.head.profile").font(.system(size: 11, weight: .semibold))
+                Text(item.remindAt.map { "Back \(PlanTool.when($0))" } ?? "Coming back soon").font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                Spacer(minLength: 6)
+                Button("Stop") { tool.setRemembering(item.id, false) }
+                    .buttonStyle(.plain).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.secondary)
+                    .help("Stop bringing this note back")
+            }
+            Text(later.isEmpty ? "The last time, then you know it." : "Then after \(Self.list(later)) days, so it sticks.")
+                .font(.system(size: 11.5, weight: .medium)).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 10).padding(.vertical, 8)
+        .background(.white.opacity(0.06), in: .rect(cornerRadius: 12, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+
+    private static func list(_ items: [String]) -> String {
+        items.count < 2 ? items.joined() : items.dropLast().joined(separator: ", ") + " and " + items.last!
+    }
+
+    /// Side by side when they fit; one above the other in a narrow column, rather than words breaking.
+    private var reminderChips: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) { reminderChipViews }
+            VStack(alignment: .leading, spacing: 6) { reminderChipViews }
+        }
+        .font(.system(size: 12))
+    }
+
+    @ViewBuilder private var reminderChipViews: some View {
+        Group {
             Menu {
                 Button("In 1 hour") { tool.remind(item.id, at: .now.addingTimeInterval(3600)) }
                 Button("This evening") { set("tonight") }
@@ -308,18 +350,12 @@ struct PlanDetail: View {
                     .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .leading)))
             }
 
-            if item.kind == .note {
-                Button {
-                    tool.setRemembering(item.id, item.remember == nil)
-                } label: {
-                    Label(item.remember == nil ? "Help me remember" : "Remembering · \(item.remember! + 1) of \(Plan.rememberDays.count)",
-                          systemImage: "brain.head.profile")
-                }
-                .buttonStyle(ChipStyle())
-                .help("Brings this note back after 1, 3, 7, 14 and 30 days. Tap Revised each time.")
+            if item.kind == .note, item.remindAt == nil {
+                Button { tool.setRemembering(item.id, true) } label: { Label("Help me remember", systemImage: "brain.head.profile").fixedSize() }
+                    .buttonStyle(ChipStyle())
+                    .help("Brings this note back tomorrow, then after 3, 7, 14 and 30 days, so it sticks")
             }
         }
-        .font(.system(size: 12))
     }
 
     private func set(_ words: String) {
@@ -351,16 +387,17 @@ struct PlanDetail: View {
                     .buttonStyle(ChipStyle())
                     .help("Open in its own window for longer writing")
             }
+            Spacer()
             Button {
                 PlanRow.copy(item)
                 withAnimation(Motion.tick) { copied = true }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { withAnimation(Motion.tick) { copied = false } }
-            } label: { Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc") }
-                .buttonStyle(ChipStyle())
+            } label: { Glyph(copied ? "checkmark" : "doc.on.doc").foregroundStyle(.secondary).frame(width: 22, height: 22).contentShape(.rect) }
+                .buttonStyle(PressableStyle(scale: 0.85))
                 .help("Copy the title and text")
-            Spacer()
+                .accessibilityLabel(copied ? "Copied" : "Copy")
             Button(role: .destructive) { tool.delete(item.id) } label: {
-                Image(systemName: "trash").foregroundStyle(.secondary)
+                Image(systemName: "trash").foregroundStyle(.secondary).frame(width: 22, height: 22).contentShape(.rect)
             }
             .buttonStyle(PressableStyle(scale: 0.85))
             .help("Delete")

@@ -27,9 +27,10 @@ enum Welcome {
 
 struct WelcomePage: View {
     @Bindable var state: NotchController.State
-    static let steps = 12
-    /// The first few show what Nook does; from here on you set it up.
-    static let setup = 5
+    static let steps = 20
+    /// The first ones show what Nook does, a tool at a time; from here on you set it up.
+    static let setup = 13
+    private static let home = setup + 1
     private static let wide: CGFloat = 640, tall: CGFloat = 346
 
     private var place: String { state.floating ? "island" : "camera" }
@@ -43,29 +44,37 @@ struct WelcomePage: View {
                 switch state.step {
                 case 0: step("Nook lives behind your \(place)", Pref.bool(Pref.movedHere) ? "It has moved here from the menu bar, and the folder is gone. This is all there is to learn:" : "It stays out of the way until you want it. There is nothing to learn but this:") { OpeningDemo() }
                 case 1: step("Type anything", "As soon as Nook opens you can type. It shows what it will do before you press Return.") { TypingDemo(state: state) }
-                case 2: step("Websites in small windows", "A chat, a feed or a video beside your work. One shortcut brings it, the same one puts it away.") { SitesDemo() }
-                case 3: step("Books that keep your place", "Drop a PDF on the \(place) to add it. The shortcut opens it from any app, at the page you left.") { BookDemo() }
-                case 4: step("Light on your Mac", "These are real figures from this Mac, measured as you look.") { LightDemo() }
-                case 5: step("What will you use most?", "Your picks sit in the strip under Nook. Everything else is still there when you type its name.") { Uses() }
-                case 6: step("Choose your Home", arranging ? "Everything here moves. Add what you want from the row at the bottom." : "Home is what you see first. Start from one of these, then arrange it how you like.") {
+                case 2: step("Getting around", "Nook is a few pages side by side. You never have to hunt for anything.") { AroundDemo() }
+                case 3: step("Timers you can see", "For tea, the oven, a break or a study session. They keep going when Nook is closed.") { TimerDemo() }
+                case 4: step("To-dos that remind you", "Write it the way you’d say it. Nook works out when to remind you.") { TodoDemo() }
+                case 5: step("Notes that help you remember", "For words, facts or anything you’re learning. Nook brings the note back just before you’d forget it.") { RememberDemo() }
+                case 6: step("Everything you copy, kept", "Copied something an hour ago and copied over it since? It’s still here.") { ClipsDemo() }
+                case 7: step("Websites in small windows", "A chat, a feed or a video beside your work. One shortcut brings it, the same one puts it away.") { SitesDemo() }
+                case 8: step("Books that keep your place", "Drop a PDF on the \(place) to add it. The shortcut opens it from any app, at the page you left.") { BookDemo() }
+                case 9: step("Beside the \(place)", "You can see what’s going on without opening anything.") { BesideDemo() }
+                case 10: step("Drop things on it", "The \(place) is somewhere to put files for a moment.") { DropDemo() }
+                case 11: step("And the rest", "Press one to turn it on. You can turn any of them on or off later in Settings, or type its name to open it.") { MoreTools() }
+                case 12: step("Light on your Mac", "These are real figures from this Mac, measured as you look.") { LightDemo() }
+                case 13: step("What will you use most?", "Your picks sit in the strip under Nook. Everything else is still there when you type its name.") { Uses() }
+                case 14: step("Choose your Home", arranging ? "Everything here moves. Add what you want from the row at the bottom." : "Home is what you see first. Start from one of these, then arrange it how you like.") {
                     if arranging { ArrangeHome(state: state).transition(.blurFade) } else { HomeChoices().transition(.blurFade) }
                 }
                 .overlay(alignment: .topTrailing) {
                     HoodButton(title: arranging ? "Done" : "Arrange it yourself", symbol: arranging ? "checkmark" : "hand.draw.fill", filled: true, label: true) { withAnimation(Motion.page) { arranging.toggle() } }
                 }
-                case 7: step("Make it yours", "It changes as you choose. All of this and more is in Settings.") { MakeItYours() }
-                case 8: step("Open things without the pointer", "These work in any app. Click one to press keys of your own.") { ShortcutChoices() }
-                case 9: step("Worth a minute now", "These need your OK or a choice from you first. Skip any you don’t want.") { WorthSettingUp() }
-                case 10: step("Apps that work with Nook", "Each one is its own app. Connect it and you can use it from the \(place) too. All of them are optional.") { OtherApps() }
+                case 15: step("Make it yours", "It changes as you choose. All of this and more is in Settings.") { MakeItYours() }
+                case 16: step("Open things without the pointer", "These work in any app. Click one to press keys of your own.") { ShortcutChoices() }
+                case 17: step("Worth a minute now", "These need your OK or a choice from you first. Skip any you don’t want.") { WorthSettingUp() }
+                case 18: step("Apps that work with Nook", "Each one is its own app. Connect it and you can use it from the \(place) too. All of them are optional.") { OtherApps() }
                 default: step("You’re ready", "Start with one of these, or just close it and get on with your day.") { FirstThings() }
                 }
             }
-            .frame(width: Self.wide, height: arranging && state.step == 6 ? 436 : Self.tall, alignment: .topLeading)
+            .frame(width: Self.wide, height: arranging && state.step == Self.home ? 436 : Self.tall, alignment: .topLeading)
             HStack(spacing: 6) {
-                HStack(spacing: 6) {
+                HStack(spacing: 4) {
                     ForEach(0..<Self.steps, id: \.self) { i in
-                        Capsule().fill(.white.opacity(i == state.step ? 0.95 : 0.3)).frame(width: i == state.step ? 20 : 7, height: 7)
-                            .padding(.leading, i == Self.setup ? 9 : 0)
+                        Capsule().fill(.white.opacity(i == state.step ? 0.95 : i < state.step ? 0.55 : 0.25)).frame(width: i == state.step ? 16 : 5, height: 5)
+                            .padding(.leading, i == Self.setup ? 7 : 0)
                     }
                 }
                 .accessibilityElement().accessibilityLabel("Step \(state.step + 1) of \(Self.steps)")
