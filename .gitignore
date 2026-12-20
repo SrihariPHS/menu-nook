@@ -2,3 +2,5 @@
 build/
 .swiftpm/
 *.xcodeproj
+Windows/__pycache__/
+Windows/.pytest_cache/

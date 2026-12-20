@@ -13,7 +13,7 @@ func main() {
 	path, err := os.Executable()
 	if err == nil {
 		base := filepath.Join(filepath.Dir(path), "runtime")
-		cmd := exec.Command(filepath.Join(base, "pythonw.exe"), "-I", filepath.Join(base, "nook.py"))
+		cmd := exec.Command(filepath.Join(base, "pythonw.exe"), append([]string{"-I", filepath.Join(base, "nook.py")}, os.Args[1:]...)...)
 		cmd.Dir = base
 		err = cmd.Run()
 	}
