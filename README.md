@@ -1,6 +1,6 @@
 # Nook
 
-[**Download Nook Beta 2 for Mac**](https://github.com/SrihariPHS/menu-nook/releases/download/beta-2/Nook-Mac-arm64.zip) · Apple silicon, macOS 26 or later
+[**Download Nook for Mac**](https://github.com/SrihariPHS/menu-nook/releases/download/beta-3/Nook-Mac.zip) · macOS 26 or later · or `curl -fsSL https://raw.githubusercontent.com/SrihariPHS/menu-nook/main/scripts/install.sh | bash`
 
 Extract the ZIP, quit the previous copy and move Nook.app to Applications. This build is locally signed and not notarized. macOS may block it. For the optional Flick integration, enable Flick in Nook and approve the connection in Flick.
 

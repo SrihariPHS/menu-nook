@@ -2,8 +2,6 @@
 
 Install or update: `curl -fsSL https://raw.githubusercontent.com/SrihariPHS/menu-nook/main/scripts/install.sh | bash`
 
-## Unreleased
-
 - On a Mac without a notch, the island now sits in the menu bar like a Dynamic Island. Choose its shape: a dip where the top edge bends down a little, a pill, or a small camera dot. It grows to show a timer or what's playing, and Nook opens out of it. Black at the top easing into clear glass, with no glow, rim or shadow (`nook live island dip|pill|dot`).
 - Esc closes the notch straight away, even when it opened just by pointing at it and another app has the keyboard, and even for a quote that stays up. Two fingers up closes it, now on by default.
 - Going to a smaller page no longer closes the notch from under a pointer that hasn't moved.
