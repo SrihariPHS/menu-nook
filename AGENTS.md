@@ -44,6 +44,7 @@ nook stats --json                 # CPU, GPU, memory, disk, network, battery, te
 nook stats on                     # Stats tile (off by default); also open <tab>, bar on|off (menu bar readout), off
 nook notch                        # open the notch; also close, home|sky|settings|tray|media|task|note or a tool
 nook live list --json             # what shows by the camera while closed; also show|hide <kind>, side left [kind], shape, timers, dial, morph, on|off
+nook live island dot               # without a notch: the island is a dip from the top, a pill or a camera dot; also always|activity|never
 nook feeds instagram              # a site in a small window; also whatsapp, youtube, x, pinterest…
 nook say 25m tea                  # anything you could type in the notch: a time, a link, a to-do, a tool
 nook weather set Sydney           # weather on Home (off by default); also open, off, list --json

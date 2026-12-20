@@ -60,6 +60,8 @@ final class NotchController: NSObject {
         var lean: CGFloat = 0
         var strip: CGFloat = 32
         var floating = false
+        /// How far the middle of what it grows out of already bends down: the island's dip.
+        var restSag: CGFloat = 0
         /// Everything but the camera's strip is drawn this much larger or smaller.
         var scale = CGFloat(min(1.2, max(0.85, Pref.double(Pref.notchScale))))
         /// A corner is in someone's hand, so the size follows it without easing.
@@ -304,7 +306,18 @@ final class NotchController: NSObject {
 
     /// How far past the edge the pointer may go: as far as you chose, and further once you have clicked into it.
     private var reach: CGFloat { max(CGFloat(min(300, max(0, Pref.double(Pref.notchLeaveDistance)))), state.held ? 60 : 0) }
-    private var strayed: Bool { !NotchLayout.hoverHit(NSEvent.mouseLocation, in: hotRect?.insetBy(dx: -reach, dy: -reach)) }
+    private var strayed: Bool { !NotchLayout.hoverHit(NSEvent.mouseLocation, in: hotRect?.insetBy(dx: -reach, dy: -reach)) && !stillIn(NSEvent.mouseLocation) }
+    /// Where the notch reached before a page made it smaller. The pointer it left behind still counts as in it,
+    /// until the pointer moves out of that space (or into the notch, after which leaving works as usual).
+    private var lingering: NSRect?, lingerSince = 0.0
+    private func stillIn(_ p: NSPoint) -> Bool {
+        guard let r = lingering else { return false }
+        // Back inside the page once it has settled: from here, leaving it works as usual.
+        if ProcessInfo.processInfo.systemUptime - lingerSince > 0.8, NotchLayout.hoverHit(p, in: hotRect) { lingering = nil; return false }
+        if NotchLayout.hoverHit(p, in: r.insetBy(dx: -reach, dy: -reach)) { return true }
+        lingering = nil
+        return false
+    }
     /// Watches the pointer only while it is just outside the open notch.
     private var following: [Any] = []
     private func follow() {
@@ -323,6 +336,7 @@ final class NotchController: NSObject {
 
     /// The pointer is in the open notch.
     func inside() {
+        lingering = nil
         unfollow()
         cancelHover()
         armArrows()
@@ -350,6 +364,7 @@ final class NotchController: NSObject {
         // The pin keeps it open whatever you click. What arrives by itself still goes with a click elsewhere.
         guard click ? !state.pinned || Self.quiet.contains(state.page) : !state.pinned && state.query.isEmpty && !writing else { return }
         let p = NSEvent.mouseLocation
+        guard click || !stillIn(p) else { return follow() }
         guard !NotchLayout.hoverHit(p, in: hotRect), host?.holds(p) != true, !NotchLayout.hoverHit(p, in: panel?.screen?.nookCutout),
               islands?.activityButtonRect?.contains(p) != true,
               AppModel.shared.status.buttonRect?.contains(p) != true else { return }
@@ -457,6 +472,8 @@ final class NotchController: NSObject {
 
     private func go(to id: String, keyboard: Bool = false) {
         guard state.page != id else { return }
+        // A smaller page mustn't leave the pointer outside, where it was pressing something a moment ago.
+        if state.open, let before = hotRect, NotchLayout.hoverHit(NSEvent.mouseLocation, in: before) { (lingering, lingerSince) = (before, ProcessInfo.processInfo.systemUptime) }
         panel?.makeFirstResponder(nil)
         let ids = Self.places.map(\.id), was = state.page, here = state.at
         // Something that isn't in the strip arrives just before All tools, and a page's settings
@@ -616,6 +633,7 @@ final class NotchController: NSObject {
         else { beforeAlert = nil; show(page: "alert") }
         state.pinned = true
         cancelHover()
+        armEscape()
     }
     func answer(_ id: String) {
         guard let item = ringing.items.first else { return }
@@ -662,7 +680,7 @@ final class NotchController: NSObject {
     func showWhisper(_ page: String = "whisper", stays: Bool) {
         if !isOpen { show(page: page) }
         guard state.page == page else { return }
-        if stays { state.pinned = true; return }
+        if stays { state.pinned = true; armEscape(); return }
         after(11) { [weak self] in self?.hideIfOutside() }
     }
 
@@ -918,7 +936,9 @@ final class NotchController: NSObject {
             let claimed = !still && (catcher?.sideways == true || Self.scrollsSideways(hit))
             swipe = swipeTile != nil || (!claimed && state.query.isEmpty && swipeAvailable) ? SectionSwipe() : nil
         }
+        // Two fingers up put it away, except over something that scrolls up and down itself (a list, the clips).
         let free = Pref.bool(Pref.notchSwipeClose) && state.query.isEmpty && swipeAvailable && !Self.scrollsVertically(host.hitTest(point))
+            && (catcher == nil || catcher?.sideways == true)
         if upward.update(with: event, eligible: free, toward: .up) {
             endSwipe(cancelled: true)
             closeBySwipe()
@@ -1003,6 +1023,7 @@ final class NotchController: NSObject {
         if keyboard || takeFocus { pin() }
         installMonitors()
         armArrows()
+        armEscape()
         if Pref.bool(Pref.weather) { WeatherStore.shared.refreshIfStale() }
         if !wasOpen {
             if keyboard {
@@ -1072,17 +1093,25 @@ final class NotchController: NSObject {
     /// It grows out of whatever is there, and goes back into it: the bare camera, the camera and its wings, or
     /// the island. Asked again each time, because that changes while the notch is open.
     private func measureRest(on s: NSScreen) {
-        let cutout = s.nookConnection, island = islands?.frame(on: s), top = cutout == nil ? s.visibleFrame.maxY - 6 : s.frame.maxY
+        let cutout = s.nookConnection, island = islands?.frame(on: s), top = top(on: s)
         state.rest = island.map { CGSize(width: $0.width, height: cutout == nil ? $0.height : top - $0.minY) } ?? cutout.map(\.size) ?? NotchLayout.islandSize
         state.lean = island.map { $0.midX - (cutout?.midX ?? s.frame.midX) } ?? 0
+        state.restSag = cutout == nil ? islands?.sag(on: s) ?? 0 : 0
+    }
+
+    /// Where its top edge is: the screen's top at the camera or the island's dip, else the top of the island, or
+    /// just under the menu bar.
+    private func top(on s: NSScreen) -> CGFloat {
+        if s.nookConnection != nil || islands?.hangs(on: s) == true { return s.frame.maxY }
+        return islands?.frame(on: s)?.maxY ?? s.visibleFrame.maxY - 6
     }
 
     private func mount(on s: NSScreen) {
         let cutout = s.nookConnection
         let mid = cutout?.midX ?? s.frame.midX
-        let top = cutout == nil ? s.visibleFrame.maxY - 6 : s.frame.maxY
+        let top = top(on: s)
         let size = CGSize(width: min(Self.canvas.width, s.frame.width), height: min(Self.canvas.height, top - s.visibleFrame.minY))
-        state.floating = cutout == nil
+        state.floating = cutout == nil && islands?.hangs(on: s) != true
         state.scale = CGFloat(min(1.2, max(0.85, Pref.double(Pref.notchScale))))
         state.strip = cutout.map(\.height) ?? 38
         measureRest(on: s)
@@ -1110,8 +1139,27 @@ final class NotchController: NSObject {
         home = s
     }
 
+    /// Esc closes it straight away, even opened by pointing, when the app you are in kept the keyboard, and even
+    /// a line that came by itself. Once you click into it, Esc is its own again (it clears what you typed first).
+    /// Pinned, it stays out of the way of the app you work in, unless what shows came by itself.
+    private func armEscape() {
+        let wanted = state.open && panel?.isKeyWindow != true && (!state.pinned || Self.quiet.contains(state.page))
+        guard wanted else { return AppModel.shared.hotkeys.escape(nil) }
+        AppModel.shared.hotkeys.escape { [weak self] in
+            guard let self, state.open else { return }
+            // An alert put away with Esc is answered as if it had been closed.
+            if state.page == "alert" { ringing.items = [] }
+            hide()
+        }
+    }
+
     private func installMonitors() {
         guard monitors.isEmpty else { return }
+        if let panel {
+            keyWatch = [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification].map {
+                NotificationCenter.default.addObserver(forName: $0, object: panel, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.armEscape() } }
+            }
+        }
         let clicks: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown]
         if let m = NSEvent.addGlobalMonitorForEvents(matching: clicks, handler: { [weak self] _ in
             MainActor.assumeIsolated { self?.hideIfOutside(click: true) }
@@ -1136,6 +1184,7 @@ final class NotchController: NSObject {
     }
 
     private var menus: [NSObjectProtocol] = []
+    private var keyWatch: [NSObjectProtocol] = []
     private var ownMenu = false
     @objc private func menuOpened() {
         guard state.open, state.page != "alert", !state.pinned, !ownMenu, Self.menuIsOpen else { return }
@@ -1149,6 +1198,10 @@ final class NotchController: NSObject {
         monitors = []
         menus.forEach(NotificationCenter.default.removeObserver)
         menus = []
+        keyWatch.forEach(NotificationCenter.default.removeObserver)
+        keyWatch = []
+        lingering = nil
+        AppModel.shared.hotkeys.escape(nil)
         ownMenu = false
         DistributedNotificationCenter.default().removeObserver(self)
         (swipe, swipeTile) = (nil, nil)
@@ -1300,12 +1353,41 @@ enum AirDrop {
                               : [.init(id: "cancel", title: "Cancel"), .init(id: "send", title: here.count == 1 ? "Send the other one" : "Send the other \(here.count)", prominent: true)])) { if $0 == "send" { share(here) } }
     }
 
+    /// Each file is read first, off the main thread: one in Desktop, Documents or Downloads waits there while macOS
+    /// asks whether Nook may, and AirDrop turns down whatever Nook can't read. What it still can't send is named,
+    /// never just a beep.
     private static func share(_ urls: [URL]) {
-        guard let service = NSSharingService(named: .sendViaAirDrop), service.canPerform(withItems: urls) else {
-            NSSound.beep()
-            return
+        Task { @MainActor in
+            let blocked = await unreadable(urls), denied = blocked.filter { $0.value == EPERM }.map(\.key)
+            guard let service = NSSharingService(named: .sendViaAirDrop) else { return }
+            let ok = urls.filter { blocked[$0] == nil && service.canPerform(withItems: [$0]) }
+            let refused = urls.filter { !ok.contains($0) }
+            if !ok.isEmpty {
+                NSApp.activate()
+                service.perform(withItems: ok)
+            }
+            guard let first = refused.first else { return }
+            let folder = denied.first.map { $0.deletingLastPathComponent().lastPathComponent }
+            let what = refused.count == 1 ? "“\(first.lastPathComponent)”" : "\(refused.count) of them"
+            let why = folder.map { "Nook isn’t allowed to read the “\($0)” folder. Turn it on in System Settings → Privacy & Security → Files & Folders." }
+                ?? (blocked[first] != nil ? "You don’t have permission to read it." : "AirDrop can’t send this kind of file.")
+            Alerts.card(.init(symbol: "exclamationmark.triangle.fill", tint: .orange, title: ok.isEmpty ? "AirDrop can’t send \(what)" : "\(what) couldn’t be sent",
+                              subtitle: why,
+                              actions: folder == nil ? [.init(id: "ok", title: "OK", prominent: true)]
+                                  : [.init(id: "ok", title: "Not now"), .init(id: "settings", title: "Open Settings", prominent: true)])) {
+                if $0 == "settings", let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders") { NSWorkspace.shared.open(url) }
+            }
         }
-        NSApp.activate()
-        service.perform(withItems: urls)
+    }
+
+    /// The ones that can't be read, and why: EPERM is macOS's privacy setting, EACCES the file's own permissions.
+    /// Opening one is what makes macOS ask, the first time.
+    @concurrent nonisolated private static func unreadable(_ urls: [URL]) async -> [URL: Int32] {
+        var out: [URL: Int32] = [:]
+        for url in urls {
+            let fd = url.hasDirectoryPath ? Darwin.open(url.path, O_RDONLY | O_DIRECTORY) : Darwin.open(url.path, O_RDONLY)
+            if fd >= 0 { Darwin.close(fd) } else if errno == EPERM || errno == EACCES { out[url] = errno }
+        }
+        return out
     }
 }

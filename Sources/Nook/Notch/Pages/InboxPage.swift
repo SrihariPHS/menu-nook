@@ -66,7 +66,7 @@ final class MailBox {
 /// Who wrote, and writing back. Chats and Mail share one shape: what's new on the left, and the apps
 /// and sites it came from, with how many are waiting, on the right.
 struct InboxPage: View {
-    @AppStorage(Pref.inboxTab) private var tab = "chats"
+    @AppStorage(Pref.inboxTab) private var tab = "mail"
     @State private var show = MailBox.Show?.some(.all)
     private enum Tab: Hashable { case chats, mail }
 
@@ -74,13 +74,14 @@ struct InboxPage: View {
         let badges = Badges.shared
         VStack(spacing: 12) {
             HStack(spacing: 8) {
-                LensPicker(options: [(Tab.chats, badges.chats > 0 ? "Chats  \(badges.chats)" : "Chats"), (.mail, "Mail")], selection: Binding(get: { tab == "mail" ? .mail : .chats }, set: { tab = $0 == .mail ? "mail" : "chats" }))
+                // What came in first; writing to someone is the second thing.
+                LensPicker(options: [(Tab.mail, "Mail"), (.chats, badges.chats > 0 ? "Chats  \(badges.chats)" : "Chats")], selection: Binding(get: { tab == "chats" ? .chats : .mail }, set: { tab = $0 == .mail ? "mail" : "chats" }))
                     .frame(width: 196)
                 Spacer(minLength: 0)
-                if tab == "mail" { MailTools(show: $show).transition(.blurFade) }
+                if tab != "chats" { MailTools(show: $show).transition(.blurFade) }
             }
             .frame(height: 36)
-            Group { if tab == "mail" { MailPane(show: show ?? .all) } else { ChatsPane() } }.transition(.blurFade)
+            Group { if tab != "chats" { MailPane(show: show ?? .all) } else { ChatsPane() } }.transition(.blurFade)
         }
         .frame(width: 660)
         .animation(Motion.page, value: tab)

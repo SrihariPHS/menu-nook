@@ -59,7 +59,7 @@ final class InboxTool: NookTool {
         }
     }
     var cliUsage: [String] {
-        ["nook inbox [chats|mail]                   open Inbox",
+        ["nook inbox [mail|chats]                   open Inbox: new mail first, or the people you write to",
          "nook inbox people|unread [--json]         people you write to; unread counts from open apps",
          "nook inbox write <name> [text]            get a message ready (it isn't sent until you send it)",
          "nook inbox add <name> <app> <number>      add a person: messages, whatsapp, telegram, messenger, instagram, teams, email, link"]

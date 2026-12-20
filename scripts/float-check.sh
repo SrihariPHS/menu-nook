@@ -15,6 +15,14 @@ sed -i '' 's|let base = FileManager.default.urls(for: .applicationSupportDirecto
 sed -i '' 's/config.websiteDataStore = .default()/config.websiteDataStore = .nonPersistent()/' Sources/Nook/Tools/Float/FloatWeb.swift
 # Unrelated clicks in other apps must not dismiss the isolated test windows.
 sed -i '' 's/if let m = NSEvent.addGlobalMonitorForEvents(matching: clicks/if false, let m = NSEvent.addGlobalMonitorForEvents(matching: clicks/' Sources/Nook/Notch/NotchController.swift
+# NO_CAMERA=1: act as a screen without a camera and a 24-point menu bar, with the island off to the left of the
+# real camera so it can be seen (ONLY=looks photographs it).
+if [[ -n "${NO_CAMERA:-}" ]]; then
+  sed -i '' 's/    var nookCutout: NSRect? {/    var nookCutout: NSRect? { if true { return nil };/' Sources/Nook/Notch/NotchController.swift
+  sed -i '' 's/let bar = screen.maxY - visible.maxY, x = ((camera ? visible.midX : screen.midX)/let bar: CGFloat = 24, x = ((camera ? visible.midX : screen.midX - 330)/' Sources/NookCore/NotchLayout.swift
+  grep -q 'screen.midX - 330' Sources/NookCore/NotchLayout.swift
+fi
+sed -i '' 's/static let takesRealEscape = true/static let takesRealEscape = false/' Sources/Nook/App/Hotkeys.swift
 grep -q 'let base = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)' Sources/NookCore/Support.swift
 grep -q 'config.websiteDataStore = .nonPersistent()' Sources/Nook/Tools/Float/FloatWeb.swift
 sed -i '' 's/NSPasteboard.general/qaPasteboard/g' Sources/Nook/Tools/Clipboard/ClipboardTool.swift

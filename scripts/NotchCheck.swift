@@ -452,10 +452,13 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         notch.select("stats"); await wait(0.9); let low = CGPoint(x: Q.win.frame.width / 2 + 200, y: state.size.height - 30); _ = aim(low)
         check("low spot starts ours", lands(qaPointer), "\(state.page) \(state.size) at \(low)"); await swipe(46, 2); await wait(0.6); check("to the one before", state.page == ids[ids.firstIndex(of: "stats")! - 1], state.page); check("held when the page shrinks", lands(qaPointer), "\(state.size) at \(low)")
         await wait(0.8); check("stays open while held", state.open); await swipe(46, 2); await wait(0.6); check("next swipe still counts", state.page == ids[ids.firstIndex(of: "stats")! - 2], state.page)
-        // Up and down never close it.
+        // With two fingers up turned off, up and down never close it.
+        let before = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
+        UserDefaults.standard.setVolatileDomain(before.merging([Pref.notchSwipeClose: false]) { $1 }, forName: UserDefaults.argumentDomain)
         notch.select("home"); await wait(0.6); _ = aim(CGPoint(x: Q.win.frame.width / 2 - 350, y: 120))
         for dy in [-120.0, 120, -40, 300] { await swipe(1, dy); await wait(0.3) }
         check("vertical swipes keep it open", state.open && state.page == "home")
+        UserDefaults.standard.setVolatileDomain(before, forName: UserDefaults.argumentDomain)
         // Clipboard tile: rolling only looks, unless you chose to have it copy.
         if let f = QATiles.clip(in: Q.host) {
             let had = qaPasteboard.string(forType: .string); _ = aim(CGPoint(x: f.midX, y: f.midY)); await swipe(1, -80); await wait(1.2); check("rolling through clips copies nothing", qaPasteboard.string(forType: .string) == had)
@@ -812,7 +815,7 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         }
         notch.hide(); await wait(4); print(String(format: "closed: %.0f MB", mb()))
         for id in ProcessInfo.processInfo.environment["PAGES"]?.split(separator: " ").map(String.init) ?? ["home", "timer", "plan", "clipboard", "inbox", "timer"] {
-            if id == "unread" { (model.tool("book") as! BookTool).toggleFromKeyboard() } else if id == "reader" { notch.hide(); if let b = (model.tool("book") as! BookTool).state.records.first { (model.tool("book") as! BookTool).read(b.id) } } else if id.hasPrefix("window:") { notch.hide(); model.settings.show(String(id.dropFirst(7))) } else { model.settings.close(); notch.show(on: screen, takeFocus: true); notch.select(id) }; await wait(0.7); let first = mb(); await wait(3.3); let then = mb(); await wait(6); print(String(format: "%@: %.0f, %.0f after 4 s, %.0f after 10 s", id, first, then, mb())); parts(id); fflush(stdout)
+            if id == "unread" { (model.tool("book") as! BookTool).toggleFromKeyboard() } else if id == "reader" { notch.hide(); if let b = (model.tool("book") as! BookTool).state.records.first { (model.tool("book") as! BookTool).read(b.id) } } else if id.hasPrefix("wait:") { print("WAITING", getpid()); fflush(stdout); await wait(Double(id.dropFirst(5)) ?? 10) } else if id.hasPrefix("type:") { notch.show(on: screen, takeFocus: true); await wait(0.4); for (i, _) in id.dropFirst(5).enumerated() { notch.beginLine(String(id.dropFirst(5).prefix(i + 1))); await wait(0.15) } } else if id.hasPrefix("window:") { notch.hide(); model.settings.show(String(id.dropFirst(7))) } else { model.settings.close(); notch.show(on: screen, takeFocus: true); notch.select(id) }; await wait(0.7); let first = mb(); await wait(3.3); let then = mb(); await wait(6); print(String(format: "%@: %.0f, %.0f after 4 s, %.0f after 10 s", id, first, then, mb())); parts(id); fflush(stdout)
         }
         notch.hide(); await wait(11); print(String(format: "closed: %.0f MB", mb())); await wait(6); print(String(format: "let go: %.0f MB", mb())); fflush(stdout); parts("closed"); await wait(Double(ProcessInfo.processInfo.environment["HOLD"] ?? "0")!)
     case "film":
@@ -833,8 +836,20 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         func percent(_ s: Double, _ body: () async -> Void) async -> Double { let a = used(), t = CACurrentMediaTime(); await body(); return (used() - a) / max(s, CACurrentMediaTime() - t) * 100 }
         let only = ProcessInfo.processInfo.environment["PAGES"]?.split(separator: " ").map(String.init)
         // The sky drifts for a moment and the dots drip out, then they must be still.
+        // A sky that has drifted, fitted again at another size, still starts at its left edge.
+        do {
+            let w = NSWindow(contentRect: NSRect(x: -2000, y: -2000, width: 330, height: 490), styleMask: .borderless, backing: .buffered, defer: false)
+            let sky = SkyPaintView(frame: NSRect(x: 0, y: 0, width: 330, height: 490)); w.contentView = sky; w.orderBack(nil)
+            sky.update(SkyScene(cloud: 0.8, rain: 0.6), moves: true)
+            for _ in 0..<300 where SkyPaintView.painting > 0 || true { await wait(0.1); if SkyPaintView.painting == 0 { break } }
+            await wait(1.2); sky.setFrameSize(NSSize(width: 300, height: 470)); sky.layoutSubtreeIfNeeded()
+            let edges = sky.edgesAfterRefit()
+            check("the sky's clouds and rain start at its left edge after fitting again", edges.count == 2 && edges.allSatisfy { abs($0) < 0.5 }, "\(edges)")
+            w.orderOut(nil)
+        }
         let moves: Set = ["home", "sky", "settings"]
-        for id in (only ?? (ids + ["sky"])).filter({ !["mirror", "settings", "moving"].contains($0) }) { notch.select(id); await wait(moves.contains(id) ? 5.5 : 1.6); for _ in 0..<300 where SkyPaintView.painting > 0 { await wait(0.1) }; let p = await percent(2) { await wait(2) }; print(String(format: "open %@: %.1f%%", id, p)); check("\(id) rests", p < (id == "stats" ? 5 : 2.5), "\(p)") }  // Stats reads everything again every 2 s while you look
+        for id in (only ?? (ids + ["sky"])).filter({ !["mirror", "settings", "moving"].contains($0) }) { notch.select(id); await wait(moves.contains(id) ? 5.5 : 1.6); for _ in 0..<300 where SkyPaintView.painting > 0 { await wait(0.1) }
+            let p = await percent(2) { await wait(2) }; print(String(format: "open %@: %.1f%%", id, p)); check("\(id) rests", p < (id == "stats" ? 5 : 2.5), "\(p)") }  // Stats reads everything again every 2 s while you look
         for part in ["home", "timer", "media"] where only?.contains("settings") ?? true { notch.options(part); await wait(moves.contains("settings") ? 5.5 : 1.8); let p = await percent(2) { await wait(2) }; print(String(format: "open settings %@: %.1f%%", part, p)); check("settings \(part) rests", p < 2.5, "\(p)") }
         if only?.contains("moving") ?? true {
             notch.select("home"); await wait(1.5)
@@ -907,6 +922,24 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
             await swipe(-120, 2); await wait(0.8); check("dial swipe stays on Home", state.page == "home", "\(state.page) \(f)")
             notch.pageEnter(); await wait(0.3); let got = timer.timers.first?.duration ?? 0; check("dial turned without a click", got > 0 && got != 1500, "\(got)"); print("dial went to", got / 60); timer.timers.forEach { timer.stop($0.id) }
         } else { check("dial found", false, "\(state.page) timers \(timer.timers.count) open \(state.open) catchers \(QATiles.dial(in: Q.host) as Any)") }
+        // A narrower page doesn't leave the pointer outside: it stays open until the pointer moves away.
+        notch.hide(); await wait(0.9); notch.show(on: screen); notch.select("home"); await wait(1.2)
+        let edge = NSPoint(x: Q.win.frame.midX + state.size.width / 2 - 20, y: Q.win.frame.maxY - 80); qaPointer = edge
+        notch.select("awake"); await wait(1.0); notch.left(screen); await wait(1.2)
+        check("a smaller page keeps it open under the pointer it left", state.open && state.page == "awake", "\(state.size) at \(edge)")
+        qaPointer = NSPoint(x: Q.win.frame.midX + 700, y: Q.win.frame.maxY - 300); notch.left(screen); await wait(1.2)
+        check("moving away still closes it", !state.open)
+        // Esc closes it while the app you are in keeps the keyboard, and is handed back once you click in or it closes.
+        let keys = AppModel.shared.hotkeys
+        notch.hide(); await wait(0.9); qaPointer = NSPoint(x: 5, y: 5); notch.show(on: screen); await wait(0.4)
+        check("Esc is borrowed while it is open without the keyboard", !Q.win.isKeyWindow && keys.escapeArmed, "key \(Q.win.isKeyWindow)")
+        notch.pin(); await wait(0.3); check("clicked into, Esc is its own again", !keys.escapeArmed)
+        notch.hide(); await wait(0.8); check("closed, Esc goes back", !keys.escapeArmed)
+        notch.show(on: screen); await wait(0.4); keys.pressEscape(); await wait(0.7)
+        check("Esc closes it", !state.open && !keys.escapeArmed)
+        notch.showWhisper(stays: true); await wait(0.5)
+        check("a line that stays until put away still goes with Esc", state.open && state.pinned && keys.escapeArmed, "\(state.page) open \(state.open)")
+        keys.pressEscape(); await wait(0.7); check("and Esc puts it away", !state.open)
         notch.show(on: screen, takeFocus: true); await wait(0.5)
     default:
         // Real actions, page by page.

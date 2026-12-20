@@ -47,6 +47,7 @@ nonisolated enum Pref {
     static let notchSwipeClose = "notch.swipeClose"          // Bool: two fingers up puts it away
     static let island = "notch.island"                        // activity, always or never
     static let preferIsland = "notch.preferIsland"
+    static let islandShape = "notch.islandShape"               // dip, pill or dot: the island on a screen without a camera
     static let notchActivity = "notch.activity"
     static let notchPlace = "notch.activityPlace"              // below or beside the camera
     static let liveKinds = "live.kinds"                      // comma-separated LiveKinds, in order
@@ -75,7 +76,7 @@ nonisolated enum Pref {
     static let studyFocus = "timer.studyFocus"                // Double seconds; these three are the last session's
     static let studyRest = "timer.studyRest"                  // Double seconds
     static let studyRounds = "timer.studyRounds"              // Int
-    static let inboxTab = "inbox.tab"                         // "chats" or "mail"
+    static let inboxTab = "inbox.tab"                         // "mail" (first: what came in) or "chats" (writing to people)
     static let chatHistory = "inbox.chatHistory"              // Bool: read recent conversations in Messages (needs Full Disk Access)
     static let chatDirect = "inbox.sendDirectly"              // Bool: send through Messages without opening it
     static let syncOn = "clipsync.on"                        // Bool: ClipSync is connected to Nook
@@ -337,13 +338,13 @@ nonisolated enum Pref {
             floatShow: true,
             inboxShow: true,
             musicPlayer: MusicPlayer.either.rawValue, musicVolume: true, musicUnused: 15, notchType: true,
-            notchOpen: "hover", notchOpening: "pour", notchNumbers: "plain", notchCalendar: "wide", notchWeight: "medium", notchScale: 1.0, notchGlass: 0.7, island: "always", preferIsland: false, notchActivity: true,
-            notchHoverDelay: 0.08, notchLeaveDelay: 0.12, notchLeaveDistance: 20, notchOpenSpeed: 1.0, notchCloseSpeed: 1.0, notchSwipeClose: false, shortcutNotch: Shortcut(keyCode: 45, modifiers: [.command, .option], display: "N").stored,
+            notchOpen: "hover", notchOpening: "pour", notchNumbers: "plain", notchCalendar: "wide", notchWeight: "medium", notchScale: 1.0, notchGlass: 0.7, island: "always", islandShape: "dip", preferIsland: false, notchActivity: true,
+            notchHoverDelay: 0.08, notchLeaveDelay: 0.12, notchLeaveDistance: 20, notchOpenSpeed: 1.0, notchCloseSpeed: 1.0, notchSwipeClose: true, shortcutNotch: Shortcut(keyCode: 45, modifiers: [.command, .option], display: "N").stored,
             notchHome: HomeTile.standard, notchHomeSizes: "", notchHomeHeight: 184.0, notchGrid: "", notchRows: 0.0, notchStrip: "", notchStripHidden: "", notchStripSize: 34.0, notchStripPicks: "", notchStripNames: true,
             notchTiles: 0.10, notchCorners: 1.0, notchStart: NotchStart.home.rawValue, feedSites: FeedSite.first.map(\.rawValue).joined(separator: ","),
             liveKinds: LiveKind.standard, liveShape: LiveShape.dot.rawValue, liveDial: LiveDial.both.rawValue, liveMorph: LiveMorph.drip.rawValue, liveSize: 1.0, liveColour: true, liveSide: LiveSide.right.rawValue, liveTimers: LiveTimers.next.rawValue,
             livePicks: "", liveCharge: LiveCharge.moment.rawValue, liveWords: LiveWords.due.rawValue, liveLead: LiveLead.half.rawValue,
-            notchPlace: "beside", notchLevels: false, weather: false, tips: true, cleanShow: true, inboxAllowed: false, inboxTab: "chats", studyFocus: 1500.0, studyRest: 300.0, studyRounds: 4, chatHistory: false, chatDirect: false, clipSyncKeep: false,
+            notchPlace: "beside", notchLevels: false, weather: false, tips: true, cleanShow: true, inboxAllowed: false, inboxTab: "mail", studyFocus: 1500.0, studyRest: 300.0, studyRounds: 4, chatHistory: false, chatDirect: false, clipSyncKeep: false,
             feedsShow: true, "float.edgeDrop": true,
             floatCorner: "3",
             floatPinNew: true,

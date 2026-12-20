@@ -350,6 +350,10 @@ private struct ScreensSection: View {
         Section("Screens") {
             Choose("With a notch", selection: $preferIsland, options: [(false, "Part of the camera"), (true, "Floating island")])
             Choose(preferIsland ? "Show the island" : "Without a notch, show an island", selection: $island, options: [("activity", "During activity"), ("always", "Always"), ("never", "Never")])
+            if island != "never" {
+                ChoicePicker("Island", key: Pref.islandShape, IslandForm.self)
+                Note("On a screen without a camera. It grows to show a timer or what’s playing, and Nook opens out of it.")
+            }
             if island != "always" { Note("On a screen with neither, a small Nook icon appears in the menu bar so you can always get in.") }
         }
         Section("Dragging") { Toggle("Take files, videos and links dragged to the notch", isOn: $drop) }
@@ -474,7 +478,7 @@ struct SettingsIndex: Identifiable {
         .init(title: "Glass, corners and letters", words: "look font numbers calendar weight bold clear theme style transparency tiles", section: "look"),
         .init(title: "Opening and closing", words: "hover click speed delay wait distance pointer cursor leave away swipe animation pour grow", section: "opening"),
         .init(title: "Weather and city", words: "temperature forecast location", section: "home"),
-        .init(title: "Displays and the floating island", words: "external monitor screen", section: "opening"),
+        .init(title: "Displays and the island", words: "external monitor screen no notch dynamic island pill dot dip camera shape", section: "opening"),
         .init(title: "Volume and brightness by the camera", words: "sound levels", section: "camera"),
         .init(title: "Dragging files to the notch", words: "drop video link tray airdrop", section: "opening"),
         .init(title: "Open at login", words: "start startup launch", section: "general"),

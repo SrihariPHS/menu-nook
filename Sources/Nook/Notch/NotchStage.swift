@@ -89,15 +89,27 @@ final class NotchHost: NSView {
         let page = Hosted(PageRoot(state: state, id: id) { [weak self] size in self?.fit(id, size) })
         page.frame = bounds
         made[id] = page
-        // Home and the page before this one stay built; keeping every page you ever opened costs more than making one.
+        // Home and the page before this one stay built, so going back is instant; keeping every page you ever opened
+        // costs more than making one. What a page let go held goes back to macOS (`giveBack`).
         recent.removeAll { $0 == id }
         recent.append(id)
         while recent.count > 2, let old = recent.first(where: { $0 != "home" && $0 != shownID && $0 != id }) {
             recent.removeAll { $0 == old }
             made[old]?.removeFromSuperview()
             made[old] = nil
+            Self.giveBack()
         }
         return page
+    }
+
+    /// A page let go leaves its memory free but still counted as Nook's until the allocator hands it back. Once,
+    /// a moment after the last page went (so it has really gone), off the main thread.
+    private static var giving: DispatchWorkItem?
+    static func giveBack() {
+        giving?.cancel()
+        let work = DispatchWorkItem { DispatchQueue.global(qos: .utility).async { _ = malloc_zone_pressure_relief(nil, 0) } }
+        giving = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
     }
 
     /// Swaps the page for `state.page`. The old one slips away as the new one comes in beside it.
@@ -278,7 +290,7 @@ final class NotchHost: NSView {
     }
 
     private func look(_ p: CGFloat, _ size: CGSize, _ way: Hood.Opening, gather: CGFloat) -> Look {
-        let h = Hood.at(p, rest: state.rest, open: size, opening: way, gather: gather), moves = Motion.moves
+        let h = Hood.at(p, rest: state.rest, open: size, opening: way, gather: gather, restSag: state.restSag), moves = Motion.moves
         let mid = bounds.midX, top = bounds.height, end = state.size
         // What is beside the camera isn't always as wide on both sides, so it sets off from, and comes home to, where that is.
         let off = state.lean * (1 - min(1, max(0, (h.width - state.rest.width) / max(1, size.width - state.rest.width))))

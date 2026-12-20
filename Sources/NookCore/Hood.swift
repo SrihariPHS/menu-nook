@@ -25,7 +25,8 @@ public struct Hood: Equatable, Sendable {
     /// Progress may overshoot 1 on a soft landing; only depth follows it past the end.
     /// `gather` is for closing: at 1 the width draws in together with the depth. Left to lead, as it does
     /// while opening, it would end as a long strip along the menu bar.
-    public static func at(_ progress: CGFloat, rest: CGSize, open: CGSize, opening: Opening = .pour, gather: CGFloat = 0) -> Hood {
+    /// `restSag`: how far the middle of what it grows out of already bends down (the island's dip), easing out as it opens.
+    public static func at(_ progress: CGFloat, rest: CGSize, open: CGSize, opening: Opening = .pour, gather: CGFloat = 0, restSag: CGFloat = 0) -> Hood {
         let p = max(0, progress), c = min(1, p)
         let pours = opening == .pour
         let fall = pours ? c * c * (3 - 2 * c) * 0.55 + c * 0.45 : c, lead = pours ? 1 - pow(1 - c, 2.2) : c
@@ -34,7 +35,7 @@ public struct Hood: Equatable, Sendable {
         let width = rest.width + (open.width - rest.width) * spread
         let height = max(1, rest.height + (open.height - rest.height) * drop)
         let radius = min(10 + 22 * spread, height * 0.5, width * 0.5)
-        let sag = pours ? min(34, max(0, open.height - rest.height) * 0.18) * pow(sin(.pi * c), 1.5) : 0
+        let sag = (pours ? min(34, max(0, open.height - rest.height) * 0.18) * pow(sin(.pi * c), 1.5) : 0) + restSag * (1 - c)
         return Hood(width: width, height: height, flare: min(6 + 8 * spread, height * 0.4), radius: radius, sag: sag)
     }
 

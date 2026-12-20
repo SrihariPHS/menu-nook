@@ -149,6 +149,24 @@ final class Hotkeys {
         }
     }
 
+    private var escapeRef: EventHotKeyRef?
+    private(set) var escapeArmed = false
+    /// The checks' own copies leave your real Esc key alone while they run.
+    static let takesRealEscape = true
+    /// Takes the bare Esc key while `action` is set, and gives it back on nil: the open notch closes with it even
+    /// when the app you are in still has the keyboard.
+    func escape(_ action: (@MainActor () -> Void)?) {
+        guard (action != nil) != escapeArmed else { return }
+        if let escapeRef { UnregisterEventHotKey(escapeRef) }
+        escapeRef = nil
+        Self.actions[250] = action
+        escapeArmed = action != nil
+        if action != nil, Self.takesRealEscape { escapeRef = Self.register(Shortcut(keyCode: 53, modifiers: [], display: ""), id: 250) }
+    }
+
+    /// What pressing the borrowed Esc does (for the checks, which never press real keys).
+    func pressEscape() { Self.actions[250]?() }
+
     private static func register(_ s: Shortcut, id: UInt32) -> EventHotKeyRef? {
         var ref: EventHotKeyRef?
         let hotKeyID = EventHotKeyID(signature: OSType(0x4E4F_4F4B), id: id) // 'NOOK'

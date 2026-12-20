@@ -4,6 +4,13 @@ Install or update: `curl -fsSL https://raw.githubusercontent.com/SrihariPHS/menu
 
 ## Unreleased
 
+- On a Mac without a notch, the island now sits in the menu bar like a Dynamic Island. Choose its shape: a dip where the top edge bends down a little, a pill, or a small camera dot. It grows to show a timer or what's playing, and Nook opens out of it. Black at the top easing into clear glass, with no glow, rim or shadow (`nook live island dip|pill|dot`).
+- Esc closes the notch straight away, even when it opened just by pointing at it and another app has the keyboard, and even for a quote that stays up. Two fingers up closes it, now on by default.
+- Going to a smaller page no longer closes the notch from under a pointer that hasn't moved.
+- AirDrop asks macOS for access to the folder first, and says what it couldn't send instead of beeping.
+- Inbox opens on Mail, your newest emails first; writing to people is the second tab.
+- The weather sky no longer leaves a bare strip down its left edge.
+- Nook hands memory back to macOS as soon as it lets go of a page, and the island's timer changes once a minute unless you chose seconds.
 - A much longer welcome that shows each tool working: getting around, timers, to-dos and undo, notes that help you remember, the clipboard, what shows beside the camera, dropping files, and every other tool with a switch to turn it on.
 - An opened note says plainly what Help me remember does: when the note comes back, and the days after that. Fewer buttons on an opened note or to-do, and none of them break across lines.
 - Closing the book reader no longer hands the keyboard to the notch or a floating video: it stays with the app you were in.

@@ -24,8 +24,8 @@ final class IslandShelf: NSObject {
 
     private static let itemWidth: CGFloat = 108
     private static let transportWidth: CGFloat = 24
-    fileprivate static let pillTransportWidth: CGFloat = 32
-    fileprivate static let pillTransportInset: CGFloat = 3
+    static let pillTransportWidth: CGFloat = 32
+    static let pillTransportInset: CGFloat = 3
     fileprivate static let cameraTransportInset: CGFloat = 7
 
     var activityButton: NSStatusBarButton? { activityItem?.button }
@@ -104,8 +104,43 @@ final class IslandShelf: NSObject {
     /// What is drawn there. The window beside the camera is wider, and clear past its ends.
     func frame(on screen: NSScreen) -> NSRect? {
         guard let window = panels.first(where: { $0.screen == screen }) else { return nil }
-        return Self.beside && connection(on: screen) != nil ? cameraFrame(on: screen) : window.frame
+        if connection(on: screen) == nil { return look(for: window).rect.offsetBy(dx: window.frame.minX, dy: window.frame.minY) }
+        return Self.beside ? cameraFrame(on: screen) : window.frame
     }
+
+    /// The shape of the island on screens without a camera. Under a camera it is always the pill.
+    static var form: IslandForm { IslandForm.current(Pref.islandShape) }
+    private func form(on screen: NSScreen) -> IslandForm { screen.nookCutout == nil ? Self.form : .pill }
+
+    /// What the island on that window draws now.
+    fileprivate func look(for window: NSWindow) -> IslandLook {
+        let screen = window.screen ?? screens.first { $0.frame.intersects(window.frame) } ?? screens[0]
+        return IslandLook(form: form(on: screen), window: window.frame.size, content: Self.contentWidth(status.item, height: window.frame.height))
+    }
+
+    /// Hanging from the top edge (the dip), the notch opens out of it the way it opens out of the camera.
+    func hangs(on screen: NSScreen) -> Bool { connection(on: screen) == nil && form(on: screen) == .dip && frame(on: screen) != nil }
+    /// How far the middle of the dip bends down, for the notch to start from.
+    func sag(on screen: NSScreen) -> CGFloat {
+        guard connection(on: screen) == nil, let window = panels.first(where: { $0.screen == screen }) else { return 0 }
+        return look(for: window).sag
+    }
+
+    /// As wide as what is in the island: something to show it by, a word or the time, and its button.
+    static func contentWidth(_ item: LiveItem?, height h: CGFloat) -> CGFloat? {
+        guard let item else { return nil }
+        let size: CGFloat = h < 26 ? 12 : 13, inset = (h * 0.5).rounded()
+        let lead: CGFloat, text: CGFloat
+        if let timer = item.timer {
+            let longest = Fmt.clock(max(timer.duration, timer.remaining(at: .now))).map { $0.isNumber ? "0" : String($0) }.joined()
+            (lead, text) = (13, width(longest, .monospacedDigitSystemFont(ofSize: size, weight: .semibold)))
+        } else {
+            (lead, text) = (15, min(150, width(words(item), .systemFont(ofSize: size, weight: .semibold))))
+        }
+        let trailing = item.action == nil ? inset : pillTransportWidth + pillTransportInset
+        return (inset + lead + 7 + text + 6 + trailing).rounded(.up)
+    }
+    static func words(_ item: LiveItem) -> String { item.kind == .video || item.text.isEmpty ? item.title : item.text }
 
     /// The thing that opens when you point at (or click) what shows by the camera: the wings open what
     /// is in them, and the camera between them opens Nook as usual. A question waiting for an answer
@@ -120,6 +155,12 @@ final class IslandShelf: NSObject {
     private var seen: String?
 
     func launcherFrame(on screen: NSScreen) -> NSRect? {
+        if connection(on: screen) == nil, let window = panels.first(where: { $0.screen == screen }) {
+            let look = look(for: window)
+            var target = look.target(in: window.frame.size).offsetBy(dx: window.frame.minX, dy: window.frame.minY)
+            if status.item?.action != nil { target.size.width -= Self.pillTransportWidth + Self.pillTransportInset }
+            return target
+        }
         guard var frame = frame(on: screen) else { return nil }
         if Self.beside, connection(on: screen) != nil { return frame }
         let attached = connection(on: screen) != nil
@@ -369,7 +410,7 @@ final class IslandShelf: NSObject {
             window.level = .nookShelf
             window.isOpaque = false
             window.backgroundColor = .clear
-            window.hasShadow = !attached
+            window.hasShadow = false
             window.hidesOnDeactivate = false
             window.animationBehavior = .none
             window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
@@ -383,16 +424,31 @@ final class IslandShelf: NSObject {
                 }
             } else if !window.isVisible, let screen = window.screen {
                 let seam = connection(on: screen)
-                let host = IslandHost(rootView: IslandRoot(status: status, screen: screen, camera: seam?.size, beside: Self.beside))
+                let face = seam == nil ? IslandFace(look: look(for: window)) : nil
+                let host = IslandHost(rootView: IslandRoot(status: status, screen: screen, camera: seam?.size, beside: Self.beside, face: face))
                 host.sizingOptions = []
                 host.frame = NSRect(origin: .zero, size: window.frame.size)
                 host.addTrackingArea(NSTrackingArea(rect: .zero,
                     options: [.mouseEnteredAndExited, .mouseMoved, .inVisibleRect, .activeAlways], owner: host, userInfo: nil))
                 if Pref.bool("float.edgeDrop") { host.registerForDraggedTypes(FloatDrop.types) }
                 window.acceptsMouseMovedEvents = true
-                window.contentView = host
+                if let face {
+                    let body = IslandBody(frame: host.frame, face: face)
+                    host.autoresizingMask = [.width, .height]
+                    body.addSubview(host)
+                    window.contentView = body
+                    body.show(animated: false)
+                } else {
+                    window.contentView = host
+                }
                 window.orderFrontRegardless()
             }
+        }
+        // What is in the island changed: it grows or settles to fit, with the content.
+        for window in panels where window.isVisible {
+            guard let body = window.contentView as? IslandBody else { continue }
+            let look = look(for: window)
+            if body.face.look != look { body.face.look = look; body.show(animated: true) }
         }
         if !settlingBridge {
             settlingBridge = true
@@ -411,7 +467,7 @@ final class IslandShelf: NSObject {
             let screen = shelf.screen, attached = connection(on: screen) != nil
             let leads = !attached || shape == .notch, rest = leads ? Array(items.dropFirst()) : items
             let wings = attached && shape == .notch && Self.beside && !items.isEmpty
-            guard let edge = attached ? (wings ? cameraFrame(on: screen) : screen.nookConnection) : panelFrame(on: screen) else { shelf.update([], edge: .zero, shape: .dot, covered: false); continue }
+            guard let edge = attached ? (wings ? cameraFrame(on: screen) : screen.nookConnection) : frame(on: screen) ?? panelFrame(on: screen) else { shelf.update([], edge: .zero, shape: .dot, covered: false); continue }
             var mine = rest.filter { $0.id != hand.item?.id && (shape == .notch ? .right : own[$0.kind] ?? usual) == shelf.side }
             if let held = hand.item, rest.contains(where: { $0.id == held.id }), case .place(let side, let at) = hand.spot, side == shelf.side { mine.insert(held, at: min(at, mine.count)) }
             shelf.update(mine, edge: edge, shape: shape == .notch ? .dot : shape, covered: covered == screen)
@@ -424,7 +480,7 @@ final class IslandShelf: NSObject {
             return cameraFrame(on: screen)
         }
         guard always || status.item != nil else { return nil }
-        return NotchLayout.island(in: screen.visibleFrame)
+        return NotchLayout.island(screen: screen.frame, visible: screen.visibleFrame, form: form(on: screen), camera: screen.nookCutout != nil)
     }
 
     private func updatePlaybackWatch() {
@@ -450,6 +506,7 @@ final class IslandShelf: NSObject {
         private func updateHover(motion: NSEvent? = nil) {
             let inside = NotchLayout.hoverHit(NSEvent.mouseLocation, in: launcher)
             if overLauncher && !inside { notch.left(rootView.screen, fromIsland: true) }
+            if overLauncher != inside { (superview as? IslandBody)?.hover(inside) }
             overLauncher = inside
             if inside {
                 notch.entered(rootView.screen, fromIsland: true, motion: motion)
@@ -466,6 +523,7 @@ final class IslandShelf: NSObject {
         override func mouseExited(with event: NSEvent) {
             super.mouseExited(with: event)
             swipe = NotchGesture()
+            if overLauncher { (superview as? IslandBody)?.hover(false) }
             overLauncher = false
             notch.left(rootView.screen, fromIsland: true)
         }
@@ -505,10 +563,196 @@ struct IslandRoot: View {
     let screen: NSScreen
     let camera: CGSize?
     let beside: Bool
+    var face: IslandFace?
 
     var body: some View {
         if let camera, beside { ActivityWings(status: status, camera: camera) }
+        else if let face { IslandContent(status: status, face: face, screen: screen) }
         else { IslandPill(status: status, screen: screen, cameraWidth: camera?.width) }
+    }
+}
+
+/// What one island draws now, shared by its glass and what is written on it.
+@Observable final class IslandFace {
+    var look: IslandLook
+    init(look: IslandLook) { self.look = look }
+}
+
+/// The island's material: the open notch's own, black at the top easing into clear glass, with no rim, glow or
+/// shadow. Its shape is a Core Animation mask, so growing and settling cost the app nothing per frame.
+final class IslandBody: NSView {
+    let face: IslandFace
+    private let surface = NSView(), glass = NSGlassEffectView(), shadeView = Gradient(), mask = CAShapeLayer()
+    private var shade: CAGradientLayer { shadeView.layer as! CAGradientLayer }
+    /// A view of its own, above the glass: a bare sublayer would be put back under it.
+    private final class Gradient: NSView {
+        override func makeBackingLayer() -> CALayer { CAGradientLayer() }
+        override init(frame: NSRect) { super.init(frame: frame); wantsLayer = true }
+        @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+    private var over = false
+
+    init(frame: NSRect, face: IslandFace) {
+        self.face = face
+        super.init(frame: frame)
+        wantsLayer = true
+        surface.frame = bounds; surface.autoresizingMask = [.width, .height]; surface.wantsLayer = true
+        glass.style = .clear
+        glass.frame = surface.bounds; glass.autoresizingMask = [.width, .height]
+        surface.addSubview(glass)
+        shadeView.frame = surface.bounds; shadeView.autoresizingMask = [.width, .height]
+        (shade.startPoint, shade.endPoint) = (CGPoint(x: 0.5, y: 1), CGPoint(x: 0.5, y: 0))
+        surface.addSubview(shadeView)
+        mask.fillColor = .black
+        surface.layer?.mask = mask
+        addSubview(surface)
+        tint()
+    }
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+    /// Solid where it meets the top, so it reads as part of the screen, and clear at its foot.
+    private func tint() {
+        let clear = min(1, max(0, Pref.double(Pref.notchGlass))), foot = HoodSurface.foot(clear)
+        shade.colors = [0, 0.18, 0.55, 1].map { CGColor(gray: 0, alpha: 1 - (1 - foot) * $0) }
+        shade.locations = [0, 0.3, 0.7, 1]
+    }
+
+    override func layout() {
+        super.layout()
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        mask.frame = surface.bounds
+        CATransaction.commit()
+    }
+
+    /// Pointing at it swells it a little, the way the camera's notch answers the pointer.
+    func hover(_ inside: Bool) {
+        guard over != inside else { return }
+        over = inside
+        show(animated: true)
+    }
+
+    func show(animated: Bool) {
+        tint()
+        let path = Self.path(face.look, over: over, in: bounds.size)
+        if animated, mask.path != nil {
+            let a = Motion.caSpring("path", duration: 0.34, bounce: face.look.live ? 0.12 : 0.04)
+            (a as? CABasicAnimation)?.fromValue = mask.presentation()?.path ?? mask.path
+            mask.add(a, forKey: "path")
+        }
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        mask.path = path
+        CATransaction.commit()
+    }
+
+    static func path(_ look: IslandLook, over: Bool, in size: CGSize) -> CGPath {
+        let swell: CGFloat = over && Motion.moves ? 1 : 0
+        if look.form == .dip && (!look.live || look.rect.maxY >= size.height) {
+            var rest = look.rect.size
+            rest.width += 8 * swell
+            let hood = Hood.at(0, rest: rest, open: rest, restSag: look.sag + 2 * swell)
+            var flip = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: size.height)
+            return HoodShape(hood: hood).path(in: CGRect(origin: .zero, size: size)).cgPath.copy(using: &flip)!
+        }
+        let dot = look.form == .dot && !look.live, r = look.rect.insetBy(dx: (dot ? -1.5 : -3) * swell, dy: dot ? -1.5 * swell : 0)
+        return capsule(r)
+    }
+
+    /// Always the same run of segments, however long, so one size blends into another.
+    private static func capsule(_ r: CGRect) -> CGPath {
+        let c = min(r.width, r.height) / 2, k = c * 0.552
+        let p = CGMutablePath()
+        p.move(to: CGPoint(x: r.minX + c, y: r.minY))
+        p.addLine(to: CGPoint(x: r.maxX - c, y: r.minY))
+        p.addCurve(to: CGPoint(x: r.maxX, y: r.minY + c), control1: CGPoint(x: r.maxX - c + k, y: r.minY), control2: CGPoint(x: r.maxX, y: r.minY + c - k))
+        p.addLine(to: CGPoint(x: r.maxX, y: r.maxY - c))
+        p.addCurve(to: CGPoint(x: r.maxX - c, y: r.maxY), control1: CGPoint(x: r.maxX, y: r.maxY - c + k), control2: CGPoint(x: r.maxX - c + k, y: r.maxY))
+        p.addLine(to: CGPoint(x: r.minX + c, y: r.maxY))
+        p.addCurve(to: CGPoint(x: r.minX, y: r.maxY - c), control1: CGPoint(x: r.minX + c - k, y: r.maxY), control2: CGPoint(x: r.minX, y: r.maxY - c + k))
+        p.addLine(to: CGPoint(x: r.minX, y: r.minY + c))
+        p.addCurve(to: CGPoint(x: r.minX + c, y: r.minY), control1: CGPoint(x: r.minX, y: r.minY + c - k), control2: CGPoint(x: r.minX + c - k, y: r.minY))
+        p.closeSubpath()
+        return p
+    }
+}
+
+/// What is written on the island: nothing while nothing is going on; otherwise what shows it (the timer's ring,
+/// an icon), a word or the time left, and its one button. A click anywhere else on it opens Nook out of it.
+struct IslandContent: View {
+    let status: IslandShelf.Status
+    let face: IslandFace
+    let screen: NSScreen
+    private var notch: NotchController { AppModel.shared.notch }
+
+    var body: some View {
+        GeometryReader { space in
+            let look = face.look, height = space.size.height, item = status.item
+            let target = look.target(in: space.size)
+            HStack(spacing: 0) {
+                Button { notch.clickTopEdge(on: screen, modifiers: NSEvent.modifierFlags) } label: {
+                    HStack(spacing: 7) {
+                        if let item, look.live { lead(item, height: height) }
+                    }
+                    .padding(.leading, (height * 0.5).rounded())
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                    .contentShape(.rect)
+                }
+                .accessibilityLabel(item?.title ?? "Nook")
+                .accessibilityHint("Opens Nook")
+                if let item, look.live, let action = item.action {
+                    Button { LiveCenter.shared.act(item) } label: {
+                        Glyph(action.symbol)
+                            .font(.system(size: height < 26 ? 10 : 11, weight: .bold))
+                            .frame(width: IslandShelf.pillTransportWidth, height: height)
+                            .contentShape(.rect)
+                    }
+                    .padding(.trailing, IslandShelf.pillTransportInset)
+                    .accessibilityLabel(action.name)
+                    .transition(.opacity)
+                }
+            }
+            .frame(width: look.live ? look.rect.width : target.width, height: height)
+            .position(x: space.size.width / 2, y: height / 2)
+        }
+        .font(.system(size: 12, weight: .semibold, design: .rounded))
+        .foregroundStyle(.white)
+        .buttonStyle(PressableStyle(scale: 0.94))
+        .lineLimit(1)
+        .animation(Motion.layout, value: face.look)
+        .contextMenu { Button("Island settings…") { AppModel.shared.settings.show("camera") } }
+        .environment(\.colorScheme, .dark)
+    }
+
+    @ViewBuilder private func lead(_ item: LiveItem, height: CGFloat) -> some View {
+        let size: CGFloat = height < 26 ? 12 : 13
+        Group {
+            if let timer = item.timer {
+                // As often as the camera's countdown is set to change, and no more: minutes, unless you chose seconds.
+                let mode = [.ring, .off].contains(status.cameraCountdown) ? MenuBarCountdown.minutes : status.cameraCountdown
+                CountdownLabel(timer: timer, compact: true, preview: false, cadence: CountdownCadence(mode: mode, ringSteps: status.cameraRingSteps)) { date, label in
+                    HStack(spacing: 7) {
+                        ZStack {
+                            Circle().stroke(.orange.opacity(0.3), lineWidth: 2)
+                            Circle().trim(from: 0, to: max(0, 1 - timer.progress(at: date)))
+                                .stroke(.orange, style: .init(lineWidth: 2, lineCap: .round))
+                                .rotationEffect(.degrees(-90))
+                        }
+                        .frame(width: 12, height: 12)
+                        Text(label).monospacedDigit()
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Timer")
+                    .accessibilityValue((timer.state == .paused ? "Paused, " : "") + Fmt.clock(timer.remaining(at: date)) + " left")
+                }
+            } else {
+                HStack(spacing: 7) {
+                    Glyph(item.symbol).font(.system(size: size - 1, weight: .semibold)).frame(width: 15)
+                    Text(IslandShelf.words(item)).truncationMode(.tail)
+                }
+            }
+        }
+        .font(.system(size: size, weight: .semibold, design: .rounded))
+        .transition(.opacity.animation(Motion.fade.delay(0.06)))
     }
 }
 
@@ -532,7 +776,6 @@ struct IslandPill: View {
     var body: some View {
         let cap = UnevenRoundedRectangle(topLeadingRadius: attached ? 0 : 16, bottomLeadingRadius: attached ? 12 : 16, bottomTrailingRadius: attached ? 12 : 16, topTrailingRadius: attached ? 0 : 16, style: .continuous)
         let height = attached ? NotchLayout.activityHeight : NotchLayout.islandSize.height
-        let glow = attached ? (over ? 0.28 : 0.16) : (over ? 0.32 : 0.18)
         HStack(spacing: 0) {
             Button { notch.clickTopEdge(on: screen, modifiers: NSEvent.modifierFlags) } label: {
                 HStack(spacing: 8) {
@@ -543,9 +786,7 @@ struct IslandPill: View {
                         Text(item.text.isEmpty ? item.title : item.text).truncationMode(.tail)
                     } else {
                         Glyph(status.video == nil ? "square.grid.2x2.fill" : "pip")
-                            .foregroundStyle(tint.gradient)
-                            .shadow(color: tint.opacity(0.38), radius: 5)
-                        Text(status.video == nil ? "Nook" : "Float")
+                        Text(status.video == nil ? "Nook" : "Video")
                         if status.video == nil {
                             Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary)
                         }
@@ -602,23 +843,13 @@ struct IslandPill: View {
         .frame(width: cameraWidth ?? NotchLayout.islandSize.width, height: height)
         .background {
             ZStack {
-                LinearGradient(colors: [.black, Color(white: attached ? 0.045 : 0.07)], startPoint: .top, endPoint: .bottom)
-                RadialGradient(colors: [tint.opacity(glow), .clear],
-                               center: UnitPoint(x: attached ? 0.32 : 0.14, y: 1), startRadius: 1, endRadius: 52)
+                Color.black
                 if attached {
                     LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .center)
                 }
             }
         }
         .clipShape(cap)
-        .overlay {
-            cap.stroke(LinearGradient(stops: [.init(color: attached ? .clear : .white.opacity(0.24), location: 0),
-                                              .init(color: .white.opacity(attached ? 0.07 : 0.14), location: 0.17),
-                                              .init(color: tint.opacity(0.26), location: 1)],
-                                      startPoint: .top, endPoint: .bottom),
-                       lineWidth: contrast == .increased ? 1.65 : 0.8)
-                .allowsHitTesting(false)
-        }
         .animation(Motion.press, value: over)
         .animation(Motion.layout, value: timer?.id)
         .animation(Motion.layout, value: status.video?.state.id)
@@ -700,4 +931,9 @@ struct CountdownLabel<Content: View>: View {
                 }
             }
     }
+}
+
+extension IslandForm: Choice {
+    public var id: String { rawValue }
+    var label: String { ["A dip from the top", "A pill", "A camera dot"][Self.allCases.firstIndex(of: self)!] }
 }

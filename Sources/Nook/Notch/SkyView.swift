@@ -95,9 +95,22 @@ final class SkyPaintView: NSView {
 
     private func fit(_ size: CGSize) {
         let tall = size.height * SkyPaint.fallen
-        sky.frame = CGRect(origin: .zero, size: size); flash.frame = sky.frame
-        clouds.frame = CGRect(x: 0, y: 0, width: size.width + SkyPaint.drift, height: size.height)
-        fall.frame = CGRect(x: 0, y: 0, width: size.width + tall * SkyPaint.lean, height: tall)
+        for (l, r) in [(sky, CGRect(origin: .zero, size: size)), (flash, CGRect(origin: .zero, size: size)),
+                       (clouds, CGRect(x: 0, y: 0, width: size.width + SkyPaint.drift, height: size.height)),
+                       (fall, CGRect(x: 0, y: 0, width: size.width + tall * SkyPaint.lean, height: tall))] { place(l, r) }
+    }
+
+    /// Where the clouds' and rain's left edges sit before their slide, after fitting again (for the checks: always 0).
+    func edgesAfterRefit() -> [CGFloat] {
+        fit(CGSize(width: bounds.width.rounded(), height: bounds.height.rounded()))
+        return [clouds, fall].map { $0.position.x - $0.bounds.width / 2 }
+    }
+
+    /// Size and place, never `frame`: the clouds and rain are already slid along, and a frame set on a moved
+    /// layer lands it that far the other way, which left a bare strip down the left edge until the drift caught up.
+    private func place(_ l: CALayer, _ r: CGRect) {
+        l.bounds = CGRect(origin: .zero, size: r.size)
+        l.position = CGPoint(x: r.midX, y: r.midY)
     }
 
     /// Comes to rest where it is drawn, so stopping is never a jump.

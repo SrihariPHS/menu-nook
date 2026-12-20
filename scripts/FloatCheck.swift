@@ -279,6 +279,73 @@ func checkMedia(_ model: AppModel, _ screen: NSScreen) async {
     check(!movie.watchingTime, "Closing releases the timeline")
 }
 
+/// AirDrop names what it can't send instead of beeping. Sends nothing: an app is never sendable.
+@MainActor func checkAirDrop(_ model: AppModel, _ screen: NSScreen) async {
+    let notch = model.notch
+    defer { notch.hide(animated: false) }
+    // A file nobody may read: AirDrop is never even asked, so its window can't appear.
+    let locked = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appending(path: "locked.txt")
+    try? "x".write(to: locked, atomically: true, encoding: .utf8)
+    chmod(locked.path, 0)
+    defer { chmod(locked.path, 0o644); try? FileManager.default.removeItem(at: locked) }
+    AirDrop.send([locked])
+    await eventually { notch.state.page == "alert" }
+    let card = notch.ringing.items.first?.card
+    check(notch.state.page == "alert" && card?.title.contains("locked.txt") == true && card?.subtitle.contains("permission") == true,
+          "AirDrop says why it can't send a file (\(card?.title ?? "nothing"): \(card?.subtitle ?? ""))")
+}
+
+/// NOOK_LOOK=<folder> saves a picture of the top middle of the screen at each moment worth looking at.
+@MainActor func look(_ name: String, _ screen: NSScreen, settle: Double = 0.9) async {
+    guard let dir = ProcessInfo.processInfo.environment["NOOK_LOOK"] else { return }
+    await wait(settle)
+    let f = screen.frame, w: CGFloat = 900, h: CGFloat = 420, mid = f.midX - (ProcessInfo.processInfo.environment["NO_CAMERA"] == nil ? 0 : 200)
+    let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+    p.arguments = ["-x", "-R", "\(Int(mid - w / 2)),0,\(Int(w)),\(Int(h))", "\(dir)/\(name).png"]
+    try? p.run(); p.waitUntilExit()
+}
+
+/// Each island shape at rest, pointed at, with a timer, and opening into Nook. NO_CAMERA=1 NOOK_LOOK=<folder> ONLY=looks.
+@MainActor func checkLooks(_ model: AppModel, _ screen: NSScreen) async {
+    let notch = model.notch, timers = model.tool("timer") as! TimerTool
+    LiveCenter.shared.start()
+    func island() -> NSWindow? { NSApp.windows.first { $0.title == "Nook Island" && $0.isVisible } }
+    let prefs = UserDefaults.standard, usual = prefs.volatileDomain(forName: UserDefaults.argumentDomain)
+    defer { prefs.setVolatileDomain(usual, forName: UserDefaults.argumentDomain); notch.hide(animated: false); notch.configureIslands(on: [], mode: "never"); timers.stopAll() }
+    // A light menu bar and page behind it, as on a Mac without a notch, so nothing else on screen shows in the pictures.
+    let back = NSPanel(contentRect: NSRect(x: screen.frame.midX - 650, y: screen.frame.maxY - 220, width: 900, height: 220), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    back.level = NSWindow.Level(rawValue: NSWindow.Level.nookShelf.rawValue - 1); back.ignoresMouseEvents = true
+    let page = NSView(); page.wantsLayer = true; page.layer?.backgroundColor = CGColor(gray: 0.97, alpha: 1)
+    let bar = CALayer(); bar.backgroundColor = CGColor(red: 0.86, green: 0.87, blue: 0.9, alpha: 1); bar.frame = CGRect(x: 0, y: 196, width: 900, height: 24)
+    let photo = CAGradientLayer(); photo.colors = [CGColor(red: 0.2, green: 0.45, blue: 0.8, alpha: 1), CGColor(red: 0.95, green: 0.6, blue: 0.3, alpha: 1)]
+    (photo.startPoint, photo.endPoint) = (CGPoint(x: 0, y: 0), CGPoint(x: 1, y: 0)); photo.frame = CGRect(x: 380, y: 0, width: 520, height: 196)
+    page.layer?.addSublayer(photo); page.layer?.addSublayer(bar); back.contentView = page
+    if ProcessInfo.processInfo.environment["NOOK_LOOK"] != nil { back.orderFrontRegardless() }
+    defer { back.orderOut(nil) }
+    for form in IslandForm.allCases {
+        prefs.setVolatileDomain(usual.merging([Pref.islandShape: form.rawValue, Pref.island: "always"]) { $1 }, forName: UserDefaults.argumentDomain)
+        notch.configureIslands(on: [screen], mode: "always")
+        await wait(0.4)
+        guard let pill = island() else { check(false, "\(form): the island shows"); continue }
+        check(pill.hasShadow == false, "\(form): no shadow")
+        await look("\(form)-1-rest", screen)
+        (pill.contentView as? IslandBody)?.hover(true); await look("\(form)-2-pointed", screen); (pill.contentView as? IslandBody)?.hover(false)
+        let timer = timers.add(seconds: 1255, name: "Tea")
+        await wait(0.6)
+        let live = model.notch.islands?.frame(on: screen) ?? .zero
+        check(live.width > 90 && live.width < 220, "\(form): grows to fit the timer (\(live.width))")
+        await look("\(form)-3-timer", screen)
+        notch.clickTopEdge(on: screen, modifiers: [])
+        await wait(0.08); await look("\(form)-4-opening", screen, settle: 0)
+        await wait(0.6); await look("\(form)-5-open", screen)
+        check(notch.isOpen, "\(form): opens out of it")
+        notch.hide(); await wait(0.9)
+        timers.stop(timer.id); await wait(0.6)
+        await look("\(form)-6-back", screen)
+        check(island()?.isVisible == true, "\(form): comes back after closing")
+    }
+}
+
 @MainActor func checkIsland(_ model: AppModel, _ screen: NSScreen) async {
     let notch = model.notch
     let tool = model.tool("float") as! FloatTool
@@ -302,20 +369,30 @@ func checkMedia(_ model: AppModel, _ screen: NSScreen) async {
     let timer = timers.add(seconds: 1255, name: "Private title")
     await wait(0.45)
     guard let pill = island() else { return check(false, "Timer wakes island") }
-    check(!pill.isKeyWindow && pill.frame == NotchLayout.island(in: screen.visibleFrame),
+    await look("island-timer", screen)
+    check(!pill.isKeyWindow && pill.frame == NotchLayout.island(screen: screen.frame, visible: screen.visibleFrame, form: screen.nookCutout == nil ? IslandShelf.form : .pill, camera: screen.nookCutout != nil),
           "Island stays below menus and never takes focus")
+    // Where its button and its body are drawn now: it grows to fit what is in it.
+    func button(_ w: NSWindow) -> CGPoint {
+        let r = notch.islands?.frame(on: screen) ?? w.frame
+        return CGPoint(x: r.maxX - w.frame.minX - IslandShelf.pillTransportInset - IslandShelf.pillTransportWidth / 2, y: w.frame.height / 2)
+    }
+    func body(_ w: NSWindow) -> CGPoint { CGPoint(x: (notch.islands?.frame(on: screen) ?? w.frame).minX - w.frame.minX + 24, y: w.frame.height / 2) }
     check(pill.level == .nookShelf && pill.level.rawValue < NSWindow.Level.popUpMenu.rawValue,
           "Island doesn't count as an open macOS menu")
-    click(pill, CGPoint(x: 107, y: 16))
+    click(pill, button(pill))
     await wait(0.3)
     check(timers.soonest?.state == .paused && !notch.isOpen, "Island pauses a timer without expanding")
-    click(pill, CGPoint(x: 107, y: 16))
+    click(pill, button(pill))
     await wait(0.3)
     check(timers.soonest?.state == .running, "Island resumes a timer")
-    click(pill, CGPoint(x: 45, y: 16))
+    click(pill, body(pill))
     await wait(0.52)
-    check(notch.isOpen && sheet()?.frame.maxY == pill.frame.maxY && sheet()?.frame.midX == pill.frame.midX && !pill.isVisible,
+    // NO_CAMERA moves the island aside so it can be seen; the notch still opens in the middle.
+    let aside = ProcessInfo.processInfo.environment["NO_CAMERA"] != nil
+    check(notch.isOpen && sheet()?.frame.maxY == pill.frame.maxY && (aside || sheet()?.frame.midX == pill.frame.midX) && !pill.isVisible,
           "Island expands in place with its top edge fixed")
+    await look("island-open", screen)
     notch.hide()
     await wait(0.8)
     check(pill.isVisible && sheet() == nil, "Closing Quick Actions restores the island")
@@ -329,11 +406,12 @@ func checkMedia(_ model: AppModel, _ screen: NSScreen) async {
     }
     (player.panel.contentView as? FloatContainer)?.onHover?(false)
     await wait(0.42)
+    await look("island-video", screen)
     check(movie.watchingPlayback && !movie.watchingTime, "A compact media island observes play state without a time observer")
-    click(media, CGPoint(x: 107, y: 16))
+    click(media, button(media))
     await wait(0.25)
     check(movie.player.rate == 0 && player.video.paused && !notch.isOpen, "Island pauses a movie in one click")
-    click(media, CGPoint(x: 37, y: 16))
+    click(media, body(media))
     await wait(0.4)
     check(!movie.watchingTime && notch.isOpen, "Opening Home from the island follows no timeline, since it shows none")
     notch.hide()
@@ -346,6 +424,7 @@ func checkMedia(_ model: AppModel, _ screen: NSScreen) async {
     notch.configureIslands(on: [screen], mode: "always")
     await wait(0.28)
     check(island() != nil, "Always mode keeps a small launcher available")
+    await look("island-idle", screen)
 }
 
 @MainActor
@@ -436,11 +515,11 @@ func checkNotchAndDrops() async {
     tool.close(id)
     let parts: [(String, () async -> Void)] = [
         ("media", { await checkMedia(model, screen) }), ("pages", { await checkNotchPages(model, screen) }),
-        ("attached", { await checkAttached(model, screen) }), ("island", { await checkIsland(model, screen) }),
+        ("attached", { await checkAttached(model, screen) }), ("island", { await checkIsland(model, screen) }), ("looks", { await checkLooks(model, screen) }), ("airdrop", { await checkAirDrop(model, screen) }),
         ("shelf", { await checkShelfGestures(model, screen) }), ("parking", { await checkParking(model, screen) }),
         ("clipboard", { await checkClipboardPanel(model) }),
     ]
-    for (name, run) in parts where only.isEmpty || only.contains(name) { await run() }
+    for (name, run) in parts where only.isEmpty ? name != "looks" : only.contains(name) { await run() }
 }
 
 /// Dragging onto the closed camera and the open notch.

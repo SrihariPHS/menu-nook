@@ -58,7 +58,7 @@ enum SettingsPage {
             case .tools: Strip.keys + [Pref.notchStripSize]
             case .camera: [Pref.notchActivity, Pref.liveKinds, Pref.liveShape, Pref.liveDial, Pref.liveMorph, Pref.liveSize, Pref.liveColour, Pref.liveSide, Pref.liveSides, Pref.notchPlace, Pref.liveTimers, Pref.livePicks, Pref.liveSkips, Pref.liveCharge, Pref.liveWords, Pref.liveLead, Pref.notchLevels]
             case .look: [Pref.notchNumbers, Pref.notchCalendar, Pref.notchWeight, Pref.notchGlass, Pref.notchTiles, Pref.notchCorners, Pref.notchLooks, Pref.motion, Pref.accent]
-            case .opening: [Pref.notchOpen, Pref.notchStart, Pref.notchOpening, Pref.notchOpenSpeed, Pref.notchCloseSpeed, Pref.notchHoverDelay, Pref.notchLeaveDelay, Pref.notchLeaveDistance, Pref.notchSwipeClose, Pref.notchType, Pref.island, Pref.preferIsland, "float.edgeDrop"]
+            case .opening: [Pref.notchOpen, Pref.notchStart, Pref.notchOpening, Pref.notchOpenSpeed, Pref.notchCloseSpeed, Pref.notchHoverDelay, Pref.notchLeaveDelay, Pref.notchLeaveDistance, Pref.notchSwipeClose, Pref.notchType, Pref.island, Pref.islandShape, Pref.preferIsland, "float.edgeDrop"]
             }
         }
         func reset() {
@@ -613,7 +613,7 @@ struct OpeningSettings: View {
     @AppStorage(Pref.notchHoverDelay) private var hoverDelay = 0.08
     @AppStorage(Pref.notchLeaveDelay) private var leaveDelay = 0.12
     @AppStorage(Pref.notchLeaveDistance) private var distance = 20.0
-    @AppStorage(Pref.notchSwipeClose) private var swipeClose = false
+    @AppStorage(Pref.notchSwipeClose) private var swipeClose = true
     @AppStorage(Pref.notchType) private var type = true
 
     var body: some View {

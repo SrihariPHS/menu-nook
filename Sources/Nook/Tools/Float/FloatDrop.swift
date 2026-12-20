@@ -78,7 +78,7 @@ final class FloatDrop: NSObject {
     }
 
     private func updatePreference() {
-        let now = [Pref.notchOpen, Pref.island, Pref.notchPlace, Pref.liveShape, Pref.liveSide, Pref.liveSize].map(Pref.string)
+        let now = [Pref.notchOpen, Pref.island, Pref.islandShape, Pref.notchPlace, Pref.liveShape, Pref.liveSide, Pref.liveSize].map(Pref.string)
             + ["float.edgeDrop", Pref.floatShow, Pref.preferIsland, Pref.notchActivity].map { Pref.bool($0) ? "1" : "0" }
         guard now != applied else { return }
         // Changed from the open notch: wait until it closes rather than shut it under your hand.
