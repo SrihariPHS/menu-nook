@@ -1,5 +1,5 @@
 Unicode true
-Name "Nook"
+Name "Nook Beta 2"
 OutFile "../build/windows/Nook-Setup-x64.exe"
 RequestExecutionLevel user
 InstallDir "$LOCALAPPDATA\Programs\Nook"
@@ -25,6 +25,8 @@ Section
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateShortcut "$SMPROGRAMS\Nook.lnk" "$INSTDIR\Nook.exe"
   WriteRegStr HKCU "${APPKEY}" "DisplayName" "Nook"
+  WriteRegStr HKCU "${APPKEY}" "DisplayVersion" "Beta 2"
+  WriteRegStr HKCU "${APPKEY}" "DisplayIcon" "$INSTDIR\Nook.exe"
   WriteRegStr HKCU "${APPKEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegDWORD HKCU "${APPKEY}" "NoModify" 1
   WriteRegDWORD HKCU "${APPKEY}" "NoRepair" 1

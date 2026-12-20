@@ -1,4 +1,4 @@
-Nook for Windows x64 · preview
+Nook for Windows x64 · Beta 2
 
 Run Nook-Setup-x64.exe, or extract the portable ZIP and open Nook.exe. Python and Qt are included. Use the Start menu shortcut after installation. This build is unsigned.
 
