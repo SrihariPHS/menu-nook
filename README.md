@@ -1,5 +1,17 @@
 # Nook
 
+## Windows Beta 1
+
+[**Download Nook for Windows x64 (.exe)**](https://github.com/SrihariPHS/menu-nook/releases/download/windows-beta-1/Nook-Setup-x64.exe) · [Portable ZIP](https://github.com/SrihariPHS/menu-nook/releases/download/windows-beta-1/Nook-Windows.zip) · [Guide](Windows/README.md)
+
+1. Run the installer and choose **Finish**. It installs for your account and adds Nook to Start. Python is included.
+2. Click the island at the top of your screen. Type **5m** and press Enter to start a timer. Escape folds the island.
+3. Optional — install [Flick Beta 1](https://github.com/SrihariPHS/Flick/releases/tag/windows-beta-1) to send drafts to Flick for review.
+
+This unsigned beta includes a subset of Mac features and has not been tested on a physical Windows PC. Nook works independently of Flick.
+
+## Mac
+
 > [!IMPORTANT]
 > **Nook is a portfolio project.** I built it to show how I design and engineer a native Mac app
 > from start to finish: product idea, interaction design, motion, performance, testing and
