@@ -937,7 +937,7 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         if state.page == "home", let f = QATiles.dial(in: Q.host.qaShown!) {
             // Nook waits for a second without typing elsewhere before it takes the keyboard, so give it that long after any real typing.
             _ = aim(CGPoint(x: f.midX, y: f.midY)); for _ in 0..<25 where !Q.win.isKeyWindow { await wait(0.1) }
-            check("pointing at it is enough to type", Q.win.isKeyWindow || CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown) < 3)
+            check("pointing at it is enough to type", Q.win.isKeyWindow || CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown) < 3, "key \(Q.win.isKeyWindow) canBecomeKey \(Q.win.canBecomeKey) open \(state.open) page \(state.page) type \(Pref.bool(Pref.notchType)) active \(NSApp.isActive) keyWin \(NSApp.keyWindow?.title ?? "none") front \(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "?")")
             UserDefaults.standard.removeObject(forKey: Pref.timerRecent)
             await swipe(-120, 2); await wait(0.8); check("dial swipe stays on Home", state.page == "home", "\(state.page) \(f)")
             notch.pageEnter(); await wait(0.3); let got = timer.timers.first?.duration ?? 0; check("dial turned without a click", got > 0 && got != 1500, "\(got)"); print("dial went to", got / 60); timer.timers.forEach { timer.stop($0.id) }
