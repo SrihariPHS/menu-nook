@@ -8,7 +8,7 @@ nonisolated enum FlickPlace: String, Choice {
     var label: String { self == .below ? "Under the camera" : "Left of the camera" }
 }
 
-/// Flick's own pill, in black, coming out of the camera: what it is doing, what it heard, its answer, and a line to
+/// Flick's own pill coming out of the camera: what it is doing, what it heard, its answer, and a line to
 /// type on. It is only as big as what it has to say, and goes back into the camera when there is nothing more.
 @Observable
 final class FlickPill {
@@ -217,10 +217,13 @@ struct FlickPillView: View {
             let rest = PillShape.rest(size, camera: pill.camera, left: left, in: CGRect(origin: .zero, size: g.size))
             ZStack(alignment: .topLeading) {
                 // Glass once it is in place; it can't follow a shape that is still moving.
-                Color.clear.frame(width: rest.width, height: rest.height).glassEffect(.regular, in: .rect(cornerRadius: 22, style: .continuous))
+                Color.clear.frame(width: rest.width, height: rest.height).nookSurface(radius: 22)
                     .position(x: rest.midX, y: rest.midY).opacity(pill.out ? 1 : 0)
                     .animation(pill.out ? .easeOut(duration: 0.2).delay(Motion.moves ? 0.3 : 0) : .easeOut(duration: 0.06), value: pill.out)
-                shape.fill(.black.opacity(0.84)).allowsHitTesting(false)
+                shape.fill(Color(nsColor: .windowBackgroundColor))
+                    .opacity(pill.out ? 0 : 1)
+                    .animation(pill.out ? .easeOut(duration: 0.2).delay(Motion.moves ? 0.3 : 0) : .easeOut(duration: 0.06), value: pill.out)
+                    .allowsHitTesting(false)
                 FlickPillContent(pill: pill, row: left ? max(30, pill.camera.height - 4) : 43)
                     .fixedSize()
                     .onGeometryChange(for: CGSize.self, of: \.size) { new in withAnimation(Motion.spring(0.34, bounce: 0.1)) { size = new } }
@@ -233,7 +236,7 @@ struct FlickPillView: View {
             }
         }
         .animation(pill.out ? Motion.spring(0.5, bounce: 0.2) : Motion.spring(0.34, bounce: 0), value: pill.out)
-        .environment(\.colorScheme, .dark).foregroundStyle(.white)
+        .foregroundStyle(.primary)
     }
 }
 
@@ -297,13 +300,13 @@ private struct FlickPillContent: View {
                         // The words as it hears them, or the step it is on. The newest end stays in view.
                         let words = !s.caption.isEmpty ? s.caption : s.working ? s.question : ""
                         if !words.isEmpty, row > 36 {
-                            Text(words.replacingOccurrences(of: "\n", with: " ")).font(.system(size: 11.5, weight: .medium)).italic(s.hearing || s.call && !s.working).foregroundStyle(.white.opacity(0.8))
+                            Text(words.replacingOccurrences(of: "\n", with: " ")).font(.system(size: 11.5, weight: .medium)).italic(s.hearing || s.call && !s.working).foregroundStyle(Color.primary.opacity(0.8))
                                 .lineLimit(1).truncationMode(s.working ? .tail : .head).contentTransition(.opacity)
                         }
                     }
                     .frame(maxWidth: 236, alignment: .leading)
                     if going, let since = s.call && !s.working ? s.callStarted : s.started {
-                        Text(since, style: .timer).monospacedDigit().font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.7)).fixedSize()
+                        Text(since, style: .timer).monospacedDigit().font(.system(size: 11.5)).foregroundStyle(Color.primary.opacity(0.7)).fixedSize()
                     }
                 }
                 .contentShape(.rect)
@@ -327,8 +330,8 @@ private struct FlickPillContent: View {
         let s = link.state
         return HStack(spacing: 5) {
             Button { link.act("mute") } label: {
-                Glyph(s.muted ? "mic.slash.fill" : "mic.fill").font(.system(size: 12, weight: .medium)).foregroundStyle(s.muted ? .black : .white)
-                    .frame(width: 29, height: 29).background(s.muted ? .orange : .white.opacity(0.13), in: .circle)
+                Glyph(s.muted ? "mic.slash.fill" : "mic.fill").font(.system(size: 12, weight: .medium)).foregroundStyle(s.muted ? Color.black : Color.primary)
+                    .frame(width: 29, height: 29).background(s.muted ? .orange : Color.primary.opacity(0.13), in: .circle)
             }
             .help(s.muted ? "Unmute" : "Mute").accessibilityLabel(s.muted ? "Unmute" : "Mute")
             menu("slider.horizontal.3", "Listening options") {
@@ -337,7 +340,7 @@ private struct FlickPillContent: View {
                 Toggle("Unmute when I speak", isOn: Binding(get: { s.voiceUnmute }, set: { link.send(["do": "voiceUnmute", "on": $0]) }))
                 Toggle("Ignore the sound of videos", isOn: Binding(get: { s.videoMode }, set: { link.send(["do": "videoMode", "on": $0]) }))
             }
-            Button { link.act("hangup") } label: { Image(systemName: "phone.down.fill").font(.system(size: 12, weight: .medium)).frame(width: 36, height: 29).background(.red, in: .capsule) }
+            Button { link.act("hangup") } label: { Image(systemName: "phone.down.fill").font(.system(size: 12, weight: .medium)).frame(width: 36, height: 29).foregroundStyle(.white).background(.red, in: .capsule) }
                 .help("End the conversation").accessibilityLabel("End the conversation")
         }
         .buttonStyle(SoftPress(scale: 0.88))
@@ -348,7 +351,7 @@ private struct FlickPillContent: View {
     private var line: some View {
         let s = link.state
         return Group {
-            Image(systemName: "cursorarrow.rays").font(.system(size: 15, weight: .medium)).foregroundStyle(.cyan).frame(width: 22).accessibilityHidden(true)
+            Image(systemName: "cursorarrow.rays").font(.system(size: 15, weight: .medium)).foregroundStyle(Color.accentColor).frame(width: 22).accessibilityHidden(true)
             TextField(s.busy ? "Add to it, or change it" : s.focus.isEmpty || s.isPrivate ? "Ask Flick…" : "Ask Flick about \(s.focus)…", text: Binding(get: { link.text }, set: { if pill.typing { link.text = $0 } }), axis: .vertical)
                 .textFieldStyle(.plain).font(.system(size: 15)).lineLimit(1...4).frame(width: 268).focused($writing).disabled(s.pending)
                 .onKeyPress(keys: [.return], phases: .down) { press in
@@ -365,7 +368,7 @@ private struct FlickPillContent: View {
                 options
             }
             if link.text.isEmpty, !s.call { icon("mic.fill", "Talk to Flick") { link.act("talk"); pill.stopTyping() }.disabled(!s.ready) }
-            Press(action: send) { Image(systemName: "arrow.up.circle.fill").font(.system(size: 25)).foregroundStyle(.cyan) }
+            Press(action: send) { Image(systemName: "arrow.up.circle.fill").font(.system(size: 25)).foregroundStyle(Color.accentColor) }
                 .buttonStyle(SoftPress(scale: 0.86)).disabled(!link.canSend).opacity(link.canSend ? 1 : 0.4).help("Send  Return").accessibilityLabel("Send")
         }
     }
@@ -380,7 +383,7 @@ private struct FlickPillContent: View {
         return HStack(spacing: 6) {
             if !s.attachment.isEmpty { chip(s.attachment, "paperclip") { link.act("detach") } }
             if s.pinned { chip("Selected text", "pin.fill") { link.act("pin") } }
-            if !s.hint.isEmpty { Text(s.hint).font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.75)).lineLimit(1).frame(maxWidth: 300, alignment: .leading) }
+            if !s.hint.isEmpty { Text(s.hint).font(.system(size: 11.5)).foregroundStyle(Color.primary.opacity(0.75)).lineLimit(1).frame(maxWidth: 300, alignment: .leading) }
         }
         .padding(.horizontal, 13).padding(.bottom, 10)
     }
@@ -390,14 +393,14 @@ private struct FlickPillContent: View {
             Text(words).font(.system(size: 11.5, weight: .semibold)).lineLimit(1).truncationMode(.middle).frame(maxWidth: 180)
             Press(action: remove) { Image(systemName: "xmark").font(.system(size: 8.5, weight: .heavy)).frame(width: 16, height: 16).contentShape(.circle) }.buttonStyle(SoftPress(scale: 0.8)).accessibilityLabel("Remove \(words)")
         }
-        .padding(.leading, 9).padding(.trailing, 4).frame(height: 24).background(.white.opacity(0.13), in: .capsule).fixedSize()
+        .padding(.leading, 9).padding(.trailing, 4).frame(height: 24).background(Color.primary.opacity(0.13), in: .capsule).fixedSize()
     }
 
     /// Return doesn't answer it: it may have been meant for something else.
     private var asking: some View {
         let key = link.state.accessKey
         return Group {
-            Image(systemName: "hand.raised").font(.system(size: 15, weight: .medium)).foregroundStyle(.cyan).frame(width: 22)
+            Image(systemName: "hand.raised").font(.system(size: 15, weight: .medium)).foregroundStyle(Color.accentColor).frame(width: 22)
             Text(link.state.access).lineLimit(2).frame(maxWidth: 260, alignment: .leading).fixedSize(horizontal: false, vertical: true).help(link.state.access)
             Spacer(minLength: 4)
             action("Don’t allow", plain: true) { link.answer(false, key: key) }
@@ -410,7 +413,7 @@ private struct FlickPillContent: View {
 
     private var said: some View {
         VStack(spacing: 0) {
-            Rectangle().fill(.white.opacity(0.14)).frame(height: 1).padding(.horizontal, 14)
+            Rectangle().fill(Color.primary.opacity(0.14)).frame(height: 1).padding(.horizontal, 14)
             ScrollView {
                 Text(Self.styled(answer)).font(.system(size: 15, weight: .medium)).lineSpacing(3).textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
@@ -454,7 +457,7 @@ private struct FlickPillContent: View {
         .animation(Motion.page, value: link.stage)
     }
     private func action(_ words: String, plain: Bool = false, _ act: @escaping () -> Void) -> some View {
-        Press(action: act) { Text(words).fontWeight(.semibold).lineLimit(1).fixedSize().padding(.horizontal, plain ? 8 : 12).frame(height: 28).background(plain ? .white.opacity(0.13) : Self.blue, in: .capsule) }.buttonStyle(SoftPress(scale: 0.92))
+        Press(action: act) { Text(words).fontWeight(.semibold).lineLimit(1).fixedSize().padding(.horizontal, plain ? 8 : 12).frame(height: 28).foregroundStyle(plain ? Color.primary : Color.white).background(plain ? Color.primary.opacity(0.13) : Self.blue, in: .capsule) }.buttonStyle(SoftPress(scale: 0.92))
     }
 
     // MARK: Parts
@@ -462,9 +465,9 @@ private struct FlickPillContent: View {
     private func icon(_ symbol: String, _ name: String, filled: Bool = false, _ act: @escaping () -> Void) -> some View {
         Press(action: act) {
             Glyph(symbol).font(.system(size: 12, weight: .medium)).frame(width: 26, height: 28)
-                .background { if filled { Circle().fill(.white.opacity(0.14)) } }.contentShape(.rect)
+                .background { if filled { Circle().fill(Color.primary.opacity(0.14)) } }.contentShape(.rect)
         }
-        .buttonStyle(SoftPress(scale: 0.84)).foregroundStyle(.white.opacity(0.92)).help(name).accessibilityLabel(name)
+        .buttonStyle(SoftPress(scale: 0.84)).foregroundStyle(Color.primary.opacity(0.92)).help(name).accessibilityLabel(name)
     }
     private func menu<C: View>(_ symbol: String, _ name: String, @ViewBuilder _ content: () -> C) -> some View {
         Menu(content: content) { Glyph(symbol).font(.system(size: 12, weight: .medium)).frame(width: 26, height: 28).contentShape(.rect) }
