@@ -270,7 +270,8 @@ struct Finding: Identifiable {
         var named: [(finding: Finding, score: Int)] = []
         func offer(_ f: Finding) {
             guard let score = TypedSearch.score(typed, name: f.title, also: f.also) else { return }
-            named.append((f, f.id == chosen ? 1000 : score))
+            // A setting by the same name comes after the tool or app you named: "cpu" opens Stats, not its CPU switch.
+            named.append((f, f.id == chosen ? 1000 : f.kind == .setting ? min(score, TypedSearch.sure + 20) : score))
         }
         for p in NotchController.findable { offer(Finding(kind: .tool, title: p.name, detail: p.id == "sky" ? "The week ahead" : Strip.blurb(p.id), symbol: p.symbol, also: p.words) { notch.activate(p.id, keyboard: true) }) }
         for app in AppList.shared.apps where TypedSearch.score(typed, name: app.name) != nil { offer(Finding(kind: .app, title: app.name, detail: "App", symbol: "app", art: AppList.shared.icon(app)) { AppList.shared.open(app) }) }
@@ -294,8 +295,13 @@ struct Finding: Identifiable {
         }
         let best = named.enumerated().sorted { a, b in
             (b.element.score, a.element.finding.kind.rawValue, a.offset) < (a.element.score, b.element.finding.kind.rawValue, b.offset)
-        }.map(\.element.finding)
-        return first + best.prefix(5 - first.count - last.count) + last
+        }.map(\.element)
+        // A guess (a slip of a key, letters in order) may come first for one word, which is usually a name. After
+        // a sentence it comes after the to-do, so Return still writes it down.
+        let oneWord = typed.split(whereSeparator: \.isWhitespace).count == 1
+        let lead = best.filter { oneWord || $0.score >= TypedSearch.sure }.map(\.finding), after = best.filter { !oneWord && $0.score < TypedSearch.sure }.map(\.finding)
+        let room = max(0, 5 - first.count - last.count), shown = Array(lead.prefix(room))
+        return first + shown + last + after.prefix(max(0, room - shown.count))
     }
 }
 

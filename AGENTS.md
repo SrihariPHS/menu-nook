@@ -164,7 +164,7 @@ dropped on the tile), `perform(_:)` (commands inside the app), `start()`, `willT
   moment it changes by itself. Never poll for one. Name its tool in `LiveKind.of` and its switch in `asks`, and it appears in that
   tool's settings. Dragging is `LiveHand`.
 - **Settings pages** are plain `Form`s; `App/SettingsKit.swift` draws them. Use `Choose`, `ChoicePicker`, `Nudge` and `Note`, put no
-  "show this tool" switch or shortcut row in them (the page above has both), and add the words people search for to `SettingsIndex`.
+  "show this tool" switch or shortcut row in them (the page above has both), and add the words people search for to `SettingsIndex`. Then run `scripts/settings-labels.py`, so each label can be found by itself.
 - **The first days.** What needs a permission or a choice before it is any use is a case in `Tip` (`Notch/Tips.swift`): the welcome offers it, and one
   reminder at a time follows up, on the days `FirstDays` says. The welcome is `WelcomePage` (what Nook does) and `WelcomeSetup` (setting it up).
 - **The pin** is the only thing that keeps the notch open while you use other apps (`state.pinned`). Clicking inside is `state.held`, which only

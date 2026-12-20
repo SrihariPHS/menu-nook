@@ -975,7 +975,17 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         key(0, "p"); await wait(0.2); check("and takes more letters", state.query == "whatsap", state.query); key(53, "\u{1B}"); await wait(0.5); check("esc gives the page back", state.page == "plan" && state.query.isEmpty, state.page)
         notch.select("home"); await wait(0.5); let had = timer.timers.count; for c in "9m eggs" { key(0, String(c)); await wait(0.02) }; await wait(0.4); key(36, "\r"); await wait(0.5); check("Return starts the timer", timer.timers.count == had + 1 && state.page == "home", "\(timer.timers.count) \(state.page) \(state.query) first \(String(describing: Q.win.firstResponder).prefix(90)) tile \(notch.keyTile ?? "-")")
         for c in "6*7" { key(0, String(c)); await wait(0.03) }; await wait(0.3); key(36, "\r"); await wait(0.4); check("a sum is copied", qaPasteboard.string(forType: .string) == "42", qaPasteboard.string(forType: .string) ?? "")
-        for c in "cpu" { key(0, String(c)); await wait(0.03) }; await wait(0.3); key(36, "\r"); await wait(0.6); check("a tool opens by another name", state.page == "stats", state.page); notch.select("home"); await wait(0.4)
+        for c in "cpu" { key(0, String(c)); await wait(0.03) }; await wait(0.3); key(36, "\r"); await wait(0.6); check("a tool opens by another name", state.page == "stats", "\(state.page), found: " + Finding.find("cpu").map(\.title).joined(separator: ", ")); notch.select("home"); await wait(0.4)
+        // Search forgives: a slip, an ending, missing letters. A sentence still becomes a to-do first.
+        for (typed, want) in [("timre", "Timer"), ("timers", "Timer"), ("clpbrd", "Clipboard"), ("clipbaord", "Clipboard")] {
+            check("“\(typed)” finds \(want)", Finding.find(typed).first?.title == want, Finding.find(typed).map(\.title).joined(separator: ", "))
+        }
+        check("a sentence is still a to-do first", Finding.find("pick up the timre").first?.kind == .todo || Finding.find("pick up the timre").first?.kind == .line, Finding.find("pick up the timre").map(\.title).joined(separator: ", "))
+        // Settings finds the setting itself, with the page it is on.
+        for (typed, want) in [("swipe up", "Swipe up"), ("island", "Island"), ("open at login", "Open Nook at login"), ("clear glas", "Clear glass")] {
+            let got = SettingsIndex.find(typed); check("Settings: “\(typed)” finds \(want)", got.prefix(3).contains { $0.title == want }, got.prefix(4).map(\.title).joined(separator: ", "))
+        }
+        check("Settings: a tool by a slip of a key", SettingsIndex.find("timre").first?.title == "Timer", SettingsIndex.find("timre").prefix(3).map(\.title).joined(separator: ", "))
         // What you pick for some letters is first the next time, and stays first as you type on.
         if let other = Finding.find("ca").dropFirst().first(where: \.learns) { Finding.chose(other, for: "ca"); check("it remembers your pick", Finding.find("ca").first?.id == other.id && Finding.find("ca").map(\.id) == Finding.find("ca").map(\.id), other.title); Finding.forget() }
         // Pointer gone: it closes by itself, quickly.

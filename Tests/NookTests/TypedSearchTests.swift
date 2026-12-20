@@ -15,6 +15,31 @@ struct TypedSearchTests {
         #expect(s("", "WhatsApp", []) == nil)
         #expect(s("!!", "WhatsApp", []) == nil)
     }
+    @Test func forgivesSlipsEndingsAndMissingLetters() {
+        let s = { TypedSearch.score($0, name: $1, also: $2) }
+        #expect(s("timre", "Timer", []) != nil)
+        #expect(s("timers", "Timer", []) != nil)
+        #expect(s("clipbaord", "Clipboard", []) != nil)
+        #expect(s("clpbrd", "Clipboard", []) != nil)
+        #expect(s("spotfy", "Spotify", []) != nil)
+        #expect(s("whatsap", "WhatsApp", []) != nil)
+        #expect(s("calender", "Calendar", []) != nil)
+        // Exact names and the starts of words still come first.
+        #expect(s("time", "Timer", [])! > s("timre", "Timer", [])!)
+        #expect(s("clipboard", "Clipboard", [])! > s("clipbaord", "Clipboard", [])!)
+        #expect(s("timre", "Timer", [])! < TypedSearch.sure)
+        // Short words stay exact, and nothing far off matches.
+        // A long word against short names never trips over itself.
+        #expect(s("photographers", "Go", ["a", "TV"]) == nil)
+        #expect(s("abcdefghijk", "abc", []) == nil)
+        #expect(s("timers", "Timer", [])! > s("timers", "Timer sound, alerts and haptics", [])!)
+        #expect(s("tme", "Timer", [])! < TypedSearch.sure)
+        #expect(s("review", "Preview", [])! < TypedSearch.sure)
+        for (typed, name) in [("zzz", "WhatsApp"), ("cat", "Calendar"), ("music", "Messages"), ("mail", "Maps"),
+                              ("call mum", "Calendar"), ("note", "Books"), ("tea", "Terminal"), ("plan", "Photos")] {
+            #expect(s(typed, name, []) == nil, "\(typed) found \(name)")
+        }
+    }
     @Test func rememberedChoiceSurvivesMoreLetters() {
         var h = TypedHabits()
         h.chose("app:WhatsApp", for: "wh")

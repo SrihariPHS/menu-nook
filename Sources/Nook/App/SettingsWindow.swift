@@ -467,6 +467,8 @@ struct LiveSwitches: View {
 struct SettingsIndex: Identifiable {
     let title: String, words: String, section: String
     var isTool = false
+    /// One setting by its own label (`labels`, written by scripts/settings-labels.py), rather than a whole page.
+    var isSetting = false
     var id: String { title + section }
     var symbol: String { SettingsPlace.named(section)?.symbol ?? "gearshape" }
     var place: String { SettingsPlace.named(section)?.title ?? "General" }
@@ -514,16 +516,22 @@ struct SettingsIndex: Identifiable {
     ]
 
     /// Every word typed has to start a word somewhere in it; names count for more.
+    /// Tools, pages and single settings, best first: by name, then by the words people use for them, forgiving a
+    /// slip of a key or a missing letter (`TypedSearch`). The same letters always give the same order.
     static func find(_ query: String) -> [SettingsIndex] {
-        let typed = query.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber })
-        guard !typed.isEmpty else { return [] }
+        guard !query.trimmingCharacters(in: .whitespaces).isEmpty else { return [] }
         let tools = ToolCard.all.map { SettingsIndex(title: ToolCard.name($0), words: Strip.blurb($0), section: $0, isTool: true) }
-        return (tools + all).compactMap { item -> (SettingsIndex, Int)? in
-            func starts(_ text: String, _ word: Substring) -> Bool { text.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).contains { $0.hasPrefix(word) } }
-            guard typed.allSatisfy({ starts(item.title + " " + item.words, $0) }) else { return nil }
-            return (item, typed.count { starts(item.title, $0) })
+        var seen = Set<String>()
+        return (tools + all + labels).enumerated().compactMap { n, item -> (SettingsIndex, Int, Int)? in
+            let words = item.words.split(separator: " ").map(String.init) + (item.isSetting ? [item.place] : [])
+            guard var score = TypedSearch.score(query, name: item.title, also: words) else { return nil }
+            // A whole page or tool before one of its settings, when both answer as well.
+            if !item.isSetting { score += 1 }
+            return (item, score, n)
         }
-        .sorted { $0.1 > $1.1 }.prefix(9).map(\.0)
+        .sorted { ($0.1, -$0.2) > ($1.1, -$1.2) }
+        .filter { seen.insert($0.0.id).inserted }
+        .prefix(12).map(\.0)
     }
 }
 
@@ -537,8 +545,8 @@ private struct SearchResults: View {
                     HStack(spacing: 13) {
                         Glyph(item.symbol).font(.system(size: 15, weight: .medium)).frame(width: 24)
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(item.title).font(.system(size: 13.5, weight: .semibold))
-                            Text(item.place).font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.7))
+                            Text(item.title).font(.system(size: 13.5, weight: .semibold)).lineLimit(1)
+                            Text(item.isSetting ? "Setting on \(item.place)" : item.place).font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.7))
                         }
                         Spacer()
                         Image(systemName: "chevron.right").font(.system(size: 11, weight: .bold)).foregroundStyle(.white.opacity(0.5))

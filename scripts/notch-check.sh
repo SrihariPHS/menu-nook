@@ -86,9 +86,9 @@ fi
 bad=0; pids=()
 run() { local code r=$(mktemp -d $w/runs/XXXXXX); cd $r; cp -R $A Check.app
   plutil -replace CFBundleIdentifier -string app.nook.NotchCheck.$1 Check.app/Contents/Info.plist; codesign --force --sign - Check.app 2>/dev/null
-  # DATA_FROM=<folder>: start from a copy of that data (to find what real use costs); MSL=1 records where memory came from.
+  # DATA_FROM=<folder>: start from a copy of that data (to find what real use costs); MSL=1 records where memory came from. KEEP=1 keeps each run's folder (logs, data) afterwards.
   [[ -n ${DATA_FROM:-} ]] && cp -R "$DATA_FROM"/. $r/
-  env ${MSL:+MallocStackLogging=1} MallocSpaceEfficient=1 PART=$1 perl -e "alarm ${SECS:-110}; exec @ARGV" $r/Check.app/Contents/MacOS/NotchCheck > log 2>&1 && code=0 || code=$?; print "== $1"; grep -v 'buttons$' log || true; rm -rf $r/Check.app; return $code }
+  env ${MSL:+MallocStackLogging=1} MallocSpaceEfficient=1 PART=$1 perl -e "alarm ${SECS:-110}; exec @ARGV" $r/Check.app/Contents/MacOS/NotchCheck > log 2>&1 && code=0 || code=$?; print "== $1"; grep -v 'buttons$' log || true; cd $w; if [[ -n ${KEEP:-} ]]; then rm -rf $r/Check.app; else rm -rf $r; fi; return $code }
 # A few at a time: timings mean little on a busy Mac.
 # The pretend menu closes every open notch, as a real one would, so it runs by itself.
 batches=("arrows swipes acts map" "reach routes" "cost" "motion press" "settings logic" "live wings" "hand" "strip" "menu"); [[ -n ${PARTS:-} ]] && batches=("$PARTS")
