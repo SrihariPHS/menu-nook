@@ -194,18 +194,41 @@ nonisolated struct GPUReading: Sendable {
 }
 
 nonisolated enum GPUReader {
+    /// The graphics service, its name and its core count, found once: only its statistics change.
+    nonisolated(unsafe) private static var found: (service: io_service_t, model: String, cores: Int)?
+    private static let lock = NSLock()
+
     static func read() -> GPUReading {
-        var r = GPUReading()
-        for s in Sys.services("IOAccelerator") {
-            guard let perf = s["PerformanceStatistics"] as? [String: Any] else { continue }
-            r.model = s["model"] as? String ?? r.model
-            r.cores = (s["gpu-core-count"] as? Int) ?? r.cores
-            r.utilization = Double(perf["Device Utilization %"] as? Int ?? 0) / 100
-            r.renderer = Double(perf["Renderer Utilization %"] as? Int ?? 0) / 100
-            r.tiler = Double(perf["Tiler Utilization %"] as? Int ?? 0) / 100
-            r.memoryInUse = Double(perf["In use system memory"] as? Int ?? 0)
-            break
+        lock.lock(); defer { lock.unlock() }
+        if found == nil {
+            var iter: io_iterator_t = 0
+            guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOAccelerator"), &iter) == KERN_SUCCESS else { return GPUReading() }
+            defer { IOObjectRelease(iter) }
+            var s = IOIteratorNext(iter)
+            while s != 0 {
+                if IORegistryEntryCreateCFProperty(s, "PerformanceStatistics" as CFString, kCFAllocatorDefault, 0) != nil {
+                    let model = IORegistryEntryCreateCFProperty(s, "model" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? String ?? ""
+                    let cores = IORegistryEntryCreateCFProperty(s, "gpu-core-count" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? Int ?? 0
+                    found = (s, model, cores)
+                    break
+                }
+                IOObjectRelease(s)
+                s = IOIteratorNext(iter)
+            }
         }
+        guard let (service, model, cores) = found else { return GPUReading() }
+        var r = GPUReading()
+        r.model = model
+        r.cores = cores
+        // Only the one property that changes, not the whole entry.
+        guard let perf = IORegistryEntryCreateCFProperty(service, "PerformanceStatistics" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? [String: Any] else {
+            IOObjectRelease(service); found = nil
+            return r
+        }
+        r.utilization = Double(perf["Device Utilization %"] as? Int ?? 0) / 100
+        r.renderer = Double(perf["Renderer Utilization %"] as? Int ?? 0) / 100
+        r.tiler = Double(perf["Tiler Utilization %"] as? Int ?? 0) / 100
+        r.memoryInUse = Double(perf["In use system memory"] as? Int ?? 0)
         return r
     }
 }
@@ -252,6 +275,19 @@ nonisolated struct NetworkInfo: Sendable {
 }
 
 nonisolated enum NetworkReader {
+    /// Whether each interface is a real link, by its number. Names don't change while it exists, so each is asked once.
+    nonisolated(unsafe) private static var links: [UInt16: Bool] = [:]
+    private static let lock = NSLock()
+    private static func physical(_ index: UInt16) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        if let known = links[index] { return known }
+        var name = [CChar](repeating: 0, count: Int(IFNAMSIZ))
+        guard if_indextoname(UInt32(index), &name) != nil else { return false }
+        let real = Procs.decoded(name).hasPrefix("en")
+        links[index] = real
+        return real
+    }
+
     /// Total bytes in and out across physical interfaces (64-bit counters).
     static func counters() -> (down: UInt64, up: UInt64) {
         var mib: [Int32] = [CTL_NET, PF_ROUTE, 0, 0, NET_RT_IFLIST2, 0]
@@ -266,11 +302,8 @@ nonisolated enum NetworkReader {
                 let hdr = raw.load(fromByteOffset: off, as: if_msghdr.self)
                 if Int32(hdr.ifm_type) == RTM_IFINFO2 {
                     let h2 = raw.load(fromByteOffset: off, as: if_msghdr2.self)
-                    var name = [CChar](repeating: 0, count: Int(IFNAMSIZ))
-                    if_indextoname(UInt32(h2.ifm_index), &name)
-                    let n = Procs.decoded(name)
                     // Real links only: Wi-Fi/Ethernet (en*), not loopback, tunnels or bridges.
-                    if n.hasPrefix("en") {
+                    if physical(h2.ifm_index) {
                         down += h2.ifm_data.ifi_ibytes
                         up += h2.ifm_data.ifi_obytes
                     }

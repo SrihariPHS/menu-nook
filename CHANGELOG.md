@@ -10,6 +10,7 @@ Install or update: `curl -fsSL https://raw.githubusercontent.com/SrihariPHS/menu
 - AirDrop asks macOS for access to the folder first, and says what it couldn't send instead of beeping.
 - Inbox opens on Mail, your newest emails first; writing to people is the second tab.
 - The weather sky no longer leaves a bare strip down its left edge.
+- Push Flick’s own pill up into the notch and it moves into Nook, growing out of where you let go. Pull it down out of the notch and Flick goes back to its own window. Flick in the notch now takes Flick’s own light look.
 - Search forgives slips: a missing or swapped letter ("timre", "clipbaord"), endings ("timers") and letters in order ("clpbrd"). Settings search finds each setting by its own label and says which page it is on. Good guesses come first, and a sentence still becomes a to-do.
 - Nook hands memory back to macOS as soon as it lets go of a page, and the island's timer changes once a minute unless you chose seconds.
 - A much longer welcome that shows each tool working: getting around, timers, to-dos and undo, notes that help you remember, the clipboard, what shows beside the camera, dropping files, and every other tool with a switch to turn it on.

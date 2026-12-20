@@ -6,7 +6,8 @@ let qaPasteboard = NSPasteboard.withUniqueName()
 @MainActor var qaLayouts: [String: (Int, Double)] = [:]
 @MainActor var qaPointer = NSPoint(x: 5, y: 5)
 struct QAProbe: ViewModifier {
-    final class Item { var frame = CGRect.zero, presses = 0, label = "", visible = true, enabled = true }
+    final class Item { var frame = CGRect.zero, presses = 0, label = "", visible = true, enabled = true, order = 0 }
+    @MainActor static var appeared = 0
     @MainActor static var live: [UUID: Item] = [:]
     let pressed: Bool
     @State private var id = UUID()
@@ -15,7 +16,7 @@ struct QAProbe: ViewModifier {
     @Environment(\.isEnabled) private var enabled
     func body(content: Content) -> some View {
         content.onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { item.frame = $0 }
-            .onAppear { item.label = label; item.enabled = enabled; Self.live[id] = item }.onDisappear { Self.live[id] = nil }
+            .onAppear { item.label = label; item.enabled = enabled; Self.appeared += 1; item.order = Self.appeared; Self.live[id] = item }.onDisappear { Self.live[id] = nil }
             .onChange(of: label) { item.label = label }.onChange(of: enabled) { item.enabled = enabled }
             .onChange(of: pressed) { if pressed { item.presses += 1 } }
     }

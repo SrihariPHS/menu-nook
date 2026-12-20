@@ -69,3 +69,20 @@ public struct LineReader: Sendable {
         return waiting.count > limit ? nil : lines
     }
 }
+
+/// Whether Flick's own window was pushed into the notch, so Nook should take it in: it moved, and was let go with the
+/// pointer up in the menu bar (or the window's top above it) close to the camera. Cocoa coordinates throughout.
+public enum FlickDocking {
+    /// How far either side of the camera still counts.
+    public static let reach: CGFloat = 220
+
+    public static func pushedIn(before: CGRect, after: CGRect, pointer: CGPoint, visible: CGRect, camera: CGRect) -> Bool {
+        let moved = abs(after.minX - before.minX) + abs(after.minY - before.minY) > 6
+        let up = pointer.y > visible.maxY || after.maxY > visible.maxY + 4
+        let near = abs(pointer.x - camera.midX) < camera.width / 2 + reach && after.maxX > camera.minX && after.minX < camera.maxX
+        return moved && up && near && after.width >= 200
+    }
+
+    /// Dragged down this far, the pill goes back to being Flick's own.
+    public static func pulledOut(_ drop: CGFloat) -> Bool { drop > 70 }
+}

@@ -530,7 +530,8 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         func photo(_ name: String) async { guard let out = env["OUT"], let w = window else { return }; if QAFilm.locked { QAFilm.still(w, to: out + "/flick-\(name).png"); return }; let p = Process(); p.executableURL = URL(filePath: "/usr/sbin/screencapture"); p.arguments = ["-x", "-o", "-l\(w.windowNumber)", out + "/flick-\(name).png"]; try? p.run(); while p.isRunning { await wait(0.02) } }
         func press(_ label: String) async -> Bool {
             Aim.stage = window; defer { Aim.stage = nil }
-            guard window != nil, let b = QAProbe.live.values.first(where: { $0.label == label && $0.enabled && $0.frame.width > 0 }) else { print("no button", label, pill.out, QAProbe.live.values.map(\.label)); return false }
+            // Two buttons can share a name (one per row): the one that came most recently is the one showing.
+            guard window != nil, let b = QAProbe.live.values.filter({ $0.label == label && $0.enabled && $0.frame.width > 0 }).max(by: { $0.order < $1.order }) else { print("no button", label, pill.out, QAProbe.live.values.map(\.label)); return false }
             let n = b.presses; await click(CGPoint(x: b.frame.midX, y: b.frame.midY)); await wait(0.1); return b.presses > n
         }
         func type(_ s: String) async { Aim.stage = window; for c in s { key(0, String(c)); await wait(0.02) }; Aim.stage = nil }
@@ -563,7 +564,7 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         // Words you are still typing survive what Flick says.
         link.text = "half a thou"; link.send(["do": "pin"]); link.act("seen"); await wait(0.3); check("what you're typing is kept", link.text == "half a thou"); link.text = ""; await wait(0.4)
         // Talking.
-        pill.open(); await wait(0.5); check("talk", await press("Talk to Flick")); check("the call shows", await until(1) { link.state.call && pill.out && !pill.typing }); await wait(0.7); await photo("call"); check("only then does it ask for the level", last("watch")?["on"] as? Bool == true && link.level > 0.5)
+        pill.open(); await wait(0.5); check("talk", await press("Talk to Flick")); check("the call shows", await until(1) { link.state.call && pill.out && !pill.typing }, "call \(link.state.call) out \(pill.out) typing \(pill.typing) talks \(log().count { $0["do"] as? String == "talk" })"); await wait(0.7); await photo("call"); check("only then does it ask for the level", last("watch")?["on"] as? Bool == true && link.level > 0.5)
         link.act("mute"); check("muted", await until(1) { link.state.muted }); await wait(0.5); await photo("muted"); link.act("hangup"); check("ended", await until(1) { !link.state.call }); check("and stops listening to the level", await until(3) { last("watch")?["on"] as? Bool == false })
         pill.open(); link.send(["do": "attach", "path": "/etc/hosts"]); check("a file shows as a chip", await until(1) { link.state.attachment == "hosts" }); await wait(0.7); await photo("file"); link.act("detach")
         link.text = "fail"; link.submit(); pill.stopTyping(); _ = await until(4) { link.state.failed }; await wait(0.7); await photo("failed"); pill.close(); await wait(0.8)
@@ -579,6 +580,15 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         check("stays open unless asked", link.ends == nil); d.set(15, forKey: Pref.flickUnused); link.doze(); check("the countdown", abs((link.ends?.timeIntervalSinceNow ?? 0) - 900) < 5); pill.open(); await wait(0.5); check("not while you're using it", link.ends == nil); pill.close(); d.set(0, forKey: Pref.flickUnused); link.doze()
         // Turned off here, Flick keeps going in its own window.
         Strip.set("flick", false); check("turning it off lets go", await until(3) { link.stage == .off } && (try? String(contentsOfFile: env["FLICK_LOG"]!, encoding: .utf8))?.contains("gone") == true && last("quit") == nil); check("and leaves the strip", !NotchController.places.contains { $0.id == "flick" })
+        // Flick's own pill pushed up into the notch comes in from where it was let go; pulled down, it goes back.
+        let from = CGRect(x: screen.frame.midX - 243, y: screen.visibleFrame.maxY - 76, width: 486, height: 76)
+        FlickDock.shared.take(from: from); await wait(0.05)
+        check("pushed into the notch, Flick comes in", Strip.isOn("flick") && pill.morphing)
+        for i in 0..<4 { await photo("dock\(i)"); await wait(0.06) }
+        check("and settles in its place, ready to type", await until(3) { link.stage == .on && pill.out && pill.typing && pill.landing == nil }, "\(link.stage) \(pill.out) \(pill.typing)"); await wait(0.6); await photo("docked")
+        check("no longer coming in once there", await until(1.5) { !pill.morphing })
+        FlickDock.shared.giveBack()
+        check("pulled out, it goes back to Flick", await until(3) { link.stage == .off && !Strip.isOn("flick") && !pill.out && window == nil }, "\(link.stage)")
         Strip.set("flick", true); check("and comes back", await until(3) { link.stage == .on }); link.turnOff(); check("quitting Flick is noticed", await until(2) { link.stage != .on }); pill.open(); await wait(0.8); await photo("closed"); pill.close()
     case "hub":
         // Two Nooks through the real ClipSync 2 hub, which only passes copies on here and never touches a clipboard.
@@ -847,9 +857,19 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
             check("the sky's clouds and rain start at its left edge after fitting again", edges.count == 2 && edges.allSatisfy { abs($0) < 0.5 }, "\(edges)")
             w.orderOut(nil)
         }
+        // READERS=1: what each of Stats' readers costs, in release.
+        if ProcessInfo.processInfo.environment["READERS"] != nil {
+            func time(_ name: String, _ body: () -> Void) { _ = body; body(); let a = used(); for _ in 0..<10 { body() }; print(String(format: "reader %@: %.2f ms", name, (used() - a) * 100)) }
+            time("cpu") { _ = CPUReader.ticks() }; time("memory") { _ = MemoryReader.read() }; time("gpu") { _ = GPUReader.read() }; time("battery") { _ = BatteryReader.read() }
+            time("disk") { _ = DiskReader.counters() }; time("net") { _ = NetworkReader.counters() }; time("temps") { _ = SensorReader.temperatures() }; time("fans") { _ = SMC.fans() }
+            let pw = PowerReader(); time("power") { _ = pw.read() }; time("volumes") { _ = DiskReader.volumes() }; time("netinfo") { _ = NetworkReader.info() }; time("procs") { _ = ProcessReader.totals() }
+        }
         let moves: Set = ["home", "sky", "settings"]
         for id in (only ?? (ids + ["sky"])).filter({ !["mirror", "settings", "moving"].contains($0) }) { notch.select(id); await wait(moves.contains(id) ? 5.5 : 1.6); for _ in 0..<300 where SkyPaintView.painting > 0 { await wait(0.1) }
-            let p = await percent(2) { await wait(2) }; print(String(format: "open %@: %.1f%%", id, p)); check("\(id) rests", p < (id == "stats" ? 5 : 2.5), "\(p)") }  // Stats reads everything again every 2 s while you look
+            let p = await percent(2) { await wait(2) }, still = await percent(3) { await wait(3) }
+            print(String(format: "open %@: %.1f%% settling, then %.1f%%", id, p, still))
+            check("\(id) rests", p < (id == "stats" ? 5 : 2.5), "\(p)")
+            check("\(id) costs under 1% once still", still < (id == "stats" ? 1.5 : 1), "\(still)") }  // Stats reads everything again every 2 s while you look
         for part in ["home", "timer", "media"] where only?.contains("settings") ?? true { notch.options(part); await wait(moves.contains("settings") ? 5.5 : 1.8); let p = await percent(2) { await wait(2) }; print(String(format: "open settings %@: %.1f%%", part, p)); check("settings \(part) rests", p < 2.5, "\(p)") }
         if only?.contains("moving") ?? true {
             notch.select("home"); await wait(1.5)

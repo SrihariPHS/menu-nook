@@ -183,7 +183,9 @@ dropped on the tile), `perform(_:)` (commands inside the app), `start()`, `willT
 - **Anything that runs outside Nook is off until asked for and stops by itself.** Follow `TandemService`: started by choosing to use it,
   stopped by one timer once unused (`OnDemand`), left as it was found. Show other apps' pages in a window of Nook's, never in a browser.
 - **Flick** stays its own app: it does the work, `FlickLink` follows it over a socket it opens (`Notch.swift` in Flick), and `FlickPill` draws its
-  own pill coming out of the camera. It has no page in the notch: `select("flick")` brings the pill out. Nothing that a
+  own pill coming out of the camera. It has no page in the notch: `select("flick")` brings the pill out. Flick's own pill pushed up
+  into the notch turns it on and grows out of where it was let go; Nook's pulled down turns it off (`FlickDock`, which listens only for
+  clicks, only while Flick is open in its own window). Nothing that a
   `nook://` link can reach may send it a request, start its microphone or allow anything, because web pages can open those links.
 - **Unread counts** come from `Badges.shared.look()`, on opening something or switching apps. macOS sends no event for them, and polling isn't the answer.
 - **Right-click** menus are `ToolMenus` for tools and tiles, `ClipMenu` for clips, and `SendMenu` for “Send to”. Offer `Remind.about(...)` wherever there is something to come back to.

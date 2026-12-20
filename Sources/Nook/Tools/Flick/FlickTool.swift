@@ -8,7 +8,7 @@ final class FlickTool: NookTool {
     var showsTile: Bool { Pref.bool(Pref.flickShow) }
     private var link: FlickLink { .shared }
 
-    func start() { link.start() }
+    func start() { link.start(); FlickDock.shared.start() }
     func click(from origin: NSRect?) { FlickPill.shared.open() }
     func settings() -> AnyView { AnyView(FlickSettings()) }
 
@@ -82,7 +82,7 @@ private struct FlickSettings: View {
                     default: if shown { Button(FlickLink.running == nil ? "Open Flick" : "Try again") { link.turnOn() } }
                     }
                 } label: { Text(shown ? FlickLink.title : "Flick uses its own window") }
-                Note("Flick controls this Mac by talking or typing. Turn this on to use it from the notch. Turn it off and Flick looks the way it always has.")
+                Note("Flick controls this Mac by talking or typing. Turn this on to use it from the notch, or push Flick’s own pill up into the notch. Pull it down out of the notch and Flick looks the way it always has.")
             }
             Section {
                 ChoicePicker("Comes out", key: Pref.flickPlace, FlickPlace.self)

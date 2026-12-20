@@ -178,7 +178,7 @@ struct StatsPanel: View {
             Text(title).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.78))
             Text(StatsFormat.pct(v)).lettered(30).monospacedDigit().padding(.top, 2)
             // It changes every two seconds, so it only moves when there is something to see, and briefly.
-            LevelLines(value: v, count: 13, tall: 26).animation(Motion.fade, value: (v * 26).rounded()).padding(.top, 6)
+            LevelLines(value: v, count: 13, tall: 26).padding(.top, 6)
             Text(sub ?? " ").font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.78)).lineLimit(1).minimumScaleFactor(0.8).padding(.top, 7)
         }
         .padding(13).frame(maxWidth: .infinity, alignment: .leading).well(radius: 18)
@@ -506,7 +506,6 @@ private struct Ring: View {
                     
             }
             .frame(width: size, height: size)
-            .animation(Motion.fade, value: value)
             if let caption {
                 Text(caption).font(.system(size: 10, weight: .medium)).foregroundStyle(ToolInk.quiet).lineLimit(1).minimumScaleFactor(0.8)
             }
@@ -529,7 +528,6 @@ private struct PressureGauge: View {
             .frame(width: 50, height: 50)
             .frame(width: 56, height: 32, alignment: .top)
             .padding(.top, 8)
-            .animation(Motion.fade, value: level)
             Text(level >= 4 ? "Critical" : level >= 2 ? "Warning" : "Normal").font(.system(size: 10, weight: .medium)).foregroundStyle(ToolInk.quiet)
             Text("Pressure").font(.system(size: 9)).foregroundStyle(ToolInk.faint)
         }
@@ -647,7 +645,6 @@ private struct CoreBars: View {
                     RoundedRectangle(cornerRadius: 2.5).fill(color).frame(height: Swift.max(2, 26 * v))
                 }
                 .frame(height: 26)
-                .animation(Motion.fade, value: v)
                 .help("Core \(i + 1) (\(efficiency.contains(i) ? CPUReader.names.1 : CPUReader.names.0)): \(StatsFormat.pct(v))")
             }
         }
@@ -668,7 +665,6 @@ private struct SegmentBar: View {
             .background(.primary.opacity(0.102))
             .clipShape(.capsule)
         }
-        .animation(Motion.fade, value: parts.map(\.0))
     }
 }
 
@@ -720,7 +716,6 @@ private struct BatteryGlyph: View {
                 RoundedRectangle(cornerRadius: 1).fill(.secondary).frame(width: w * 0.05, height: h * 0.4)
             }
         }
-        .animation(Motion.fade, value: level)
     }
 }
 

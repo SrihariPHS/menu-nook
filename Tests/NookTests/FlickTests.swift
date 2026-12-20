@@ -40,4 +40,23 @@ import Testing
         #expect(r.add(Data("g\n".utf8)) == [Data("fg".utf8)])
         #expect(r.add(Data("123456789".utf8)) == nil)
     }
+
+    @Test func takesFlickInOnlyWhenPushedIntoTheNotch() {
+        // A 1512 × 982 screen with a 185-wide camera and a 37-point menu bar.
+        let visible = CGRect(x: 0, y: 0, width: 1512, height: 945), camera = CGRect(x: 663, y: 945, width: 185, height: 37)
+        let home = CGRect(x: 513, y: 869, width: 486, height: 76)
+        func push(to after: CGRect, pointer: CGPoint, from before: CGRect = CGRect(x: 500, y: 600, width: 486, height: 76)) -> Bool {
+            FlickDocking.pushedIn(before: before, after: after, pointer: pointer, visible: visible, camera: camera)
+        }
+        // Up against the menu bar with the pointer in it, or the window over it.
+        #expect(push(to: home, pointer: CGPoint(x: 760, y: 960)))
+        #expect(push(to: CGRect(x: 520, y: 900, width: 486, height: 76), pointer: CGPoint(x: 760, y: 940)))
+        // Not moved: a click on it where it always sits.
+        #expect(!push(to: home, pointer: CGPoint(x: 760, y: 960), from: home))
+        // Let go under the menu bar, far to the side, or a small window.
+        #expect(!push(to: CGRect(x: 513, y: 700, width: 486, height: 76), pointer: CGPoint(x: 760, y: 740)))
+        #expect(!push(to: CGRect(x: 1020, y: 869, width: 486, height: 76), pointer: CGPoint(x: 1260, y: 960)))
+        #expect(!push(to: CGRect(x: 700, y: 900, width: 120, height: 76), pointer: CGPoint(x: 760, y: 960)))
+        #expect(FlickDocking.pulledOut(90) && !FlickDocking.pulledOut(30) && !FlickDocking.pulledOut(-80))
+    }
 }
