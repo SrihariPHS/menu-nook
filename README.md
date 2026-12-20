@@ -1,5 +1,20 @@
 # Nook
 
+[**Download Nook Beta 2 for Mac**](https://github.com/SrihariPHS/menu-nook/releases/download/beta-2/Nook-Mac-arm64.zip) · Apple silicon, macOS 26 or later
+
+Extract the ZIP, quit the previous copy and move Nook.app to Applications. This build is locally signed and not notarized. macOS may block it. For the optional Flick integration, enable Flick in Nook and approve the connection in Flick.
+
+## Windows Beta 2
+
+[**Download Nook for Windows x64 (.exe)**](https://github.com/SrihariPHS/menu-nook/releases/download/beta-2/Nook-Setup-x64.exe) · [Portable ZIP](https://github.com/SrihariPHS/menu-nook/releases/download/beta-2/Nook-Windows.zip) · [Guide](Windows/README.md)
+
+1. Run the installer and choose **Finish**. It installs for your account and adds Nook to Start. Python is included.
+2. Click the island at the top of your screen. Type **5m** and press Enter to start a timer. Escape folds the island.
+3. Optional — install [Flick Beta 2](https://github.com/SrihariPHS/Flick/releases/tag/beta-2) to send drafts to Flick for review.
+
+This unsigned beta includes a subset of Mac features and has not been tested on a physical Windows PC. Nook works independently of Flick.
+
+
 > [!IMPORTANT]
 > **Nook is a portfolio project.** I built it to show how I design and engineer a native Mac app
 > from start to finish: product idea, interaction design, motion, performance, testing and
