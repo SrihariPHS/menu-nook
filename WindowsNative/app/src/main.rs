@@ -1,4 +1,5 @@
 #![windows_subsystem = "windows"]
+mod board;
 mod book;
 mod cli;
 mod companions;
@@ -80,6 +81,7 @@ fn pdf(path: &str) -> bool {
     path.to_ascii_lowercase().ends_with(".pdf")
 }
 
+mod shared;
 mod spotify;
 use companions::Companion;
 mod clipboard;
@@ -139,6 +141,9 @@ enum Action {
     History,
     Clip(usize),
     File(usize),
+    PickShare,
+    UseClipFolder(String),
+    DisconnectShare,
     Input,
     Timer(usize),
     Item(usize),
@@ -721,6 +726,7 @@ unsafe fn run() -> Result<()> {
         MOD_CONTROL | MOD_ALT | MOD_NOREPEAT,
         VK_SPACE.0.into(),
     );
+    let mut frosted = false;
     win::tray_icon(h, true);
     struct IslandWindow(HWND);
     impl Drop for IslandWindow {
@@ -971,6 +977,16 @@ unsafe fn run() -> Result<()> {
                         ("Back to Nook".into(), Action::Back),
                     ]
                 }
+            } else if p == Page::Tray {
+                let mut v = p.rows(catalog(&d, awake, &clips), &d);
+                if let Some(dir) = &prefs.shared_folder {
+                    v.insert(0, ("Open shared folder".into(), Action::Open(dir.clone())));
+                    v.insert(1, ("Change shared folder…".into(), Action::PickShare));
+                    v.insert(2, ("Disconnect folder".into(), Action::DisconnectShare));
+                } else {
+                    v.insert(0, ("Choose a shared folder…".into(), Action::PickShare));
+                }
+                v
             } else if p == Page::Stats {
                 let mut v = metrics.clone();
                 v.push(("Refresh".into(), Action::Page(p)));
@@ -1118,7 +1134,22 @@ unsafe fn run() -> Result<()> {
             }
         }
         selected = selected.min(rows.len() - 1);
-        let offset = selected.saturating_sub(6);
+        let cards = open
+            && reader.is_none()
+            && camera.is_none()
+            && player.is_none()
+            && flick.is_none()
+            && edit.is_none()
+            && (page.is_some() || settings || connections);
+        let offset = if home {
+            0
+        } else if cards && settings {
+            5 + selected.saturating_sub(5) / 6 * 6
+        } else if cards {
+            selected / 8 * 8
+        } else {
+            selected.saturating_sub(6)
+        };
         let screen = display;
         let scale = screen.scale;
         let timed = d.timers.iter().any(|t| t.end.is_some());
@@ -1135,10 +1166,13 @@ unsafe fn run() -> Result<()> {
             && rows
                 .iter()
                 .skip(offset)
-                .take(7)
+                .take(if cards { 8 } else { 7 })
                 .any(|(_, a)| matches!(a, Action::Timer(_)))
         {
             win::set_timer(h, 3, 1000 - now.timestamp_subsec_millis());
+        } else if home {
+            // Refresh the date and time at the next minute boundary only while visible.
+            win::set_timer(h, 3, 60_000 - now.timestamp_millis().rem_euclid(60_000) as u32);
         }
         let (width, height) = if reader.is_some() {
             (
@@ -1147,13 +1181,37 @@ unsafe fn run() -> Result<()> {
             )
         } else if let Some(p) = &player {
             (440., if p.track.available { 258. } else { 204. })
+        } else if home {
+            (
+                910f32.min((screen.work.right - screen.work.left) as f32 / scale),
+                258.,
+            )
+        } else if cards {
+            (
+                680f32.min((screen.work.right - screen.work.left) as f32 / scale),
+                if settings { 366. } else { 330. },
+            )
         } else if open {
-            (440., 344.)
+            (540., 344.)
         } else {
             prefs.shape.size(timed)
         };
+        let board = home.then(|| board::Board::new(&rows, width));
+        let card_hit = |point| board::hit(point, width, settings, offset, rows.len());
         let px = ((width * scale) as u32, (height * scale) as u32);
         if px != last {
+            frosted = win::set_glass(
+                h,
+                if open {
+                    win::Glass::Acrylic
+                } else {
+                    win::Glass::None
+                },
+                true,
+            ) && open;
+            if frosted {
+                win::glass_frame(h, true);
+            }
             if !open && surface.is_some() {
                 gfx::gfx().trim();
             }
@@ -1187,12 +1245,12 @@ unsafe fn run() -> Result<()> {
         let drawn = surface.as_mut().unwrap().draw(snapshot.take(), |c| {
             let bounds = Rect::new(0., 0., width, height);
             if prefs.shape.attached() {
-                c.hanging(bounds, 16f32.min(height / 2.), Color::black(0.98))
+                c.hanging(bounds, 16f32.min(height / 2.), Color::black(if frosted {0.72}else{0.98}))
             } else {
                 c.fill(
                     bounds,
                     if open { 20. } else { height / 2. },
-                    Color::black(0.98),
+                    Color::black(if frosted {0.72}else{0.98}),
                 )
             }
             if !open {
@@ -1263,39 +1321,39 @@ unsafe fn run() -> Result<()> {
                 }
                 return;
             }
+            if let Some(board)=&board{
+                board.draw(c,&rows,selected,&d,&clips,pinned);
+                return;
+            }
             if let Some(p) = &player {
                 draw_player(c,p,cover.as_ref(),&rows,selected);
                 return;
+            } else if cards {
+                let title = if settings && !prefs.configured {
+                    "Welcome to Nook  ·  Choose a shape"
+                } else if settings {
+                    "Shape and position"
+                } else if let Some(p) = page {
+                    p.name()
+                } else if message.is_empty() {
+                    "Connected apps"
+                } else {
+                    &message
+                };
+                board::cards(c,&rows,offset,selected,width,settings,title,page,pinned);
             } else {
-                c.fill(Rect::new(14., 12., 412., 44.), 12., WELL);
+                c.fill(Rect::new(14., 12., width-28., 44.), 16., WELL);
                 let line = if edit.is_some() && field.is_empty() {
                     "Enter a title".into()
                 } else if let Some(link) = flick.as_ref().filter(|_| field.is_empty()) {
                     link.hint.clone()
-                } else if let Some(p) = page {
-                    format!("{}    ·    Type to search Nook", p.name())
-                } else if connections {
-                    if message.is_empty() {
-                        "Connected apps".into()
-                    } else {
-                        message.clone()
-                    }
-                } else if settings {
-                    if !matches!(rows[selected].1,Action::Pick(_)) {
-                        "Position and movement"
-                    } else if prefs.configured {
-                        "Choose a shape · Enter to apply"
-                    } else {
-                        "Welcome to Nook · Choose a shape"
-                    }
-                    .into()
                 } else if field.is_empty() {
-                    "Type an app, 25m tea, a task or a sum".into()
+                    "Search Nook".into()
                 } else {
                     field.shown()
                 };
                 let font = Font::text(17., 500);
-                let bounds = Rect::new(26., 12., 350., 44.);
+                let bounds = Rect::new(26., 12., width-90., 44.);
                 if !field.is_empty() {
                     let g = gfx::gfx();
                     let x_at = |n| {
@@ -1303,7 +1361,7 @@ unsafe fn run() -> Result<()> {
                             .0
                     };
                     let caret = x_at(field.caret);
-                    let offset = (caret - 336.).max(0.);
+                    let offset = (caret - (width-104.)).max(0.);
                     let (a, b) = field.selection();
                     c.clip(bounds, |c| {
                         if a != b {
@@ -1332,53 +1390,44 @@ unsafe fn run() -> Result<()> {
                     c.text(&line, font, bounds, Align::Start, DIM);
                 }
             }
-            if player.is_none() {
+            if !cards {
                 c.icon(
                     glyph::PIN,
                     16.,
-                    Rect::new(382., 12., 42., 44.),
+                    Rect::new(width-58., 12., 42., 44.),
                     if pinned { ORANGE } else { DIM },
                 );
-            }
-            for (i, (name, _)) in rows.iter().enumerate().skip(offset).take(7) {
-                let y = 64. + (i - offset) as f32 * 35.;
-                if i == selected {
-                    c.fill(Rect::new(14., y, 412., 34.), 9., LIT)
-                }
-                if let Action::Pick(shape) = rows[i].1 {
-                    let (w, h) = shape.size(false);
-                    let preview = Rect::new(358. - w / 4., y + 17. - h / 4., w / 2., h / 2.);
-                    if shape.attached() {
-                        c.hanging(preview, h / 4., DIM)
-                    } else {
-                        c.fill(preview, h / 4., DIM)
+                for (i, (name, _)) in rows.iter().enumerate().skip(offset).take(7) {
+                    let y = 64. + (i - offset) as f32 * 35.;
+                    if i == selected {
+                        c.fill(Rect::new(14., y, width-28., 34.), 12., LIT)
                     }
+                    let start = if let Some(icon) = rows[i].1.icon() {
+                        c.icon(icon, 15., Rect::new(23., y, 24., 34.), DIM);
+                        54.
+                    } else {
+                        26.
+                    };
+                    c.text(
+                        name,
+                        Font::text(15., 500),
+                        Rect::new(start, y, width-26. - start, 34.),
+                        Align::Start,
+                        TEXT,
+                    );
                 }
-                let start = if let Some(icon) = rows[i].1.icon() {
-                    c.icon(icon, 15., Rect::new(23., y, 24., 34.), DIM);
-                    54.
-                } else {
-                    26.
-                };
-                c.text(
-                    name,
-                    Font::text(15., 500),
-                    Rect::new(start, y, 414. - start, 34.),
-                    Align::Start,
-                    TEXT,
-                );
             }
             c.text(
                 if edit.is_some() {
                     "Enter  Save       Esc  Cancel"
+                } else if page==Some(Page::Tray) && prefs.shared_folder.is_some(){
+                    "Right-click a file to copy it to your shared folder"
                 } else if matches!(rows[selected].1, Action::Item(_)) {
                     "F2  Edit     Right-click for pin and reminders     Del  Remove"
                 } else if matches!(rows[selected].1, Action::Timer(i) if d.timers[i].study.is_some()) {
                     "Enter  Toggle     Ctrl+S  Skip round     Del  Remove"
                 } else if matches!(rows[selected].1, Action::Timer(_)) {
                     "Enter  Toggle     Ctrl+↑  +1 min     Ctrl+R  Repeat     Del  Remove"
-                } else if home && rows[selected].1.home_id().is_some() {
-                    "Ctrl+Shift+↑↓  Reorder      Enter  Open      Esc  Close"
                 } else if flick.is_some() {
                     "Enter  Send draft      Esc  Disconnect"
                 } else if settings {
@@ -1392,7 +1441,7 @@ unsafe fn run() -> Result<()> {
                     "↑ ↓  Choose      Enter  Select      Esc  Back      Ctrl+Z  Undo"
                 },
                 Font::text(12., 400),
-                Rect::new(15., 312., 410., 25.),
+                Rect::new(15., height-32., width-30., 25.),
                 Align::Center,
                 DIM,
             );
@@ -1413,6 +1462,14 @@ unsafe fn run() -> Result<()> {
                 return Ok(());
             }
             match msg.message {
+                shared::COPIED => win::message_box(
+                    if msg.wParam.0 == 1 {
+                        "Copied to shared folder"
+                    } else {
+                        "Could not copy. Check the connection and whether the file already exists."
+                    },
+                    "Nook",
+                ),
                 cli::READY => match cli::pop() {
                     Some(cli::Request::Add(line)) => {
                         let previous = d.items.len();
@@ -1614,10 +1671,25 @@ unsafe fn run() -> Result<()> {
                         selected += 1
                     }
                 }
+                WM_RBUTTONUP
+                    if open && page == Some(Page::Tray) && prefs.shared_folder.is_some() =>
+                {
+                    let y = ((msg.lParam.0 >> 16) & 65535) as f32 / scale;
+                    if let Some(row) = card_hit(((msg.lParam.0 & 65535) as f32 / scale, y)) {
+                        if let Some((_, Action::File(i))) = rows.get(row) {
+                            if win::popup_menu(h, &[(1, "Copy to shared folder")]) == 1 {
+                                shared::send(
+                                    h,
+                                    d.files[*i].clone(),
+                                    prefs.shared_folder.clone().unwrap(),
+                                );
+                            }
+                        }
+                    }
+                }
                 WM_RBUTTONUP if open && page == Some(Page::Plan) => {
                     let y = ((msg.lParam.0 >> 16) & 65535) as f32 / scale;
-                    if (64.0..309.).contains(&y) {
-                        let row = offset + ((y - 64.) / 35.) as usize;
+                    if let Some(row) = card_hit(((msg.lParam.0 & 65535) as f32 / scale, y)) {
                         if let Some((_, Action::Item(i))) = rows.get(row) {
                             let item = &mut d.items[*i];
                             let mut menu = vec![
@@ -1662,6 +1734,8 @@ unsafe fn run() -> Result<()> {
                 WM_RBUTTONUP => {
                     open = true;
                     settings = true;
+                    page = None;
+                    connections = false;
                     player = None;
                     cover = None;
                     selected = 0;
@@ -1782,9 +1856,59 @@ unsafe fn run() -> Result<()> {
                         open = true
                     } else {
                         let y = ((msg.lParam.0 >> 16) & 65535) as f32 / scale;
+                        let x = (msg.lParam.0 & 65535) as f32 / scale;
+                        if let Some(board) = &board {
+                            if board.pin.contains((x, y)) {
+                                pinned = !pinned;
+                            } else if board.more.contains((x, y)) {
+                                let items: Vec<_> = rows
+                                    .iter()
+                                    .enumerate()
+                                    .map(|(i, (name, _))| ((i + 1) as u32, name.as_str()))
+                                    .collect();
+                                let id = win::popup_menu(h, &items);
+                                if id > 0 {
+                                    selected = id as usize - 1;
+                                    activate = true;
+                                }
+                            } else if let Some(i) = board.hit((x, y)) {
+                                selected = i;
+                                activate = true;
+                            }
+                            break;
+                        }
+                        if cards {
+                            if y < 50. && x < 50. {
+                                page = None;
+                                connections = false;
+                                settings = false;
+                                selected = 0;
+                                field.clear();
+                            } else if y < 50. && x > width - 52. {
+                                pinned = !pinned;
+                            } else if page.is_some() && width >= 600. && y < 50. {
+                                if (width - 87. ..width - 53.).contains(&x) {
+                                    page = None;
+                                    settings = true;
+                                    selected = 0;
+                                } else if let Some((a, _)) = board::shortcuts(width)
+                                    .into_iter()
+                                    .find(|(_, r)| r.contains((x, y)))
+                                {
+                                    page = None;
+                                    rows.push((String::new(), a));
+                                    selected = rows.len() - 1;
+                                    activate = true;
+                                }
+                            } else if let Some(i) = card_hit((x, y)) {
+                                selected = i;
+                                activate = true;
+                            }
+                            break;
+                        }
                         if player.is_none()
                             && (12.0..56.).contains(&y)
-                            && (msg.lParam.0 & 65535) as f32 / scale >= 382.
+                            && (msg.lParam.0 & 65535) as f32 / scale >= width - 58.
                         {
                             pinned = !pinned;
                             break;
@@ -1797,7 +1921,7 @@ unsafe fn run() -> Result<()> {
                                 g.measure(&field.text.chars().take(n).collect::<String>(), font)
                                     .0
                             };
-                            let x = x + (measure(field.caret) - 336.).max(0.);
+                            let x = x + (measure(field.caret) - (width - 104.)).max(0.);
                             let (mut low, mut high) = (0, field.len());
                             while low < high {
                                 let mid = (low + high) / 2;
@@ -1957,6 +2081,8 @@ unsafe fn run() -> Result<()> {
                             (i + 1).min(2)
                         }];
                     }
+                    VK_LEFT if home || cards => selected = selected.saturating_sub(1),
+                    VK_RIGHT if home || cards => selected = (selected + 1).min(rows.len() - 1),
                     VK_LEFT => field.left(
                         GetKeyState(VK_CONTROL.0.into()) < 0,
                         GetKeyState(VK_SHIFT.0.into()) < 0,
@@ -2093,6 +2219,22 @@ unsafe fn run() -> Result<()> {
                 d.files.remove(*i);
             }
             _ if remove => continue,
+            Action::UseClipFolder(path) => {
+                prefs.shared_folder = Some(path.clone());
+                store::save("island", &prefs);
+                message = "Tray now uses Nook Shared".into();
+                continue;
+            }
+            Action::PickShare => {
+                if let Ok(path) = shared::choose(h) {
+                    prefs.shared_folder = Some(path);
+                    store::save("island", &prefs);
+                }
+            }
+            Action::DisconnectShare => {
+                prefs.shared_folder = None;
+                store::save("island", &prefs);
+            }
             Action::Apps => connections = true,
             Action::Flick => {
                 connections = false;
@@ -2114,7 +2256,12 @@ unsafe fn run() -> Result<()> {
             }
             Action::ConfirmSync(kind, on) => {
                 let label = rows[selected].0.clone();
-                message = "Change ClipSync on this PC?".into();
+                message = if matches!(kind, companions::Sync::Files) && *on {
+                    "Share existing and new files up to 8 MB with paired LAN computers?"
+                } else {
+                    "Change ClipSync on this PC?"
+                }
+                .into();
                 details = vec![
                     ("Cancel".into(), Action::Query(Companion::ClipSync)),
                     (label, Action::Query(Companion::Set(*kind, *on))),

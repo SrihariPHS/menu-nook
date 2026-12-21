@@ -4,6 +4,12 @@
 
 Extract the ZIP, quit the previous copy and move Nook.app to Applications. This build is locally signed and not notarized. macOS may block it. For the optional Flick integration, enable Flick in Nook and approve the connection in Flick.
 
+## Native Windows build in development
+
+The [native Windows app](WindowsNative) opens to Home, following the Mac layout. The date sits beside Timer, Book, Plan and Clipboard. The top strip opens tools, the gear changes shape and position, and the pin keeps Nook open. Start typing to search. Press Esc to go back.
+
+These changes are in the native source. The downloadable Beta 3 below is the earlier Python app.
+
 ## Windows Beta 3
 
 [**Download Nook for Windows x64 (.exe)**](https://github.com/SrihariPHS/menu-nook/releases/download/beta-3/Nook-Setup-x64.exe) · [Portable ZIP](https://github.com/SrihariPHS/menu-nook/releases/download/beta-3/Nook-Windows.zip) · [Guide](Windows/README.md)

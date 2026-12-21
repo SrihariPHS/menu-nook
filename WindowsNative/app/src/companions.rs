@@ -10,6 +10,7 @@ pub enum Sync {
     All,
     Text,
     Image,
+    Files,
 }
 impl Sync {
     fn key(self) -> &'static str {
@@ -17,6 +18,7 @@ impl Sync {
             Self::All => "sync",
             Self::Text => "text",
             Self::Image => "image",
+            Self::Files => "files",
         }
     }
 }
@@ -122,6 +124,22 @@ impl Companion {
                 ));
             }
         } else {
+            if let Some(on) = v["files"].as_bool() {
+                rows.push((
+                    format!("Nook Shared · Turn {}", if on { "off" } else { "on" }),
+                    Action::ConfirmSync(Sync::Files, !on),
+                ));
+                if let Some(path) = v["folder"]
+                    .as_str()
+                    .filter(|p| on && std::path::Path::new(p).is_dir())
+                {
+                    rows.push(("Open Nook Shared".into(), Action::Open(path.into())));
+                    rows.push((
+                        "Use this folder in Tray".into(),
+                        Action::UseClipFolder(path.into()),
+                    ));
+                }
+            }
             for (key, label, kind) in [
                 ("enabled", "Clipboard sync", Sync::All),
                 ("text", "Text", Sync::Text),
@@ -168,6 +186,20 @@ impl Companion {
 mod tests {
     use super::*;
     use serde_json::json;
+    #[test]
+    fn files_require_a_capable_helper() {
+        let rows = Companion::ClipSync
+            .status(json!({"running":true,"files":false}))
+            .unwrap()
+            .rows;
+        assert!(matches!(rows[0].1, Action::ConfirmSync(Sync::Files, true)));
+        assert_eq!(rows.len(), 1);
+        assert!(Companion::ClipSync
+            .status(json!({"running":true}))
+            .unwrap()
+            .rows
+            .is_empty());
+    }
     #[test]
     fn controls_follow_current_policy() {
         let s = Companion::ClipSync

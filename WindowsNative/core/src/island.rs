@@ -50,6 +50,7 @@ pub struct Settings {
     pub vertical: f32,
     pub configured: bool,
     pub home: Vec<String>,
+    pub shared_folder: Option<String>,
 }
 impl Settings {
     pub fn top(&self, screen: i32, height: i32, scale: f32) -> i32 {

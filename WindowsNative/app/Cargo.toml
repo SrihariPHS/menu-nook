@@ -3,7 +3,7 @@ name = "nook"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Nook for Windows: an island at the top of the screen you type into"
+description = "Nook for Windows with the Mac Home board, tool strip and type-to-search"
 
 [[bin]]
 name = "Nook"
