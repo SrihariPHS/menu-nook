@@ -115,6 +115,8 @@ try {
     }
     $null = New-Item -ItemType Directory -Force captures
     $script:index = 0
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    "index,timeMs,x,y,width,height" | Set-Content captures/positions.csv
     function Capture-Nook($label) {
         $script:index++
         $path = Join-Path $env:NOOK_DATA "frame-$script:index.png"
@@ -122,6 +124,9 @@ try {
         for ($wait=0; $wait -lt 150; $wait++) {
             Start-Sleep -Milliseconds 35
             if (Test-Path $path) {
+                $rect = New-Object Island+Bounds
+                if (![Island]::GetWindowRect($h,[ref]$rect)) { throw "Could not read frame position" }
+                "$script:index,$($clock.ElapsedMilliseconds),$($rect.left),$($rect.top),$($rect.right-$rect.left),$($rect.bottom-$rect.top)" | Add-Content captures/positions.csv
                 Move-Item $path ("captures/{0:D3}-{1}.png" -f $script:index,$label)
                 return
             }
@@ -162,6 +167,7 @@ try {
         }
         if ($tool -eq "stats") { Start-Sleep -Milliseconds 1800 }
         Capture-Nook ($tool.Replace(" ","-"))
+        Start-Sleep -Milliseconds 450
         if ($tool -eq 'spotify') {
             Send-IslandMessage 0x312 773
             Capture-Nook spotify-fixture
@@ -244,6 +250,13 @@ try {
     if ($timers[0].repeat_every -ne 2700 -or $timers[1].daily.hour -ne 9) { throw "CLI timer schedule failed" }
     $notes = Invoke-Nook 'plan notes --json' | ConvertFrom-Json
     if ($notes[0].title -ne 'Coast walk') { throw "CLI note failed" }
+    # Record actual window positions through a horizontal move and its reversal.
+    Send-IslandMessage 0x100 38
+    Send-IslandMessage 0x100 38
+    foreach ($key in 13,38,13) {
+        Send-IslandMessage 0x100 $key
+        1..12 | ForEach-Object { Capture-Nook positioning }
+    }
     Invoke-Nook 'notch'
     Capture-Nook live
     Send-IslandMessage 0x312 771

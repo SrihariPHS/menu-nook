@@ -545,6 +545,88 @@ fn cpu_requires_two_distinct_samples() {
     assert_eq!(sample.usage(175, 300), Some(25));
     assert_eq!(sample.usage(175, 300), None);
 }
+fn draw_player(
+    c: &mut gfx::Canvas,
+    p: &spotify::Player,
+    cover: Option<&windows::Win32::Graphics::Direct2D::ID2D1Bitmap1>,
+    rows: &Rows,
+    selected: usize,
+) {
+    let t = &p.track;
+    let art = Rect::new(66., 22., 90., 90.);
+    if let Some(bitmap) = cover {
+        c.bitmap(bitmap, art, 1.)
+    } else {
+        c.fill(art, 14., WELL);
+        c.icon(glyph::MUSIC, 32., art, DIM)
+    }
+    c.text(
+        "Spotify",
+        Font::text(14., 600),
+        Rect::new(174., 22., 248., 22.),
+        Align::Start,
+        DIM,
+    );
+    c.text(
+        &t.title,
+        Font::text(18., 600),
+        Rect::new(174., 44., 248., 30.),
+        Align::Start,
+        TEXT,
+    );
+    c.para(
+        &t.artist,
+        Font::text(14., 400),
+        Rect::new(174., 76., 242., 38.),
+        DIM,
+    );
+    if let Some((start, end, stamp)) = t.timeline {
+        let now = if t.playing {
+            start
+                .saturating_add((stamp.elapsed().as_secs_f64() * 1e7) as i64)
+                .min(end)
+        } else {
+            start
+        };
+        let fraction = now as f32 / end as f32;
+        c.fill(Rect::new(26., 137., 388., 4.), 2., LIT);
+        c.fill(Rect::new(26., 137., 388. * fraction, 4.), 2., TEXT);
+        for (time, align) in [(now, Align::Start), (end, Align::End)] {
+            let seconds = time / 10000000;
+            c.text(
+                &format!("{}:{:02}", seconds / 60, seconds % 60),
+                Font::text(12., 500),
+                Rect::new(26., 145., 388., 20.),
+                align,
+                DIM,
+            );
+        }
+    }
+    for (index, (title, action)) in rows.iter().enumerate() {
+        let b = spotify::button(index, t.available);
+        if index == 0 {
+            c.fill(b, b.h / 2., if selected == 0 { TEXT } else { DIM });
+        } else if selected == index {
+            c.fill(b, b.h / 2., LIT);
+        }
+        let color = if index == 0 { Color::black(1.) } else { TEXT };
+        match action {
+            Action::Open(_) => c.text(title, Font::text(16., 600), b, Align::Center, color),
+            Action::Playback(spotify::Command::Toggle) => c.icon(
+                if t.playing { glyph::PAUSE } else { glyph::PLAY },
+                24.,
+                b,
+                color,
+            ),
+            _ => {
+                if let Some(icon) = action.icon() {
+                    c.icon(icon, 19., b, color)
+                }
+            }
+        }
+    }
+}
+
 fn stats() -> Rows {
     unsafe {
         use windows::Win32::System::Power::*;
@@ -1040,6 +1122,13 @@ unsafe fn run() -> Result<()> {
         let screen = display;
         let scale = screen.scale;
         let timed = d.timers.iter().any(|t| t.end.is_some());
+        win::kill_timer(h, 5);
+        if player
+            .as_ref()
+            .is_some_and(|p| p.track.playing && p.track.timeline.is_some())
+        {
+            win::set_timer(h, 5, 1000);
+        }
         win::kill_timer(h, 3);
         if open
             && timed
@@ -1056,6 +1145,8 @@ unsafe fn run() -> Result<()> {
                 680f32.min((screen.work.right - screen.work.left) as f32 / scale),
                 860f32.min((screen.work.bottom - screen.work.top) as f32 / scale - 12.),
             )
+        } else if let Some(p) = &player {
+            (440., if p.track.available { 258. } else { 204. })
         } else if open {
             (440., 344.)
         } else {
@@ -1173,34 +1264,8 @@ unsafe fn run() -> Result<()> {
                 return;
             }
             if let Some(p) = &player {
-                let art = Rect::new(22., 20., 84., 84.);
-                if let Some(bitmap) = &cover {
-                    c.bitmap(bitmap, art, 1.)
-                } else {
-                    c.fill(art, 12., WELL);
-                    c.icon('\u{e8d6}', 32., art, DIM)
-                }
-                c.text(
-                    "Spotify",
-                    Font::text(13., 500),
-                    Rect::new(122., 19., 288., 21.),
-                    Align::Start,
-                    DIM,
-                );
-                c.text(
-                    &p.track.title,
-                    Font::text(19., 600),
-                    Rect::new(122., 40., 288., 31.),
-                    Align::Start,
-                    TEXT,
-                );
-                c.text(
-                    &p.track.artist,
-                    Font::text(14., 400),
-                    Rect::new(122., 71., 288., 28.),
-                    Align::Start,
-                    DIM,
-                );
+                draw_player(c,p,cover.as_ref(),&rows,selected);
+                return;
             } else {
                 c.fill(Rect::new(14., 12., 412., 44.), 12., WELL);
                 let line = if edit.is_some() && field.is_empty() {
@@ -1276,7 +1341,7 @@ unsafe fn run() -> Result<()> {
                 );
             }
             for (i, (name, _)) in rows.iter().enumerate().skip(offset).take(7) {
-                let y = (if player.is_some() { 128. } else { 64. }) + (i - offset) as f32 * 35.;
+                let y = 64. + (i - offset) as f32 * 35.;
                 if i == selected {
                     c.fill(Rect::new(14., y, 412., 34.), 9., LIT)
                 }
@@ -1407,6 +1472,7 @@ unsafe fn run() -> Result<()> {
                         }
                         cover = gfx::cover(&art);
                         p.track = spotify::Track {
+                            timeline: Some((730000000, 2230000000, std::time::Instant::now())),
                             title: "First Light".into(),
                             artist: "Nook test track".into(),
                             available: true,
@@ -1650,6 +1716,25 @@ unsafe fn run() -> Result<()> {
                     }
                     continue;
                 }
+                WM_LBUTTONUP if player.is_some() => {
+                    let p = player.as_ref().unwrap();
+                    let point = (
+                        (msg.lParam.0 & 65535) as f32 / scale,
+                        ((msg.lParam.0 >> 16) & 65535) as f32 / scale,
+                    );
+                    if let Some(i) = (0..rows.len())
+                        .find(|i| spotify::button(*i, p.track.available).contains(point))
+                    {
+                        selected = i;
+                        activate = true;
+                    } else if let Some((_, end, _)) = p.track.timeline {
+                        if Rect::new(26., 125., 388., 28.).contains(point) {
+                            let _ = p.commands.send(spotify::Command::Seek(
+                                ((point.0 - 26.) as f64 / 388. * end as f64) as i64,
+                            ));
+                        }
+                    }
+                }
                 WM_LBUTTONUP if camera.is_some() => {
                     if (270.0..314.).contains(&(((msg.lParam.0 >> 16) & 65535) as f32 / scale)) {
                         if (msg.lParam.0 & 65535) as f32 / scale < 220. {
@@ -1728,7 +1813,7 @@ unsafe fn run() -> Result<()> {
                             }
                             break;
                         }
-                        let top = if player.is_some() { 128. } else { 64. };
+                        let top = 64.;
                         if (top..309.0).contains(&y) {
                             let i = offset + ((y - top) / 35.) as usize;
                             if i < rows.len() {
@@ -1858,6 +1943,19 @@ unsafe fn run() -> Result<()> {
                             field.clear();
                             selected = 0
                         }
+                    }
+                    VK_SPACE if player.as_ref().is_some_and(|p| p.track.available) => {
+                        selected = 0;
+                        activate = true;
+                    }
+                    VK_LEFT | VK_RIGHT if player.as_ref().is_some_and(|p| p.track.available) => {
+                        let order = [1, 0, 2];
+                        let i = order.iter().position(|i| *i == selected).unwrap_or(1);
+                        selected = order[if msg.wParam.0 == VK_LEFT.0 as usize {
+                            i.saturating_sub(1)
+                        } else {
+                            (i + 1).min(2)
+                        }];
                     }
                     VK_LEFT => field.left(
                         GetKeyState(VK_CONTROL.0.into()) < 0,

@@ -15,6 +15,7 @@ pub const UPDATED: u32 = crate::win::WM_APP_EVENT + 1;
 pub enum Command {
     Refresh,
     Toggle,
+    Seek(i64),
     Next,
     Previous,
     Stop,
@@ -26,6 +27,7 @@ pub struct Track {
     pub art: Vec<u8>,
     pub playing: bool,
     pub available: bool,
+    pub timeline: Option<(i64, i64, std::time::Instant)>,
 }
 pub struct Player {
     pub track: Track,
@@ -122,6 +124,7 @@ fn watch(tx: Sender<Command>, rx: Receiver<Command>, send: impl Fn(Track)) -> Re
             }))
             .ok();
         let action = match cmd {
+            Command::Seek(ticks) => Some(s.TryChangePlaybackPositionAsync(ticks)),
             Command::Toggle => Some(s.TryTogglePlayPauseAsync()),
             Command::Previous => Some(s.TrySkipPreviousAsync()),
             Command::Next => Some(s.TrySkipNextAsync()),
@@ -148,6 +151,11 @@ fn read(s: &Session) -> Result<Track> {
     let info = s.TryGetMediaPropertiesAsync()?.join()?;
     let playing = s.GetPlaybackInfo()?.PlaybackStatus()? == Status::Playing;
     Ok(Track {
+        timeline: s.GetTimelineProperties().ok().and_then(|t| {
+            let end = t.EndTime().ok()?.duration;
+            let at = t.Position().ok()?.duration;
+            (end > 0 && at >= 0 && at <= end).then(|| (at, end, std::time::Instant::now()))
+        }),
         available: true,
         playing,
         title: info.Title()?.to_string_lossy(),
@@ -186,4 +194,23 @@ mod tests {
             assert!(!super::is_spotify(id))
         }
     }
+}
+
+// Index order matches the keyboard default (toggle, previous, next, back).
+pub fn button(index: usize, available: bool) -> crate::ui::Rect {
+    use crate::ui::Rect;
+    match (index, available) {
+        (0, true) => Rect::new(190., 174., 60., 60.),
+        (1, true) => Rect::new(97., 176., 56., 56.),
+        (2, true) => Rect::new(287., 176., 56., 56.),
+        (0, false) => Rect::new(24., 134., 392., 46.),
+        _ => Rect::new(16., 12., 40., 40.),
+    }
+}
+#[test]
+fn player_hit_areas_match_transport_order() {
+    assert!(button(1, true).contains((125., 204.)));
+    assert!(button(0, true).contains((220., 204.)));
+    assert!(button(2, true).contains((315., 204.)));
+    assert!(button(1, false).contains((36., 32.)));
 }

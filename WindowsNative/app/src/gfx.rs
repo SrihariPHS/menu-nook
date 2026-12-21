@@ -380,8 +380,9 @@ impl Canvas<'_> {
             return;
         }
         let rad = radius.min(r.h).min(r.w / 2.0);
-        self.fill(Rect { x: r.x, y: r.y, w: r.w, h: (r.h - rad).max(0.0) + 0.5 }, 0.0, c);
-        self.fill(Rect { x: r.x, y: r.y + r.h - 2.0 * rad, w: r.w, h: 2.0 * rad }, rad, c);
+        // Clip off the upper corners in one fill. Overlapping translucent fills
+        // leave a bright horizontal seam in shape previews.
+        self.clip(r, |cvs| cvs.fill(Rect::new(r.x, r.y - rad, r.w, r.h + rad), rad, c));
     }
 
     pub fn text(&mut self, s: &str, font: Font, r: Rect, align: Align, c: Color) {
