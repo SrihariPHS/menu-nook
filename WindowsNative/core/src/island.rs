@@ -80,6 +80,8 @@ mod tests {
     #[test]
     fn floating_height_survives_resizing_and_attached_shapes_stay_at_top() {
         let mut s = Settings::default();
+        assert_eq!(s.shape, Shape::Indent);
+        s.shape = Shape::Dynamic;
         s.set_top(610, 1000, 30, 1.5);
         assert_eq!(s.top(1000, 30, 1.5), 610);
         assert!(s.top(768, 344, 1.) <= 424);
