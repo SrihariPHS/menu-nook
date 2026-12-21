@@ -9,6 +9,8 @@ use chrono::{DateTime, TimeZone, Utc};
 #[derive(Clone, Debug, PartialEq)]
 pub enum Command {
     Timer(TimeInput, String),
+    Repeat(f64, String),
+    Daily(u32, u32, String),
     Link(String),
     Tool(String),
     Note(String),
@@ -54,6 +56,19 @@ pub fn parse<Tz: TimeZone>(raw: &str, tools: &[(String, String)], now: &DateTime
         }
     }
     // "25m tea", "timer 25m", "3:30pm call". A bare number is a count in a sentence, not a length.
+    for prefix in ["timer repeat ", "every ", "timer daily ", "daily "] {
+        if lower.starts_with(prefix) {
+            match TimeInput::parse_leading(&text[prefix.len()..]) {
+                Some((TimeInput::Duration(seconds), name)) if !prefix.contains("daily") && seconds >= 1. => {
+                    return Some(Command::Repeat(seconds, name))
+                }
+                Some((TimeInput::Clock {hour,minute,..},name)) if prefix.contains("daily") => {
+                    return Some(Command::Daily(hour,minute,name))
+                }
+                _ => {}
+            }
+        }
+    }
     let named_timer = lower.starts_with("timer ");
     let timed = if named_timer { text[6..].trim() } else { text };
     if let Some((input, name)) = TimeInput::parse_leading(timed) {

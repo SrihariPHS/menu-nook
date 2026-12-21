@@ -151,7 +151,7 @@ try {
     }
     $settings = Get-Content (Join-Path $env:NOOK_DATA island.json) -Raw | ConvertFrom-Json
     if ($settings.shape -ne 'dot') { throw "Shape selection failed" }
-    foreach ($tool in 'plan','timers','stats','clipboard','tray','websites','videos','inbox','mirror','spotify','book') {
+    foreach ($tool in 'plan','timers','stats','clipboard','tray','websites','videos','inbox','mirror','connected apps','spotify','book') {
         foreach ($letter in $tool.ToCharArray()) { Send-IslandMessage 0x102 ([int]$letter) }
         Send-IslandMessage 0x100 13
         if ($tool -eq 'spotify') {
@@ -160,7 +160,8 @@ try {
                 if (Select-String -Path (Join-Path $env:NOOK_DATA shutdown.log) -Pattern '^Spotify$') { break }
             }
         }
-        Capture-Nook $tool
+        if ($tool -eq "stats") { Start-Sleep -Milliseconds 1800 }
+        Capture-Nook ($tool.Replace(" ","-"))
         if ($tool -eq 'spotify') {
             Send-IslandMessage 0x312 773
             Capture-Nook spotify-fixture
@@ -221,6 +222,30 @@ try {
         Capture-Nook $names[$shape]
         if ($settings.shape -ne $names[$shape] -or [math]::Abs($ratio - $ratios[$shape]) -ge 0.7) { throw "Could not select $($names[$shape])" }
     }
+    # Exercise the actual GUI-subsystem executable with an existing instance.
+    function Invoke-Nook([string]$command) {
+        $out = Join-Path $env:NOOK_DATA result.txt
+        $client = Start-Process ./target/release/Nook.exe -ArgumentList $command -RedirectStandardOutput $out -PassThru
+        if (!$client.WaitForExit(10000) -or $client.ExitCode -ne 0) { throw "CLI failed for $command" }
+        Get-Content $out -Raw
+    }
+    Invoke-Nook 'timer daily 9:00 standup'
+    Invoke-Nook 'timer repeat 45m stretch'
+    Invoke-Nook 'plan note Coast walk'
+    Invoke-Nook 'settings'
+    Capture-Nook settings
+    for ($row=0; $row -lt 13; $row++) { Send-IslandMessage 0x100 40 }
+    Capture-Nook movement
+    Send-IslandMessage 0x100 13
+    Capture-Nook moved
+    $prefs = Invoke-Nook 'live list --json' | ConvertFrom-Json
+    if ($prefs.vertical -le 0) { throw "Vertical position was not saved" }
+    $timers = Invoke-Nook 'timer list --json' | ConvertFrom-Json
+    if ($timers[0].repeat_every -ne 2700 -or $timers[1].daily.hour -ne 9) { throw "CLI timer schedule failed" }
+    $notes = Invoke-Nook 'plan notes --json' | ConvertFrom-Json
+    if ($notes[0].title -ne 'Coast walk') { throw "CLI note failed" }
+    Invoke-Nook 'notch'
+    Capture-Nook live
     Send-IslandMessage 0x312 771
     $log = Join-Path $env:NOOK_DATA shutdown.log
     for ($i=0; $i -lt 200; $i++) {

@@ -1,5 +1,6 @@
 #![windows_subsystem = "windows"]
 mod book;
+mod cli;
 mod companions;
 mod flick;
 mod mirror;
@@ -37,7 +38,7 @@ impl Page {
         all.retain(|(_, a)| match self {
             Self::Timers => {
                 matches!(a, Action::Timer(_))
-                    || matches!(a,Action::Fill(t) if t=="timer " || t=="study ")
+                    || matches!(a,Action::Fill(t) if t=="timer " || t=="study " || t=="every " || t=="daily ")
             }
             Self::Plan => {
                 matches!(a, Action::Item(_))
@@ -123,6 +124,7 @@ enum Action {
     StartCamera,
     FollowPointer,
     Shift(f32),
+    Vertical(f32),
     Apps,
     Flick,
     FlickDo(&'static str),
@@ -297,6 +299,8 @@ fn catalog(d: &Data, awake: bool, clips: &Option<Vec<String>>) -> Rows {
     }
     for (name, s) in [
         ("Start a timer", "timer "),
+        ("Repeat at an interval", "every "),
+        ("Set a daily time", "daily "),
         ("Add a to-do", "todo "),
         ("Write a note", "note "),
         ("Study in rounds", "study "),
@@ -442,6 +446,8 @@ fn results(d: &Data, q: &str, apps: &Rows, awake: bool, clips: &Option<Vec<Strin
         "Search the web".into()
     } else {
         match command::parse(q, &[], &Local::now()) {
+            Some(Command::Repeat(..)) => "Start repeating timer",
+            Some(Command::Daily(..)) => "Start daily timer",
             Some(Command::Timer(..)) => "Start timer",
             Some(Command::Study(_)) => "Start study",
             Some(Command::Link(_)) => "Open website",
@@ -462,6 +468,7 @@ fn results(d: &Data, q: &str, apps: &Rows, awake: bool, clips: &Option<Vec<Strin
 }
 unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     match m {
+        WM_COPYDATA => return cli::accept(h, l),
         WM_ACTIVATE if w.0 & 65535 == 0 => win::post(h, win::WM_APP_EVENT, 0, 0),
         // Finish the message loop before destroying the composition target.
         // Otherwise deactivation queues a redraw against an already closed window.
@@ -486,6 +493,7 @@ fn trace(stage: &str) {
     }
 }
 fn main() {
+    cli::start();
     let initialized = unsafe { RoInitialize(RO_INIT_SINGLETHREADED) };
     let com = initialized.is_ok();
     let result = initialized.and_then(|_| unsafe { run() });
@@ -502,6 +510,40 @@ fn main() {
         win::message_box(&e.to_string(), "Nook")
     }
     trace("Returning from main");
+}
+#[derive(Default)]
+struct CpuSample(Option<(u64, u64)>);
+impl CpuSample {
+    fn next(&mut self) -> Option<u64> {
+        let (mut idle, mut kernel, mut user) = (
+            FILETIME::default(),
+            FILETIME::default(),
+            FILETIME::default(),
+        );
+        unsafe {
+            windows::Win32::System::Threading::GetSystemTimes(
+                Some(&mut idle),
+                Some(&mut kernel),
+                Some(&mut user),
+            )
+            .ok()?;
+        }
+        let ticks = |t: FILETIME| (u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime);
+        self.usage(ticks(idle), ticks(kernel) + ticks(user))
+    }
+    fn usage(&mut self, idle: u64, total: u64) -> Option<u64> {
+        let (old_idle, old_total) = self.0.replace((idle, total))?;
+        let elapsed = total.checked_sub(old_total)?;
+        let active = elapsed.checked_sub(idle.checked_sub(old_idle)?)?;
+        (active * 100).checked_div(elapsed)
+    }
+}
+#[test]
+fn cpu_requires_two_distinct_samples() {
+    let mut sample = CpuSample::default();
+    assert_eq!(sample.usage(100, 200), None);
+    assert_eq!(sample.usage(175, 300), Some(25));
+    assert_eq!(sample.usage(175, 300), None);
 }
 fn stats() -> Rows {
     unsafe {
@@ -646,6 +688,7 @@ unsafe fn run() -> Result<()> {
     let mut flick = None::<flick::Link>;
     let mut connections = false;
     let mut metrics = vec![];
+    let mut cpu = CpuSample::default();
     let mut page = None::<Page>;
     let mut reader = None::<book::Reader>;
     let mut image = None;
@@ -664,7 +707,7 @@ unsafe fn run() -> Result<()> {
     let mut display = win::primary_screen();
     let mut position = Spring::new(prefs.position, 0.30, 1.);
     let mut frame = std::time::Instant::now();
-    let mut drag = None::<(i32, i32, bool)>;
+    let mut drag = None::<(POINT, i32, i32, bool)>;
     let mut surface = None::<Surface>;
     let mut last = (0, 0);
     let mut undo = None;
@@ -812,6 +855,10 @@ unsafe fn run() -> Result<()> {
             selected = 0;
             pending = None;
         }
+        if page != Some(Page::Stats) && cpu.0.is_some() {
+            win::kill_timer(h, 4);
+            cpu = CpuSample::default();
+        }
         let mut rows = if edit.is_some() {
             vec![
                 ("Save changes".into(), Action::SaveEdit),
@@ -942,6 +989,11 @@ unsafe fn run() -> Result<()> {
             if !prefs.locked {
                 choices.push(("Move left".into(), Action::Shift(-0.1)));
                 choices.push(("Move right".into(), Action::Shift(0.1)));
+                if !prefs.shape.attached() {
+                    choices.push(("Move up".into(), Action::Vertical(-0.1)));
+                    choices.push(("Move down".into(), Action::Vertical(0.1)));
+                    choices.push(("Return to top".into(), Action::Vertical(-1.)));
+                }
             }
             choices.push(("Back to Nook".into(), Action::Back));
             choices
@@ -1019,11 +1071,7 @@ unsafe fn run() -> Result<()> {
             let x =
                 screen.work.left + prefs.left(screen.work.right - screen.work.left, px.0 as i32);
             let y = screen.work.top
-                + if prefs.shape.attached() {
-                    0
-                } else {
-                    (7. * scale) as i32
-                };
+                + prefs.top(screen.work.bottom - screen.work.top, px.1 as i32, scale);
             win::move_window(
                 h,
                 RECT {
@@ -1168,7 +1216,9 @@ unsafe fn run() -> Result<()> {
                         message.clone()
                     }
                 } else if settings {
-                    if prefs.configured {
+                    if !matches!(rows[selected].1,Action::Pick(_)) {
+                        "Position and movement"
+                    } else if prefs.configured {
                         "Choose a shape · Enter to apply"
                     } else {
                         "Welcome to Nook · Choose a shape"
@@ -1258,6 +1308,8 @@ unsafe fn run() -> Result<()> {
                     "Enter  Save       Esc  Cancel"
                 } else if matches!(rows[selected].1, Action::Item(_)) {
                     "F2  Edit     Right-click for pin and reminders     Del  Remove"
+                } else if matches!(rows[selected].1, Action::Timer(i) if d.timers[i].study.is_some()) {
+                    "Enter  Toggle     Ctrl+S  Skip round     Del  Remove"
                 } else if matches!(rows[selected].1, Action::Timer(_)) {
                     "Enter  Toggle     Ctrl+↑  +1 min     Ctrl+R  Repeat     Del  Remove"
                 } else if home && rows[selected].1.home_id().is_some() {
@@ -1265,7 +1317,12 @@ unsafe fn run() -> Result<()> {
                 } else if flick.is_some() {
                     "Enter  Send draft      Esc  Disconnect"
                 } else if settings {
-                    "Drag to move · ↓ for more · Ctrl+Alt+Space opens Nook"
+                    match rows[selected].1 {
+                        Action::Pick(Shape::Notch|Shape::Indent)=>"Attached to the top · Drag sideways · Ctrl+Alt+Space to open",
+                        Action::Pick(Shape::Dynamic)=>"Grows for timers · Drag anywhere · Ctrl+Alt+Space to open",
+                        Action::Pick(_)=>"Stays small · Drag anywhere · Ctrl+Alt+Space to open",
+                        _=>"Enter to change · ↑ ↓ for more · Esc to return",
+                    }
                 } else {
                     "↑ ↓  Choose      Enter  Select      Esc  Back      Ctrl+Z  Undo"
                 },
@@ -1291,6 +1348,41 @@ unsafe fn run() -> Result<()> {
                 return Ok(());
             }
             match msg.message {
+                cli::READY => match cli::pop() {
+                    Some(cli::Request::Add(line)) => {
+                        let previous = d.items.len();
+                        submit(&line, &mut d, |_| false);
+                        if let Some(index) = edit.as_mut() {
+                            if d.items.len() > previous {
+                                *index += 1;
+                            }
+                        }
+                        undo = None;
+                        store::save("native", &d);
+                    }
+                    Some(cli::Request::Shape(shape)) => {
+                        prefs.shape = shape;
+                        prefs.configured = true;
+                        settings = false;
+                        open = false;
+                        store::save("island", &prefs);
+                    }
+                    Some(request) => {
+                        settings = matches!(request, cli::Request::Settings);
+                        field.clear();
+                        open = true;
+                        page = None;
+                        reader = None;
+                        image = None;
+                        edit = None;
+                        connections = false;
+                        player = None;
+                        cover = None;
+                        flick = None;
+                        selected = 0;
+                    }
+                    None => {}
+                },
                 mirror::UPDATED
                 | flick::UPDATED
                 | book::UPDATED
@@ -1369,11 +1461,7 @@ unsafe fn run() -> Result<()> {
                         + ((1. + position.value.clamp(-1., 1.)) * 0.5 * travel as f32).round()
                             as i32;
                     let y = screen.work.top
-                        + if prefs.shape.attached() {
-                            0
-                        } else {
-                            (7. * scale) as i32
-                        };
+                        + prefs.top(screen.work.bottom - screen.work.top, px.1 as i32, scale);
                     let _ = SetWindowPos(
                         h,
                         None,
@@ -1384,6 +1472,19 @@ unsafe fn run() -> Result<()> {
                         SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER,
                     );
                     continue;
+                }
+                WM_TIMER if msg.wParam.0 == 4 && page == Some(Page::Stats) => {
+                    metrics = stats();
+                    if let Some(percent) = cpu.next() {
+                        if let Some((title, _)) =
+                            metrics.iter_mut().find(|(s, _)| s.starts_with("CPU "))
+                        {
+                            *title =
+                                title.replacen("CPU    ", &format!("CPU    {percent}% used · "), 1);
+                        }
+                    } else if cpu.0.is_none() {
+                        win::kill_timer(h, 4);
+                    }
                 }
                 WM_TIMER => {}
                 WM_DROPFILES => {
@@ -1505,31 +1606,43 @@ unsafe fn run() -> Result<()> {
                     position.jump(prefs.position);
                     let _ = SetCapture(h);
                     drag = Some((
-                        win::cursor().x,
+                        win::cursor(),
+                        prefs.top(screen.work.bottom - screen.work.top, px.1 as i32, scale),
                         prefs.left(screen.work.right - screen.work.left, px.0 as i32),
                         false,
                     ));
                     continue;
                 }
+                WM_CAPTURECHANGED if drag.take().is_some() => {
+                    store::save("island", &prefs);
+                }
                 WM_MOUSEMOVE if drag.is_some() => {
-                    let (start, left, moved) = drag.unwrap();
-                    let dx = win::cursor().x - start;
-                    if moved || dx.abs() > 4 {
+                    let (start, top, left, moved) = drag.unwrap();
+                    let cursor = win::cursor();
+                    let dx = cursor.x - start.x;
+                    let dy = cursor.y - start.y;
+                    if moved || dx.abs() > 4 || (!prefs.shape.attached() && dy.abs() > 4) {
+                        prefs.set_top(
+                            top + dy,
+                            screen.work.bottom - screen.work.top,
+                            px.1 as i32,
+                            scale,
+                        );
                         let travel = (screen.work.right - screen.work.left - px.0 as i32).max(1);
                         let x = (left + dx).clamp(0, travel);
                         prefs.position = 2. * x as f32 / travel as f32 - 1.;
                         position.jump(prefs.position);
-                        drag = Some((start, left, true));
+                        drag = Some((start, top, left, true));
                         let _ = SetWindowPos(
                             h,
                             None,
                             screen.work.left + x,
                             screen.work.top
-                                + if prefs.shape.attached() {
-                                    0
-                                } else {
-                                    (7. * scale) as i32
-                                },
+                                + prefs.top(
+                                    screen.work.bottom - screen.work.top,
+                                    px.1 as i32,
+                                    scale,
+                                ),
                             0,
                             0,
                             SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER,
@@ -1567,7 +1680,7 @@ unsafe fn run() -> Result<()> {
                     }
                 }
                 WM_LBUTTONUP => {
-                    if let Some((_, _, moved)) = drag.take() {
+                    if let Some((_, _, _, moved)) = drag.take() {
                         let _ = ReleaseCapture();
                         if moved {
                             let travel =
@@ -1667,6 +1780,18 @@ unsafe fn run() -> Result<()> {
                             } else {
                                 win::beep()
                             }
+                        }
+                    }
+                    VK_S if GetKeyState(VK_CONTROL.0.into()) < 0
+                        && matches!(rows[selected].1,Action::Timer(i) if d.timers[i].study.is_some()) =>
+                    {
+                        if let Action::Timer(i) = rows[selected].1 {
+                            let timer = &mut d.timers[i];
+                            let now = Utc::now();
+                            timer.end = Some(now);
+                            timer.finish(now);
+                            store::save("native", &d);
+                            undo = None;
                         }
                     }
                     VK_F2 if matches!(rows[selected].1, Action::Item(_)) => {
@@ -1961,6 +2086,12 @@ unsafe fn run() -> Result<()> {
                 store::save("island", &prefs);
                 continue;
             }
+            Action::Vertical(delta) => {
+                prefs.vertical = (prefs.vertical + delta).clamp(0., 1.);
+                last = (0, 0);
+                store::save("island", &prefs);
+                continue;
+            }
             Action::Center | Action::Shift(_) => {
                 prefs.position = match rows[selected].1 {
                     Action::Shift(delta) => (prefs.position + delta).clamp(-1., 1.),
@@ -1997,6 +2128,10 @@ unsafe fn run() -> Result<()> {
                 page = Some(*p);
                 if *p == Page::Stats {
                     metrics = stats();
+                    cpu.next();
+                    if cpu.0.is_some() {
+                        win::set_timer(h, 4, 1500);
+                    }
                 }
             }
             Action::Idle => continue,

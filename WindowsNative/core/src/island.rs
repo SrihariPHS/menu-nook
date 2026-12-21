@@ -46,10 +46,28 @@ pub struct Settings {
     pub snap: bool,
     pub follow_pointer: bool,
     pub position: f32,
+    /// Fraction of the work area below the normal top inset, for floating shapes.
+    pub vertical: f32,
     pub configured: bool,
     pub home: Vec<String>,
 }
 impl Settings {
+    pub fn top(&self, screen: i32, height: i32, scale: f32) -> i32 {
+        if self.shape.attached() {
+            return 0;
+        }
+        let travel = (screen - height).max(0);
+        let inset = ((7. * scale).round() as i32).min(travel);
+        inset + ((travel - inset) as f32 * self.vertical.clamp(0., 1.)).round() as i32
+    }
+    pub fn set_top(&mut self, y: i32, screen: i32, height: i32, scale: f32) {
+        if self.shape.attached() {
+            return;
+        }
+        let inset = (7. * scale).round() as i32;
+        self.vertical =
+            ((y - inset) as f32 / (screen - height - inset).max(1) as f32).clamp(0., 1.);
+    }
     pub fn left(&self, screen: i32, width: i32) -> i32 {
         ((screen - width).max(0) as f32 * (1. + self.position.clamp(-1., 1.)) / 2.).round() as i32
     }
@@ -57,6 +75,19 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn floating_height_survives_resizing_and_attached_shapes_stay_at_top() {
+        let mut s = Settings::default();
+        s.set_top(610, 1000, 30, 1.5);
+        assert_eq!(s.top(1000, 30, 1.5), 610);
+        assert!(s.top(768, 344, 1.) <= 424);
+        s.shape = Shape::Indent;
+        s.set_top(0, 1000, 30, 1.5);
+        assert_eq!(s.top(1000, 30, 1.5), 0);
+        s.shape = Shape::Dot;
+        assert_eq!(s.top(1000, 30, 1.5), 610);
+        assert_eq!(s.top(240, 344, 1.), 0);
+    }
     #[test]
     fn saved_choice_scales_and_stays_on_screen() {
         let mut s: Settings = serde_json::from_str("{}").unwrap();

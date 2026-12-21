@@ -32,6 +32,17 @@ pub fn submit(q: &str, d: &mut Data, open: impl FnOnce(&str) -> bool) -> Option<
             0,
             Timer::ending_at(&name, t.end(&now).with_timezone(&Utc), utc),
         ),
+        Command::Repeat(seconds, name) => {
+            let mut t = Timer::new(&name, seconds, utc);
+            t.repeat_every = Some(seconds);
+            d.timers.insert(0, t);
+        }
+        Command::Daily(hour, minute, name) => {
+            let end = crate::time::next_clock(hour, minute, &now).with_timezone(&Utc);
+            let mut t = Timer::ending_at(&name, end, utc);
+            t.daily = Some(crate::timer::ClockTime { hour, minute });
+            d.timers.insert(0, t);
+        }
         Command::Study(s) => {
             let (study, name) = Study::parse(&s);
             let mut t = Timer::new(&name, study.length(), utc);
@@ -102,4 +113,17 @@ mod tests {
         assert!(d.timers[0].study.is_some());
         assert!(d.items.is_empty());
     }
+}
+
+#[test]
+fn recurring_timers_survive_restart_and_skip_missed_intervals() {
+    let mut d = Data::default();
+    submit("timer daily 9:00 standup", &mut d, |_| panic!());
+    submit("every 45m stretch", &mut d, |_| panic!());
+    let mut d: Data = serde_json::from_slice(&serde_json::to_vec(&d).unwrap()).unwrap();
+    assert_eq!(d.timers[1].daily.unwrap().hour, 9);
+    assert_eq!(d.timers[0].name, "stretch");
+    let end = d.timers[0].end.unwrap();
+    assert!(d.fire(end + chrono::Duration::minutes(50)));
+    assert_eq!(d.timers[0].end, Some(end + chrono::Duration::minutes(90)));
 }
