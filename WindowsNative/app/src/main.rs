@@ -121,6 +121,8 @@ enum Action {
     Settings,
     Pick(Shape),
     Lock,
+    ToggleHover,
+    Tour(usize),
     Center,
     Snap,
     Movement,
@@ -783,7 +785,13 @@ unsafe fn run() -> Result<()> {
         return Ok(());
     };
     let mut settings = !prefs.configured;
+    let mut tour = (!prefs.configured).then_some(0usize);
     let mut open = settings;
+    let mut hovered = false;
+    let mut block_hover = false;
+    let mut previously_open = false;
+    const MOUSE_HOVER: u32 = 0x02A1;
+    const MOUSE_LEAVE: u32 = 0x02A3;
     let mut flick = None::<flick::Link>;
     let mut connections = false;
     let mut metrics = vec![];
@@ -873,6 +881,11 @@ unsafe fn run() -> Result<()> {
             selected = due.or(ringing).unwrap_or(0);
         }
         if !open {
+            if previously_open {
+                block_hover = win::contains_pointer(h);
+                win::track_island(h, false);
+            }
+            hovered = false;
             pinned = false
         }
         if (!open || alert || settings || page.is_some()) && edit.take().is_some() {
@@ -963,6 +976,9 @@ unsafe fn run() -> Result<()> {
         if page != Some(Page::Stats) && cpu.0.is_some() {
             win::kill_timer(h, 4);
             cpu = CpuSample::default();
+        }
+        if !settings {
+            tour = None;
         }
         let mut rows = if edit.is_some() {
             vec![
@@ -1110,7 +1126,20 @@ unsafe fn run() -> Result<()> {
                     choices.push(("Return to top".into(), Action::Vertical(-1.)));
                 }
             }
+            choices.push((
+                (if prefs.click_only {
+                    "Open on hover · Off"
+                } else {
+                    "Open on hover · On"
+                })
+                .into(),
+                Action::ToggleHover,
+            ));
+            choices.push(("Show the welcome tour".into(), Action::Tour(0)));
             choices.push(("Back to Nook".into(), Action::Back));
+            if tour.is_some() {
+                choices.truncate(5);
+            }
             choices
         } else {
             results(&d, &field.text, &apps, awake, &clips)
@@ -1204,26 +1233,29 @@ unsafe fn run() -> Result<()> {
         } else if let Some(p) = &player {
             (440., if p.track.available { 258. } else { 204. })
         } else if home {
-            (
-                894f32.min((screen.work.right - screen.work.left) as f32 / scale),
-                246.,
-            )
+            (894., 246.)
         } else if cards && page.is_some() {
-            let (w, h) = pages::size(page.unwrap(), &d, &rows);
-            (
-                w.min((screen.work.right - screen.work.left) as f32 / scale),
-                h,
-            )
+            pages::size(page.unwrap(), &d, &rows)
         } else if cards {
             (
-                680f32.min((screen.work.right - screen.work.left) as f32 / scale),
-                if settings { 366. } else { 330. },
+                680.,
+                if tour.is_some() {
+                    466.
+                } else if settings {
+                    366.
+                } else {
+                    330.
+                },
             )
         } else if open {
             (540., 344.)
         } else {
             prefs.shape.size(timed)
         };
+        // Scale the complete page, including hit testing, to fit a small work area.
+        let scale = scale
+            .min((screen.work.right - screen.work.left) as f32 / width)
+            .min((screen.work.bottom - screen.work.top) as f32 / height);
         let board = home.then(|| board::Board::new(&rows, width));
         let mut targets = pages::Targets::new();
         let state = pages::State {
@@ -1267,7 +1299,7 @@ unsafe fn run() -> Result<()> {
                 },
                 true,
             );
-            if open {
+            if open && !hovered {
                 let _ = SetForegroundWindow(h);
                 let _ = SetFocus(Some(h));
             }
@@ -1277,6 +1309,15 @@ unsafe fn run() -> Result<()> {
                 surface = Some(Surface::new(h, px, scale)?)
             }
             last = px;
+        }
+        let opening = open && !previously_open;
+        previously_open = open;
+        if opening && prefs.movement != Motion::Instant && win::animations_on() {
+            let rest = prefs.shape.size(timed);
+            let _ = surface
+                .as_ref()
+                .unwrap()
+                .reveal(rest, prefs.movement == Motion::Quick);
         }
         let drawn = surface.as_mut().unwrap().draw(snapshot.take(), |c| {
             let bounds = Rect::new(0., 0., width, height);
@@ -1357,6 +1398,7 @@ unsafe fn run() -> Result<()> {
                 }
                 return;
             }
+            if let Some(step)=tour{pages::welcome(c,&mut targets,width,selected,step);return;}
             if let Some(board)=&board{
                 board.draw(c,&rows,selected,&state,&mut targets,pinned);
                 return;
@@ -1656,6 +1698,12 @@ unsafe fn run() -> Result<()> {
                         win::kill_timer(h, 4);
                     }
                 }
+                WM_TIMER if msg.wParam.0 == 6 => {
+                    win::kill_timer(h, 6);
+                    if hovered && !pinned && !win::contains_pointer(h) {
+                        open = false;
+                    }
+                }
                 WM_TIMER => {}
                 WM_DROPFILES => {
                     let drop = HDROP(msg.wParam.0 as _);
@@ -1803,6 +1851,42 @@ unsafe fn run() -> Result<()> {
                 WM_CAPTURECHANGED if drag.take().is_some() => {
                     store::save("island", &prefs);
                 }
+                WM_MOUSEMOVE if drag.is_none() => {
+                    if hovered {
+                        win::kill_timer(h, 6);
+                    }
+                    if !open || hovered {
+                        win::track_island(h, !open && !block_hover && !prefs.click_only);
+                    }
+                    continue;
+                }
+                MOUSE_HOVER
+                    if !open
+                        && !block_hover
+                        && !prefs.click_only
+                        && drag.is_none()
+                        && GetKeyState(VK_LBUTTON.0.into()) >= 0
+                        && win::contains_pointer(h) =>
+                {
+                    open = true;
+                    hovered = true;
+                    selected = 0;
+                    win::track_island(h, false);
+                }
+                MOUSE_LEAVE => {
+                    block_hover = false;
+                    if hovered && !pinned {
+                        win::set_timer(h, 6, 120);
+                    }
+                    continue;
+                }
+                WM_LBUTTONDOWN if hovered => {
+                    hovered = false;
+                    win::kill_timer(h, 6);
+                    let _ = SetForegroundWindow(h);
+                    let _ = SetFocus(Some(h));
+                    continue;
+                }
                 WM_MOUSEMOVE if drag.is_some() => {
                     let (start, top, left, moved) = drag.unwrap();
                     let cursor = win::cursor();
@@ -1916,6 +2000,9 @@ unsafe fn run() -> Result<()> {
                             activate = true;
                             break;
                         }
+                        if tour.is_some() {
+                            break;
+                        }
                         if let Some(board) = &board {
                             if board.pin.contains((x, y)) {
                                 pinned = !pinned;
@@ -1937,7 +2024,22 @@ unsafe fn run() -> Result<()> {
                             break;
                         }
                         if cards {
-                            if y < 44. && x < 50. {
+                            if page.is_none()
+                                && (6. ..46.).contains(&y)
+                                && (width - 175. ..width - 89.).contains(&x)
+                            {
+                                let base = if settings { 5 } else { 0 };
+                                let per = if settings { 6 } else { 8 };
+                                if rows.len() > base + per {
+                                    selected = if x < width - 132. {
+                                        offset.saturating_sub(per).max(base)
+                                    } else if offset + per < rows.len() {
+                                        offset + per
+                                    } else {
+                                        base
+                                    };
+                                }
+                            } else if y < 44. && x < 50. {
                                 page = None;
                                 connections = false;
                                 settings = false;
@@ -2115,6 +2217,12 @@ unsafe fn run() -> Result<()> {
                         cover = None;
                         selected = 0
                     }
+                    VK_RIGHT if tour.is_some() => {
+                        tour = Some((tour.unwrap() + 1).min(3));
+                    }
+                    VK_LEFT if tour.is_some() => {
+                        tour = Some(tour.unwrap().saturating_sub(1));
+                    }
                     VK_ESCAPE if settings => {
                         settings = false;
                         selected = 0
@@ -2139,6 +2247,16 @@ unsafe fn run() -> Result<()> {
                         } else {
                             (i + 1).min(2)
                         }];
+                    }
+                    VK_LEFT | VK_RIGHT if home || page.is_some() => {
+                        let next = board::adjacent(page, msg.wParam.0 == VK_RIGHT.0 as usize);
+                        page = None;
+                        selected = 0;
+                        if let Some(a) = next {
+                            rows.push((String::new(), a));
+                            selected = rows.len() - 1;
+                            activate = true;
+                        }
                     }
                     VK_LEFT if home || cards => selected = selected.saturating_sub(1),
                     VK_RIGHT if home || cards => selected = (selected + 1).min(rows.len() - 1),
@@ -2407,6 +2525,19 @@ unsafe fn run() -> Result<()> {
                 store::save("island", &prefs);
                 settings = false;
                 open = false;
+            }
+            Action::Tour(step) => {
+                tour = Some(*step);
+                selected = Shape::ALL
+                    .iter()
+                    .position(|(s, _)| *s == prefs.shape)
+                    .unwrap_or(0);
+                continue;
+            }
+            Action::ToggleHover => {
+                prefs.click_only = !prefs.click_only;
+                store::save("island", &prefs);
+                continue;
             }
             Action::Lock => {
                 prefs.locked = !prefs.locked;

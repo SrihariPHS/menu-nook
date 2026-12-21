@@ -134,11 +134,30 @@ try {
         throw "No frame for $label"
     }
     Capture-Nook welcome
+    foreach ($step in 'typing-tour','files-tour','setup-tour') {
+        Send-IslandMessage 0x100 39
+        Capture-Nook $step
+    }
+    1..3 | ForEach-Object { Send-IslandMessage 0x100 37 }
     # Pick the dot on first launch, then reopen from the global shortcut.
     1..3 | ForEach-Object { Send-IslandMessage 0x100 40 }
     Send-IslandMessage 0x100 13
     Send-IslandMessage 0x312 1
     Capture-Nook home
+    # Exercise pointer routing into the Timer tile and keyboard navigation back home.
+    $bounds = New-Object Island+Bounds
+    if (![Island]::GetWindowRect($h,[ref]$bounds)) { throw 'Home bounds unavailable' }
+    $scale = ($bounds.right-$bounds.left)/894.0
+    $point = ([int](70*$scale) -shl 16) -bor [int](420*$scale)
+    if (![Island]::PostMessage($h,0x202,0,$point)) { throw 'Timer click failed' }
+    Capture-Nook timer-dial
+    if ([math]::Abs([Island]::Ratio($h) - 670/250.0) -gt 0.05) { throw 'Home click did not open Timers' }
+    Send-IslandMessage 0x100 39
+    Capture-Nook empty-plan
+    if ([math]::Abs([Island]::Ratio($h) - 708/294.0) -gt 0.05) { throw 'Right arrow did not open Plan' }
+    Send-IslandMessage 0x100 27
+    Capture-Nook home-return
+    if ([math]::Abs([Island]::Ratio($h) - 894/246.0) -gt 0.05) { throw 'Escape did not restore Home' }
     foreach ($line in '25m tea','note gate 12','todo call mum') {
         foreach ($letter in $line.ToCharArray()) { Send-IslandMessage 0x102 ([int]$letter); Capture-Nook typing }
         Send-IslandMessage 0x100 13

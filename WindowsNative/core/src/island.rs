@@ -4,10 +4,10 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "lowercase")]
 pub enum Shape {
     Notch,
+    #[default]
     Indent,
     Pill,
     Dot,
-    #[default]
     Dynamic,
 }
 impl Shape {
@@ -42,6 +42,7 @@ impl Shape {
 pub struct Settings {
     pub shape: Shape,
     pub locked: bool,
+    pub click_only: bool,
     pub movement: Motion,
     pub snap: bool,
     pub follow_pointer: bool,

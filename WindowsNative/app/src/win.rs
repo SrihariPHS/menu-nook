@@ -315,3 +315,20 @@ pub fn invalidate_region(hwnd: HWND) {
         let _ = SetWindowRgn(hwnd, None, false);
     }
 }
+
+// Track a single arrival or departure. No cursor polling while the island is idle.
+pub fn track_island(hwnd: HWND, hover: bool) {
+    use windows::Win32::UI::Input::KeyboardAndMouse::*;
+    let mut event = TRACKMOUSEEVENT {
+        cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
+        dwFlags: if hover { TME_HOVER | TME_LEAVE } else { TME_LEAVE },
+        hwndTrack: hwnd,
+        dwHoverTime: 80,
+    };
+    unsafe { let _ = TrackMouseEvent(&mut event); }
+}
+pub fn contains_pointer(hwnd: HWND) -> bool {
+    let mut r=RECT::default();
+    let p=cursor();
+    unsafe{GetWindowRect(hwnd,&mut r).is_ok() && (r.left..r.right).contains(&p.x) && (r.top..r.bottom).contains(&p.y)}
+}

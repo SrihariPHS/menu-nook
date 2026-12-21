@@ -260,7 +260,36 @@ impl Surface {
         }
     }
 
+    // The compositor reveals the final layout from the island. Text never stretches.
+    pub fn reveal(&self, rest:(f32,f32), quick:bool) -> windows::core::Result<()> {
+        unsafe {
+            let d=&gfx().dcomp;
+            let duration=if quick{0.16_f32}else{0.32_f32};
+            let curve=|start:f32,end:f32|->windows::core::Result<IDCompositionAnimation>{
+                let a=d.CreateAnimation()?;
+                let delta=end-start;
+                a.AddCubic(0.,start,3.*delta/duration,-3.*delta/duration.powi(2),delta/duration.powi(3))?;
+                a.End(duration as f64,end)?;
+                Ok(a)
+            };
+            let w=self.px.0 as f32;
+            let h=self.px.1 as f32;
+            let inset=((w-rest.0*self.scale)/2.).max(0.);
+            let clip=d.CreateRectangleClip()?;
+            clip.SetLeft(&curve(inset,0.)?)?;
+            clip.SetRight(&curve(w-inset,w)?)?;
+            clip.SetTop2(0.)?;
+            clip.SetBottom(&curve(rest.1*self.scale,h)?)?;
+            self._visual.SetClip(&clip)?;
+            d.Commit()
+        }
+    }
     pub fn resize(&mut self, px: (u32, u32), scale: f32) {
+        // A page switch or close interrupts the previous reveal immediately.
+        unsafe {
+            let _=self._visual.SetClip(None::<&IDCompositionClip>);
+            let _=gfx().dcomp.Commit();
+        }
         self.scale = scale;
         if px == self.px {
             return;
@@ -379,10 +408,33 @@ impl Canvas<'_> {
         if r.w <= 0.0 || r.h <= 0.0 {
             return;
         }
-        let rad = radius.min(r.h).min(r.w / 2.0);
-        // Clip off the upper corners in one fill. Overlapping translucent fills
-        // leave a bright horizontal seam in shape previews.
-        self.clip(r, |cvs| cvs.fill(Rect::new(r.x, r.y - rad, r.w, r.h + rad), rad, c));
+        // HoodShape on Mac joins the screen edge with two concave shoulders.
+        let f=(r.h*0.45).min(9.).min(r.w*0.08);
+        let rad=radius.min(r.h-f).min(r.w/2.-f);
+        let (l,t,right,b)=(r.x+f,r.y,r.right()-f,r.bottom());
+        let k=0.5522848;
+        let point=|x,y|Vector2{x,y};
+        let path=||->windows::core::Result<()>{
+            unsafe{
+                let geometry=self.g.d2f.CreatePathGeometry()?;
+                let sink=geometry.Open()?;
+                sink.BeginFigure(point(r.x,t),D2D1_FIGURE_BEGIN_FILLED);
+                sink.AddLine(point(r.right(),t));
+                let curve=|point1,point2,point3|sink.AddBezier(&D2D1_BEZIER_SEGMENT{point1,point2,point3});
+                curve(point(right+f*(1.-k),t),point(right,t+f*(1.-k)),point(right,t+f));
+                sink.AddLine(point(right,b-rad));
+                curve(point(right,b-rad*(1.-k)),point(right-rad*(1.-k),b),point(right-rad,b));
+                sink.AddLine(point(l+rad,b));
+                curve(point(l+rad*(1.-k),b),point(l,b-rad*(1.-k)),point(l,b-rad));
+                sink.AddLine(point(l,t+f));
+                curve(point(l,t+f*(1.-k)),point(l-f*(1.-k),t),point(r.x,t));
+                sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+                sink.Close()?;
+                self.g.dc.FillGeometry(&geometry,self.brush(c),None);
+                Ok(())
+            }
+        };
+        if path().is_err(){ self.fill(r,rad,c); }
     }
 
     pub fn text(&mut self, s: &str, font: Font, r: Rect, align: Align, c: Color) {

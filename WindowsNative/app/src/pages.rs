@@ -1010,3 +1010,214 @@ mod tests {
         assert_eq!(size(Page::Books, &d, &rows), (534., 366.));
     }
 }
+
+// Reuse the real shape actions, so setup and the keyboard always agree.
+pub fn welcome(c: &mut Canvas, targets: &mut Targets, w: f32, selected: usize, step: usize) {
+    let (title, subtitle, tips) = match step {
+        0 => (
+            "Nook lives behind your island",
+            "Pick a shape below to get started, or take a quick tour.",
+            [
+                (
+                    '\u{e7c9}',
+                    "Point at it to open",
+                    "Move to the island. Move away to close it.",
+                ),
+                (
+                    glyph::PIN,
+                    "Pin it to keep it open",
+                    "Click the pin at the top right. Esc closes Nook.",
+                ),
+                (
+                    glyph::KEYBOARD,
+                    "Type anything",
+                    "Press Ctrl + Alt + Space and start typing.",
+                ),
+            ],
+        ),
+        1 => (
+            "Type anything",
+            "Nook shows what it will do before you press Enter.",
+            [
+                (
+                    glyph::TIMER,
+                    "25m tea",
+                    "Start a countdown. Click the timer to pause it.",
+                ),
+                (
+                    glyph::LIST,
+                    "todo call mum tomorrow 4pm",
+                    "Save a task with a reminder in Plan.",
+                ),
+                (
+                    glyph::ADD,
+                    "note gate 12",
+                    "Keep a note in the column beside your tasks.",
+                ),
+            ],
+        ),
+        2 => (
+            "Keep your work close",
+            "Your original files stay where they are.",
+            [
+                (
+                    glyph::FOLDER,
+                    "Drop files on the island",
+                    "Find them in Tray. Right-click a file to share it.",
+                ),
+                (
+                    glyph::FILE,
+                    "Open a PDF in Book",
+                    "Turn pages with the arrow keys. Nook remembers your page.",
+                ),
+                (
+                    glyph::CLIPBOARD,
+                    "Keep clipboard history",
+                    "Turn this on in Clipboard for the current session.",
+                ),
+            ],
+        ),
+        _ => (
+            "Make it yours",
+            "Click your preferred shape. You can change it later in Settings.",
+            [
+                (
+                    glyph::SETTINGS,
+                    "Choose how Nook moves",
+                    "Right-click the island to change the position, speed or shape.",
+                ),
+                (
+                    glyph::MUSIC,
+                    "Control Spotify",
+                    "Play a track in Spotify, then open Music in Nook.",
+                ),
+                (
+                    glyph::APPS,
+                    "Connected apps",
+                    "Find Flick, ClipSync and Tandem under More.",
+                ),
+            ],
+        ),
+    };
+    label(c, title, Rect::new(20., 40., w - 40., 36.), 26., TEXT);
+    label(c, subtitle, Rect::new(20., 78., w - 40., 24.), 14., SUB);
+    let demo = Rect::new(20., 110., (w - 60.) * 0.46, 208.);
+    c.fill(demo, 20., TILE);
+    c.clip(demo, |c| {
+        c.fill(Rect { h: 18., ..demo }, 6., WELL);
+        let shape = Shape::ALL[selected.min(4)].0;
+        let (sw, sh) = shape.size(false);
+        let r = Rect::new(
+            demo.centre().0 - sw / 2.,
+            demo.y + if shape.attached() { 0. } else { 6. },
+            sw,
+            sh,
+        );
+        if shape.attached() {
+            c.hanging(r, 12., Color::black(1.))
+        } else {
+            c.fill(r, sh / 2., Color::black(1.))
+        }
+        let tile = Rect::new(demo.x + 20., demo.y + 64., demo.w - 40., 100.);
+        if step == 0 {
+            c.icon('\u{e7c9}', 22., tile, TEXT)
+        } else if step == 1 {
+            c.fill(tile, 18., TILE);
+            center(c, "25:00", tile, 35., TEXT)
+        } else if step == 2 {
+            c.icon(glyph::FOLDER, 40., tile, TEXT)
+        } else {
+            c.icon(glyph::SETTINGS, 38., tile, TEXT)
+        }
+    });
+    let x = demo.right() + 20.;
+    for (i, (g, name, info)) in tips.iter().enumerate() {
+        let y = 112. + i as f32 * 69.;
+        c.icon(*g, 18., Rect::new(x, y, 24., 24.), TEXT);
+        label(c, name, Rect::new(x + 34., y, w - x - 54., 23.), 14., TEXT);
+        c.para(
+            info,
+            Font::text(13., 500),
+            Rect::new(x + 34., y + 24., w - x - 54., 42.),
+            SUB,
+        );
+    }
+    let slot = (w - 40.) / 5.;
+    for (i, (shape, name)) in Shape::ALL.iter().enumerate() {
+        let r = Rect::new(20. + slot * i as f32, 330., slot - 5., 66.);
+        c.fill(r, 14., if selected == i { LIT } else { TILE });
+        if selected == i {
+            c.stroke(r, 14., 1.4, SUB)
+        }
+        let (sw, sh) = shape.size(false);
+        let z = ((r.w - 12.) / sw).min(0.6);
+        let b = Rect::new(
+            r.centre().0 - sw * z / 2.,
+            r.y + if shape.attached() {
+                0.
+            } else {
+                18. - sh * z / 2.
+            },
+            sw * z,
+            sh * z,
+        );
+        if shape.attached() {
+            c.hanging(b, sh * z / 2., TEXT)
+        } else {
+            c.fill(b, sh * z / 2., TEXT)
+        }
+        center(
+            c,
+            name,
+            Rect {
+                y: r.y + 34.,
+                h: 24.,
+                ..r
+            },
+            12.,
+            TEXT,
+        );
+        targets.push((r, Action::Pick(*shape)));
+    }
+    for k in 0..4 {
+        c.fill(
+            Rect::new(
+                20. + 20. * k as f32,
+                428.,
+                if step == k { 16. } else { 5. },
+                5.,
+            ),
+            2.5,
+            if step == k { TEXT } else { FAINT },
+        )
+    }
+    label(
+        c,
+        if step == 3 { "Set up" } else { "What it does" },
+        Rect::new(110., 413., 180., 34.),
+        12.,
+        SUB,
+    );
+    if step > 0 {
+        button(
+            c,
+            targets,
+            Rect::new(w - 212., 414., 86., 32.),
+            "Back",
+            Action::Tour(step - 1),
+            false,
+        )
+    }
+    button(
+        c,
+        targets,
+        Rect::new(w - 118., 414., 98., 32.),
+        if step == 3 { "Done" } else { "Next  ›" },
+        if step == 3 {
+            Action::Pick(Shape::ALL[selected.min(4)].0)
+        } else {
+            Action::Tour(step + 1)
+        },
+        true,
+    );
+}

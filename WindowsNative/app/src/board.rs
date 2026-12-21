@@ -209,7 +209,7 @@ pub fn cards(
         let page = (start - fixed_count) / page_size + 1;
         let total = (rows.len() - fixed_count).div_ceil(page_size);
         c.text(
-            &format!("{page} / {total}"),
+            &format!("‹   {page} / {total}   ›"),
             Font::text(12., 500),
             Rect::new(width - 175., 6., 86., 40.),
             Align::Center,
@@ -356,4 +356,32 @@ mod tests {
             assert_eq!(hit((width / 2., 75.), width, false, 0, 8), None);
         }
     }
+}
+
+pub fn adjacent(page: Option<Page>, right: bool) -> Option<Action> {
+    let tools = shortcuts(680.);
+    let current = tools
+        .iter()
+        .position(|(a, _)| matches!(a,Action::Page(p) if Some(*p)==page))
+        .map_or(0, |i| i + 1);
+    let next = if right {
+        (current + 1) % 6
+    } else {
+        (current + 5) % 6
+    };
+    next.checked_sub(1).map(|i| tools[i].0.clone())
+}
+
+#[test]
+fn arrows_follow_the_strip() {
+    assert!(matches!(
+        adjacent(None, true),
+        Some(Action::Page(Page::Timers))
+    ));
+    assert!(matches!(
+        adjacent(Some(Page::Timers), true),
+        Some(Action::Page(Page::Plan))
+    ));
+    assert!(adjacent(Some(Page::Timers), false).is_none());
+    assert!(matches!(adjacent(None, false), Some(Action::Spotify)));
 }
