@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 mod book;
 mod companions;
+mod flick;
 #[derive(Clone, Copy, PartialEq)]
 enum Page {
     Timers,
@@ -99,7 +100,7 @@ use windows::{
     },
 };
 
-use nook_core::island::{Settings, Shape};
+use nook_core::island::{Motion, Settings, Shape};
 use nook_core::session::{submit, Data};
 #[derive(Clone)]
 enum Action {
@@ -108,8 +109,13 @@ enum Action {
     Lock,
     Center,
     Snap,
+    Movement,
+    Shift(f32),
     Apps,
+    Flick,
+    FlickDo(&'static str),
     Query(Companion),
+    ConfirmSync(companions::Sync, bool),
     Spotify,
     Playback(spotify::Command),
     Back,
@@ -122,10 +128,40 @@ enum Action {
     Input,
     Timer(usize),
     Item(usize),
+    SaveEdit,
+    CancelEdit,
     Open(String),
     Fill(String),
     Awake,
     Quit,
+}
+impl Action {
+    fn icon(&self) -> Option<char> {
+        use glyph::*;
+        Some(match self {
+            Self::Settings => SETTINGS,
+            Self::Apps => APPS,
+            Self::Flick => MIC,
+            Self::Spotify | Self::Media(_) => MUSIC,
+            Self::Page(Page::Plan) => LIST,
+            Self::Page(Page::Timers) => TIMER,
+            Self::Page(Page::Books) => FILE,
+            Self::Page(Page::Tray) => FOLDER,
+            Self::Page(Page::Stats) => STATS,
+            Self::Page(Page::Clipboard) => CLIPBOARD,
+            Self::Page(Page::Websites) => GLOBE,
+            Self::Back => BACK,
+            Self::Awake => MOON,
+            Self::Quit => POWER,
+            Self::Playback(spotify::Command::Next) => NEXT,
+            Self::Playback(spotify::Command::Previous) => PREV,
+            Self::Fill(_) => ADD,
+            Self::Clip(_) => COPY,
+            Self::File(_) => FILE,
+            Self::Open(_) => LINK,
+            _ => return None,
+        })
+    }
 }
 type Rows = Vec<(String, Action)>;
 
@@ -152,7 +188,11 @@ fn catalog(d: &Data, awake: bool, clips: &Option<Vec<String>>) -> Rows {
     let now = Utc::now();
     for (i, t) in d.timers.iter().enumerate() {
         let status = if let Some(end) = t.end {
-            format!("Until {}", end.with_timezone(&Local).format("%H:%M:%S"))
+            format!(
+                "{} left · {}",
+                fmt::clock(t.left(now)),
+                end.with_timezone(&Local).format("%H:%M")
+            )
         } else if t.paused_left.is_some() {
             format!("Paused {}", fmt::clock(t.left(now)))
         } else {
@@ -319,6 +359,7 @@ fn results(d: &Data, q: &str, apps: &Rows, awake: bool, clips: &Option<Vec<Strin
         return vec![(title.into(), Action::Page(page))];
     }
     let direct = match q.trim().to_lowercase().as_str() {
+        "flick" => Some(("Flick · Use inside Nook", Action::Flick)),
         "spotify" => Some(("Spotify · Now playing", Action::Spotify)),
         "settings" | "nook settings" => {
             Some(("Nook settings · Shape and position", Action::Settings))
@@ -383,11 +424,17 @@ fn trace(stage: &str) {
     }
 }
 fn main() {
-    let result = unsafe { run() };
+    let initialized = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok() };
+    let com = initialized.is_ok();
+    let result = initialized.and_then(|_| unsafe { run() });
     trace("Surface dropped");
     // Release DirectComposition on the UI thread before TLS teardown.
     gfx::reset();
     trace("Graphics released");
+    if com {
+        unsafe { CoUninitialize() };
+        trace("COM released");
+    }
     if let Err(e) = result {
         trace(&e.to_string());
         win::message_box(&e.to_string(), "Nook")
@@ -422,10 +469,24 @@ fn stats() -> Rows {
         lines.into_iter().map(|l| (l, Action::Idle)).collect()
     }
 }
+fn move_to(h: HWND, prefs: &Settings, position: &mut Spring, frame: &mut std::time::Instant) {
+    position.response = if prefs.movement == Motion::Quick {
+        0.16
+    } else {
+        0.32
+    };
+    if prefs.movement == Motion::Instant || !win::animations_on() {
+        position.jump(prefs.position)
+    } else {
+        position.to(prefs.position)
+    }
+    *frame = std::time::Instant::now();
+    win::set_timer(h, 2, 15);
+}
 unsafe fn run() -> Result<()> {
     use windows::Win32::System::Power::*;
     win::dpi_aware();
-    CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
+
     let class = w!("NookNativeIsland");
     if let Ok(other) = FindWindowW(class, None) {
         win::post(other, WM_HOTKEY, 1, 0);
@@ -474,6 +535,8 @@ unsafe fn run() -> Result<()> {
     DragAcceptFiles(h, true);
     let mut clips: Option<Vec<String>> = None;
     let mut field = text::Field::default();
+    let mut edit = None::<usize>;
+    let mut pinned = false;
     let mut selected = 0usize;
     let mut awake = false;
     let Some(mut prefs): Option<Settings> = store::load("island") else {
@@ -485,6 +548,7 @@ unsafe fn run() -> Result<()> {
     };
     let mut settings = !prefs.configured;
     let mut open = settings;
+    let mut flick = None::<flick::Link>;
     let mut connections = false;
     let mut metrics = vec![];
     let mut page = None::<Page>;
@@ -492,9 +556,12 @@ unsafe fn run() -> Result<()> {
     let mut image = None;
     let mut places = store::load::<std::collections::HashMap<String, u32>>("bookmarks");
     let mut message = String::new();
-    let mut pending = None::<std::sync::mpsc::Receiver<String>>;
+    let mut details = Rows::new();
+    let mut pending = None::<std::sync::mpsc::Receiver<companions::Status>>;
     let mut player = None::<spotify::Player>;
     let mut cover = None;
+    let mut position = Spring::new(prefs.position, 0.30, 1.);
+    let mut frame = std::time::Instant::now();
     let mut drag = None::<(i32, i32, bool)>;
     let mut surface = None::<Surface>;
     let mut last = (0, 0);
@@ -503,6 +570,11 @@ unsafe fn run() -> Result<()> {
     let mut high = None;
     loop {
         let now = Utc::now();
+        let due = d.items.iter().position(|p| p.pending() && p.is_due(now));
+        let ringing = d
+            .timers
+            .iter()
+            .position(|t| t.end.is_some_and(|a| a <= now));
         let alert = d.fire(now);
         if alert {
             undo = None;
@@ -526,6 +598,12 @@ unsafe fn run() -> Result<()> {
                 (at - now).num_milliseconds().clamp(1, i32::MAX as i64) as u32,
             )
         }
+        if !open || alert || settings || player.is_some() || connections || page.is_some() {
+            if flick.take().is_some() {
+                field = text::Field::default();
+                selected = 0;
+            }
+        }
         if !open || alert || settings || player.is_some() || connections {
             page = None;
             reader = None;
@@ -533,18 +611,18 @@ unsafe fn run() -> Result<()> {
         }
         if alert {
             settings = false;
-            page = Some(
-                if d.items.iter().any(|p| {
-                    p.notified == p.remind_at
-                        && p.remind_at
-                            .is_some_and(|t| (now - t).num_seconds().abs() < 3)
-                }) {
-                    Page::Plan
-                } else {
-                    Page::Timers
-                },
-            );
-            selected = 0;
+            page = Some(if due.is_some() {
+                Page::Plan
+            } else {
+                Page::Timers
+            });
+            selected = due.or(ringing).unwrap_or(0);
+        }
+        if !open {
+            pinned = false
+        }
+        if (!open || alert || settings || page.is_some()) && edit.take().is_some() {
+            field = text::Field::default();
         }
         if let Some(r) = &mut reader {
             while let Ok(reply) = r.pages.try_recv() {
@@ -566,7 +644,11 @@ unsafe fn run() -> Result<()> {
                         map.insert(r.path.clone(), p.number);
                         store::save("bookmarks", map);
                     }
-                    trace("PDF page ready");
+                    if image.is_some() {
+                        trace("PDF page ready");
+                    } else {
+                        r.status = "Couldn’t draw this page".into();
+                    }
                 } else {
                     image = None;
                     r.status = "Couldn’t read this PDF · Esc to go back".into()
@@ -589,12 +671,23 @@ unsafe fn run() -> Result<()> {
         if !connections {
             pending = None;
             message.clear();
+            details.clear();
         }
         if let Some(reply) = pending.as_ref().and_then(|rx| rx.try_recv().ok()) {
-            message = reply;
+            message = reply.title;
+            details = reply.rows;
+            selected = 0;
             pending = None;
         }
-        let rows = if let Some(p) = page {
+        let rows = if edit.is_some() {
+            vec![
+                ("Save changes".into(), Action::SaveEdit),
+                ("Cancel".into(), Action::CancelEdit),
+            ]
+        } else if let Some(link) = &mut flick {
+            link.update();
+            link.rows()
+        } else if let Some(p) = page {
             if p == Page::Stats {
                 let mut v = metrics.clone();
                 v.push(("Refresh".into(), Action::Page(p)));
@@ -605,6 +698,7 @@ unsafe fn run() -> Result<()> {
             }
         } else if connections {
             let mut entries = vec![
+                ("Flick · Use inside Nook".into(), Action::Flick),
                 (
                     "ClipSync · Check sync status".into(),
                     Action::Query(Companion::ClipSync),
@@ -614,6 +708,7 @@ unsafe fn run() -> Result<()> {
                     Action::Query(Companion::Tandem),
                 ),
             ];
+            entries.splice(0..0, details.iter().cloned());
             for name in ["Flick", "ClipSync", "Tandem"] {
                 if let Some((_, action)) = apps
                     .iter()
@@ -676,6 +771,12 @@ unsafe fn run() -> Result<()> {
                 .into(),
                 Action::Snap,
             ));
+            choices.push((format!("Movement · {:?}", prefs.movement), Action::Movement));
+            if !prefs.locked {
+                choices.push(("Move left".into(), Action::Shift(-0.1)));
+                choices.push(("Move right".into(), Action::Shift(0.1)));
+            }
+            choices.push(("Back to Nook".into(), Action::Back));
             choices
         } else {
             results(&d, &field.text, &apps, awake, &clips)
@@ -685,6 +786,17 @@ unsafe fn run() -> Result<()> {
         let screen = win::primary_screen();
         let scale = screen.scale;
         let timed = d.timers.iter().any(|t| t.end.is_some());
+        win::kill_timer(h, 3);
+        if open
+            && timed
+            && rows
+                .iter()
+                .skip(offset)
+                .take(7)
+                .any(|(_, a)| matches!(a, Action::Timer(_)))
+        {
+            win::set_timer(h, 3, 1000 - now.timestamp_subsec_millis());
+        }
         let (width, height) = if reader.is_some() {
             (
                 680f32.min((screen.work.right - screen.work.left) as f32 / scale),
@@ -697,6 +809,8 @@ unsafe fn run() -> Result<()> {
         };
         let px = ((width * scale) as u32, (height * scale) as u32);
         if px != last {
+            win::kill_timer(h, 2);
+            position.jump(prefs.position);
             let x =
                 screen.work.left + prefs.left(screen.work.right - screen.work.left, px.0 as i32);
             let y = screen.work.top
@@ -806,7 +920,11 @@ unsafe fn run() -> Result<()> {
                 );
             } else {
                 c.fill(Rect::new(14., 12., 412., 44.), 12., WELL);
-                let line = if let Some(p) = page {
+                let line = if edit.is_some() && field.is_empty() {
+                    "Enter a title".into()
+                } else if let Some(link) = flick.as_ref().filter(|_| field.is_empty()) {
+                    link.hint.clone()
+                } else if let Some(p) = page {
                     format!("{}    ·    Type to search Nook", p.name())
                 } else if connections {
                     if message.is_empty() {
@@ -835,9 +953,17 @@ unsafe fn run() -> Result<()> {
                 c.text(
                     &line,
                     Font::text(17., 500),
-                    Rect::new(26., 12., 388., 44.),
+                    Rect::new(26., 12., 350., 44.),
                     Align::Start,
                     if field.is_empty() { DIM } else { TEXT },
+                );
+            }
+            if player.is_none() {
+                c.icon(
+                    glyph::PIN,
+                    16.,
+                    Rect::new(382., 12., 42., 44.),
+                    if pinned { ORANGE } else { DIM },
                 );
             }
             for (i, (name, _)) in rows.iter().enumerate().skip(offset).take(7) {
@@ -854,16 +980,30 @@ unsafe fn run() -> Result<()> {
                         c.fill(preview, h / 4., DIM)
                     }
                 }
+                let start = if let Some(icon) = rows[i].1.icon() {
+                    c.icon(icon, 15., Rect::new(23., y, 24., 34.), DIM);
+                    54.
+                } else {
+                    26.
+                };
                 c.text(
                     name,
                     Font::text(15., 500),
-                    Rect::new(26., y, 388., 34.),
+                    Rect::new(start, y, 414. - start, 34.),
                     Align::Start,
                     TEXT,
                 );
             }
             c.text(
-                if settings {
+                if edit.is_some() {
+                    "Enter  Save       Esc  Cancel"
+                } else if matches!(rows[selected].1, Action::Item(_)) {
+                    "F2  Edit     Ctrl+R  Remind in 10 min     Delete  Remove"
+                } else if matches!(rows[selected].1, Action::Timer(_)) {
+                    "Enter  Toggle     Ctrl+↑  Add a minute     Delete  Remove"
+                } else if flick.is_some() {
+                    "Enter  Send draft      Esc  Disconnect"
+                } else if settings {
                     "Drag to move · ↓ for more · Ctrl+Alt+Space opens Nook"
                 } else {
                     "↑ ↓  Choose      Enter  Select      Esc  Back      Ctrl+Z  Undo"
@@ -890,7 +1030,7 @@ unsafe fn run() -> Result<()> {
                 return Ok(());
             }
             match msg.message {
-                book::UPDATED | spotify::UPDATED | companions::UPDATED => {}
+                flick::UPDATED | book::UPDATED | spotify::UPDATED | companions::UPDATED => {}
                 WM_HOTKEY => {
                     settings = false;
                     open = !open
@@ -898,8 +1038,37 @@ unsafe fn run() -> Result<()> {
                 WM_DISPLAYCHANGE | WM_DPICHANGED => {
                     last = (0, 0);
                 }
+                win::WM_APP_EVENT if pinned => continue,
                 win::WM_APP_EVENT => open = false,
                 win::WM_APP_TRAY if msg.lParam.0 as u32 == WM_LBUTTONUP => open = true,
+                WM_TIMER if msg.wParam.0 == 2 => {
+                    let now = std::time::Instant::now();
+                    if !position.step((now - frame).as_secs_f32()) {
+                        position.jump(prefs.position);
+                        win::kill_timer(h, 2)
+                    }
+                    frame = now;
+                    let travel = (screen.work.right - screen.work.left - px.0 as i32).max(0);
+                    let x = screen.work.left
+                        + ((1. + position.value.clamp(-1., 1.)) * 0.5 * travel as f32).round()
+                            as i32;
+                    let y = screen.work.top
+                        + if prefs.shape.attached() {
+                            0
+                        } else {
+                            (7. * scale) as i32
+                        };
+                    let _ = SetWindowPos(
+                        h,
+                        None,
+                        x,
+                        y,
+                        0,
+                        0,
+                        SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER,
+                    );
+                    continue;
+                }
                 WM_TIMER => {}
                 WM_DROPFILES => {
                     let drop = HDROP(msg.wParam.0 as _);
@@ -963,6 +1132,8 @@ unsafe fn run() -> Result<()> {
                     field.clear();
                 }
                 WM_LBUTTONDOWN if !open && !prefs.locked => {
+                    win::kill_timer(h, 2);
+                    position.jump(prefs.position);
                     let _ = SetCapture(h);
                     drag = Some((
                         win::cursor().x,
@@ -976,11 +1147,9 @@ unsafe fn run() -> Result<()> {
                     let dx = win::cursor().x - start;
                     if moved || dx.abs() > 4 {
                         let travel = (screen.work.right - screen.work.left - px.0 as i32).max(1);
-                        let mut x = (left + dx).clamp(0, travel);
-                        if prefs.snap && (x - travel / 2).abs() < (16. * scale) as i32 {
-                            x = travel / 2
-                        }
+                        let x = (left + dx).clamp(0, travel);
                         prefs.position = 2. * x as f32 / travel as f32 - 1.;
+                        position.jump(prefs.position);
                         drag = Some((start, left, true));
                         let _ = SetWindowPos(
                             h,
@@ -1017,6 +1186,12 @@ unsafe fn run() -> Result<()> {
                     if let Some((_, _, moved)) = drag.take() {
                         let _ = ReleaseCapture();
                         if moved {
+                            let travel =
+                                (screen.work.right - screen.work.left - px.0 as i32).max(1);
+                            if prefs.snap && prefs.position.abs() * (travel as f32) < 32. * scale {
+                                prefs.position = 0.;
+                                move_to(h, &prefs, &mut position, &mut frame);
+                            }
                             store::save("island", &prefs);
                             continue;
                         }
@@ -1025,6 +1200,13 @@ unsafe fn run() -> Result<()> {
                         open = true
                     } else {
                         let y = ((msg.lParam.0 >> 16) & 65535) as f32 / scale;
+                        if player.is_none()
+                            && (12.0..56.).contains(&y)
+                            && (msg.lParam.0 & 65535) as f32 / scale >= 382.
+                        {
+                            pinned = !pinned;
+                            break;
+                        }
                         let top = if player.is_some() { 128. } else { 64. };
                         if (top..309.0).contains(&y) {
                             let i = offset + ((y - top) / 35.) as usize;
@@ -1045,6 +1227,52 @@ unsafe fn run() -> Result<()> {
                     _ => continue,
                 },
                 WM_KEYDOWN if open => match VIRTUAL_KEY(msg.wParam.0 as u16) {
+                    VK_ESCAPE if edit.is_some() => {
+                        edit = None;
+                        field = text::Field::default();
+                        page = Some(Page::Plan);
+                        selected = 0;
+                    }
+                    VK_F2 if matches!(rows[selected].1, Action::Item(_)) => {
+                        if let Action::Item(i) = rows[selected].1 {
+                            edit = Some(i);
+                            page = None;
+                            field.set(&d.items[i].title);
+                            selected = 0;
+                        }
+                    }
+                    VK_R if GetKeyState(VK_CONTROL.0.into()) < 0
+                        && matches!(rows[selected].1, Action::Item(_)) =>
+                    {
+                        if let Action::Item(i) = rows[selected].1 {
+                            d.items[i].snooze(600, Utc::now());
+                            store::save("native", &d);
+                            undo = None;
+                        }
+                    }
+                    VK_UP
+                        if GetKeyState(VK_CONTROL.0.into()) < 0
+                            && matches!(rows[selected].1, Action::Timer(_)) =>
+                    {
+                        if let Action::Timer(i) = rows[selected].1 {
+                            d.timers[i].extend(60., Utc::now());
+                            store::save("native", &d);
+                            undo = None;
+                        }
+                    }
+                    VK_ESCAPE if flick.is_some() => {
+                        flick = None;
+                        field = text::Field::default();
+                        selected = 0;
+                    }
+                    VK_RETURN if flick.is_some() && !field.is_empty() => {
+                        if flick.as_mut().unwrap().send("submit", &field.text) {
+                            field = text::Field::default();
+                            selected = 0;
+                        } else {
+                            win::beep()
+                        }
+                    }
                     VK_ESCAPE if page.is_some() => {
                         page = None;
                         selected = 0;
@@ -1115,7 +1343,9 @@ unsafe fn run() -> Result<()> {
                     }
                     VK_Z if GetKeyState(VK_CONTROL.0.into()) < 0 => {
                         if field.is_empty() {
-                            if let Some(old) = undo.take() {
+                            if let Some(old) =
+                                undo.take().filter(|_| edit.is_none() && flick.is_none())
+                            {
                                 d = old;
                                 store::save("native", &d)
                             }
@@ -1184,8 +1414,38 @@ unsafe fn run() -> Result<()> {
             }
             _ if remove => continue,
             Action::Apps => connections = true,
+            Action::Flick => {
+                connections = false;
+                flick = Some(flick::Link::new(h));
+                field = text::Field::default();
+                selected = 0;
+                continue;
+            }
+            Action::FlickDo(verb) => {
+                if let Some(link) = &mut flick {
+                    if !link.send(verb, &field.text) {
+                        win::beep()
+                    } else if *verb == "submit" {
+                        field = text::Field::default();
+                    }
+                }
+                selected = 0;
+                continue;
+            }
+            Action::ConfirmSync(kind, on) => {
+                let label = rows[selected].0.clone();
+                message = "Change ClipSync on this PC?".into();
+                details = vec![
+                    ("Cancel".into(), Action::Query(Companion::ClipSync)),
+                    (label, Action::Query(Companion::Set(*kind, *on))),
+                ];
+                selected = 0;
+                continue;
+            }
             Action::Query(app) => {
                 if pending.is_none() {
+                    details.clear();
+                    selected = 0;
                     pending = Some(app.query(h));
                     message = "Checking…".into()
                 }
@@ -1204,6 +1464,9 @@ unsafe fn run() -> Result<()> {
                 continue;
             }
             Action::Back => {
+                if flick.take().is_some() {
+                    field = text::Field::default();
+                }
                 page = None;
                 settings = false;
                 connections = false;
@@ -1222,10 +1485,19 @@ unsafe fn run() -> Result<()> {
                 prefs.locked = !prefs.locked;
                 store::save("island", &prefs);
             }
-            Action::Center => {
-                prefs.position = 0.;
-                last = (0, 0);
+            Action::Movement => {
+                prefs.movement = prefs.movement.next();
                 store::save("island", &prefs);
+                continue;
+            }
+            Action::Center | Action::Shift(_) => {
+                prefs.position = match rows[selected].1 {
+                    Action::Shift(delta) => (prefs.position + delta).clamp(-1., 1.),
+                    _ => 0.,
+                };
+                move_to(h, &prefs, &mut position, &mut frame);
+                store::save("island", &prefs);
+                continue;
             }
             Action::File(i) if pdf(&d.files[*i]) => {
                 let path = d.files[*i].clone();
@@ -1287,6 +1559,20 @@ unsafe fn run() -> Result<()> {
                     t.restart(now)
                 }
             }
+            Action::SaveEdit | Action::CancelEdit => {
+                if matches!(rows[selected].1, Action::SaveEdit) {
+                    if field.text.trim().is_empty() {
+                        win::beep();
+                        continue;
+                    }
+                    if let Some(p) = edit.and_then(|i| d.items.get_mut(i)) {
+                        p.title = field.text.trim().to_owned();
+                        p.edited = Utc::now();
+                    }
+                }
+                edit = None;
+                page = Some(Page::Plan);
+            }
             Action::Item(i) => {
                 let p = &mut d.items[*i];
                 if p.kind == Kind::Todo {
@@ -1295,6 +1581,7 @@ unsafe fn run() -> Result<()> {
                     p.revised(Local::now())
                 } else {
                     page = None;
+                    edit = Some(*i);
                     next = p.title.clone()
                 }
             }
@@ -1364,6 +1651,7 @@ mod tests {
                 .remove(0)
                 .1
         };
+        assert!(matches!(find("flick"), Action::Flick));
         assert!(matches!(find("spotify"), Action::Spotify));
         assert!(matches!(find("settings"), Action::Settings));
         assert!(matches!(find("tandem"), Action::Apps));

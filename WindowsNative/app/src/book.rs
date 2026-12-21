@@ -55,6 +55,7 @@ impl Reader {
                 notify(None)
             }
             unsafe { RoUninitialize() }
+            crate::trace("PDF worker closed");
         });
         let _ = requests.send(requested);
         Self {

@@ -42,6 +42,7 @@ impl Shape {
 pub struct Settings {
     pub shape: Shape,
     pub locked: bool,
+    pub movement: Motion,
     pub snap: bool,
     pub position: f32,
     pub configured: bool,
@@ -69,5 +70,24 @@ mod tests {
         }
         assert_ne!(Shape::Dynamic.size(false), Shape::Dynamic.size(true));
         assert_eq!(Shape::Dot.size(false), Shape::Dot.size(true));
+    }
+}
+
+
+#[derive(Default, Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Motion {
+    Instant,
+    #[default]
+    Smooth,
+    Quick,
+}
+impl Motion {
+    pub fn next(self) -> Self {
+        match self {
+            Self::Instant => Self::Smooth,
+            Self::Smooth => Self::Quick,
+            Self::Quick => Self::Instant,
+        }
     }
 }

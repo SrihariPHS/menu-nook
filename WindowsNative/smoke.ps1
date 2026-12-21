@@ -76,6 +76,12 @@ try {
     foreach ($tool in 'plan','timers','stats','clipboard','tray','websites','book') {
         foreach ($letter in $tool.ToCharArray()) { Send-IslandMessage 0x102 ([int]$letter) }
         Send-IslandMessage 0x100 13
+        if ($tool -eq 'plan') {
+            Send-IslandMessage 0x100 40
+            Send-IslandMessage 0x100 113
+            Send-IslandMessage 0x102 65
+            Send-IslandMessage 0x100 13
+        }
         if ($tool -ne 'book') { Send-IslandMessage 0x100 27 }
     }
     function Wait-Page($number) {
@@ -99,6 +105,11 @@ try {
     if ($i -eq 100) { throw 'Book did not reopen' }
     Wait-Page 2
     Send-IslandMessage 0x100 27
+    $data = Get-Content (Join-Path $env:NOOK_DATA native.json) -Raw | ConvertFrom-Json
+    if ($data.items.Count -ne 2 -or $data.items[1].title -ne 'gate 12A') { throw 'Note edit created a duplicate or lost text' }
+    foreach ($name in 'Plan','Timers','Stats','Clipboard','Tray','Websites','Book') {
+        if (!(Select-String -Path (Join-Path $env:NOOK_DATA shutdown.log) -Pattern "^$name$")) { throw "Missing page $name" }
+    }
     # Reopen Settings with a right click and verify every shape reaches the window.
     $names = 'notch','indent','pill','dot','dynamic'
     $ratios = 5.25,10.8,3.27,1,5.19
