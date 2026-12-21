@@ -47,6 +47,7 @@ pub struct Settings {
     pub follow_pointer: bool,
     pub position: f32,
     pub configured: bool,
+    pub home: Vec<String>,
 }
 impl Settings {
     pub fn left(&self, screen: i32, width: i32) -> i32 {

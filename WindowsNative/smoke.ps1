@@ -54,6 +54,46 @@ try {
 } finally {
     if (!$baseline.HasExited) { $baseline.Kill() }
 }
+# Separate one component at a time to localise any exit regression.
+foreach ($probe in 'book','spotify','site') {
+    $probeLog = Join-Path $env:NOOK_DATA "$probe.log"
+    $app = Start-Process ./target/release/Nook.exe -PassThru
+    try {
+        for ($i=0; $i -lt 100; $i++) {
+            $h = [Island]::FindWindow('NookNativeIsland','Nook')
+            if ($h -ne 0) { break }
+            Start-Sleep -Milliseconds 100
+        }
+        [uint32]$owner = 0
+        $null = [Island]::GetWindowThreadProcessId($h,[ref]$owner)
+        if ($owner -ne $app.Id) { throw 'Missing probe window' }
+        if ($probe -eq 'site') {
+            $null = [Island]::PostMessage($h,0x312,771,0)
+        } else {
+            foreach ($letter in $probe.ToCharArray()) { $null = [Island]::PostMessage($h,0x102,[int]$letter,0) }
+            $null = [Island]::PostMessage($h,0x100,13,0)
+            if ($probe -eq 'book') { $null = [Island]::PostMessage($h,0x100,13,0) }
+        }
+        $pattern = @{book='PDF page ready';spotify='^Spotify$';site='Local site closed|WebView2 unavailable'}[$probe]
+        $log = Join-Path $env:NOOK_DATA shutdown.log
+        for ($i=0; $i -lt 150; $i++) {
+            Start-Sleep -Milliseconds 100
+            if (Select-String -Path $log -Pattern $pattern) { break }
+        }
+        $null = [Island]::PostMessage($h,0x100,27,0)
+        Start-Sleep -Milliseconds 300
+        $null = [Island]::PostMessage($h,0x10,0,0)
+        if (!$app.WaitForExit(10000)) { throw "Timeout in $probe probe" }
+        Write-Host "$probe exit $($app.ExitCode)"
+        if ($app.ExitCode -ne 0) { $probeFailed = $true }
+        Move-Item $log $probeLog
+        Get-Content $probeLog
+        New-Item -ItemType File -Path $log | Out-Null
+    } finally {
+        if (!$app.HasExited) { $app.Kill() }
+    }
+}
+if (Test-Path (Join-Path $env:NOOK_DATA bookmarks.json)) { Move-Item (Join-Path $env:NOOK_DATA bookmarks.json) (Join-Path $env:NOOK_DATA probe-bookmarks.json) }
 $proc = Start-Process ./target/release/Nook.exe -PassThru
 try {
     for ($i=0; $i -lt 100; $i++) {
@@ -89,7 +129,7 @@ try {
     }
     $settings = Get-Content (Join-Path $env:NOOK_DATA island.json) -Raw | ConvertFrom-Json
     if ($settings.shape -ne 'dot') { throw "Shape selection failed" }
-    foreach ($tool in 'plan','timers','stats','clipboard','tray','websites','videos','inbox','spotify','book') {
+    foreach ($tool in 'plan','timers','stats','clipboard','tray','websites','videos','inbox','mirror','spotify','book') {
         foreach ($letter in $tool.ToCharArray()) { Send-IslandMessage 0x102 ([int]$letter) }
         Send-IslandMessage 0x100 13
         if ($tool -eq 'spotify') {
@@ -129,7 +169,7 @@ try {
     Send-IslandMessage 0x100 27
     $data = Get-Content (Join-Path $env:NOOK_DATA native.json) -Raw | ConvertFrom-Json
     if ($data.items.Count -ne 2 -or $data.items[1].title -ne 'gate 12A') { throw 'Note edit created a duplicate or lost text' }
-    foreach ($name in 'Plan','Timers','Stats','Clipboard','Tray','Websites','Videos','Inbox','Spotify','Book') {
+    foreach ($name in 'Plan','Timers','Stats','Clipboard','Tray','Websites','Videos','Inbox','Mirror','Spotify','Book') {
         if (!(Select-String -Path (Join-Path $env:NOOK_DATA shutdown.log) -Pattern "^$name$")) { throw "Missing page $name" }
     }
     # Reopen Settings with a right click and verify every shape reaches the window.
@@ -156,6 +196,7 @@ try {
     if (!(Select-String -Path $log -Pattern 'WebView2 unavailable|Local site ready') -or $i -eq 200) { throw 'Local WebView test failed' }
     Send-IslandMessage 0x10 0
     if (!$proc.WaitForExit(5000)) { throw "Shutdown timed out with window $($proc.MainWindowTitle)" }
+    if ($probeFailed) { throw "Component teardown failed" }
     if ($proc.ExitCode -ne 0) {
         Start-Sleep -Seconds 2
         Get-WinEvent -FilterHashtable @{LogName='Application'; Id=1000; StartTime=$proc.StartTime} -ErrorAction SilentlyContinue | Where-Object { $_.Properties[0].Value -eq 'Nook.exe' } | ForEach-Object { Write-Host "Faulting module $($_.Properties[3].Value), offset $($_.Properties[7].Value)" }

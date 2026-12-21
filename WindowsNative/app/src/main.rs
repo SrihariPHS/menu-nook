@@ -1,7 +1,9 @@
 #![windows_subsystem = "windows"]
+mod diagnostics;
 mod book;
 mod companions;
 mod flick;
+mod mirror;
 mod web;
 #[derive(Clone, Copy, PartialEq)]
 enum Page {
@@ -11,18 +13,20 @@ enum Page {
     Clipboard,
     Books,
     Stats,
+    Mirror,
     Videos,
     Inbox,
     Websites,
 }
 impl Page {
-    const ALL: [(Self, &'static str); 9] = [
+    const ALL: [(Self, &'static str); 10] = [
         (Self::Timers, "Timers"),
         (Self::Plan, "Plan"),
         (Self::Tray, "Tray"),
         (Self::Clipboard, "Clipboard"),
         (Self::Books, "Book"),
         (Self::Stats, "Stats"),
+        (Self::Mirror, "Mirror"),
         (Self::Inbox, "Inbox"),
         (Self::Videos, "Videos"),
         (Self::Websites, "Websites"),
@@ -49,7 +53,7 @@ impl Page {
                 matches!(a,Action::Open(t) if t.starts_with("https:"))
                     || matches!(a,Action::Fill(t) if t=="search ")
             }
-            Self::Stats => false,
+            Self::Stats|Self::Mirror => false,
         });
 
         if self == Self::Books {
@@ -117,6 +121,7 @@ enum Action {
     Center,
     Snap,
     Movement,
+    StartCamera,
     FollowPointer,
     Shift(f32),
     Apps,
@@ -141,9 +146,20 @@ enum Action {
     Open(String),
     Fill(String),
     Awake,
+    AwakeFor(u32),
     Quit,
 }
 impl Action {
+    fn home_id(&self) -> Option<&'static str> {
+        Some(match self {
+            Self::Page(p) => p.name(),
+            Self::Apps => "Apps",
+            Self::Settings => "Settings",
+            Self::Spotify => "Spotify",
+            Self::Awake => "Awake",
+            _ => return None,
+        })
+    }
     fn icon(&self) -> Option<char> {
         use glyph::*;
         Some(match self {
@@ -158,10 +174,11 @@ impl Action {
             Self::Page(Page::Stats) => STATS,
             Self::Page(Page::Clipboard) => CLIPBOARD,
             Self::Page(Page::Websites) => GLOBE,
+            Self::Page(Page::Mirror) => '\u{e722}',
             Self::Page(Page::Videos) => PLAY,
             Self::Page(Page::Inbox) => QUOTE,
             Self::Back => BACK,
-            Self::Awake => MOON,
+            Self::Awake | Self::AwakeFor(_) => MOON,
             Self::Quit => POWER,
             Self::Playback(spotify::Command::Next) => NEXT,
             Self::Playback(spotify::Command::Previous) => PREV,
@@ -360,13 +377,25 @@ fn results(d: &Data, q: &str, apps: &Rows, awake: bool, clips: &Option<Vec<Strin
         home.extend(rows.into_iter().filter(|(_, a)| {
             matches!(
                 a,
-                Action::Page(Page::Stats | Page::Websites | Page::Inbox | Page::Videos)
-                    | Action::Awake
+                Action::Page(
+                    Page::Stats | Page::Websites | Page::Inbox | Page::Videos | Page::Mirror
+                ) | Action::Awake
                     | Action::Quit
                     | Action::Media(_)
             )
         }));
         return home;
+    }
+    if let Some(nook_core::time::TimeInput::Duration(t)) = q
+        .trim()
+        .to_lowercase()
+        .strip_prefix("awake ")
+        .and_then(nook_core::time::TimeInput::parse)
+    {
+        return vec![(
+            format!("Keep awake for {}", fmt::clock(t)),
+            Action::AwakeFor(t.ceil() as u32),
+        )];
     }
     let mut hits: Vec<_> = rows
         .iter()
@@ -462,6 +491,7 @@ fn main() {
         win::message_box(&e.to_string(), "Nook")
     }
     trace("Returning from main");
+    unsafe { diagnostics::install() };
 }
 fn stats() -> Rows {
     unsafe {
@@ -473,6 +503,28 @@ fn stats() -> Rows {
         };
         let mut power = SYSTEM_POWER_STATUS::default();
         let mut lines = vec![];
+        let mut free = 0;
+        let mut total = 0;
+        let dir = win::wide(&store::dir().to_string_lossy());
+        if windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(
+            windows::core::PCWSTR(dir.as_ptr()),
+            Some(&mut free),
+            Some(&mut total),
+            None,
+        )
+        .is_ok()
+        {
+            lines.push(format!(
+                "Disk    {:.1} GB available of {:.1} GB",
+                free as f64 / 1073741824.,
+                total as f64 / 1073741824.
+            ));
+        }
+        if let Ok(n) = std::thread::available_parallelism() {
+            lines.push(format!("CPU    {n} logical processors"))
+        }
+        let mins = GetTickCount64() / 60000;
+        lines.push(format!("Uptime    {}h {}m", mins / 60, mins % 60));
         if GlobalMemoryStatusEx(&mut mem).is_ok() {
             lines.push(format!(
                 "Memory    {}% used of {:.1} GB",
@@ -571,6 +623,7 @@ unsafe fn run() -> Result<()> {
     let mut pinned = false;
     let mut selected = 0usize;
     let mut awake = false;
+    let mut until = None::<chrono::DateTime<Utc>>;
     let Some(mut prefs): Option<Settings> = store::load("island") else {
         win::message_box(
             "Could not read island.json. Your settings were left untouched.",
@@ -586,6 +639,9 @@ unsafe fn run() -> Result<()> {
     let mut page = None::<Page>;
     let mut reader = None::<book::Reader>;
     let mut image = None;
+    let mut camera = None::<mirror::Mirror>;
+    let mut preview = None;
+    let mut failed = false;
     let mut places = store::load::<std::collections::HashMap<String, u32>>("bookmarks");
     let mut message = String::new();
     let mut details = Rows::new();
@@ -603,6 +659,14 @@ unsafe fn run() -> Result<()> {
     let mut high = None;
     loop {
         let now = Utc::now();
+        if until.is_some_and(|end| end <= now) {
+            if SetThreadExecutionState(ES_CONTINUOUS).0 != 0 {
+                awake = false;
+                until = None;
+            } else {
+                until = Some(now + chrono::Duration::minutes(1));
+            }
+        }
         let due = d.items.iter().position(|p| p.pending() && p.is_due(now));
         let ringing = d
             .timers
@@ -623,6 +687,7 @@ unsafe fn run() -> Result<()> {
             .iter()
             .filter_map(|t| t.end)
             .chain(plan::next_fire(&d.items))
+            .chain(until)
             .min()
         {
             win::set_timer(
@@ -656,6 +721,22 @@ unsafe fn run() -> Result<()> {
         }
         if (!open || alert || settings || page.is_some()) && edit.take().is_some() {
             field = text::Field::default();
+        }
+        if page != Some(Page::Mirror) {
+            camera = None;
+            preview = None;
+            failed = false;
+        } else if let Some(m) = &camera {
+            if let Ok(frame) = m.frames.try_recv() {
+                preview = frame.and_then(|f| {
+                    gfx::bitmap_from_bgra(f.width, f.height, &f.pixels)
+                        .map(|b| (b, f.width as f32, f.height as f32))
+                });
+                if preview.is_none() {
+                    failed = true;
+                    camera = None;
+                }
+            }
         }
         if let Some(r) = &mut reader {
             while let Ok(reply) = r.pages.try_recv() {
@@ -713,7 +794,7 @@ unsafe fn run() -> Result<()> {
             selected = 0;
             pending = None;
         }
-        let rows = if edit.is_some() {
+        let mut rows = if edit.is_some() {
             vec![
                 ("Save changes".into(), Action::SaveEdit),
                 ("Cancel".into(), Action::CancelEdit),
@@ -722,7 +803,28 @@ unsafe fn run() -> Result<()> {
             link.update();
             link.rows()
         } else if let Some(p) = page {
-            if p == Page::Stats {
+            if p == Page::Mirror {
+                if camera.is_some() {
+                    vec![("Stop camera and return".into(), Action::Back)]
+                } else {
+                    vec![
+                        (
+                            (if failed {
+                                "Camera unavailable · Retry"
+                            } else {
+                                "Start camera · Video only"
+                            })
+                            .into(),
+                            Action::StartCamera,
+                        ),
+                        (
+                            "Camera privacy settings".into(),
+                            Action::Open("ms-settings:privacy-webcam".into()),
+                        ),
+                        ("Back to Nook".into(), Action::Back),
+                    ]
+                }
+            } else if p == Page::Stats {
                 let mut v = metrics.clone();
                 v.push(("Refresh".into(), Action::Page(p)));
                 v.push(("Back to Nook".into(), Action::Back));
@@ -828,6 +930,33 @@ unsafe fn run() -> Result<()> {
         } else {
             results(&d, &field.text, &apps, awake, &clips)
         };
+        let home = open
+            && page.is_none()
+            && !settings
+            && flick.is_none()
+            && !connections
+            && edit.is_none()
+            && player.is_none()
+            && reader.is_none()
+            && field.is_empty();
+        if home {
+            if let Some(end) = until {
+                if let Some((title, _)) = rows.iter_mut().find(|(_, a)| matches!(a, Action::Awake))
+                {
+                    *title = format!(
+                        "Stop keeping awake · Until {}",
+                        end.with_timezone(&Local).format("%H:%M")
+                    );
+                }
+            }
+            rows.sort_by_key(|(_, a)| match a {
+                Action::Timer(_) => 0,
+                _ => a
+                    .home_id()
+                    .and_then(|key| prefs.home.iter().position(|v| v == key))
+                    .map_or(usize::MAX, |n| n + 1),
+            });
+        }
         selected = selected.min(rows.len() - 1);
         let offset = selected.saturating_sub(6);
         let screen = display;
@@ -856,6 +985,9 @@ unsafe fn run() -> Result<()> {
         };
         let px = ((width * scale) as u32, (height * scale) as u32);
         if px != last {
+            if !open && surface.is_some() {
+                gfx::gfx().trim();
+            }
             win::kill_timer(h, 2);
             position.jump(prefs.position);
             let x =
@@ -936,6 +1068,38 @@ unsafe fn run() -> Result<()> {
                 );
                 return;
             }
+            if camera.is_some() {
+                if let Some((bitmap, w, h)) = &preview {
+                    let z = (408. / w).min(248. / h);
+                    c.bitmap(
+                        bitmap,
+                        Rect::new(
+                            (width - w * z) / 2.,
+                            12. + (248. - h * z) / 2.,
+                            w * z,
+                            h * z,
+                        ),
+                        1.,
+                    );
+                } else {
+                    c.text(
+                        "Waiting for camera…",
+                        Font::text(16., 500),
+                        Rect::new(0., 40., width, 200.),
+                        Align::Center,
+                        DIM,
+                    );
+                }
+                c.fill(Rect::new(14., 270., 412., 44.), 12., WELL);
+                c.text(
+                    "Stop camera and return",
+                    Font::text(15., 500),
+                    Rect::new(14., 270., 412., 44.),
+                    Align::Center,
+                    TEXT,
+                );
+                return;
+            }
             if let Some(p) = &player {
                 let art = Rect::new(22., 20., 84., 84.);
                 if let Some(bitmap) = &cover {
@@ -989,21 +1153,45 @@ unsafe fn run() -> Result<()> {
                 } else if field.is_empty() {
                     "Type an app, 25m tea, a task or a sum".into()
                 } else {
-                    let mut visible = field.shown();
-                    let at = visible
-                        .char_indices()
-                        .nth(field.caret)
-                        .map_or(visible.len(), |p| p.0);
-                    visible.insert(at, '│');
-                    visible
+                    field.shown()
                 };
-                c.text(
-                    &line,
-                    Font::text(17., 500),
-                    Rect::new(26., 12., 350., 44.),
-                    Align::Start,
-                    if field.is_empty() { DIM } else { TEXT },
-                );
+                let font = Font::text(17., 500);
+                let bounds = Rect::new(26., 12., 350., 44.);
+                if !field.is_empty() {
+                    let g = gfx::gfx();
+                    let x_at = |n| {
+                        g.measure(&field.text.chars().take(n).collect::<String>(), font)
+                            .0
+                    };
+                    let caret = x_at(field.caret);
+                    let offset = (caret - 336.).max(0.);
+                    let (a, b) = field.selection();
+                    c.clip(bounds, |c| {
+                        if a != b {
+                            c.fill(
+                                Rect::new(bounds.x + x_at(a) - offset, 20., x_at(b) - x_at(a), 28.),
+                                4.,
+                                Color::white(0.23),
+                            );
+                        }
+                        c.text(
+                            &line,
+                            font,
+                            Rect::new(bounds.x - offset, 12., bounds.w + offset, 44.),
+                            Align::Start,
+                            TEXT,
+                        );
+                        if a == b {
+                            c.fill(
+                                Rect::new(bounds.x + caret - offset, 22., 1.5, 24.),
+                                0.,
+                                TEXT,
+                            );
+                        }
+                    });
+                } else {
+                    c.text(&line, font, bounds, Align::Start, DIM);
+                }
             }
             if player.is_none() {
                 c.icon(
@@ -1048,6 +1236,8 @@ unsafe fn run() -> Result<()> {
                     "F2  Edit     Ctrl+R  Remind in 10 min     Delete  Remove"
                 } else if matches!(rows[selected].1, Action::Timer(_)) {
                     "Enter  Toggle     Ctrl+↑  +1 min     Ctrl+R  Repeat     Del  Remove"
+                } else if home && rows[selected].1.home_id().is_some() {
+                    "Ctrl+Shift+↑↓  Reorder      Enter  Open      Esc  Close"
                 } else if flick.is_some() {
                     "Enter  Send draft      Esc  Disconnect"
                 } else if settings {
@@ -1077,7 +1267,11 @@ unsafe fn run() -> Result<()> {
                 return Ok(());
             }
             match msg.message {
-                flick::UPDATED | book::UPDATED | spotify::UPDATED | companions::UPDATED => {}
+                mirror::UPDATED
+                | flick::UPDATED
+                | book::UPDATED
+                | spotify::UPDATED
+                | companions::UPDATED => {}
                 WM_HOTKEY
                     if msg.wParam.0 == 771 && std::env::var_os("NOOK_SMOKE_DIR").is_some() =>
                 {
@@ -1234,6 +1428,11 @@ unsafe fn run() -> Result<()> {
                     }
                     continue;
                 }
+                WM_LBUTTONUP if camera.is_some() => {
+                    if (270.0..314.).contains(&(((msg.lParam.0 >> 16) & 65535) as f32 / scale)) {
+                        activate = true
+                    }
+                }
                 WM_LBUTTONUP if reader.is_some() => {
                     let x = (msg.lParam.0 & 65535) as f32 / scale;
                     if x > width - 110.
@@ -1271,6 +1470,30 @@ unsafe fn run() -> Result<()> {
                             && (msg.lParam.0 & 65535) as f32 / scale >= 382.
                         {
                             pinned = !pinned;
+                            break;
+                        }
+                        if !field.is_empty() && (12.0..56.).contains(&y) {
+                            let x = (msg.lParam.0 & 65535) as f32 / scale - 26.;
+                            let g = gfx::gfx();
+                            let font = Font::text(17., 500);
+                            let measure = |n| {
+                                g.measure(&field.text.chars().take(n).collect::<String>(), font)
+                                    .0
+                            };
+                            let x = x + (measure(field.caret) - 336.).max(0.);
+                            let (mut low, mut high) = (0, field.len());
+                            while low < high {
+                                let mid = (low + high) / 2;
+                                if x < (measure(mid) + measure(mid + 1)) / 2. {
+                                    high = mid
+                                } else {
+                                    low = mid + 1
+                                }
+                            }
+                            field.caret = low;
+                            if GetKeyState(VK_SHIFT.0.into()) >= 0 {
+                                field.anchor = low;
+                            }
                             break;
                         }
                         let top = if player.is_some() { 128. } else { 64. };
@@ -1397,6 +1620,27 @@ unsafe fn run() -> Result<()> {
                     VK_END => field.end(GetKeyState(VK_SHIFT.0.into()) < 0),
                     VK_DELETE if !field.is_empty() => {
                         field.delete(GetKeyState(VK_CONTROL.0.into()) < 0)
+                    }
+                    VK_UP | VK_DOWN
+                        if home
+                            && GetKeyState(VK_CONTROL.0.into()) < 0
+                            && GetKeyState(VK_SHIFT.0.into()) < 0 =>
+                    {
+                        let other = if msg.wParam.0 == VK_UP.0 as usize {
+                            selected.saturating_sub(1)
+                        } else {
+                            (selected + 1).min(rows.len() - 1)
+                        };
+                        if rows[selected].1.home_id().is_some() && rows[other].1.home_id().is_some()
+                        {
+                            rows.swap(selected, other);
+                            selected = other;
+                            prefs.home = rows
+                                .iter()
+                                .filter_map(|(_, a)| a.home_id().map(str::to_string))
+                                .collect();
+                            store::save("island", &prefs);
+                        }
                     }
                     VK_UP => selected = selected.saturating_sub(1),
                     VK_DOWN => selected += 1,
@@ -1581,6 +1825,11 @@ unsafe fn run() -> Result<()> {
                 store::save("island", &prefs);
                 continue;
             }
+            Action::StartCamera => {
+                camera = mirror::Mirror::start(h).ok();
+                failed = camera.is_none();
+                continue;
+            }
             Action::Movement => {
                 prefs.movement = prefs.movement.next();
                 store::save("island", &prefs);
@@ -1681,7 +1930,14 @@ unsafe fn run() -> Result<()> {
                     next = p.title.clone()
                 }
             }
-            Action::Input => next = submit(&field.text, &mut d, win::open).unwrap_or_default(),
+            Action::Input => {
+                next = submit(&field.text, &mut d, |url| {
+                    web::open(url);
+                    open = false;
+                    true
+                })
+                .unwrap_or_default()
+            }
             Action::Open(s) if s.starts_with("https://") || s == "http://127.0.0.1:48480/" => {
                 web::open(s);
                 open = false;
@@ -1697,6 +1953,14 @@ unsafe fn run() -> Result<()> {
                 page = None;
                 next = s.clone()
             }
+            Action::AwakeFor(seconds) => {
+                if SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED).0 != 0 {
+                    awake = true;
+                    until = Some(Utc::now() + chrono::Duration::seconds(*seconds as i64))
+                } else {
+                    win::beep()
+                }
+            }
             Action::Awake => {
                 if SetThreadExecutionState(if awake {
                     ES_CONTINUOUS
@@ -1705,6 +1969,7 @@ unsafe fn run() -> Result<()> {
                 })
                 .0 != 0
                 {
+                    until = None;
                     awake = !awake
                 }
             }
@@ -1752,6 +2017,7 @@ mod tests {
                 .1
         };
         assert!(matches!(find("flick"), Action::Flick));
+        assert!(matches!(find("awake 2h"), Action::AwakeFor(7200)));
         assert!(matches!(find("spotify"), Action::Spotify));
         assert!(matches!(find("settings"), Action::Settings));
         assert!(matches!(find("tandem"), Action::Apps));
