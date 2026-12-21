@@ -106,3 +106,49 @@ fn render<'a>(doc: &'a Pdf, cache: &RenderCache<'a>, number: u32, count: u32) ->
         pixels,
     })
 }
+
+#[derive(Default)]
+pub struct View {
+    level: u8,
+    x: f32,
+    y: f32,
+}
+impl View {
+    pub fn zoom(&mut self, step: i8) {
+        self.level = self.level.saturating_add_signed(step).min(6);
+        if self.level == 0 {
+            *self = Self::default();
+        }
+    }
+    pub fn pan(&mut self, x: f32, y: f32) -> bool {
+        if self.level == 0 {
+            return false;
+        }
+        self.x = (self.x + x).clamp(-1., 1.);
+        self.y = (self.y + y).clamp(-1., 1.);
+        true
+    }
+    pub fn bounds(&self, w: f32, h: f32, width: f32, height: f32) -> crate::ui::Rect {
+        let scale = (width / w).min(height / h) * (1. + self.level as f32 * 0.5);
+        let dx = (width - w * scale) / 2.;
+        let dy = (height - h * scale) / 2.;
+        crate::ui::Rect::new(
+            14. + dx + dx.min(0.) * self.x,
+            12. + dy + dy.min(0.) * self.y,
+            w * scale,
+            h * scale,
+        )
+    }
+}
+#[test]
+fn zoom_stays_inside_page_and_resets() {
+    let mut v = View::default();
+    assert!(!v.pan(1., 1.));
+    v.zoom(2);
+    assert!(v.pan(4., -3.));
+    let b = v.bounds(100., 100., 200., 200.);
+    assert_eq!((b.x, b.y), (-186., 12.));
+    v.zoom(-6);
+    let b = v.bounds(100., 100., 200., 200.);
+    assert_eq!((b.x, b.y), (14., 12.));
+}

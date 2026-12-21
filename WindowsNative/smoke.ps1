@@ -22,20 +22,25 @@ $null = New-Item -ItemType Directory -Path $env:NOOK_DATA
 $book = Join-Path $env:NOOK_DATA 'Example book.pdf'
 $pdf = "%PDF-1.4`n"
 $offsets = @()
+$content = "0.07 0.15 0.22 rg 0 0 360 500 re f 0.95 0.65 0.27 rg 35 310 120 120 re f 1 1 1 rg BT /F1 26 Tf 35 250 Td (Field notes) Tj /F1 12 Tf 0 -26 Td (01    The coast at sunrise) Tj ET"
+$second = "0.97 0.94 0.88 rg 0 0 500 360 re f 0.07 0.15 0.22 rg BT /F1 24 Tf 35 280 Td (02    On the water) Tj /F1 14 Tf 0 -42 Td (We left before the first ferry crossed the harbour.) Tj ET"
 $objects = @(
     '<< /Type /Catalog /Pages 2 0 R >>',
     '<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 360 500] /Resources << >> >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 500 360] /Resources << >> >>'
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 360 500] /Resources << /Font << /F1 5 0 R >> >> /Contents 6 0 R >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 500 360] /Resources << /Font << /F1 5 0 R >> >> /Contents 7 0 R >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    "<< /Length $($content.Length) >>`nstream`n$content`nendstream",
+    "<< /Length $($second.Length) >>`nstream`n$second`nendstream"
 )
 foreach ($obj in $objects) {
     $offsets += $pdf.Length
     $pdf += "$($offsets.Count) 0 obj`n$obj`nendobj`n"
 }
 $start = $pdf.Length
-$pdf += "xref`n0 5`n0000000000 65535 f `n"
+$pdf += "xref`n0 8`n0000000000 65535 f `n"
 foreach ($n in $offsets) { $pdf += $n.ToString('D10') + " 00000 n `n" }
-$pdf += "trailer`n<< /Size 5 /Root 1 0 R >>`nstartxref`n$start`n%%EOF`n"
+$pdf += "trailer`n<< /Size 8 /Root 1 0 R >>`nstartxref`n$start`n%%EOF`n"
 [IO.File]::WriteAllText($book,$pdf,[Text.Encoding]::ASCII)
 @{files=@($book); items=@(); timers=@()} | ConvertTo-Json | Set-Content (Join-Path $env:NOOK_DATA native.json)
 $baseline = Start-Process ./target/release/Nook.exe -PassThru
@@ -108,12 +113,29 @@ try {
     function Send-IslandMessage($msg,$key) {
         if (![Island]::PostMessage($h,$msg,$key,0)) { throw "Input failed" }
     }
+    $null = New-Item -ItemType Directory -Force captures
+    $script:index = 0
+    function Capture-Nook($label) {
+        $script:index++
+        $path = Join-Path $env:NOOK_DATA "frame-$script:index.png"
+        if (![Island]::PostMessage($h,0x312,772,$script:index)) { throw "Snapshot request failed" }
+        for ($wait=0; $wait -lt 150; $wait++) {
+            Start-Sleep -Milliseconds 35
+            if (Test-Path $path) {
+                Move-Item $path ("captures/{0:D3}-{1}.png" -f $script:index,$label)
+                return
+            }
+        }
+        throw "No frame for $label"
+    }
+    Capture-Nook welcome
     # Pick the dot on first launch, then reopen from the global shortcut.
     1..3 | ForEach-Object { Send-IslandMessage 0x100 40 }
     Send-IslandMessage 0x100 13
     Send-IslandMessage 0x312 1
+    Capture-Nook home
     foreach ($line in '25m tea','note gate 12','todo call mum') {
-        foreach ($letter in $line.ToCharArray()) { Send-IslandMessage 0x102 ([int]$letter) }
+        foreach ($letter in $line.ToCharArray()) { Send-IslandMessage 0x102 ([int]$letter); Capture-Nook typing }
         Send-IslandMessage 0x100 13
     }
     $file = Join-Path $env:NOOK_DATA native.json
@@ -138,6 +160,11 @@ try {
                 if (Select-String -Path (Join-Path $env:NOOK_DATA shutdown.log) -Pattern '^Spotify$') { break }
             }
         }
+        Capture-Nook $tool
+        if ($tool -eq 'spotify') {
+            Send-IslandMessage 0x312 773
+            Capture-Nook spotify-fixture
+        }
         if ($tool -eq 'plan') {
             Send-IslandMessage 0x100 40
             Send-IslandMessage 0x100 113
@@ -156,8 +183,13 @@ try {
     }
     Send-IslandMessage 0x100 13
     Wait-Page 1
+    Capture-Nook reading
+    Send-IslandMessage 0x100 107
+    Capture-Nook zoom
+    Send-IslandMessage 0x100 48
     Send-IslandMessage 0x100 39
     Wait-Page 2
+    Capture-Nook bookmark
     Send-IslandMessage 0x100 27
     Send-IslandMessage 0x100 13
     for ($i=0; $i -lt 100; $i++) {
@@ -166,6 +198,7 @@ try {
     }
     if ($i -eq 100) { throw 'Book did not reopen' }
     Wait-Page 2
+    Capture-Nook bookmark
     Send-IslandMessage 0x100 27
     $data = Get-Content (Join-Path $env:NOOK_DATA native.json) -Raw | ConvertFrom-Json
     if ($data.items.Count -ne 2 -or $data.items[1].title -ne 'gate 12A') { throw 'Note edit created a duplicate or lost text' }
@@ -185,6 +218,7 @@ try {
             $ratio = [Island]::Ratio($h)
             if ($settings.shape -eq $names[$shape] -and [math]::Abs($ratio - $ratios[$shape]) -lt 0.7) { break }
         }
+        Capture-Nook $names[$shape]
         if ($settings.shape -ne $names[$shape] -or [math]::Abs($ratio - $ratios[$shape]) -ge 0.7) { throw "Could not select $($names[$shape])" }
     }
     Send-IslandMessage 0x312 771

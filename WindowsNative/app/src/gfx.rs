@@ -225,6 +225,8 @@ impl Gfx {
 }
 
 /// A window's drawing surface: a swap chain with see-through pixels, shown through DirectComposition.
+#[path = "capture.rs"]
+mod capture;
 pub struct Surface {
     swap: IDXGISwapChain1,
     _target: IDCompositionTarget,
@@ -272,7 +274,7 @@ impl Surface {
     }
 
     /// Draws a frame. Returns false when the GPU went away, so the caller can make a new surface.
-    pub fn draw(&mut self, paint: impl FnOnce(&mut Canvas)) -> bool {
+    pub fn draw(&mut self, snapshot: Option<usize>, paint: impl FnOnce(&mut Canvas)) -> bool {
         let g = gfx();
         unsafe {
             let Ok(buffer) = self.swap.GetBuffer::<IDXGISurface>(0) else { return false };
@@ -298,6 +300,7 @@ impl Surface {
             if ended.is_err() {
                 return false;
             }
+            if let Some(index) = snapshot { let _ = capture::save(&g, &bitmap, index); }
             self.swap.Present(1, DXGI_PRESENT(0)).is_ok()
         }
     }

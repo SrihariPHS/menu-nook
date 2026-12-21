@@ -26,3 +26,9 @@ jobs:
         with:
           name: Nook-${{ matrix.runner }}
           path: WindowsNative/target/release/Nook.exe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Nook-captures-${{ matrix.runner }}
+          path: WindowsNative/captures/*.png
+          if-no-files-found: error

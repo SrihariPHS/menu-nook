@@ -151,3 +151,35 @@ fn mirrors_rows_without_reversing_channels() {
         [4, 5, 6, 255, 1, 2, 3, 255, 10, 11, 12, 255, 7, 8, 9, 255]
     );
 }
+
+impl Frame {
+    // Only called on an explicit press. Never overwrite a previous capture.
+    pub fn save(&self) -> std::io::Result<()> {
+        use std::os::windows::ffi::OsStringExt;
+        use windows::Win32::UI::Shell::{FOLDERID_Pictures, SHGetKnownFolderPath, KF_FLAG_DEFAULT};
+        let folder = unsafe {
+            let path = SHGetKnownFolderPath(&FOLDERID_Pictures, KF_FLAG_DEFAULT, None)?;
+            let dir = std::path::PathBuf::from(std::ffi::OsString::from_wide(path.as_wide()));
+            windows::Win32::System::Com::CoTaskMemFree(Some(path.0.cast()));
+            dir.join("Nook")
+        };
+        std::fs::create_dir_all(&folder)?;
+        let name = chrono::Local::now()
+            .format("Nook %Y-%m-%d %H-%M-%S-%3f.png")
+            .to_string();
+        let mut rgb = Vec::with_capacity(self.pixels.len() / 4 * 3);
+        for p in self.pixels.chunks_exact(4) {
+            rgb.extend_from_slice(&[p[2], p[1], p[0]]);
+        }
+        let mut bytes = vec![];
+        {
+            let mut encoder = png::Encoder::new(&mut bytes, self.width, self.height);
+            encoder.set_color(png::ColorType::Rgb);
+            let mut writer = encoder.write_header()?;
+            writer.write_image_data(&rgb)?;
+            writer.finish()?;
+        }
+        use std::io::Write;
+        std::fs::File::create_new(folder.join(name))?.write_all(&bytes)
+    }
+}

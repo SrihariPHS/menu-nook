@@ -11,6 +11,7 @@ path = "src/main.rs"
 
 [dependencies]
 hayro = "0.10"
+png = "0.18"
 nook-core = { path = "../core" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

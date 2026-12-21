@@ -234,7 +234,16 @@ fn catalog(d: &Data, awake: bool, clips: &Option<Vec<String>>) -> Rows {
             Action::Timer(i),
         ));
     }
-    for (i, p) in d.items.iter().enumerate() {
+    let mut items: Vec<_> = d.items.iter().enumerate().collect();
+    items.sort_by_key(|(_, p)| !p.pinned);
+    for (i, p) in items {
+        let badge = if p.pinned {
+            "Pinned · "
+        } else if p.remember.is_some() {
+            "Review · "
+        } else {
+            ""
+        };
         let prefix = if p.is_done() {
             "✓"
         } else if p.kind == Kind::Note {
@@ -246,7 +255,10 @@ fn catalog(d: &Data, awake: bool, clips: &Option<Vec<String>>) -> Rows {
             .remind_at
             .map(|a| a.with_timezone(&Local).format("    %a %H:%M").to_string())
             .unwrap_or_default();
-        rows.push((format!("{prefix}  {}{due}", p.title), Action::Item(i)));
+        rows.push((
+            format!("{badge}{prefix}  {}{due}", p.title),
+            Action::Item(i),
+        ));
     }
     for (i, path) in d.files.iter().enumerate() {
         rows.push((
@@ -637,6 +649,9 @@ unsafe fn run() -> Result<()> {
     let mut page = None::<Page>;
     let mut reader = None::<book::Reader>;
     let mut image = None;
+    let mut view = book::View::default();
+    let mut photo = None::<mirror::Frame>;
+    let mut photo_label = "Save photo";
     let mut camera = None::<mirror::Mirror>;
     let mut preview = None;
     let mut failed = false;
@@ -655,6 +670,7 @@ unsafe fn run() -> Result<()> {
     let mut undo = None;
     let mut msg = MSG::default();
     let mut high = None;
+    let mut snapshot = None;
     loop {
         let now = Utc::now();
         if until.is_some_and(|end| end <= now) {
@@ -723,10 +739,13 @@ unsafe fn run() -> Result<()> {
         if page != Some(Page::Mirror) {
             camera = None;
             preview = None;
+            photo = None;
+            photo_label = "Save photo";
             failed = false;
         } else if let Some(m) = &camera {
             if let Ok(frame) = m.frames.try_recv() {
-                preview = frame.and_then(|f| {
+                photo = frame;
+                preview = photo.as_ref().and_then(|f| {
                     gfx::bitmap_from_bgra(f.width, f.height, &f.pixels)
                         .map(|b| (b, f.width as f32, f.height as f32))
                 });
@@ -742,6 +761,7 @@ unsafe fn run() -> Result<()> {
                     if r.count != 0 && p.number != r.requested {
                         continue;
                     }
+                    view = book::View::default();
                     r.count = p.count;
                     r.requested = p.number;
                     if p.width > 0
@@ -955,6 +975,14 @@ unsafe fn run() -> Result<()> {
                     .map_or(usize::MAX, |n| n + 1),
             });
         }
+        if alert {
+            if let Some(index) = due {
+                selected = rows
+                    .iter()
+                    .position(|(_, a)| matches!(a,Action::Item(i) if *i==index))
+                    .unwrap_or(0);
+            }
+        }
         selected = selected.min(rows.len() - 1);
         let offset = selected.saturating_sub(6);
         let screen = display;
@@ -1017,7 +1045,7 @@ unsafe fn run() -> Result<()> {
             }
             last = px;
         }
-        let drawn = surface.as_mut().unwrap().draw(|c| {
+        let drawn = surface.as_mut().unwrap().draw(snapshot.take(), |c| {
             let bounds = Rect::new(0., 0., width, height);
             if prefs.shape.attached() {
                 c.hanging(bounds, 16f32.min(height / 2.), Color::black(0.98))
@@ -1050,15 +1078,16 @@ unsafe fn run() -> Result<()> {
             }
             if let Some(r) = &reader {
                 if let Some((bitmap, w, h)) = &image {
-                    let z = ((width - 28.) / w).min((height - 64.) / h);
-                    c.bitmap(
-                        bitmap,
-                        Rect::new((width - w * z) / 2., 12., w * z, h * z),
-                        1.,
-                    );
+                    let area = Rect::new(14., 12., width - 28., height - 64.);
+                    c.clip(area, |c| {
+                        c.bitmap(bitmap, view.bounds(*w, *h, width - 28., height - 64.), 1.)
+                    });
                 }
                 c.text(
-                    &format!("‹ Previous      {}      Next ›       Esc  Close", r.status),
+                    &format!(
+                        "‹ Prev     {}     Next ›      − / + Zoom     0 Fit     Esc Close",
+                        r.status
+                    ),
                     Font::text(15., 500),
                     Rect::new(0., height - 48., width, 38.),
                     Align::Center,
@@ -1088,14 +1117,11 @@ unsafe fn run() -> Result<()> {
                         DIM,
                     );
                 }
-                c.fill(Rect::new(14., 270., 412., 44.), 12., WELL);
-                c.text(
-                    "Stop camera and return",
-                    Font::text(15., 500),
-                    Rect::new(14., 270., 412., 44.),
-                    Align::Center,
-                    TEXT,
-                );
+                for (x, label) in [(14., photo_label), (226., "Stop camera")] {
+                    let rect = Rect::new(x, 270., 200., 44.);
+                    c.fill(rect, 12., WELL);
+                    c.text(label, Font::text(14., 500), rect, Align::Center, TEXT);
+                }
                 return;
             }
             if let Some(p) = &player {
@@ -1231,7 +1257,7 @@ unsafe fn run() -> Result<()> {
                 if edit.is_some() {
                     "Enter  Save       Esc  Cancel"
                 } else if matches!(rows[selected].1, Action::Item(_)) {
-                    "F2  Edit     Ctrl+R  Remind in 10 min     Delete  Remove"
+                    "F2  Edit     Right-click for pin and reminders     Del  Remove"
                 } else if matches!(rows[selected].1, Action::Timer(_)) {
                     "Enter  Toggle     Ctrl+↑  +1 min     Ctrl+R  Repeat     Del  Remove"
                 } else if home && rows[selected].1.home_id().is_some() {
@@ -1270,6 +1296,38 @@ unsafe fn run() -> Result<()> {
                 | book::UPDATED
                 | spotify::UPDATED
                 | companions::UPDATED => {}
+                WM_HOTKEY
+                    if msg.wParam.0 == 773 && std::env::var_os("NOOK_SMOKE_DIR").is_some() =>
+                {
+                    if let Some(p) = &mut player {
+                        let mut art = vec![];
+                        for y in 0..144i32 {
+                            for x in 0..144i32 {
+                                let sun = (x - 72).pow(2) + (y - 65).pow(2) < 34 * 34;
+                                art.extend_from_slice(&if y > 88 {
+                                    [95 + y as u8 / 2, 68, 22, 255]
+                                } else if sun {
+                                    [100, 219, 255, 255]
+                                } else {
+                                    [128, 70 + y as u8, 180 + y as u8 / 2, 255]
+                                });
+                            }
+                        }
+                        cover = gfx::cover(&art);
+                        p.track = spotify::Track {
+                            title: "First Light".into(),
+                            artist: "Nook test track".into(),
+                            available: true,
+                            playing: true,
+                            art,
+                        };
+                    }
+                }
+                WM_HOTKEY
+                    if msg.wParam.0 == 772 && std::env::var_os("NOOK_SMOKE_DIR").is_some() =>
+                {
+                    snapshot = Some(msg.lParam.0 as usize);
+                }
                 WM_HOTKEY
                     if msg.wParam.0 == 771 && std::env::var_os("NOOK_SMOKE_DIR").is_some() =>
                 {
@@ -1365,6 +1423,14 @@ unsafe fn run() -> Result<()> {
                     }
                 }
                 WM_MOUSEWHEEL if reader.is_some() => {
+                    let up = (msg.wParam.0 >> 16) as i16 > 0;
+                    if GetKeyState(VK_CONTROL.0.into()) < 0 {
+                        view.zoom(if up { 1 } else { -1 });
+                        break;
+                    }
+                    if view.pan(0., if up { -0.2 } else { 0.2 }) {
+                        break;
+                    }
                     reader
                         .as_mut()
                         .unwrap()
@@ -1379,6 +1445,51 @@ unsafe fn run() -> Result<()> {
                         selected = selected.saturating_sub(1)
                     } else {
                         selected += 1
+                    }
+                }
+                WM_RBUTTONUP if open && page == Some(Page::Plan) => {
+                    let y = ((msg.lParam.0 >> 16) & 65535) as f32 / scale;
+                    if (64.0..309.).contains(&y) {
+                        let row = offset + ((y - 64.) / 35.) as usize;
+                        if let Some((_, Action::Item(i))) = rows.get(row) {
+                            let item = &mut d.items[*i];
+                            let mut menu = vec![
+                                (1, if item.pinned { "Unpin" } else { "Pin to top" }),
+                                (2, "Remind in 10 minutes"),
+                                (3, "Remind in an hour"),
+                                (4, "Clear reminder"),
+                            ];
+                            if item.kind == Kind::Note {
+                                menu.push((
+                                    5,
+                                    if item.remember.is_some() {
+                                        "Stop reviewing"
+                                    } else {
+                                        "Review at spaced intervals"
+                                    },
+                                ));
+                            }
+                            match win::popup_menu(h, &menu) {
+                                1 => item.pinned = !item.pinned,
+                                2 => item.snooze(600, Utc::now()),
+                                3 => item.snooze(3600, Utc::now()),
+                                4 => {
+                                    item.stop_remembering();
+                                    item.set_remind(None);
+                                }
+                                5 if item.remember.is_some() => item.stop_remembering(),
+                                5 => item.start_remembering(Local::now()),
+                                _ => break,
+                            }
+                            item.edited = Utc::now();
+                            undo = None;
+                            store::save("native", &d);
+                            selected = Page::Plan
+                                .rows(catalog(&d, awake, &clips), &d)
+                                .iter()
+                                .position(|(_, a)| matches!(a,Action::Item(j) if i==j))
+                                .unwrap_or(0);
+                        }
                     }
                 }
                 WM_RBUTTONUP => {
@@ -1428,7 +1539,17 @@ unsafe fn run() -> Result<()> {
                 }
                 WM_LBUTTONUP if camera.is_some() => {
                     if (270.0..314.).contains(&(((msg.lParam.0 >> 16) & 65535) as f32 / scale)) {
-                        activate = true
+                        if (msg.lParam.0 & 65535) as f32 / scale < 220. {
+                            if let Some(f) = &photo {
+                                photo_label = if f.save().is_ok() {
+                                    "Saved to Pictures › Nook"
+                                } else {
+                                    "Save failed · Retry"
+                                };
+                            }
+                        } else {
+                            activate = true;
+                        }
                     }
                 }
                 WM_LBUTTONUP if reader.is_some() => {
@@ -1509,6 +1630,13 @@ unsafe fn run() -> Result<()> {
                         reader = None;
                         image = None;
                     }
+                    VK_ADD | VK_OEM_PLUS => view.zoom(1),
+                    VK_SUBTRACT | VK_OEM_MINUS => view.zoom(-1),
+                    VK_0 | VK_NUMPAD0 => view = book::View::default(),
+                    VK_LEFT if view.pan(-0.2, 0.) => {}
+                    VK_RIGHT if view.pan(0.2, 0.) => {}
+                    VK_UP if view.pan(0., -0.2) => {}
+                    VK_DOWN if view.pan(0., 0.2) => {}
                     VK_LEFT | VK_UP | VK_PRIOR => reader.as_mut().unwrap().turn(-1),
                     VK_RIGHT | VK_DOWN | VK_NEXT | VK_SPACE => reader.as_mut().unwrap().turn(1),
                     _ => continue,
