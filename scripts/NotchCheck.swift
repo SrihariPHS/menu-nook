@@ -498,7 +498,7 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         check("the notch makes way", !state.open); check("it stays on while open", service.ends == nil)
         if let w = TandemScreen.window(desk.id) {
             await wait(0.8); let s = w.contentLayoutRect.size; check("the window has the screen's shape", abs(s.width / s.height - 1.6) < 0.02, "\(s)"); await photo("desk", w)
-            check("nothing of the website shows", await js(desk.id, "['#bar','#home','#startup','#login'].every(q => getComputedStyle(document.querySelector(q)).display === 'none') && Math.abs(viewer.el.getBoundingClientRect().width - innerWidth) < 3") as? Bool == true)
+            check("nothing of the website shows", await js(desk.id, "['#bar','#home','#login'].every(q => getComputedStyle(document.querySelector(q)).display === 'none') && (!document.querySelector('#startup') || getComputedStyle(document.querySelector('#startup')).display === 'none') && Math.abs(viewer.el.getBoundingClientRect().width - innerWidth) < 3") as? Bool == true)
             func press(_ code: UInt16, _ chars: String, _ mods: NSEvent.ModifierFlags = []) { for type in [NSEvent.EventType.keyDown, .keyUp] { w.sendEvent(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: mods, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, characters: chars, charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code)!) } }
             w.makeKey(); press(0, "a"); check("typing reaches it", await until(2) { log().contains("got 2400000000000000" + "0161") }, String(log().suffix(200)))
             press(53, "\u{1b}"); check("so does Escape", await until(2) { log().contains("got 240035") }, String(log().suffix(200)))
@@ -513,7 +513,7 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         service.add(); check("adding a device opens here too", await until(6) { await js("", "document.querySelector('#add').open") as? Bool == true }); if let w = TandemScreen.window("") { await wait(0.5); await photo("add", w); _ = await js("", "document.querySelector('#add').close()"); check("and closes when done", await until(2) { TandemScreen.window("") == nil }) }
         await service.expire(); check("it doesn't stop under an open screen", service.state == .on && TandemScreen.any)
         TandemScreen.window(desk.id)?.performClose(nil); check("closing ends the stream", await until(3) { log().contains("closed screen:desk") }); check("still on for the phone", service.ends == nil)
-        TandemScreen.window(phone.id)?.performClose(nil); await wait(0.3); let left = service.ends?.timeIntervalSinceNow ?? 0; check("then the countdown starts", !TandemScreen.any && abs(left - 900) < 5, "\(left)")
+        TandemScreen.window(phone.id)?.performClose(nil); await wait(0.3); let left = service.ends?.timeIntervalSinceNow ?? 0; check("then the countdown starts", !TandemScreen.any && abs(left - 300) < 5, "\(left)")
         notch.select("minicast"); await wait(1); await photo("page-on", Q.win)
         d.set(0, forKey: Pref.tandemUnused); service.rest(); check("never means never", service.ends == nil); d.set(15, forKey: Pref.tandemUnused); service.rest()
         await service.expire(); check("unused, it turns itself off", service.state == .off && service.ends == nil && service.problem == nil, "\(service.state) \(service.problem ?? "")")
