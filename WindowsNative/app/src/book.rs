@@ -1,12 +1,7 @@
 //! One worker owns the document. Rapid page turns coalesce before rendering.
+use hayro::{hayro_syntax::Pdf, PixmapSettings, RenderCache};
 use std::sync::mpsc::{channel, Receiver, Sender};
-use windows::{
-    core::{Result, HSTRING},
-    Data::Pdf::*,
-    Graphics::Imaging::*,
-    Storage::{StorageFile, Streams::InMemoryRandomAccessStream},
-    Win32::{Foundation::HWND, System::WinRT::*},
-};
+use windows::Win32::Foundation::HWND;
 pub const UPDATED: u32 = crate::win::WM_APP_EVENT + 3;
 pub struct Page {
     pub number: u32,
@@ -35,26 +30,22 @@ impl Reader {
                     crate::win::post(HWND(handle as _), UPDATED, 0, 0)
                 }
             };
-            let run = || -> Result<()> {
-                let file = StorageFile::GetFileFromPathAsync(&HSTRING::from(&file))?.join()?;
-                let doc = PdfDocument::LoadFromFileAsync(&file)?.join()?;
-                let count = doc.PageCount()?;
+            let run = || -> Option<()> {
+                let doc = Pdf::new(std::fs::read(file).ok()?).ok()?;
+                let count = u32::try_from(doc.pages().len()).ok()?;
+                if count == 0 {
+                    return None;
+                }
+                let cache = RenderCache::new();
                 while let Ok(n) = rx.recv() {
-                    let number = rx.try_iter().last().unwrap_or(n).clamp(1, count.max(1));
-                    notify(render(&doc, number, count).ok());
+                    let number = rx.try_iter().last().unwrap_or(n).clamp(1, count);
+                    notify(render(&doc, &cache, number, count));
                 }
-                Ok(())
+                Some(())
             };
-            unsafe {
-                if RoInitialize(RO_INIT_MULTITHREADED).is_err() {
-                    notify(None);
-                    return;
-                }
+            if run().is_none() {
+                notify(None);
             }
-            if run().is_err() {
-                notify(None)
-            }
-            unsafe { RoUninitialize() }
             crate::trace("PDF worker closed");
         });
         let _ = requests.send(requested);
@@ -81,35 +72,37 @@ impl Reader {
         }
     }
 }
-fn render(doc: &PdfDocument, number: u32, count: u32) -> Result<Page> {
-    let page = doc.GetPage(number - 1)?;
-    let size = page.Size()?;
-    let options = PdfPageRenderOptions::new()?;
-    let scale = (1800. / size.Width.max(size.Height).max(1.)).min(4.);
-    options.SetDestinationWidth(((size.Width * scale) as u32).clamp(1, 1800))?;
-    options.SetDestinationHeight(((size.Height * scale) as u32).clamp(1, 1800))?;
-    let stream = InMemoryRandomAccessStream::new()?;
-    page.RenderWithOptionsToStreamAsync(&stream, &options)?
-        .join()?;
-    page.Close()?;
-    stream.Seek(0)?;
-    let decoder = BitmapDecoder::CreateAsync(&stream)?.join()?;
-    let pixels = decoder
-        .GetPixelDataTransformedAsync(
-            BitmapPixelFormat::Bgra8,
-            BitmapAlphaMode::Premultiplied,
-            &BitmapTransform::new()?,
-            ExifOrientationMode::IgnoreExifOrientation,
-            ColorManagementMode::DoNotColorManage,
-        )?
-        .join()?
-        .DetachPixelData()?
-        .to_vec();
-    Ok(Page {
+// Rasterize off the UI thread. The system PDF renderer retains a WARP
+// device until DLL detach and can crash on exit on software-only displays.
+fn render<'a>(doc: &'a Pdf, cache: &RenderCache<'a>, number: u32, count: u32) -> Option<Page> {
+    let page = doc.pages().get((number - 1) as usize)?;
+    let (w, h) = page.render_dimensions();
+    let scale = (1800.0 / w.max(h)).min(4.0);
+    if !w.is_finite() || !h.is_finite() || w * scale < 1.0 || h * scale < 1.0 {
+        return None;
+    }
+    let settings = PixmapSettings {
+        x_scale: scale,
+        y_scale: scale,
+        bg_color: hayro::vello_cpu::color::palette::css::WHITE,
+    };
+    let pixmap = hayro::render(
+        page,
+        cache,
+        &Default::default(),
+        &Default::default(),
+        &settings,
+    );
+    let mut pixels = pixmap.data_as_u8_slice().to_vec();
+    // Direct2D takes premultiplied BGRA.
+    for pixel in pixels.chunks_exact_mut(4) {
+        pixel.swap(0, 2);
+    }
+    Some(Page {
         number,
         count,
-        width: decoder.PixelWidth()?,
-        height: decoder.PixelHeight()?,
+        width: pixmap.width().into(),
+        height: pixmap.height().into(),
         pixels,
     })
 }

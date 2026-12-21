@@ -1,5 +1,4 @@
 #![windows_subsystem = "windows"]
-mod diagnostics;
 mod book;
 mod companions;
 mod flick;
@@ -491,7 +490,6 @@ fn main() {
         win::message_box(&e.to_string(), "Nook")
     }
     trace("Returning from main");
-    unsafe { diagnostics::install() };
 }
 fn stats() -> Rows {
     unsafe {
