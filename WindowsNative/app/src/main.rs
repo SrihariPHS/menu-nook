@@ -205,15 +205,31 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
         WM_ACTIVATE if w.0 & 65535 == 0 => win::post(h, win::WM_APP_EVENT, 0, 0),
         // Finish the message loop before destroying the composition target.
         // Otherwise deactivation queues a redraw against an already closed window.
-        WM_CLOSE | WM_DESTROY => PostQuitMessage(0),
+        WM_CLOSE | WM_DESTROY => {trace("Close requested"); PostQuitMessage(0)},
         _ => return DefWindowProcW(h, m, w, l),
     }
     LRESULT(0)
 }
+fn trace(stage: &str) {
+    if let Some(dir) = std::env::var_os("NOOK_SMOKE_DIR") {
+        use std::io::Write;
+        if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true)
+            .open(std::path::PathBuf::from(dir).join("shutdown.log")) {
+            let _ = writeln!(file, "{stage}");
+        }
+    }
+}
 fn main() {
-    if let Err(e) = unsafe { run() } {
+    let result = unsafe { run() };
+    trace("Surface dropped");
+    // Release DirectComposition on the UI thread before TLS teardown.
+    gfx::reset();
+    trace("Graphics released");
+    if let Err(e) = result {
+        trace(&e.to_string());
         win::message_box(&e.to_string(), "Nook")
     }
+    trace("Returning from main");
 }
 unsafe fn run() -> Result<()> {
     use windows::Win32::System::Power::*;
@@ -394,7 +410,9 @@ unsafe fn run() -> Result<()> {
         let mut remove = false;
         loop {
             if GetMessageW(&mut msg, None, 0, 0).0 <= 0 {
+                trace("Removing tray icon");
                 win::tray_icon(h, false);
+                trace("Tray removed");
                 return Ok(());
             }
             match msg.message {
@@ -642,7 +660,9 @@ unsafe fn run() -> Result<()> {
                 }
             }
             Action::Quit => {
+                trace("Removing tray icon");
                 win::tray_icon(h, false);
+                trace("Tray removed");
                 return Ok(());
             }
         }

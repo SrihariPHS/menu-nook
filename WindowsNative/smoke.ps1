@@ -1,5 +1,6 @@
 $ErrorActionPreference = 'Stop'
 $env:NOOK_DATA = Join-Path $env:TEMP ([guid]::NewGuid().ToString())
+$env:NOOK_SMOKE_DIR = $env:NOOK_DATA
 Add-Type @'
 using System;
 using System.Runtime.InteropServices;
@@ -43,5 +44,6 @@ try {
     if (!$proc.WaitForExit(5000)) { throw "Shutdown timed out with window $($proc.MainWindowTitle)" }
     if ($proc.ExitCode -ne 0) { throw "Shutdown returned $($proc.ExitCode)" }
 } finally {
+    Get-Content (Join-Path $env:NOOK_DATA shutdown.log) -ErrorAction SilentlyContinue
     if (!$proc.HasExited) { $proc.Kill() }
 }
