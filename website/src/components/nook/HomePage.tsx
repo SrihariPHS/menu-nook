@@ -60,8 +60,11 @@ export function HomePage() {
           <WeatherTile now={now} />
           <ReadingTile />
           <MusicTile />
-          <TodoTile />
-          <ClipTile />
+          {/* Stacked beside Music, as on a wide Home, so the notch stays clear of the headline below it. */}
+          <div className="grid h-[182px] min-h-0 grid-rows-[minmax(0,1fr)_minmax(0,1fr)] gap-2.5">
+            <TodoTile />
+            <ClipTile />
+          </div>
         </div>
       ) : (
         <div className="mt-1 grid gap-2.5" style={{ gridTemplateColumns: `${tile}px 270fr 150fr 150fr 213fr`, gridTemplateRows: `${tile}px` }}>

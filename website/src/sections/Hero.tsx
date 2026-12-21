@@ -13,7 +13,7 @@ export function Hero() {
     <section id="top" className="relative min-h-[100svh] text-white">
 
       <motion.div
-        style={{ paddingTop: compact ? 600 : "max(430px, 47vh)" }}
+        style={{ paddingTop: compact ? 660 : "max(430px, 47vh)" }}
         className="mx-auto flex max-w-[1180px] flex-col items-center px-6 pb-24 text-center"
       >
         <h1 className="display text-[clamp(46px,7.4vw,112px)]">
