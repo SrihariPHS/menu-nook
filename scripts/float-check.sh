@@ -19,8 +19,8 @@ sed -i '' 's/if let m = NSEvent.addGlobalMonitorForEvents(matching: clicks/if fa
 # real camera so it can be seen (ONLY=looks photographs it).
 if [[ -n "${NO_CAMERA:-}" ]]; then
   sed -i '' 's/    var nookCutout: NSRect? {/    var nookCutout: NSRect? { if true { return nil };/' Sources/Nook/Notch/NotchController.swift
-  sed -i '' 's/let bar = screen.maxY - visible.maxY, x = ((camera ? visible.midX : screen.midX)/let bar: CGFloat = 24, x = ((camera ? visible.midX : screen.midX - 330)/' Sources/NookCore/NotchLayout.swift
-  grep -q 'screen.midX - 330' Sources/NookCore/NotchLayout.swift
+  sed -i '' 's/let bar = screen.maxY - visible.maxY/let bar: CGFloat = 24/;s/let x = (visible.minX + travel/let x = (visible.minX - 330 + travel/' Sources/NookCore/NotchLayout.swift
+  grep -q 'visible.minX - 330' Sources/NookCore/NotchLayout.swift
 fi
 sed -i '' 's/static let takesRealEscape = true/static let takesRealEscape = false/' Sources/Nook/App/Hotkeys.swift
 grep -q 'let base = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)' Sources/NookCore/Support.swift

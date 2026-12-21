@@ -456,3 +456,11 @@ pub fn bitmap_from_bgra(w: u32, h: u32, pixels: &[u8]) -> Option<ID2D1Bitmap1> {
         g.dc.CreateBitmap(D2D_SIZE_U { width: w, height: h }, Some(pixels.as_ptr() as _), w * 4, &props).ok()
     }
 }
+
+pub fn cover(data:&[u8])->Option<ID2D1Bitmap1>{
+ if data.len()!=144*144*4{return None}
+ let props=D2D1_BITMAP_PROPERTIES1{
+ pixelFormat:D2D1_PIXEL_FORMAT{format:DXGI_FORMAT_B8G8R8A8_UNORM,alphaMode:D2D1_ALPHA_MODE_PREMULTIPLIED},
+ dpiX:96.,dpiY:96.,..Default::default()};
+ unsafe{gfx().dc.CreateBitmap(D2D_SIZE_U{width:144,height:144},Some(data.as_ptr().cast()),144*4,&props).ok()}
+}

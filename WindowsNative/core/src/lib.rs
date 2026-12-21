@@ -11,3 +11,4 @@ pub mod sum;
 pub mod time;
 pub mod timer;
 pub mod session;
+pub mod island;

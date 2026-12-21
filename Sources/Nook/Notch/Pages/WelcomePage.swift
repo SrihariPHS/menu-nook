@@ -27,10 +27,10 @@ enum Welcome {
 
 struct WelcomePage: View {
     @Bindable var state: NotchController.State
-    static let steps = 20
+    static let steps = 21
     /// The first ones show what Nook does, a tool at a time; from here on you set it up.
     static let setup = 13
-    private static let home = setup + 1
+    private static let home = setup + 2
     private static let wide: CGFloat = 640, tall: CGFloat = 346
 
     private var place: String { state.floating ? "island" : "camera" }
@@ -55,17 +55,18 @@ struct WelcomePage: View {
                 case 10: step("Drop things on it", "The \(place) is somewhere to put files for a moment.") { DropDemo() }
                 case 11: step("And the rest", "Press one to turn it on. You can turn any of them on or off later in Settings, or type its name to open it.") { MoreTools() }
                 case 12: step("Light on your Mac", "These are real figures from this Mac, measured as you look.") { LightDemo() }
-                case 13: step("What will you use most?", "Your picks sit in the strip under Nook. Everything else is still there when you type its name.") { Uses() }
-                case 14: step("Choose your Home", arranging ? "Everything here moves. Add what you want from the row at the bottom." : "Home is what you see first. Start from one of these, then arrange it how you like.") {
+                case 13: step("Choose how Nook looks", "Option-drag the closed island to move it. You can change its shape and position in Settings → Opening.") { IslandChoices().padding(.top, 24) }
+                case 14: step("What will you use most?", "Your picks sit in the strip under Nook. Everything else is still there when you type its name.") { Uses() }
+                case 15: step("Choose your Home", arranging ? "Everything here moves. Add what you want from the row at the bottom." : "Home is what you see first. Start from one of these, then arrange it how you like.") {
                     if arranging { ArrangeHome(state: state).transition(.blurFade) } else { HomeChoices().transition(.blurFade) }
                 }
                 .overlay(alignment: .topTrailing) {
                     HoodButton(title: arranging ? "Done" : "Arrange it yourself", symbol: arranging ? "checkmark" : "hand.draw.fill", filled: true, label: true) { withAnimation(Motion.page) { arranging.toggle() } }
                 }
-                case 15: step("Make it yours", "It changes as you choose. All of this and more is in Settings.") { MakeItYours() }
-                case 16: step("Open things without the pointer", "These work in any app. Click one to press keys of your own.") { ShortcutChoices() }
-                case 17: step("Worth a minute now", "These need your OK or a choice from you first. Skip any you don’t want.") { WorthSettingUp() }
-                case 18: step("Apps that work with Nook", "Each one is its own app. Connect it and you can use it from the \(place) too. All of them are optional.") { OtherApps() }
+                case 16: step("Make it yours", "It changes as you choose. All of this and more is in Settings.") { MakeItYours() }
+                case 17: step("Open things without the pointer", "These work in any app. Click one to press keys of your own.") { ShortcutChoices() }
+                case 18: step("Worth a minute now", "These need your OK or a choice from you first. Skip any you don’t want.") { WorthSettingUp() }
+                case 19: step("Apps that work with Nook", "Each one is its own app. Connect it and you can use it from the \(place) too. All of them are optional.") { OtherApps() }
                 default: step("You’re ready", "Start with one of these, or just close it and get on with your day.") { FirstThings() }
                 }
             }

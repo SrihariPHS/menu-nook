@@ -123,6 +123,7 @@ private struct FloatRow: View {
 
 struct MediaPage: View {
     @State private var model = MusicModel()
+    @AppStorage(Pref.mediaApp) private var requested = ""
     @AppStorage(Pref.musicPlayer) private var player = MusicPlayer.either.rawValue
     @AppStorage(Pref.musicVolume) private var volume = true
     private var float: FloatTool? { AppModel.shared.tool("float") as? FloatTool }
@@ -137,6 +138,9 @@ struct MediaPage: View {
         }
         .frame(width: 480)
         .modifier(FollowsMusic(model: model))
+        .onChange(of: requested) {
+            if let app = MusicApp(rawValue: requested), MusicApp.used.contains(app), app != model.app { model.app = app }
+        }
         .onChange(of: player, initial: true) { if !MusicApp.used.contains(model.app) { model.app = MusicApp.preferred } }
         .animation(Motion.layout, value: volume)
         .animation(Motion.layout, value: player)
@@ -176,7 +180,18 @@ private struct MusicDeck: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            MusicIcon(app: model.app, size: 66)
+            if let cover = model.artwork {
+                AsyncImage(url: cover) { image in
+                    image.resizable().scaledToFill()
+                } placeholder: {
+                    MusicIcon(app: model.app, size: 66)
+                }
+                .frame(width: 66, height: 66)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .accessibilityHidden(true)
+            } else {
+                MusicIcon(app: model.app, size: 66)
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text(model.track ?? model.app.rawValue).font(.system(size: 16, weight: .semibold)).lineLimit(1).contentTransition(.opacity)
                 Text(model.line).font(.system(size: 12.5, weight: .medium)).foregroundStyle(model.problem == nil ? .white.opacity(0.78) : .orange).lineLimit(1)

@@ -180,7 +180,14 @@ struct ConnectCard: View {
                 case .old:
                     if app.installs != nil { HoodButton(title: "Update", symbol: "arrow.down", filled: true, label: true) { installer.install(app) }.disabled(installer.app != nil) }
                     HoodButton(title: "Disconnect", symbol: "xmark") { withAnimation(Motion.page) { app.disconnect(); asked += 1 } }
-                case .on: HoodButton(title: "Disconnect", symbol: "xmark", label: roomy) { withAnimation(Motion.page) { app.disconnect(); asked += 1 } }
+                case .on:
+                    if roomy {
+                        HoodButton(title: "Open", symbol: "arrow.up.right", filled: true, label: true) {
+                            let page = switch app { case .flick: "flick"; case .clipsync: "clipboard"; case .tandem: "minicast" }
+                            AppModel.shared.notch.select(page)
+                        }
+                    }
+                    HoodButton(title: "Disconnect", symbol: "xmark", label: roomy) { withAnimation(Motion.page) { app.disconnect(); asked += 1 } }
                 }
             }
         }

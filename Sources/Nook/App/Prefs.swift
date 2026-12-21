@@ -47,7 +47,12 @@ nonisolated enum Pref {
     static let notchSwipeClose = "notch.swipeClose"          // Bool: two fingers up puts it away
     static let island = "notch.island"                        // activity, always or never
     static let preferIsland = "notch.preferIsland"
-    static let islandShape = "notch.islandShape"               // dip, pill or dot: the island on a screen without a camera
+    static let islandPosition = "notch.islandPosition"
+    static let islandLocked = "notch.islandLocked"
+    static let islandShape = "notch.islandShape"
+    static let islandMotion = "notch.islandMotion"
+    static let speakShow = "speak.show"
+    static let wisdomShow = "wisdom.show"
     static let notchActivity = "notch.activity"
     static let notchPlace = "notch.activityPlace"              // below or beside the camera
     static let liveKinds = "live.kinds"                      // comma-separated LiveKinds, in order
@@ -338,7 +343,7 @@ nonisolated enum Pref {
             floatShow: true,
             inboxShow: true,
             musicPlayer: MusicPlayer.either.rawValue, musicVolume: true, musicUnused: 15, notchType: true,
-            notchOpen: "hover", notchOpening: "pour", notchNumbers: "plain", notchCalendar: "wide", notchWeight: "medium", notchScale: 1.0, notchGlass: 0.7, island: "always", islandShape: "dip", preferIsland: false, notchActivity: true,
+            notchOpen: "hover", notchOpening: "pour", notchNumbers: "plain", notchCalendar: "wide", notchWeight: "medium", notchScale: 1.0, notchGlass: 0.7, island: "always", islandShape: "dip", islandMotion: "standard", preferIsland: false, notchActivity: true,
             notchHoverDelay: 0.08, notchLeaveDelay: 0.12, notchLeaveDistance: 20, notchOpenSpeed: 1.0, notchCloseSpeed: 1.0, notchSwipeClose: true, shortcutNotch: Shortcut(keyCode: 45, modifiers: [.command, .option], display: "N").stored,
             notchHome: HomeTile.standard, notchHomeSizes: "", notchHomeHeight: 184.0, notchGrid: "", notchRows: 0.0, notchStrip: "", notchStripHidden: "", notchStripSize: 34.0, notchStripPicks: "", notchStripNames: true,
             notchTiles: 0.10, notchCorners: 1.0, notchStart: NotchStart.home.rawValue, feedSites: FeedSite.first.map(\.rawValue).joined(separator: ","),
@@ -396,7 +401,7 @@ nonisolated enum Pref {
             bookLayout: PageLayout.continuous.rawValue,
             bookTimeLeft: true,
             bookAnimateShortcut: true,
-            speakSchedule: true,
+            speakSchedule: false,
             speakEvery: 60,
             speakFrom: 9 * 60,
             speakTo: 21 * 60,
@@ -408,7 +413,7 @@ nonisolated enum Pref {
             speakCoach: true,
             speakHints: true,
             shortcutSpeak: "",
-            wisdomSchedule: true,
+            wisdomSchedule: false,
             wisdomEvery: 120,
             wisdomFrom: 9 * 60,
             wisdomTo: 21 * 60,

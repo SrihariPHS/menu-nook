@@ -108,18 +108,16 @@ final class IslandShelf: NSObject {
         return Self.beside ? cameraFrame(on: screen) : window.frame
     }
 
-    /// The shape of the island on screens without a camera. Under a camera it is always the pill.
+    /// The resting shape on every display using the island.
     static var form: IslandForm { IslandForm.current(Pref.islandShape) }
-    private func form(on screen: NSScreen) -> IslandForm { screen.nookCutout == nil ? Self.form : .pill }
 
     /// What the island on that window draws now.
     fileprivate func look(for window: NSWindow) -> IslandLook {
-        let screen = window.screen ?? screens.first { $0.frame.intersects(window.frame) } ?? screens[0]
-        return IslandLook(form: form(on: screen), window: window.frame.size, content: Self.contentWidth(status.item, height: window.frame.height))
+        return IslandLook(form: Self.form, window: window.frame.size, content: Self.contentWidth(status.item, height: window.frame.height))
     }
 
     /// Hanging from the top edge (the dip), the notch opens out of it the way it opens out of the camera.
-    func hangs(on screen: NSScreen) -> Bool { connection(on: screen) == nil && form(on: screen) == .dip && frame(on: screen) != nil }
+    func hangs(on screen: NSScreen) -> Bool { connection(on: screen) == nil && Self.form.attached && screen.nookCutout == nil && frame(on: screen) != nil }
     /// How far the middle of the dip bends down, for the notch to start from.
     func sag(on screen: NSScreen) -> CGFloat {
         guard connection(on: screen) == nil, let window = panels.first(where: { $0.screen == screen }) else { return 0 }
@@ -480,7 +478,7 @@ final class IslandShelf: NSObject {
             return cameraFrame(on: screen)
         }
         guard always || status.item != nil else { return nil }
-        return NotchLayout.island(screen: screen.frame, visible: screen.visibleFrame, form: form(on: screen), camera: screen.nookCutout != nil)
+        return NotchLayout.island(screen: screen.frame, visible: screen.visibleFrame, form: Self.form, camera: screen.nookCutout != nil, position: Pref.double(Pref.islandPosition))
     }
 
     private func updatePlaybackWatch() {
@@ -508,7 +506,7 @@ final class IslandShelf: NSObject {
             if overLauncher && !inside { notch.left(rootView.screen, fromIsland: true) }
             if overLauncher != inside { (superview as? IslandBody)?.hover(inside) }
             overLauncher = inside
-            if inside {
+            if inside, moving == nil, !NSEvent.modifierFlags.contains(.option) {
                 notch.entered(rootView.screen, fromIsland: true, motion: motion)
             }
         }
@@ -548,10 +546,36 @@ final class IslandShelf: NSObject {
         override func draggingEnded(_ sender: NSDraggingInfo) { notch.dragLeft() }
         override func performDragOperation(_ sender: NSDraggingInfo) -> Bool { notch.dropped(sender) }
         // The wings are one target: click to open, pull for a timer.
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            if rootView.camera == nil, !Pref.bool(Pref.islandLocked), NSEvent.modifierFlags.contains(.option),
+               let hit = super.hitTest(point), hit.isDescendant(of: self) { return self }
+            return super.hitTest(point)
+        }
+        private var moving: (start: CGFloat, origin: CGFloat)?
         private var wings: Bool { rootView.camera != nil && rootView.beside }
-        override func mouseDown(with event: NSEvent) { if wings { notch.cancelHover(); pull.down() } else { super.mouseDown(with: event) } }
-        override func mouseDragged(with event: NSEvent) { if wings { pull.dragged() } else { super.mouseDragged(with: event) } }
+        override func mouseDown(with event: NSEvent) {
+            if rootView.camera == nil, event.modifierFlags.contains(.option), !Pref.bool(Pref.islandLocked), let window {
+                notch.cancelHover()
+                moving = (NSEvent.mouseLocation.x, window.frame.minX)
+                return
+            }
+            if wings { notch.cancelHover(); pull.down() } else { super.mouseDown(with: event) } }
+        override func mouseDragged(with event: NSEvent) {
+            if let moving, let window {
+                let area = rootView.screen.visibleFrame
+                let x = min(area.maxX - window.frame.width, max(area.minX, moving.origin + NSEvent.mouseLocation.x - moving.start))
+                window.setFrameOrigin(NSPoint(x: x.rounded(), y: window.frame.minY))
+                return
+            }
+            if wings { pull.dragged() } else { super.mouseDragged(with: event) } }
         override func mouseUp(with event: NSEvent) {
+            if moving != nil, let window {
+                moving = nil
+                let area = rootView.screen.visibleFrame
+                let fraction = (window.frame.midX - area.midX) / max(1, (area.width - window.frame.width) / 2)
+                UserDefaults.standard.set(Double(max(-1, min(1, fraction))), forKey: Pref.islandPosition)
+                return
+            }
             guard wings else { return super.mouseUp(with: event) }
             if pull.up() { notch.clickTopEdge(on: rootView.screen, modifiers: event.modifierFlags) }
         }
@@ -635,8 +659,10 @@ final class IslandBody: NSView {
     func show(animated: Bool) {
         tint()
         let path = Self.path(face.look, over: over, in: bounds.size)
-        if animated, mask.path != nil {
+        let movement = Pref.string(Pref.islandMotion)
+        if animated, Motion.moves, movement != "still", mask.path != nil {
             let a = Motion.caSpring("path", duration: 0.34, bounce: face.look.live ? 0.12 : 0.04)
+            if movement == "quick" { a.speed = 1.6 }
             (a as? CABasicAnimation)?.fromValue = mask.presentation()?.path ?? mask.path
             mask.add(a, forKey: "path")
         }
@@ -646,8 +672,8 @@ final class IslandBody: NSView {
     }
 
     static func path(_ look: IslandLook, over: Bool, in size: CGSize) -> CGPath {
-        let swell: CGFloat = over && Motion.moves ? 1 : 0
-        if look.form == .dip && (!look.live || look.rect.maxY >= size.height) {
+        let swell: CGFloat = over && Motion.moves && Pref.string(Pref.islandMotion) != "still" ? 1 : 0
+        if look.form.attached && (!look.live || look.rect.maxY >= size.height) {
             var rest = look.rect.size
             rest.width += 8 * swell
             let hood = Hood.at(0, rest: rest, open: rest, restSag: look.sag + 2 * swell)
@@ -719,7 +745,7 @@ struct IslandContent: View {
         .buttonStyle(PressableStyle(scale: 0.94))
         .lineLimit(1)
         .animation(Motion.layout, value: face.look)
-        .contextMenu { Button("Island settings…") { AppModel.shared.settings.show("camera") } }
+        .contextMenu { Button("Island settings…") { AppModel.shared.settings.show("opening") } }
         .environment(\.colorScheme, .dark)
     }
 
@@ -935,5 +961,57 @@ struct CountdownLabel<Content: View>: View {
 
 extension IslandForm: Choice {
     public var id: String { rawValue }
-    var label: String { ["A dip from the top", "A pill", "A camera dot"][Self.allCases.firstIndex(of: self)!] }
+    var label: String { switch self { case .dip: "Indent"; case .pill: "Small pill"; case .dot: "Dot"; case .dynamic: "Dynamic Island"; case .notch: "Notch" } }
+}
+
+extension IslandForm {
+    @MainActor func select() {
+        let d = UserDefaults.standard
+        d.set(rawValue, forKey: Pref.islandShape)
+        d.set(self != .notch, forKey: Pref.preferIsland)
+        if Pref.string(Pref.island) == "never" { d.set("always", forKey: Pref.island) }
+    }
+}
+
+/// The same silhouettes and actions in the welcome tour and Settings.
+struct IslandChoices: View {
+    @AppStorage(Pref.islandShape) private var shape = "dip"
+    @AppStorage(Pref.preferIsland) private var floating = false
+    @AppStorage(Pref.island) private var visibility = "always"
+    private var current: IslandForm {
+        if !floating && NSScreen.screens.contains(where: { $0.nookCutout != nil }) { return .notch }
+        return IslandForm(rawValue: shape) ?? .dip
+    }
+    var body: some View {
+        VStack(spacing: 12) {
+            HStack(spacing: 5) {
+                ForEach([IslandForm.notch, .dip, .pill, .dot, .dynamic]) { form in
+                    Button { form.select() } label: {
+                        VStack(spacing: 7) {
+                            ZStack(alignment: .top) {
+                                RoundedRectangle(cornerRadius: 6).fill(.primary.opacity(0.13))
+                                if form == .dip {
+                                    Ellipse().frame(width: 44, height: 10).offset(y: -5)
+                                } else {
+                                    RoundedRectangle(cornerRadius: form == .notch ? 4 : 8)
+                                        .frame(width: form == .dot ? 8 : form == .pill ? 25 : 46, height: form == .dot ? 8 : 12)
+                                        .padding(.top, form.attached ? 0 : 5)
+                                }
+                            }.frame(height: 33).clipped()
+                            Text(form.label).font(.system(size: 12, weight: .medium)).lineLimit(1).minimumScaleFactor(0.75)
+                            Image(systemName: current == form ? "checkmark.circle.fill" : "circle")
+                                .opacity(current == form ? 1 : 0.35)
+                        }.frame(maxWidth: .infinity).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(form.label)
+                    .accessibilityAddTraits(current == form ? .isSelected : [])
+                }
+            }
+            Text(visibility == "never" && floating ? "Hidden. Choose a shape to show Nook again." :
+                 current == .notch ? "Uses the built-in notch where available. On other displays Nook hangs from the top edge." :
+                 "Close Nook to see the resting shape. A timer or music can make it wider.")
+                .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+        }
+    }
 }

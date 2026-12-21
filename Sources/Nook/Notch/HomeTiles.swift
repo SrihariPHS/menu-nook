@@ -53,7 +53,7 @@ nonisolated enum HomeTile: String, Choice {
     }
 
     /// Its tool is switched on, so there is something to show.
-    @MainActor var available: Bool { tool.flatMap { AppModel.shared.tool($0)?.showsTile } ?? true }
+    @MainActor var available: Bool { if self == .wisdom { return Strip.isOn("wisdom") }; return tool.flatMap { AppModel.shared.tool($0)?.showsTile } ?? true }
     /// The tool that has to be on for it.
     var tool: String? { switch self { case .clipboard, .awake, .stats: rawValue; case .sites: "feeds"; default: nil } }
     @MainActor static func shown(_ saved: String) -> [HomeTile] {

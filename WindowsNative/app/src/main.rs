@@ -1,4 +1,7 @@
 #![windows_subsystem = "windows"]
+mod companions;
+mod spotify;
+use companions::Companion;
 mod clipboard;
 mod gfx;
 use windows::Win32::{
@@ -28,9 +31,20 @@ use windows::{
     },
 };
 
+use nook_core::island::{Settings, Shape};
 use nook_core::session::{submit, Data};
 #[derive(Clone)]
 enum Action {
+    Settings,
+    Pick(Shape),
+    Lock,
+    Center,
+    Snap,
+    Apps,
+    Query(Companion),
+    Spotify,
+    Playback(spotify::Command),
+    Back,
     Media(VIRTUAL_KEY),
     Stats,
     History,
@@ -153,10 +167,9 @@ fn results(d: &Data, q: &str, apps: &Rows, awake: bool, clips: &Option<Vec<Strin
         rows.push((name.into(), Action::Media(key)))
     }
     for (name, url) in [
-        ("Music", "mswindowsmusic:"),
         ("Calculator", "calculator:"),
         ("Camera", "microsoft.windows.camera:"),
-        ("Settings", "ms-settings:"),
+        ("Windows settings", "ms-settings:"),
         ("YouTube", "https://www.youtube.com"),
         ("WhatsApp", "https://web.whatsapp.com"),
         ("Inbox · Outlook", "https://outlook.live.com"),
@@ -165,6 +178,21 @@ fn results(d: &Data, q: &str, apps: &Rows, awake: bool, clips: &Option<Vec<Strin
     ] {
         rows.push((name.into(), Action::Open(url.into())));
     }
+    rows.insert(
+        0,
+        (
+            "Connected apps · Flick, ClipSync and Tandem".into(),
+            Action::Apps,
+        ),
+    );
+    rows.insert(0, ("Spotify · Now playing".into(), Action::Spotify));
+    rows.insert(
+        0,
+        (
+            "Nook settings · Shape and position".into(),
+            Action::Settings,
+        ),
+    );
     rows.push(("Quit Nook".into(), Action::Quit));
     if q.is_empty() {
         return rows;
@@ -175,6 +203,20 @@ fn results(d: &Data, q: &str, apps: &Rows, awake: bool, clips: &Option<Vec<Strin
         .filter_map(|r| search::score(q, &r.0, &[]).map(|s| (s, r.clone())))
         .collect();
     hits.sort_by_key(|r| std::cmp::Reverse(r.0));
+    let direct = match q.trim().to_lowercase().as_str() {
+        "spotify" => Some(("Spotify · Now playing", Action::Spotify)),
+        "settings" | "nook settings" => {
+            Some(("Nook settings · Shape and position", Action::Settings))
+        }
+        "connected apps" | "clipsync" | "tandem" => {
+            Some(("Connected apps · Flick, ClipSync and Tandem", Action::Apps))
+        }
+        _ => None,
+    };
+    if let Some((title, action)) = direct {
+        hits.retain(|(_, (name, _))| name != title);
+        hits.insert(0, (0, (title.into(), action)));
+    }
     let mut rows: Rows = hits.into_iter().map(|r| r.1).collect();
     let label = if let Some(v) = sum::answer(q) {
         format!("= {}", sum::text(v))
@@ -205,7 +247,10 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
         WM_ACTIVATE if w.0 & 65535 == 0 => win::post(h, win::WM_APP_EVENT, 0, 0),
         // Finish the message loop before destroying the composition target.
         // Otherwise deactivation queues a redraw against an already closed window.
-        WM_CLOSE | WM_DESTROY => {trace("Close requested"); PostQuitMessage(0)},
+        WM_CLOSE | WM_DESTROY => {
+            trace("Close requested");
+            PostQuitMessage(0)
+        }
         _ => return DefWindowProcW(h, m, w, l),
     }
     LRESULT(0)
@@ -213,8 +258,11 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
 fn trace(stage: &str) {
     if let Some(dir) = std::env::var_os("NOOK_SMOKE_DIR") {
         use std::io::Write;
-        if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true)
-            .open(std::path::PathBuf::from(dir).join("shutdown.log")) {
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(std::path::PathBuf::from(dir).join("shutdown.log"))
+        {
             let _ = writeln!(file, "{stage}");
         }
     }
@@ -285,7 +333,21 @@ unsafe fn run() -> Result<()> {
     let mut field = text::Field::default();
     let mut selected = 0usize;
     let mut awake = false;
-    let mut open = false;
+    let Some(mut prefs): Option<Settings> = store::load("island") else {
+        win::message_box(
+            "Could not read island.json. Your settings were left untouched.",
+            "Nook",
+        );
+        return Ok(());
+    };
+    let mut settings = !prefs.configured;
+    let mut open = settings;
+    let mut connections = false;
+    let mut message = String::new();
+    let mut pending = None::<std::sync::mpsc::Receiver<String>>;
+    let mut player = None::<spotify::Player>;
+    let mut cover = None;
+    let mut drag = None::<(i32, i32, bool)>;
     let mut surface = None::<Surface>;
     let mut last = (0, 0);
     let mut undo = None;
@@ -316,16 +378,124 @@ unsafe fn run() -> Result<()> {
                 (at - now).num_milliseconds().clamp(1, i32::MAX as i64) as u32,
             )
         }
-        let rows = results(&d, &field.text, &apps, awake, &clips);
+        if !open || alert {
+            player = None;
+            cover = None;
+        }
+        if let Some(p) = &mut player {
+            while let Ok(update) = p.updates.try_recv() {
+                cover = gfx::cover(&update.art);
+                p.track = update;
+            }
+        }
+        if !open || alert || settings || player.is_some() {
+            connections = false;
+        }
+        if !connections {
+            pending = None;
+            message.clear();
+        }
+        if let Some(reply) = pending.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            message = reply;
+            pending = None;
+        }
+        let rows = if connections {
+            let mut entries = vec![
+                (
+                    "ClipSync · Check sync status".into(),
+                    Action::Query(Companion::ClipSync),
+                ),
+                (
+                    "Tandem · Check devices".into(),
+                    Action::Query(Companion::Tandem),
+                ),
+            ];
+            for name in ["Flick", "ClipSync", "Tandem"] {
+                if let Some((_, action)) = apps
+                    .iter()
+                    .find(|(title, _)| title.eq_ignore_ascii_case(name))
+                {
+                    entries.push((format!("Open {name}"), action.clone()));
+                } else if name == "Flick" {
+                    entries.push((
+                        "Flick · Installation guide".into(),
+                        Action::Open(
+                            "https://github.com/SrihariPHS/Flick/tree/main/Windows".into(),
+                        ),
+                    ));
+                }
+            }
+            entries.push(("Back to Nook".into(), Action::Back));
+            entries
+        } else if let Some(p) = &player {
+            use spotify::Command::*;
+            let mut buttons = if p.track.available {
+                vec![
+                    (
+                        (if p.track.playing { "Pause" } else { "Play" }).into(),
+                        Action::Playback(Toggle),
+                    ),
+                    ("Previous track".into(), Action::Playback(Previous)),
+                    ("Next track".into(), Action::Playback(Next)),
+                ]
+            } else {
+                vec![("Open Spotify".into(), Action::Open("spotify:".into()))]
+            };
+            buttons.push(("Back to Nook".into(), Action::Back));
+            buttons
+        } else if settings {
+            let mut choices: Rows = Shape::ALL
+                .iter()
+                .map(|&(shape, name)| {
+                    (
+                        format!("{}   {name}", if shape == prefs.shape { "●" } else { "○" }),
+                        Action::Pick(shape),
+                    )
+                })
+                .collect();
+            choices.push((
+                if prefs.locked {
+                    "Unlock position"
+                } else {
+                    "Lock position"
+                }
+                .into(),
+                Action::Lock,
+            ));
+            choices.push(("Center on screen".into(), Action::Center));
+            choices.push((
+                if prefs.snap {
+                    "Snap near center · On"
+                } else {
+                    "Snap near center · Off"
+                }
+                .into(),
+                Action::Snap,
+            ));
+            choices
+        } else {
+            results(&d, &field.text, &apps, awake, &clips)
+        };
         selected = selected.min(rows.len() - 1);
         let offset = selected.saturating_sub(6);
         let screen = win::primary_screen();
         let scale = screen.scale;
-        let (width, height) = if open { (440., 344.) } else { (152., 32.) };
+        let timed = d.timers.iter().any(|t| t.end.is_some());
+        let (width, height) = if open {
+            (440., 344.)
+        } else {
+            prefs.shape.size(timed)
+        };
         let px = ((width * scale) as u32, (height * scale) as u32);
         if px != last {
-            let x = (screen.work.left + screen.work.right - px.0 as i32) / 2;
-            let y = screen.work.top;
+            let x =
+                screen.work.left + prefs.left(screen.work.right - screen.work.left, px.0 as i32);
+            let y = screen.work.top
+                + if prefs.shape.attached() {
+                    0
+                } else {
+                    (7. * scale) as i32
+                };
             win::move_window(
                 h,
                 RECT {
@@ -348,8 +518,20 @@ unsafe fn run() -> Result<()> {
             last = px;
         }
         let drawn = surface.as_mut().unwrap().draw(|c| {
-            c.hanging(Rect::new(0., 0., width, height), 16., Color::black(0.98));
+            let bounds = Rect::new(0., 0., width, height);
+            if prefs.shape.attached() {
+                c.hanging(bounds, 16f32.min(height / 2.), Color::black(0.98))
+            } else {
+                c.fill(
+                    bounds,
+                    if open { 20. } else { height / 2. },
+                    Color::black(0.98),
+                )
+            }
             if !open {
+                if width < 100. {
+                    return;
+                }
                 let title = d
                     .timers
                     .iter()
@@ -366,23 +548,76 @@ unsafe fn run() -> Result<()> {
                 );
                 return;
             }
-            c.fill(Rect::new(14., 12., 412., 44.), 12., WELL);
-            let line = if field.is_empty() {
-                "Type an app, 25m tea, a task or a sum".into()
+            if let Some(p) = &player {
+                let art = Rect::new(22., 20., 84., 84.);
+                if let Some(bitmap) = &cover {
+                    c.bitmap(bitmap, art, 1.)
+                } else {
+                    c.fill(art, 12., WELL);
+                    c.icon('\u{e8d6}', 32., art, DIM)
+                }
+                c.text(
+                    "Spotify",
+                    Font::text(13., 500),
+                    Rect::new(122., 19., 288., 21.),
+                    Align::Start,
+                    DIM,
+                );
+                c.text(
+                    &p.track.title,
+                    Font::text(19., 600),
+                    Rect::new(122., 40., 288., 31.),
+                    Align::Start,
+                    TEXT,
+                );
+                c.text(
+                    &p.track.artist,
+                    Font::text(14., 400),
+                    Rect::new(122., 71., 288., 28.),
+                    Align::Start,
+                    DIM,
+                );
             } else {
-                field.shown()
-            };
-            c.text(
-                &line,
-                Font::text(17., 500),
-                Rect::new(26., 12., 388., 44.),
-                Align::Start,
-                if field.is_empty() { DIM } else { TEXT },
-            );
+                c.fill(Rect::new(14., 12., 412., 44.), 12., WELL);
+                let line = if connections {
+                    if message.is_empty() {
+                        "Connected apps".into()
+                    } else {
+                        message.clone()
+                    }
+                } else if settings {
+                    if prefs.configured {
+                        "Choose a shape · Enter to apply"
+                    } else {
+                        "Welcome to Nook · Choose a shape"
+                    }
+                    .into()
+                } else if field.is_empty() {
+                    "Type an app, 25m tea, a task or a sum".into()
+                } else {
+                    field.shown()
+                };
+                c.text(
+                    &line,
+                    Font::text(17., 500),
+                    Rect::new(26., 12., 388., 44.),
+                    Align::Start,
+                    if field.is_empty() { DIM } else { TEXT },
+                );
+            }
             for (i, (name, _)) in rows.iter().enumerate().skip(offset).take(7) {
-                let y = 64. + (i - offset) as f32 * 35.;
+                let y = (if player.is_some() { 128. } else { 64. }) + (i - offset) as f32 * 35.;
                 if i == selected {
                     c.fill(Rect::new(14., y, 412., 34.), 9., LIT)
+                }
+                if let Action::Pick(shape) = rows[i].1 {
+                    let (w, h) = shape.size(false);
+                    let preview = Rect::new(358. - w / 4., y + 17. - h / 4., w / 2., h / 2.);
+                    if shape.attached() {
+                        c.hanging(preview, h / 4., DIM)
+                    } else {
+                        c.fill(preview, h / 4., DIM)
+                    }
                 }
                 c.text(
                     name,
@@ -393,7 +628,11 @@ unsafe fn run() -> Result<()> {
                 );
             }
             c.text(
-                "↑ ↓  Choose      Enter  Select      Esc  Back      Ctrl+Z  Undo",
+                if settings {
+                    "Drag to move · ↓ for more · Ctrl+Alt+Space opens Nook"
+                } else {
+                    "↑ ↓  Choose      Enter  Select      Esc  Back      Ctrl+Z  Undo"
+                },
                 Font::text(12., 400),
                 Rect::new(15., 312., 410., 25.),
                 Align::Center,
@@ -416,7 +655,14 @@ unsafe fn run() -> Result<()> {
                 return Ok(());
             }
             match msg.message {
-                WM_HOTKEY => open = !open,
+                spotify::UPDATED | companions::UPDATED => {}
+                WM_HOTKEY => {
+                    settings = false;
+                    open = !open
+                }
+                WM_DISPLAYCHANGE | WM_DPICHANGED => {
+                    last = (0, 0);
+                }
                 win::WM_APP_EVENT => open = false,
                 win::WM_APP_TRAY if msg.lParam.0 as u32 == WM_LBUTTONUP => open = true,
                 WM_TIMER => {}
@@ -434,6 +680,9 @@ unsafe fn run() -> Result<()> {
                     store::save("native", &d);
                     open = true;
                     undo = None;
+                    settings = false;
+                    player = None;
+                    cover = None;
                     field.set("tray");
                     selected = 0;
                 }
@@ -449,13 +698,73 @@ unsafe fn run() -> Result<()> {
                         continue;
                     }
                 }
+                WM_MOUSEWHEEL if open => {
+                    if (msg.wParam.0 >> 16) as i16 > 0 {
+                        selected = selected.saturating_sub(1)
+                    } else {
+                        selected += 1
+                    }
+                }
+                WM_RBUTTONUP => {
+                    open = true;
+                    settings = true;
+                    player = None;
+                    cover = None;
+                    selected = 0;
+                    field.clear();
+                }
+                WM_LBUTTONDOWN if !open && !prefs.locked => {
+                    let _ = SetCapture(h);
+                    drag = Some((
+                        win::cursor().x,
+                        prefs.left(screen.work.right - screen.work.left, px.0 as i32),
+                        false,
+                    ));
+                    continue;
+                }
+                WM_MOUSEMOVE if drag.is_some() => {
+                    let (start, left, moved) = drag.unwrap();
+                    let dx = win::cursor().x - start;
+                    if moved || dx.abs() > 4 {
+                        let travel = (screen.work.right - screen.work.left - px.0 as i32).max(1);
+                        let mut x = (left + dx).clamp(0, travel);
+                        if prefs.snap && (x - travel / 2).abs() < (16. * scale) as i32 {
+                            x = travel / 2
+                        }
+                        prefs.position = 2. * x as f32 / travel as f32 - 1.;
+                        drag = Some((start, left, true));
+                        let _ = SetWindowPos(
+                            h,
+                            None,
+                            screen.work.left + x,
+                            screen.work.top
+                                + if prefs.shape.attached() {
+                                    0
+                                } else {
+                                    (7. * scale) as i32
+                                },
+                            0,
+                            0,
+                            SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER,
+                        );
+                    }
+                    continue;
+                }
                 WM_LBUTTONUP => {
+                    if let Some((_, _, moved)) = drag.take() {
+                        let _ = ReleaseCapture();
+                        if moved {
+                            store::save("island", &prefs);
+                            continue;
+                        }
+                    }
                     if !open {
                         open = true
                     } else {
                         let y = ((msg.lParam.0 >> 16) & 65535) as f32 / scale;
-                        if (64.0..309.0).contains(&y) {
-                            let i = offset + ((y - 64.) / 35.) as usize;
+                        let top = if player.is_some() { 128. } else { 64. };
+                        if (top..309.0).contains(&y) {
+                            let i = offset + ((y - top) / 35.) as usize;
                             if i < rows.len() {
                                 selected = i;
                                 activate = true
@@ -464,6 +773,19 @@ unsafe fn run() -> Result<()> {
                     }
                 }
                 WM_KEYDOWN if open => match VIRTUAL_KEY(msg.wParam.0 as u16) {
+                    VK_ESCAPE if connections => {
+                        connections = false;
+                        selected = 0
+                    }
+                    VK_ESCAPE if player.is_some() => {
+                        player = None;
+                        cover = None;
+                        selected = 0
+                    }
+                    VK_ESCAPE if settings => {
+                        settings = false;
+                        selected = 0
+                    }
                     VK_ESCAPE => {
                         if field.is_empty() {
                             open = false
@@ -475,8 +797,12 @@ unsafe fn run() -> Result<()> {
                     VK_UP => selected = selected.saturating_sub(1),
                     VK_DOWN => selected += 1,
                     VK_RETURN => activate = true,
-                    VK_DELETE if field.is_empty() => remove = true,
+                    VK_DELETE if field.is_empty() && !settings => remove = true,
                     VK_V if GetKeyState(VK_CONTROL.0.into()) < 0 => {
+                        settings = false;
+                        connections = false;
+                        player = None;
+                        cover = None;
                         if let Some(s) = clipboard::read(h, false) {
                             field.insert(&s.replace(['\r', '\n'], " "));
                             selected = 0
@@ -521,6 +847,10 @@ unsafe fn run() -> Result<()> {
                     let s = String::from_utf16_lossy(
                         &high.take().into_iter().chain([unit]).collect::<Vec<_>>(),
                     );
+                    connections = false;
+                    player = None;
+                    cover = None;
+                    settings = false;
                     field.insert(&s);
                     selected = 0
                 }
@@ -562,6 +892,48 @@ unsafe fn run() -> Result<()> {
                 d.files.remove(*i);
             }
             _ if remove => continue,
+            Action::Apps => connections = true,
+            Action::Query(app) => {
+                if pending.is_none() {
+                    pending = Some(app.query(h));
+                    message = "Checking…".into()
+                }
+                continue;
+            }
+            Action::Snap => {
+                prefs.snap = !prefs.snap;
+                store::save("island", &prefs);
+                continue;
+            }
+            Action::Spotify => player = Some(spotify::Player::start(h)),
+            Action::Playback(cmd) => {
+                if let Some(p) = &player {
+                    let _ = p.commands.send(*cmd);
+                }
+                continue;
+            }
+            Action::Back => {
+                connections = false;
+                player = None;
+                cover = None;
+            }
+            Action::Settings => settings = true,
+            Action::Pick(shape) => {
+                prefs.shape = *shape;
+                prefs.configured = true;
+                store::save("island", &prefs);
+                settings = false;
+                open = false;
+            }
+            Action::Lock => {
+                prefs.locked = !prefs.locked;
+                store::save("island", &prefs);
+            }
+            Action::Center => {
+                prefs.position = 0.;
+                last = (0, 0);
+                store::save("island", &prefs);
+            }
             Action::File(i) => {
                 if win::open(&d.files[*i]) {
                     open = false
@@ -672,5 +1044,23 @@ unsafe fn run() -> Result<()> {
         field.set(&next);
         selected = 0;
         store::save("native", &d);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn nook_pages_precede_installed_apps() {
+        let apps = vec![("Spotify".into(), Action::Open("Spotify.lnk".into()))];
+        let find = |q| {
+            results(&Data::default(), q, &apps, false, &None)
+                .remove(0)
+                .1
+        };
+        assert!(matches!(find("spotify"), Action::Spotify));
+        assert!(matches!(find("settings"), Action::Settings));
+        assert!(matches!(find("tandem"), Action::Apps));
+        assert!(matches!(find("note spotify"), Action::Input));
     }
 }

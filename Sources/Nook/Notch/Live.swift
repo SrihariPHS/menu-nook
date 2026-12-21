@@ -9,7 +9,7 @@ import SwiftUI
 
 nonisolated enum LiveKind: String, Choice {
     case timer, video, music, charging, reminder, word, event, sound, sharing, files, copied, awake, question, unread, flick
-    static let standard = "timer,video,music,charging,reminder,word,event,sound,sharing,question,flick"
+    static let standard = "timer,video,charging,reminder,word,event,sound,sharing,flick"
     var label: String {
         switch self {
         case .timer: "Timers"
@@ -561,14 +561,14 @@ final class LiveCenter {
 
     // MARK: From the command line
 
-    static let usage = "Usage: nook live [list|show <kind>|hide <kind>|shape dot|pill|notch|island dip|pill|dot|always|activity|never|side right|left|below [kind]|timers next|all|chosen|dial both|ring|number|fill|icon|morph drip|joined|pop|fade|on|off]\nKinds: " + LiveKind.allCases.map(\.rawValue).joined(separator: ", ")
+    static let usage = "Usage: nook live [list|show <kind>|hide <kind>|shape dot|pill|notch|island notch|dip|pill|dynamic|dot|always|activity|never|lock|unlock|center|still|standard|quick|<-100…100>|side right|left|below [kind]|timers next|all|chosen|dial both|ring|number|fill|icon|morph drip|joined|pop|fade|on|off]\nKinds: " + LiveKind.allCases.map(\.rawValue).joined(separator: ", ")
     static func valid(_ cmd: NookCommand) -> Bool {
         let arg = cmd.args.first ?? ""
         return switch cmd.action {
         case "on", "off": true
         case "show", "hide": LiveKind(rawValue: arg) != nil
         case "shape": LiveShape(rawValue: arg) != nil
-        case "island": IslandForm(rawValue: arg) != nil || ["always", "activity", "never"].contains(arg)
+        case "island": IslandForm(rawValue: arg) != nil || ["always", "activity", "never", "lock", "unlock", "center", "still", "standard", "quick"].contains(arg) || Int(arg).map { (-100...100).contains($0) } == true
         case "side": LiveSide(rawValue: arg) != nil && (cmd.args.count < 2 || LiveKind(rawValue: cmd.args[1]) != nil)
         case "timers": LiveTimers(rawValue: arg) != nil
         case "dial": LiveDial(rawValue: arg) != nil
@@ -584,8 +584,12 @@ final class LiveCenter {
         case "show": LiveKind(rawValue: arg).map { set($0, true) }
         case "hide": LiveKind(rawValue: arg).map(hide)
         case "shape": d.set(arg, forKey: Pref.liveShape)
-        // The island on screens without a camera: its shape, or when it shows.
-        case "island": d.set(arg, forKey: IslandForm(rawValue: arg) != nil ? Pref.islandShape : Pref.island)
+        case "island":
+            if let form = IslandForm(rawValue: arg) { form.select() }
+            else if ["lock", "unlock"].contains(arg) { d.set(arg == "lock", forKey: Pref.islandLocked) }
+            else if ["still", "standard", "quick"].contains(arg) { d.set(arg, forKey: Pref.islandMotion) }
+            else if let percent = Int(arg == "center" ? "0" : arg) { d.set(Double(percent) / 100, forKey: Pref.islandPosition) }
+            else { d.set(arg, forKey: Pref.island) }
         case "side":
             // "side left" moves them all, "side left video" one kind.
             if let kind = cmd.args.dropFirst().first.flatMap(LiveKind.init), let side = LiveSide(rawValue: arg) { LiveSide.put(kind, side) }

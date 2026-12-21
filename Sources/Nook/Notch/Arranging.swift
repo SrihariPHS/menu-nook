@@ -184,7 +184,7 @@ enum Strip {
     /// More than this and it is a wall of icons again.
     static let most = 12
     /// Off means off: these stop working as well as leaving.
-    private static let switches = ["clipboard": Pref.clipboardShow, "float": Pref.floatShow, "feeds": Pref.feedsShow, "inbox": Pref.inboxShow, "awake": Pref.awakeShow,
+    private static let switches = ["speak": Pref.speakShow, "wisdom": Pref.wisdomShow, "clipboard": Pref.clipboardShow, "float": Pref.floatShow, "feeds": Pref.feedsShow, "inbox": Pref.inboxShow, "awake": Pref.awakeShow,
                                    "stats": Pref.statsShow, "mirror": Pref.mirrorShow, "minicast": Pref.miniCastShow, "flick": Pref.flickShow, "clean": Pref.cleanShow, "menubar": Pref.menuBarHide]
     static var keys: [String] { [Pref.notchStripPicks, Pref.notchStripHidden, Pref.notchStripNames] + switches.values.filter { $0 != Pref.menuBarHide }.sorted() }
 

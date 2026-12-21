@@ -40,7 +40,7 @@ final class WisdomTool: NookTool {
         guard let timer else { return }
         let every = Double(max(1, UserDefaults.standard.integer(forKey: Pref.wisdomEvery))) * 60
         let current = timer.owned(by: id)
-        if !Pref.bool(Pref.wisdomSchedule) {
+        if !Strip.isOn(id) || !Pref.bool(Pref.wisdomSchedule) {
             if let current { timer.stop(current.id, notifyOwner: false) }
             return
         }
@@ -50,6 +50,7 @@ final class WisdomTool: NookTool {
     }
 
     func setSchedule(_ on: Bool) {
+        if on { Strip.set(id, true) }
         UserDefaults.standard.set(on, forKey: Pref.wisdomSchedule)
         syncSchedule()
     }
@@ -326,7 +327,7 @@ private struct BlurFade: ViewModifier {
 
 struct WisdomSettingsPage: View {
     let tool: WisdomTool
-    @AppStorage(Pref.wisdomSchedule) private var on = true
+    @AppStorage(Pref.wisdomSchedule) private var on = false
     @AppStorage(Pref.wisdomEvery) private var every = 120
     @AppStorage(Pref.wisdomFrom) private var from = 540
     @AppStorage(Pref.wisdomTo) private var to = 1260

@@ -45,7 +45,7 @@ final class SpeakTool: NookTool {
         guard let timer else { return }
         let every = Double(max(5, UserDefaults.standard.integer(forKey: Pref.speakEvery))) * 60
         let current = timer.owned(by: id)
-        if !Pref.bool(Pref.speakSchedule) {
+        if !Strip.isOn(id) || !Pref.bool(Pref.speakSchedule) {
             if let current { timer.stop(current.id, notifyOwner: false) }
             return
         }
@@ -55,6 +55,7 @@ final class SpeakTool: NookTool {
     }
 
     func setSchedule(_ on: Bool) {
+        if on { Strip.set(id, true) }
         UserDefaults.standard.set(on, forKey: Pref.speakSchedule)
         syncSchedule()
     }
@@ -224,7 +225,7 @@ final class SpeakTool: NookTool {
 
 struct SpeakSettingsPage: View {
     let tool: SpeakTool
-    @AppStorage(Pref.speakSchedule) private var on = true
+    @AppStorage(Pref.speakSchedule) private var on = false
     @AppStorage(Pref.speakEvery) private var every = 60
     @AppStorage(Pref.speakFrom) private var from = 540
     @AppStorage(Pref.speakTo) private var to = 1260

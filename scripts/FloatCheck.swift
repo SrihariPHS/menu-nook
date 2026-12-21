@@ -327,6 +327,7 @@ func checkMedia(_ model: AppModel, _ screen: NSScreen) async {
         notch.configureIslands(on: [screen], mode: "always")
         await wait(0.4)
         guard let pill = island() else { check(false, "\(form): the island shows"); continue }
+        check((pill.contentView as? IslandBody)?.face.look.form == form, "\(form): selected shape reaches the live panel")
         check(pill.hasShadow == false, "\(form): no shadow")
         await look("\(form)-1-rest", screen)
         (pill.contentView as? IslandBody)?.hover(true); await look("\(form)-2-pointed", screen); (pill.contentView as? IslandBody)?.hover(false)
@@ -370,7 +371,7 @@ func checkMedia(_ model: AppModel, _ screen: NSScreen) async {
     await wait(0.45)
     guard let pill = island() else { return check(false, "Timer wakes island") }
     await look("island-timer", screen)
-    check(!pill.isKeyWindow && pill.frame == NotchLayout.island(screen: screen.frame, visible: screen.visibleFrame, form: screen.nookCutout == nil ? IslandShelf.form : .pill, camera: screen.nookCutout != nil),
+    check(!pill.isKeyWindow && pill.frame == NotchLayout.island(screen: screen.frame, visible: screen.visibleFrame, form: IslandShelf.form, camera: screen.nookCutout != nil),
           "Island stays below menus and never takes focus")
     // Where its button and its body are drawn now: it grows to fit what is in it.
     func button(_ w: NSWindow) -> CGPoint {

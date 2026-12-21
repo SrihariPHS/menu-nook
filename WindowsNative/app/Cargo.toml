@@ -34,7 +34,7 @@ features = [
   "Win32_System_Variant", "Win32_Security", "Win32_System_Pipes", "Win32_System_IO", "Win32_Networking_WinHttp",
   "Win32_Security_Cryptography", "Win32_UI_Controls", "Win32_System_WinRT", "Win32_System_ProcessStatus",
   "Win32_Media", "Win32_System_Environment", "Win32_Globalization", "Win32_System_Search", "Win32_UI_Shell_PropertiesSystem",
-  "UI_Notifications", "Data_Xml_Dom", "Media_Control", "Foundation", "Foundation_Collections", "Storage_Streams",
+  "UI_Notifications", "Data_Xml_Dom", "Graphics_Imaging", "Media_Control", "Foundation", "Foundation_Collections", "Storage_Streams",
 ]
 
 [build-dependencies]

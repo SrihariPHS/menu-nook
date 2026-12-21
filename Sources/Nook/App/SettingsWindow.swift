@@ -253,7 +253,7 @@ private struct SettingsBody: View {
                 case "tools": ArrangeTools(state: state); ToolGrid()
                 case "camera": ClosedSettings(state: state)
                 case "look": LookSettings(state: state); Form { MovementSection() }
-                case "opening": OpeningSettings(); Form { ScreensSection() }
+                case "opening": Form { ScreensSection() }; OpeningSettings()
                 case "shortcuts": ShortcutsPage()
                 case "general": GeneralPage()
                 case "energy": AdvancedPage()
@@ -343,16 +343,23 @@ private struct MovementSection: View {
 }
 
 private struct ScreensSection: View {
-    @AppStorage(Pref.preferIsland) private var preferIsland = false
+    @AppStorage(Pref.islandMotion) private var movement = "standard"
+    @AppStorage(Pref.islandPosition) private var position = 0.0
+    @AppStorage(Pref.islandLocked) private var locked = false
     @AppStorage(Pref.island) private var island = "always"
     @AppStorage("float.edgeDrop") private var drop = true
     var body: some View {
-        Section("Screens") {
-            Choose("With a notch", selection: $preferIsland, options: [(false, "Part of the camera"), (true, "Floating island")])
-            Choose(preferIsland ? "Show the island" : "Without a notch, show an island", selection: $island, options: [("activity", "During activity"), ("always", "Always"), ("never", "Never")])
+        Section("Island shape and position") {
+            IslandChoices()
+            Choose("Show the island", selection: $island, options: [("always", "Always"), ("activity", "During activity"), ("never", "Never")])
             if island != "never" {
-                ChoicePicker("Island", key: Pref.islandShape, IslandForm.self)
-                Note("On a screen without a camera. It grows to show a timer or what’s playing, and Nook opens out of it.")
+                Choose("Island movement", selection: $movement, options: [("still", "None"), ("standard", "Smooth"), ("quick", "Quick")])
+                LabeledContent("Horizontal position") {
+                    Slider(value: $position, in: -1...1).frame(maxWidth: 190)
+                    Button("Center") { position = 0 }.disabled(position == 0)
+                }
+                Toggle("Lock island position", isOn: $locked)
+                Note("Hold Option and drag the closed island left or right. Position applies to every floating island. The camera stays fixed.")
             }
             if island != "always" { Note("On a screen with neither, a small Nook icon appears in the menu bar so you can always get in.") }
         }
@@ -480,7 +487,7 @@ struct SettingsIndex: Identifiable {
         .init(title: "Glass, corners and letters", words: "look font numbers calendar weight bold clear theme style transparency tiles", section: "look"),
         .init(title: "Opening and closing", words: "hover click speed delay wait distance pointer cursor leave away swipe animation pour grow", section: "opening"),
         .init(title: "Weather and city", words: "temperature forecast location", section: "home"),
-        .init(title: "Displays and the island", words: "external monitor screen no notch dynamic island pill dot dip camera shape", section: "opening"),
+        .init(title: "Displays and the island", words: "external monitor screen no notch dynamic island pill dot dip indent camera shape move drag position lock", section: "opening"),
         .init(title: "Volume and brightness by the camera", words: "sound levels", section: "camera"),
         .init(title: "Dragging files to the notch", words: "drop video link tray airdrop", section: "opening"),
         .init(title: "Open at login", words: "start startup launch", section: "general"),
