@@ -40,8 +40,19 @@ nonisolated struct HoodShape: Shape {
 }
 
 enum HoodSurface {
-    /// How dark the glass stays at the foot: at its clearest, still enough for white text on white.
-    static func foot(_ clearness: Double) -> Double { 0.72 - 0.56 * min(1, max(0, clearness)) }
+    /// Keep the same dark blur when a nonactivating panel gains or loses key status.
+    /// The parent already clips this view to the animated outline.
+    @MainActor static func backdrop() -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.blendingMode = .behindWindow
+        view.material = .hudWindow
+        view.appearance = NSAppearance(named: .darkAqua)
+        view.state = .active
+        return view
+    }
+
+    /// Retain a dark base under secondary labels even at maximum transparency.
+    static func foot(_ clearness: Double) -> Double { 0.78 - 0.34 * min(1, max(0, clearness)) }
 }
 
 extension EnvironmentValues {

@@ -51,6 +51,7 @@ struct FileThumb: View {
 struct TrayPage: View {
     let tray: NotchController.Tray
     @State private var problem: String?
+    @AppStorage(Pref.sharedTray) private var sharedFolder = ""
 
     var body: some View {
         let files = tray.items.files
@@ -83,6 +84,20 @@ struct TrayPage: View {
             }
             HStack(spacing: 7) {
                 HoodButton(title: "Add", symbol: "plus", label: true, action: add)
+                HoodButton(title: sharedFolder.isEmpty ? "Choose shared folder" : "Open shared folder",
+                           symbol: "folder.badge.person.crop") {
+                    if sharedFolder.isEmpty { chooseFolder() }
+                    else { openFolder() }
+                }
+                .contextMenu {
+                    if SyncHost.shared.active, SyncHost.shared.filesOn == true {
+                        Button("Use Nook Shared from ClipSync") { sharedFolder = SyncHost.shared.folder }
+                    }
+                    Button("Choose shared folder…", action: chooseFolder)
+                    if !sharedFolder.isEmpty {
+                        Button("Disconnect folder") { sharedFolder = "" }
+                    }
+                }
                 if tray.items.canUndoRemoval {
                     HoodButton(title: "Undo", symbol: "arrow.uturn.backward", label: true) { withAnimation(Motion.layout) { tray.items.undoRemoval() } }
                 }
@@ -119,6 +134,23 @@ struct TrayPage: View {
             check(file) { QuickLook.toggle(file) }
             return true
         })
+    }
+
+    private func chooseFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.message = "Choose a network or synced folder. Only files you explicitly copy there are shared."
+        panel.prompt = "Use Folder"
+        NSApp.activate()
+        panel.begin { if $0 == .OK, let url = panel.url { sharedFolder = url.path } }
+    }
+
+    private func openFolder() {
+        let url = URL(fileURLWithPath: sharedFolder, isDirectory: true)
+        NSWorkspace.shared.open([url], withApplicationAt: URL(fileURLWithPath: "/System/Library/CoreServices/Finder.app"), configuration: .init()) { _, error in
+            if error != nil { Task { @MainActor in problem = "Shared folder unavailable" } }
+        }
     }
 
     private func add() {
@@ -169,6 +201,20 @@ private struct TrayTile: View {
             Button("Quick Look") { QuickLook.toggle(file) }
             Button("Show in Finder") { AppModel.shared.notch.hide(); NSWorkspace.shared.activateFileViewerSelecting([file]) }
             Divider()
+            let folder = Pref.string(Pref.sharedTray)
+            if !folder.isEmpty {
+                Button("Copy to shared folder") {
+                    Task {
+                        let ok = await Task.detached {
+                            do {
+                                try SharedTray.copy(file, into: URL(fileURLWithPath: folder, isDirectory: true))
+                                return true
+                            } catch { return false }
+                        }.value
+                        AppModel.shared.notch.confirm(ok ? "Copied to shared folder" : "Check the folder or file name")
+                    }
+                }
+            }
             Button("AirDrop") { AppModel.shared.notch.hide(); AirDrop.send([file]) }
             SendMenu(files: [file])
             Button("Remind me about this…") { Remind.about(Remind.file(file)) }

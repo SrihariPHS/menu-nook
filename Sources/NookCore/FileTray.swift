@@ -77,3 +77,22 @@ public struct FileTray: Equatable, Sendable, Codable {
         self.removal = nil
     }
 }
+
+/// Explicitly copy one file into a user-selected share. Never replace another
+/// device's copy or create a local directory where a volume used to be mounted.
+public enum SharedTray {
+    public static func copy(_ source: URL, into folder: URL) throws {
+        let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey, .isDirectoryKey]
+        let info = try source.resourceValues(forKeys: keys)
+        let target = try folder.resourceValues(forKeys: keys)
+        guard info.isRegularFile == true, info.isSymbolicLink != true,
+              target.isDirectory == true, target.isSymbolicLink != true else {
+            throw CocoaError(.fileWriteUnsupportedScheme)
+        }
+        let staging = folder.appendingPathComponent(".nook-\(UUID().uuidString).partial")
+        let fm = FileManager.default
+        try fm.copyItem(at: source, to: staging)
+        defer { try? fm.removeItem(at: staging) }
+        try fm.moveItem(at: staging, to: folder.appendingPathComponent(source.lastPathComponent))
+    }
+}

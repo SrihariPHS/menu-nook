@@ -30,7 +30,7 @@ final class NotchHost: NSView {
     private var owner: NotchController { AppModel.shared.notch }
 
     private let hood = Layered(), pages = Layered(), shade = ShadeView()
-    private let glass = NSGlassEffectView()
+    private let glass = HoodSurface.backdrop()
     private let mask = CAShapeLayer(), rim = CAShapeLayer()
     /// The window server lets clicks through wherever a window looks empty, and it looks when the app
     /// draws, not while Core Animation plays. So everything that can be pressed stands on this:
@@ -59,7 +59,6 @@ final class NotchHost: NSView {
         super.init(frame: .zero)
         wantsLayer = true
         layer?.masksToBounds = false
-        glass.style = .clear
         hood.layer?.mask = mask
         rim.fillColor = nil; rim.lineWidth = 3
         floor.fillColor = CGColor(gray: 0, alpha: 0.01)
@@ -323,7 +322,6 @@ final class NotchHost: NSView {
         hood.frame = bounds; shade.frame = bounds
         pages.frame.size = bounds.size
         if glass.frame.isEmpty { glass.frame = glassFrame(size) }
-        glass.cornerRadius = Hood.at(1, rest: state.rest, open: size, opening: .pour).radius
         lead.frame = NSRect(x: mid - size.width / 2 + 12, y: top - strip, width: StripLead.width, height: strip)
         tail.frame = NSRect(x: mid + size.width / 2 - 12 - StripTail.width, y: top - strip, width: StripTail.width, height: strip)
         let gap = state.floating ? 60 : max(60, state.rest.width)
@@ -437,8 +435,8 @@ private final class Layered: NSView {
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 }
 
-/// Solid black at the camera, so the seam with the housing never shows, easing into clear glass.
-/// No colour, shadow or drawn edge: the glass already bends light at its rim.
+/// Solid black at the camera, so the seam with the housing never shows, easing into a dark blur.
+/// The hood mask supplies the outline for both the blur and its shade.
 private final class ShadeView: NSView {
     let gradient = CAGradientLayer(), cover = CALayer()
     var clear = 0.6 { didSet { if clear != oldValue { tint() } } }

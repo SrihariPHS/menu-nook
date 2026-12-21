@@ -3,6 +3,8 @@ import SwiftUI
 
 /// Every setting key in one place. Values live in UserDefaults (`defaults read app.nook.Nook`).
 nonisolated enum Pref {
+    static let sharedTray = "tray.sharedFolder"
+
     // General
     static let updates = "general.updates"                    // UpdateMode
     static let onboarded = "general.onboarded"                // Bool: the tour has run

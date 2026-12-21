@@ -606,7 +606,7 @@ struct IslandRoot: View {
 /// shadow. Its shape is a Core Animation mask, so growing and settling cost the app nothing per frame.
 final class IslandBody: NSView {
     let face: IslandFace
-    private let surface = NSView(), glass = NSGlassEffectView(), shadeView = Gradient(), mask = CAShapeLayer()
+    private let surface = NSView(), glass = HoodSurface.backdrop(), shadeView = Gradient(), mask = CAShapeLayer()
     private var shade: CAGradientLayer { shadeView.layer as! CAGradientLayer }
     /// A view of its own, above the glass: a bare sublayer would be put back under it.
     private final class Gradient: NSView {
@@ -622,7 +622,6 @@ final class IslandBody: NSView {
         super.init(frame: frame)
         wantsLayer = true
         surface.frame = bounds; surface.autoresizingMask = [.width, .height]; surface.wantsLayer = true
-        glass.style = .clear
         glass.frame = surface.bounds; glass.autoresizingMask = [.width, .height]
         surface.addSubview(glass)
         shadeView.frame = surface.bounds; shadeView.autoresizingMask = [.width, .height]

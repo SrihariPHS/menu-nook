@@ -20,6 +20,8 @@ final class SyncHost {
 
     private(set) var stage = Stage.off
     private(set) var devices: [Device] = []
+    private(set) var filesOn: Bool?
+    private(set) var folder = ""
     private(set) var phoneOn = false
     /// This Mac joined another computer's ClipSync rather than passing copies on itself.
     private(set) var joined = false
@@ -137,6 +139,8 @@ final class SyncHost {
             withAnimation(Motion.page) {
                 stage = .on
                 joined = text("role") == "client"
+                filesOn = d["files"] as? Bool
+                folder = text("folder")
                 phoneOn = d["phoneOn"] as? Bool ?? false
                 devices = (d["devices"] as? [[String: Any]] ?? []).compactMap { v in
                     guard let id = v["id"] as? String else { return nil }
@@ -178,6 +182,7 @@ final class SyncHost {
         if configured { send(["do": "reset"]) }
         send(["do": "join", "name": Self.name, "address": address.trimmingCharacters(in: .whitespaces), "code": code])
     }
+    func shareFiles(_ on: Bool) { send(["do": "set", "id": "local", "what": "files", "on": on]) }
     func set(_ d: Device, on: Bool) { send(["do": "set", "id": d.id, "what": "sync", "on": on]) }
     func forget(_ d: Device) {
         send(["do": "forget", "id": d.id])
@@ -217,6 +222,21 @@ struct SyncDevices: View {
             else if joining { join.transition(.blurFade) }
             else {
                 if let name = host.welcomed { Label("\(name) is connected. Copy something here to see it there.", systemImage: "checkmark.circle.fill").font(.system(size: 13, weight: .semibold)).transition(.blurFade) }
+                if let sharing = host.filesOn {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Toggle("Share Nook Shared", isOn: Binding(get: { sharing }, set: { host.shareFiles($0) }))
+                                .toggleStyle(HoodSwitch())
+                            if sharing {
+                                HoodButton(title: "Open folder", symbol: "folder", label: true) {
+                                    NSWorkspace.shared.open(URL(fileURLWithPath: host.folder, isDirectory: true))
+                                }
+                            }
+                        }
+                        Text("Copies existing and new files up to 8 MB to paired computers on this network. Turn on here and on the main computer. Existing names stay unchanged.")
+                            .font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.8)).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
                 ForEach(host.devices) { DeviceRow(device: $0) }
                 if host.devices.isEmpty { Text("Nothing to share with yet. Add your phone or another computer.").font(.system(size: 13, weight: .medium)).foregroundStyle(.white.opacity(0.78)) }
                 HStack(spacing: 8) {
