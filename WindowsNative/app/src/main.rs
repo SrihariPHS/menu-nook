@@ -1,0 +1,654 @@
+#![windows_subsystem = "windows"]
+mod clipboard;
+mod gfx;
+use windows::Win32::{
+    System::DataExchange::*,
+    UI::Shell::{DragAcceptFiles, DragFinish, DragQueryFileW, HDROP},
+};
+mod store;
+mod text;
+mod ui;
+mod win;
+use chrono::{Local, Utc};
+use gfx::{Align, Font, Surface};
+use nook_core::{
+    command::{self, Command},
+    fmt,
+    plan::{self, Kind},
+    search, sum,
+};
+
+use ui::*;
+use windows::{
+    core::{w, Result},
+    Win32::{
+        Foundation::*,
+        System::Com::*,
+        UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
+    },
+};
+
+use nook_core::session::{submit, Data};
+#[derive(Clone)]
+enum Action {
+    Media(VIRTUAL_KEY),
+    Stats,
+    History,
+    Clip(usize),
+    File(usize),
+    Input,
+    Timer(usize),
+    Item(usize),
+    Open(String),
+    Fill(String),
+    Awake,
+    Quit,
+}
+type Rows = Vec<(String, Action)>;
+
+fn shortcuts(dir: &std::path::Path, rows: &mut Rows, depth: u8) {
+    if depth == 0 {
+        return;
+    }
+    if let Ok(entries) = dir.read_dir() {
+        for e in entries.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                shortcuts(&p, rows, depth - 1)
+            } else if p.extension().is_some_and(|s| s.eq_ignore_ascii_case("lnk")) {
+                rows.push((
+                    p.file_stem().unwrap().to_string_lossy().into_owned(),
+                    Action::Open(p.to_string_lossy().into_owned()),
+                ));
+            }
+        }
+    }
+}
+fn results(d: &Data, q: &str, apps: &Rows, awake: bool, clips: &Option<Vec<String>>) -> Rows {
+    let mut rows = vec![];
+    let now = Utc::now();
+    for (i, t) in d.timers.iter().enumerate() {
+        let status = if let Some(end) = t.end {
+            format!("Until {}", end.with_timezone(&Local).format("%H:%M:%S"))
+        } else if t.paused_left.is_some() {
+            format!("Paused {}", fmt::clock(t.left(now)))
+        } else {
+            "Finished".into()
+        };
+        rows.push((format!("{}    {}", t.title(), status), Action::Timer(i)));
+    }
+    for (i, p) in d.items.iter().enumerate() {
+        let prefix = if p.is_done() {
+            "✓"
+        } else if p.kind == Kind::Note {
+            "Note"
+        } else {
+            "○"
+        };
+        let due = p
+            .remind_at
+            .map(|a| a.with_timezone(&Local).format("    %a %H:%M").to_string())
+            .unwrap_or_default();
+        rows.push((format!("{prefix}  {}{due}", p.title), Action::Item(i)));
+    }
+    for (i, path) in d.files.iter().enumerate() {
+        rows.push((
+            format!(
+                "Tray    {}",
+                std::path::Path::new(path)
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+            ),
+            Action::File(i),
+        ))
+    }
+    rows.push((
+        if clips.is_some() {
+            "Stop and clear clipboard history"
+        } else {
+            "Enable clipboard history for this session"
+        }
+        .into(),
+        Action::History,
+    ));
+    if let Some(history) = clips {
+        for (i, line) in history.iter().enumerate() {
+            rows.push((
+                format!(
+                    "Copy    {}",
+                    line.chars()
+                        .take(100)
+                        .collect::<String>()
+                        .replace(['\n', '\r'], " ")
+                ),
+                Action::Clip(i),
+            ))
+        }
+    }
+    for (name, s) in [
+        ("Start a timer", "timer "),
+        ("Add a to-do", "todo "),
+        ("Write a note", "note "),
+        ("Study in rounds", "study "),
+        ("Search the web", "search "),
+    ] {
+        rows.push((name.into(), Action::Fill(s.into())))
+    }
+    rows.push((
+        if awake {
+            "Stop keeping awake"
+        } else {
+            "Keep awake"
+        }
+        .into(),
+        Action::Awake,
+    ));
+    rows.push(("Stats · Memory and power".into(), Action::Stats));
+    for (name, key) in [
+        ("Music · Play or pause", VK_MEDIA_PLAY_PAUSE),
+        ("Music · Next track", VK_MEDIA_NEXT_TRACK),
+        ("Music · Previous track", VK_MEDIA_PREV_TRACK),
+    ] {
+        rows.push((name.into(), Action::Media(key)))
+    }
+    for (name, url) in [
+        ("Music", "mswindowsmusic:"),
+        ("Calculator", "calculator:"),
+        ("Camera", "microsoft.windows.camera:"),
+        ("Settings", "ms-settings:"),
+        ("YouTube", "https://www.youtube.com"),
+        ("WhatsApp", "https://web.whatsapp.com"),
+        ("Inbox · Outlook", "https://outlook.live.com"),
+        ("Calendar", "https://calendar.google.com"),
+        ("OneDrive", "https://onedrive.live.com"),
+    ] {
+        rows.push((name.into(), Action::Open(url.into())));
+    }
+    rows.push(("Quit Nook".into(), Action::Quit));
+    if q.is_empty() {
+        return rows;
+    }
+    let mut hits: Vec<_> = rows
+        .iter()
+        .chain(apps)
+        .filter_map(|r| search::score(q, &r.0, &[]).map(|s| (s, r.clone())))
+        .collect();
+    hits.sort_by_key(|r| std::cmp::Reverse(r.0));
+    let mut rows: Rows = hits.into_iter().map(|r| r.1).collect();
+    let label = if let Some(v) = sum::answer(q) {
+        format!("= {}", sum::text(v))
+    } else if q.starts_with("search ") {
+        "Search the web".into()
+    } else {
+        match command::parse(q, &[], &Local::now()) {
+            Some(Command::Timer(..)) => "Start timer",
+            Some(Command::Study(_)) => "Start study",
+            Some(Command::Link(_)) => "Open website",
+            Some(Command::Note(_)) => "Save note",
+            Some(Command::Remember(_)) => "Remember note",
+            _ => "Add to Plan",
+        }
+        .into()
+    };
+    let pos = if label == "Add to Plan" && !command::looks_like_a_task(q) && !q.starts_with("todo ")
+    {
+        rows.len()
+    } else {
+        0
+    };
+    rows.insert(pos, (label, Action::Input));
+    rows
+}
+unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    match m {
+        WM_ACTIVATE if w.0 & 65535 == 0 => win::post(h, win::WM_APP_EVENT, 0, 0),
+        WM_DESTROY => PostQuitMessage(0),
+        _ => return DefWindowProcW(h, m, w, l),
+    }
+    LRESULT(0)
+}
+fn main() {
+    if let Err(e) = unsafe { run() } {
+        win::message_box(&e.to_string(), "Nook")
+    }
+}
+unsafe fn run() -> Result<()> {
+    use windows::Win32::System::Power::*;
+    win::dpi_aware();
+    CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
+    let class = w!("NookNativeIsland");
+    if let Ok(other) = FindWindowW(class, None) {
+        win::post(other, WM_HOTKEY, 1, 0);
+        return Ok(());
+    }
+    win::register_class(class, Some(proc));
+    let h = CreateWindowExW(
+        WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOREDIRECTIONBITMAP,
+        class,
+        w!("Nook"),
+        WS_POPUP,
+        0,
+        0,
+        1,
+        1,
+        None,
+        None,
+        Some(win::instance()),
+        None,
+    )?;
+    let _ = RegisterHotKey(
+        Some(h),
+        1,
+        MOD_CONTROL | MOD_ALT | MOD_NOREPEAT,
+        VK_SPACE.0.into(),
+    );
+    win::tray_icon(h, true);
+    let Some(mut d): Option<Data> = store::load("native") else {
+        win::message_box(
+            "Could not read native.json. Your data was left untouched.",
+            "Nook",
+        );
+        return Ok(());
+    };
+    let mut apps = vec![];
+    for key in ["APPDATA", "ProgramData"] {
+        if let Some(base) = std::env::var_os(key) {
+            shortcuts(
+                &std::path::PathBuf::from(base).join("Microsoft/Windows/Start Menu/Programs"),
+                &mut apps,
+                6,
+            )
+        }
+    }
+    apps.sort_by(|a, b| a.0.cmp(&b.0));
+    DragAcceptFiles(h, true);
+    let mut clips: Option<Vec<String>> = None;
+    let mut field = text::Field::default();
+    let mut selected = 0usize;
+    let mut awake = false;
+    let mut open = false;
+    let mut surface = None::<Surface>;
+    let mut last = (0, 0);
+    let mut undo = None;
+    let mut msg = MSG::default();
+    let mut high = None;
+    loop {
+        let now = Utc::now();
+        let alert = d.fire(now);
+        if alert {
+            undo = None;
+            win::beep();
+            open = true;
+            field.clear();
+            selected = 0;
+            store::save("native", &d)
+        }
+        win::kill_timer(h, 1);
+        if let Some(at) = d
+            .timers
+            .iter()
+            .filter_map(|t| t.end)
+            .chain(plan::next_fire(&d.items))
+            .min()
+        {
+            win::set_timer(
+                h,
+                1,
+                (at - now).num_milliseconds().clamp(1, i32::MAX as i64) as u32,
+            )
+        }
+        let rows = results(&d, &field.text, &apps, awake, &clips);
+        selected = selected.min(rows.len() - 1);
+        let offset = selected.saturating_sub(6);
+        let screen = win::primary_screen();
+        let scale = screen.scale;
+        let (width, height) = if open { (440., 344.) } else { (152., 32.) };
+        let px = ((width * scale) as u32, (height * scale) as u32);
+        if px != last {
+            let x = (screen.work.left + screen.work.right - px.0 as i32) / 2;
+            let y = screen.work.top;
+            win::move_window(
+                h,
+                RECT {
+                    left: x,
+                    top: y,
+                    right: x + px.0 as i32,
+                    bottom: y + px.1 as i32,
+                },
+                true,
+            );
+            if open {
+                let _ = SetForegroundWindow(h);
+                let _ = SetFocus(Some(h));
+            }
+            if let Some(s) = surface.as_mut() {
+                s.resize(px, scale)
+            } else {
+                surface = Some(Surface::new(h, px, scale)?)
+            }
+            last = px;
+        }
+        let drawn = surface.as_mut().unwrap().draw(|c| {
+            c.hanging(Rect::new(0., 0., width, height), 16., Color::black(0.98));
+            if !open {
+                let title = d
+                    .timers
+                    .iter()
+                    .filter_map(|t| t.end)
+                    .min()
+                    .map(|a| a.with_timezone(&Local).format("Timer   %H:%M").to_string())
+                    .unwrap_or_else(|| "Nook".into());
+                c.text(
+                    &title,
+                    Font::text(14., 600),
+                    Rect::new(0., 0., width, height),
+                    Align::Center,
+                    TEXT,
+                );
+                return;
+            }
+            c.fill(Rect::new(14., 12., 412., 44.), 12., WELL);
+            let line = if field.is_empty() {
+                "Type an app, 25m tea, a task or a sum".into()
+            } else {
+                field.shown()
+            };
+            c.text(
+                &line,
+                Font::text(17., 500),
+                Rect::new(26., 12., 388., 44.),
+                Align::Start,
+                if field.is_empty() { DIM } else { TEXT },
+            );
+            for (i, (name, _)) in rows.iter().enumerate().skip(offset).take(7) {
+                let y = 64. + (i - offset) as f32 * 35.;
+                if i == selected {
+                    c.fill(Rect::new(14., y, 412., 34.), 9., LIT)
+                }
+                c.text(
+                    name,
+                    Font::text(15., 500),
+                    Rect::new(26., y, 388., 34.),
+                    Align::Start,
+                    TEXT,
+                );
+            }
+            c.text(
+                "↑ ↓  Choose      Enter  Select      Esc  Back      Ctrl+Z  Undo",
+                Font::text(12., 400),
+                Rect::new(15., 312., 410., 25.),
+                Align::Center,
+                DIM,
+            );
+        });
+        if !drawn {
+            return Err(windows::core::Error::new(
+                E_FAIL,
+                "Nook could not draw the island",
+            ));
+        }
+        let mut activate = false;
+        let mut remove = false;
+        loop {
+            if GetMessageW(&mut msg, None, 0, 0).0 <= 0 {
+                win::tray_icon(h, false);
+                return Ok(());
+            }
+            match msg.message {
+                WM_HOTKEY => open = !open,
+                win::WM_APP_EVENT => open = false,
+                win::WM_APP_TRAY if msg.lParam.0 as u32 == WM_LBUTTONUP => open = true,
+                WM_TIMER => {}
+                WM_DROPFILES => {
+                    let drop = HDROP(msg.wParam.0 as _);
+                    for i in 0..DragQueryFileW(drop, u32::MAX, None) {
+                        let mut buf = vec![0; DragQueryFileW(drop, i, None) as usize + 1];
+                        if DragQueryFileW(drop, i, Some(&mut buf)) > 0 {
+                            let path = win::from_wide(&buf);
+                            d.files.retain(|p| *p != path);
+                            d.files.insert(0, path);
+                        }
+                    }
+                    DragFinish(drop);
+                    store::save("native", &d);
+                    open = true;
+                    undo = None;
+                    field.set("tray");
+                    selected = 0;
+                }
+                WM_CLIPBOARDUPDATE => {
+                    if let Some(history) = clips.as_mut() {
+                        if let Some(s) = clipboard::read(h, true).filter(|s| !s.is_empty()) {
+                            history.retain(|line| line != &s);
+                            history.insert(0, s);
+                            history.truncate(20)
+                        }
+                    }
+                    if !open {
+                        continue;
+                    }
+                }
+                WM_LBUTTONUP => {
+                    if !open {
+                        open = true
+                    } else {
+                        let y = ((msg.lParam.0 >> 16) & 65535) as f32 / scale;
+                        if (64.0..309.0).contains(&y) {
+                            let i = offset + ((y - 64.) / 35.) as usize;
+                            if i < rows.len() {
+                                selected = i;
+                                activate = true
+                            }
+                        }
+                    }
+                }
+                WM_KEYDOWN if open => match VIRTUAL_KEY(msg.wParam.0 as u16) {
+                    VK_ESCAPE => {
+                        if field.is_empty() {
+                            open = false
+                        } else {
+                            field.clear();
+                            selected = 0
+                        }
+                    }
+                    VK_UP => selected = selected.saturating_sub(1),
+                    VK_DOWN => selected += 1,
+                    VK_RETURN => activate = true,
+                    VK_DELETE if field.is_empty() => remove = true,
+                    VK_V if GetKeyState(VK_CONTROL.0.into()) < 0 => {
+                        if let Some(s) = clipboard::read(h, false) {
+                            field.insert(&s.replace(['\r', '\n'], " "));
+                            selected = 0
+                        }
+                    }
+                    VK_A if GetKeyState(VK_CONTROL.0.into()) < 0 => field.select_all(),
+                    VK_C if GetKeyState(VK_CONTROL.0.into()) < 0 => {
+                        let _ = clipboard::copy(
+                            h,
+                            if field.selected().is_empty() {
+                                &field.text
+                            } else {
+                                field.selected()
+                            },
+                        );
+                    }
+                    VK_BACK => {
+                        field.backspace(false);
+                        selected = 0
+                    }
+                    VK_Z if GetKeyState(VK_CONTROL.0.into()) < 0 => {
+                        if field.is_empty() {
+                            if let Some(old) = undo.take() {
+                                d = old;
+                                store::save("native", &d)
+                            }
+                        } else {
+                            field.undo();
+                        }
+                    }
+                    _ => {
+                        let _ = TranslateMessage(&msg);
+                        continue;
+                    }
+                },
+                WM_CHAR if open && msg.wParam.0 >= 32 => {
+                    let unit = msg.wParam.0 as u16;
+                    if (0xd800..=0xdbff).contains(&unit) {
+                        high = Some(unit);
+                        continue;
+                    }
+                    let s = String::from_utf16_lossy(
+                        &high.take().into_iter().chain([unit]).collect::<Vec<_>>(),
+                    );
+                    field.insert(&s);
+                    selected = 0
+                }
+                _ => {
+                    let _ = TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                    continue;
+                }
+            }
+            break;
+        }
+        if !activate && !remove {
+            continue;
+        }
+        let mut next = String::new();
+        match &rows[selected].1 {
+            Action::Timer(i) if remove => {
+                undo = Some(Data {
+                    files: d.files.clone(),
+                    items: d.items.clone(),
+                    timers: d.timers.clone(),
+                });
+                d.timers.remove(*i);
+            }
+            Action::Item(i) if remove => {
+                undo = Some(Data {
+                    files: d.files.clone(),
+                    items: d.items.clone(),
+                    timers: d.timers.clone(),
+                });
+                d.items.remove(*i);
+            }
+            Action::File(i) if remove => {
+                undo = Some(Data {
+                    files: d.files.clone(),
+                    items: d.items.clone(),
+                    timers: d.timers.clone(),
+                });
+                d.files.remove(*i);
+            }
+            _ if remove => continue,
+            Action::File(i) => {
+                if win::open(&d.files[*i]) {
+                    open = false
+                } else {
+                    win::beep()
+                }
+            }
+            Action::Media(k) => {
+                keybd_event(k.0 as u8, 0, KEYEVENTF_EXTENDEDKEY, 0);
+                keybd_event(k.0 as u8, 0, KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP, 0);
+                next = "music".into()
+            }
+            Action::Stats => {
+                use windows::Win32::System::SystemInformation::*;
+                let mut mem = MEMORYSTATUSEX {
+                    dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
+                    ..Default::default()
+                };
+                let mut power = SYSTEM_POWER_STATUS::default();
+                let mut lines = vec![];
+                if GlobalMemoryStatusEx(&mut mem).is_ok() {
+                    lines.push(format!(
+                        "Memory    {}% used of {:.1} GB",
+                        mem.dwMemoryLoad,
+                        mem.ullTotalPhys as f64 / 1073741824.
+                    ))
+                }
+                if GetSystemPowerStatus(&mut power).is_ok() {
+                    if power.BatteryLifePercent <= 100 {
+                        lines.push(format!("Battery    {}%", power.BatteryLifePercent))
+                    }
+                    if power.ACLineStatus == 1 {
+                        lines.push("Connected to power".into())
+                    }
+                }
+                win::message_box(&lines.join("\n"), "Nook · Stats");
+            }
+            Action::History => {
+                if clips.is_some() {
+                    RemoveClipboardFormatListener(h)?;
+                    clips = None
+                } else {
+                    AddClipboardFormatListener(h)?;
+                    clips = Some(vec![])
+                }
+            }
+            Action::Clip(i) => {
+                if let Some(s) = clips.as_ref().and_then(|v| v.get(*i)) {
+                    if clipboard::copy(h, s).is_ok() {
+                        open = false
+                    } else {
+                        win::beep()
+                    }
+                }
+            }
+
+            Action::Timer(i) => {
+                let t = &mut d.timers[*i];
+                let now = Utc::now();
+                if t.end.is_some() {
+                    t.pause(now)
+                } else if t.paused_left.is_some() {
+                    t.resume(now)
+                } else {
+                    t.restart(now)
+                }
+            }
+            Action::Item(i) => {
+                let p = &mut d.items[*i];
+                if p.kind == Kind::Todo {
+                    p.toggle_done(Utc::now())
+                } else if p.remember.is_some() {
+                    p.revised(Local::now())
+                } else {
+                    next = p.title.clone()
+                }
+            }
+            Action::Input => next = submit(&field.text, &mut d, win::open).unwrap_or_default(),
+            Action::Open(s) => {
+                if win::open(s) {
+                    open = false
+                } else {
+                    win::beep()
+                }
+            }
+            Action::Fill(s) => next = s.clone(),
+            Action::Awake => {
+                if SetThreadExecutionState(if awake {
+                    ES_CONTINUOUS
+                } else {
+                    ES_CONTINUOUS | ES_SYSTEM_REQUIRED
+                })
+                .0 != 0
+                {
+                    awake = !awake
+                }
+            }
+            Action::Quit => {
+                win::tray_icon(h, false);
+                return Ok(());
+            }
+        }
+        if !remove {
+            undo = None
+        }
+        field.set(&next);
+        selected = 0;
+        store::save("native", &d);
+    }
+}

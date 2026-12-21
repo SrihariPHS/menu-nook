@@ -1,0 +1,28 @@
+name: Native Windows Nook
+on:
+  push:
+    branches: [windows-native]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        working-directory: WindowsNative
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --workspace --locked
+      - run: cargo build --release --locked
+      - name: Exercise the Windows island
+        shell: pwsh
+        run: ./smoke.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Nook-${{ matrix.runner }}
+          path: WindowsNative/target/release/Nook.exe
