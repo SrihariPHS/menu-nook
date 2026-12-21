@@ -1,0 +1,251 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+    --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+    --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+    --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+    --color-border-strong: var(--border-strong);
+    --color-neon: var(--neon);
+    --color-success: var(--success);
+    --color-warning: var(--warning);
+    --animate-marquee: marquee 30s linear infinite;
+    --animate-marquee-vertical: marquee-vertical 30s linear infinite;
+    --animate-shimmer: shimmer 2.5s linear infinite;
+    --color-glass-thin-bg: var(--glass-thin-bg);
+    --color-glass-strong-bg: var(--glass-strong-bg);
+    --color-glass-border: var(--glass-border);
+    --color-glass-bg: var(--glass-bg);
+  @keyframes marquee {
+  from {
+    transform: translateX(0);
+        }
+  to {
+    transform: translateX(calc(-100% - var(--gap, 1rem)));
+        }
+    }
+  @keyframes marquee-vertical {
+  from {
+    transform: translateY(0);
+        }
+  to {
+    transform: translateY(calc(-100% - var(--gap, 1rem)));
+        }
+    }
+  @keyframes shimmer {
+  from {
+    background-position: 200% 0;
+        }
+  to {
+    background-position: -200% 0;
+        }
+    }
+}
+
+:root {
+    --border-strong: oklch(15% 0 0 / 0.12);
+    --neon: oklch(80% 0.22 145);
+    --success: oklch(70% 0.18 155);
+    --warning: oklch(78% 0.18 75);
+    --glass-bg: oklch(99% 0 0 / 0.55);
+    --glass-border: oklch(15% 0 0 / 0.08);
+    --glass-strong-bg: rgb(255 255 255 / 0.7);
+    --glass-thin-bg: rgb(255 255 255 / 0.45);
+}
+
+.dark {
+    --border-strong: rgb(255 255 255 / 0.1);
+    --neon: oklch(80% 0.22 145);
+    --success: oklch(70% 0.18 155);
+    --warning: oklch(78% 0.18 75);
+    --glass-bg: rgb(28 28 28 / 0.55);
+    --glass-border: rgb(255 255 255 / 0.08);
+    --glass-strong-bg: rgb(28 28 28 / 0.6);
+    --glass-thin-bg: rgb(21 21 21 / 0.45);
+}
+
+@utility scrollbar-hide {
+  &::-webkit-scrollbar {
+    display: none;
+    }
+    scrollbar-width: none;
+}
+
+@utility mask-radial-fade {
+    mask-image: radial-gradient(ellipse at center, black 40%, transparent 75%);
+}
+
+@utility mask-b-fade {
+    mask-image: linear-gradient(to bottom, black 60%, transparent);
+}
+
+@utility glass {
+    background: var(--glass-bg);
+    backdrop-filter: blur(20px) saturate(160%);
+    border: 1px solid var(--glass-border);
+    box-shadow: 0 1px 0 0 rgb(255 255 255 / 0.06) inset, 0 24px 60px -24px rgb(0 0 0 / 0.45);
+}
+
+@utility glass-strong {
+    background: var(--glass-strong-bg);
+    backdrop-filter: blur(16px);
+}
+
+@utility glass-thin {
+    background: var(--glass-thin-bg);
+    backdrop-filter: blur(12px);
+    border: 1px solid var(--glass-border);
+}
+
+@utility press {
+    transition: transform 120ms var(--ease-out);
+  &:active {
+    transform: scale(0.97);
+    }
+}
+/* ───────────────────────── Nook site ───────────────────────── */
+@import "@fontsource-variable/newsreader/opsz.css";
+@import "@fontsource-variable/inter/index.css";
+
+@theme inline {
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter Variable", system-ui, sans-serif;
+  --font-display: "Newsreader Variable", "New York", ui-serif, Georgia, serif;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-ink: #000;
+  --color-mist: #e9edf1;
+  --color-slate: #4f6580;
+  --color-timer: #ff9f0a;
+  --radius-well: 20px;
+}
+
+:root {
+  --background: #e9edf1;
+  --foreground: #06080b;
+  --card: #ffffff;
+  --card-foreground: #06080b;
+  --popover: #ffffff;
+  --popover-foreground: #06080b;
+  --primary: #06080b;
+  --primary-foreground: #ffffff;
+  --secondary: rgb(6 8 11 / 0.06);
+  --secondary-foreground: #06080b;
+  --muted: rgb(6 8 11 / 0.06);
+  --muted-foreground: rgb(6 8 11 / 0.56);
+  --accent: rgb(6 8 11 / 0.06);
+  --accent-foreground: #06080b;
+  --destructive: #ff453a;
+  --border: rgb(6 8 11 / 0.1);
+  --input: rgb(6 8 11 / 0.12);
+  --ring: rgb(6 8 11 / 0.5);
+  /* EasyUI's names for the same things */
+  --bg: #e9edf1;
+  --surface: rgb(6 8 11 / 0.05);
+  --surface-hover: rgb(6 8 11 / 0.08);
+  --surface-raised: rgb(6 8 11 / 0.12);
+  --border-hover: rgb(6 8 11 / 0.2);
+  --text-primary: #06080b;
+  --text-secondary: rgb(6 8 11 / 0.66);
+  --text-muted: rgb(6 8 11 / 0.5);
+  --timer: #ff9f0a;
+}
+
+.dark {
+  --background: #000;
+  --foreground: #fff;
+  --card: rgb(255 255 255 / 0.1);
+  --card-foreground: #fff;
+  --popover: #1c1c1e;
+  --popover-foreground: #fff;
+  --primary: #fff;
+  --primary-foreground: #000;
+  --secondary: rgb(255 255 255 / 0.1);
+  --secondary-foreground: #fff;
+  --muted: rgb(255 255 255 / 0.1);
+  --muted-foreground: rgb(255 255 255 / 0.62);
+  --accent: rgb(255 255 255 / 0.12);
+  --accent-foreground: #fff;
+  --border: rgb(255 255 255 / 0.12);
+  --input: rgb(255 255 255 / 0.14);
+  --ring: rgb(255 255 255 / 0.6);
+  --bg: #000;
+  --surface: rgb(255 255 255 / 0.1);
+  --surface-hover: rgb(255 255 255 / 0.14);
+  --surface-raised: rgb(255 255 255 / 0.22);
+  --border-hover: rgb(255 255 255 / 0.24);
+  --text-primary: #fff;
+  --text-secondary: rgb(255 255 255 / 0.74);
+  --text-muted: rgb(255 255 255 / 0.56);
+}
+
+html {
+  background: #000;
+  color-scheme: light;
+  -webkit-text-size-adjust: 100%;
+}
+html.lenis, html.lenis body { height: auto; }
+.lenis.lenis-smooth { scroll-behavior: auto !important; }
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  background: var(--background);
+  color: var(--foreground);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  font-feature-settings: "ss01", "cv11";
+}
+::selection { background: rgb(255 159 10 / 0.35); }
+:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; border-radius: 10px; }
+button { cursor: pointer; }
+.focus-ring:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+
+/* The story is set in Newsreader at its display size; the product speaks in the system face. */
+.display {
+  font-family: var(--font-display);
+  font-optical-sizing: auto;
+  font-weight: 400;
+  letter-spacing: -0.032em;
+  line-height: 0.96;
+  text-wrap: balance;
+}
+.lede { font-size: clamp(17px, 1.35vw, 20px); line-height: 1.5; letter-spacing: -0.011em; text-wrap: pretty; }
+.ui { font-family: var(--font-sans); letter-spacing: -0.01em; }
+.tabular { font-variant-numeric: tabular-nums; }
+
+/* A lighter part of the same glass (HoodSurface.Well). */
+.well { background: rgb(255 255 255 / 0.1); border-radius: var(--radius-well); }
+.well-lit { background: rgb(255 255 255 / 0.17); }
+
+.grain::after {
+  content: "";
+  position: absolute; inset: 0; pointer-events: none;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 .55 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+  opacity: 0.09; mix-blend-mode: overlay;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; }
+}
+@keyframes bar { from { transform: scaleY(0.35); } to { transform: scaleY(1); } }
+@media (prefers-reduced-motion: reduce) { [style*="animation: bar"] { animation: none !important; } }
+/* A text field shows focus with its caret and a brighter fill, as in the app: no ring drawn round it.
+   Every field on the page has its own focus fill; buttons and links keep the ring. */
+input:focus, input:focus-visible, textarea:focus, textarea:focus-visible { outline: none; }
