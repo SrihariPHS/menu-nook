@@ -29,11 +29,15 @@ export function Dial({ minutes, onChange, className, labels = true, lit = true }
   const drag = useRef<{ x: number; origin: number; samples: { t: number; p: number }[] } | null>(null)
   const wheelEnd = useRef(0)
   const last = useRef(dialIndex(minutes))
+  // Several dials show the same minutes. Only the one being turned may say what they are: a dial that is
+  // following passes every mark on its way, and reporting those would pull the turned one backwards.
+  const turning = useRef(false)
 
   useEffect(() => {
     const i = dialIndex(minutes)
     if (i !== last.current && !drag.current) {
       last.current = i
+      turning.current = false
       animate(position, i, reduce ? { duration: 0 } : settle)
     }
   }, [minutes, position, reduce])
@@ -47,6 +51,7 @@ export function Dial({ minutes, onChange, className, labels = true, lit = true }
   }, [])
 
   useMotionValueEvent(position, "change", (v) => {
+    if (!turning.current) return
     const i = Math.min(Math.max(Math.round(v), 0), dialMinutes.length - 1)
     if (i !== last.current) {
       last.current = i
@@ -54,13 +59,18 @@ export function Dial({ minutes, onChange, className, labels = true, lit = true }
     }
   })
 
-  const land = (i: number) => animate(position, Math.min(Math.max(i, 0), dialMinutes.length - 1), reduce ? { duration: 0 } : settle)
+  const land = (i: number) => {
+    turning.current = true
+    return animate(position, Math.min(Math.max(i, 0), dialMinutes.length - 1), reduce ? { duration: 0 } : settle)
+  }
   const grip = (on: boolean) => animate(held, on ? 1 : 0, { type: "spring", visualDuration: on ? 0.2 : 0.42, bounce: on ? 0 : 0.34 })
 
   const onDown = (e: PointerEvent) => {
     if (e.button !== 0) return
     ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
     position.stop()
+    window.clearTimeout(wheelEnd.current)
+    turning.current = true
     grip(true)
     drag.current = { x: e.clientX, origin: position.get(), samples: [{ t: e.timeStamp, p: position.get() }] }
   }
@@ -84,7 +94,9 @@ export function Dial({ minutes, onChange, className, labels = true, lit = true }
     }
     const a = d.samples[0]
     const b = d.samples[d.samples.length - 1]
-    land(dialLanding(position.get(), b.t > a.t ? ((b.p - a.p) / (b.t - a.t)) * 1000 : 0))
+    // Paused before letting go: it stays where you put it instead of coasting.
+    const flung = b.t > a.t && e.timeStamp - b.t < 80
+    land(dialLanding(position.get(), flung ? ((b.p - a.p) / (b.t - a.t)) * 1000 : 0))
   }
   // A native, non-passive listener: React's wheel events can't stop the page scrolling under the dial.
   // Once a gesture goes sideways, the dial keeps all of it (the drift up or down included) until it rests.
@@ -94,6 +106,9 @@ export function Dial({ minutes, onChange, className, labels = true, lit = true }
     const el = box.current
     if (!el) return
     let mine = 0
+    let at: number | null = null // where the fingers have taken it, before it gives at either end
+    let landed = 0
+    const top = dialMinutes.length - 1
     const on = (e: globalThis.WheelEvent) => {
       const sideways = Math.abs(e.deltaX) > Math.abs(e.deltaY) * 0.6 || e.shiftKey
       if (!sideways && e.timeStamp > mine) return
@@ -102,13 +117,27 @@ export function Dial({ minutes, onChange, className, labels = true, lit = true }
       mine = e.timeStamp + 180
       const dx = e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX
       if (!dx) return
-      position.stop()
-      position.set(dialRubber(position.get() + dx / PITCH / 1.4))
+      // The last crumbs of a swipe's momentum: it has landed, so leave it be.
+      if (at == null && Math.abs(dx) < 3 && e.timeStamp - landed < 220) return
+      if (at == null) {
+        position.stop()
+        at = Math.min(Math.max(position.get(), 0), top)
+      }
+      turning.current = true
+      at = Math.min(Math.max(at + dx / PITCH / 1.4, -3), top + 3)
+      position.set(dialRubber(at))
       window.clearTimeout(wheelEnd.current)
-      wheelEnd.current = window.setTimeout(() => land_.current(Math.round(position.get())), 90)
+      wheelEnd.current = window.setTimeout(() => {
+        at = null
+        landed = performance.now()
+        land_.current(Math.round(position.get()))
+      }, 110)
     }
     el.addEventListener("wheel", on, { passive: false })
-    return () => el.removeEventListener("wheel", on)
+    return () => {
+      el.removeEventListener("wheel", on)
+      window.clearTimeout(wheelEnd.current)
+    }
   }, [position])
   const onKey = (e: KeyboardEvent) => {
     const i = Math.round(position.get())

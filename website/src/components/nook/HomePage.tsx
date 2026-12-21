@@ -113,6 +113,17 @@ function WeatherTile({ now }: { now: Date }) {
   )
 }
 
+/** The minutes roll over one at a time, the way you're turning. Turned quickly they just count, or half-finished rolls pile up. */
+function Minutes({ value, className }: { value: number; className?: string }) {
+  const pace = useRef({ value, at: 0, fast: false, up: true })
+  if (pace.current.value !== value) {
+    const now = performance.now()
+    pace.current = { value, at: now, fast: now - pace.current.at < 160, up: value > pace.current.value }
+  }
+  const { fast, up } = pace.current
+  return <DigitSwap value={value} direction={up ? "up" : "down"} duration={fast ? 0 : 0.18} stagger={fast ? 0 : 0.006} className={className} />
+}
+
 function TimerTile({ className, height }: { className?: string; height: number }) {
   const timers = useNook((s) => s.timers)
   const minutes = useNook((s) => s.minutes)
@@ -128,7 +139,7 @@ function TimerTile({ className, height }: { className?: string; height: number }
           <motion.div key="set" {...blurSwap} className="flex h-full flex-col justify-between">
             <div className="flex items-start justify-between px-4 pt-3.5">
               <div className="flex items-baseline gap-1">
-                <DigitSwap value={minutes} className="tabular text-[44px] font-semibold leading-none tracking-[-0.045em]" />
+                <Minutes value={minutes} className="tabular text-[44px] font-semibold leading-none tracking-[-0.045em]" />
                 <span className="text-[16px] font-semibold">min</span>
               </div>
               <Press
