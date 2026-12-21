@@ -99,14 +99,14 @@ impl Board {
         let r = self.date;
         for (line, y, size) in [
             (now.format("%H:%M").to_string(), 8., 32.),
-            (now.format("%-d").to_string(), 86., 36.),
-            (now.format("%A").to_string(), 129., 14.),
+            (now.format("%-d").to_string(), 78., 48.),
+            (now.format("%A").to_string(), 131., 14.),
             (now.format("%B").to_string(), 148., 14.),
         ] {
             c.text(
                 &line,
                 Font::text(size, 650),
-                Rect::new(r.x + 8., r.y + y, r.w - 8., size + 6.),
+                Rect::new(r.x + 13., r.y + y, r.w - 13., size + 6.),
                 Align::Start,
                 TEXT,
             );

@@ -1759,6 +1759,12 @@ unsafe fn run() -> Result<()> {
                             1
                         })
                 }
+                WM_MOUSEWHEEL
+                    if (home && d.timers.is_empty())
+                        || page == Some(Page::Timers) && d.timers.is_empty() =>
+                {
+                    minutes = pages::turn(minutes, (msg.wParam.0 >> 16) as i16 > 0);
+                }
                 WM_MOUSEWHEEL if open => {
                     if (msg.wParam.0 >> 16) as i16 > 0 {
                         selected = selected.saturating_sub(1)
@@ -2293,6 +2299,12 @@ unsafe fn run() -> Result<()> {
                                 .collect();
                             store::save("island", &prefs);
                         }
+                    }
+                    VK_UP | VK_DOWN
+                        if (home && d.timers.is_empty())
+                            || page == Some(Page::Timers) && d.timers.is_empty() =>
+                    {
+                        minutes = pages::turn(minutes, msg.wParam.0 == VK_UP.0 as usize);
                     }
                     VK_UP => selected = selected.saturating_sub(1),
                     VK_DOWN => selected += 1,

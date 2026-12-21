@@ -148,7 +148,7 @@ try {
     $bounds = New-Object Island+Bounds
     if (![Island]::GetWindowRect($h,[ref]$bounds)) { throw 'Home bounds unavailable' }
     $scale = ($bounds.right-$bounds.left)/894.0
-    $point = ([int](70*$scale) -shl 16) -bor [int](420*$scale)
+    $point = ([int](70*$scale) -shl 16) -bor [int](230*$scale)
     if (![Island]::PostMessage($h,0x202,0,$point)) { throw 'Timer click failed' }
     Capture-Nook timer-dial
     if ([math]::Abs([Island]::Ratio($h) - 670/250.0) -gt 0.05) { throw 'Home click did not open Timers' }

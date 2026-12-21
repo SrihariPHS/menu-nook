@@ -60,7 +60,7 @@ fn reading(
     label(
         c,
         if first && file.is_some() {
-            "Reading now"
+            "Reading"
         } else {
             "Book"
         },
@@ -226,11 +226,110 @@ fn timer_line(
         false,
     );
 }
+// Same stops and label cadence as DialScale in NookCore/Hood.swift.
+const STOPS: [u32; 28] = [
+    1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 75, 90, 105, 120, 135,
+    150, 165, 180,
+];
+pub fn turn(minutes: u32, up: bool) -> u32 {
+    let i = STOPS.partition_point(|&m| m < minutes);
+    STOPS[if up {
+        (i + 1).min(STOPS.len() - 1)
+    } else {
+        i.saturating_sub(1)
+    }]
+}
+#[test]
+fn dial_steps_change_at_ten_and_sixty() {
+    for pair in STOPS.windows(2) {
+        assert_eq!(turn(pair[0], true), pair[1]);
+        assert_eq!(turn(pair[1], false), pair[0]);
+    }
+    assert_eq!(turn(180, true), 180);
+    assert_eq!(turn(1, false), 1);
+}
+fn dial(c: &mut Canvas, h: &mut Targets, r: Rect, minutes: u32) {
+    let number = minutes.to_string();
+    label(
+        c,
+        &number,
+        Rect::new(r.x + 18., r.y + 12., r.w - 90., 60.),
+        48.,
+        TEXT,
+    );
+    label(
+        c,
+        "min",
+        Rect::new(r.x + 22. + number.len() as f32 * 28., r.y + 41., 44., 28.),
+        16.,
+        SUB,
+    );
+    icon(
+        c,
+        h,
+        Rect::new(r.right() - 60., r.y + 22., 42., 42.),
+        glyph::PLAY,
+        Action::StartMinutes(minutes),
+        true,
+    );
+    let current = STOPS.partition_point(|&m| m < minutes);
+    let spacing = (r.w - 48.) / 14.;
+    let y = r.y + 109.;
+    c.fill(Rect::new(r.centre().0 - 38., y - 23., 76., 46.), 23., WELL);
+    for (i, &m) in STOPS.iter().enumerate() {
+        let distance = i as i32 - current as i32;
+        if distance.abs() > 7 {
+            continue;
+        }
+        let x = r.centre().0 + spacing * distance as f32;
+        let labelled = if m < 60 {
+            m == 5 || m % 15 == 0
+        } else {
+            m % 30 == 0
+        };
+        let height = if distance == 0 {
+            34.
+        } else if labelled {
+            18.
+        } else {
+            11.
+        };
+        c.fill(
+            Rect::new(x - 2., y - height / 2., 4., height),
+            2.,
+            if distance == 0 { ORANGE } else { FAINT },
+        );
+        if labelled {
+            let name = if m < 60 {
+                m.to_string()
+            } else if m % 60 == 0 {
+                format!("{}h", m / 60)
+            } else {
+                format!("{}½h", m / 60)
+            };
+            center(
+                c,
+                &name,
+                Rect::new(x - 16., y + 25., 32., 28.),
+                12.,
+                if distance == 0 { TEXT } else { DIM },
+            );
+        }
+        h.push((
+            Rect::new(x - spacing / 2., y - 26., spacing, 80.),
+            Action::Minutes(m),
+        ));
+    }
+}
 pub fn home(c: &mut Canvas, h: &mut Targets, r: Rect, page: Page, state: &State) {
     let d = state.data;
     c.fill(r, 22., TILE);
     match page {
         Page::Timers => {
+            if d.timers.is_empty() {
+                dial(c, h, r, state.minutes);
+                return;
+            }
             let n = d.timers.len();
             label(
                 c,
@@ -251,23 +350,6 @@ pub fn home(c: &mut Canvas, h: &mut Targets, r: Rect, page: Page, state: &State)
                 Action::Page(Page::Timers),
                 false,
             );
-            if n == 0 {
-                center(
-                    c,
-                    &format!("{} min", state.minutes),
-                    Rect::new(r.x, r.y + 52., r.w, 54.),
-                    34.,
-                    TEXT,
-                );
-                button(
-                    c,
-                    h,
-                    Rect::new(r.centre().0 - 46., r.y + 119., 92., 34.),
-                    "Start",
-                    Action::StartMinutes(state.minutes),
-                    true,
-                );
-            }
             for i in 0..n.min(3) {
                 timer_line(
                     c,
@@ -514,82 +596,18 @@ pub fn draw(
             let wide = (w - 50.) * 0.484;
             let r = Rect::new(20., 44., wide, 176.);
             c.fill(r, 22., TILE);
-            label(
-                c,
-                &state.minutes.to_string(),
-                Rect::new(38., 56., wide - 90., 60.),
-                48.,
-                TEXT,
-            );
-            label(
-                c,
-                "min",
-                Rect::new(
-                    42. + state.minutes.to_string().len() as f32 * 29.,
-                    85.,
-                    44.,
-                    28.,
-                ),
-                16.,
-                SUB,
-            );
-            icon(
-                c,
-                h,
-                Rect::new(r.right() - 60., 70., 42., 42.),
-                glyph::PLAY,
-                Action::StartMinutes(state.minutes),
-                true,
-            );
-            let step = (wide - 32.) / 6.;
-            for (k, m) in [15, 30, 45, 60, 90, 120].into_iter().enumerate() {
-                let x = 36. + k as f32 * step;
-                let lit = m == state.minutes;
-                let hit = Rect::new(x, 126., step, 87.);
-                if lit {
-                    c.fill(Rect::new(x, 131., step, 46.), 20., WELL)
-                }
-                for j in 0..3 {
-                    let height = if j == 1 {
-                        if lit {
-                            34.
-                        } else {
-                            18.
-                        }
-                    } else {
-                        10.
-                    };
-                    c.fill(
-                        Rect::new(
-                            x + step * (j as f32 + 0.5) / 3. - 2.,
-                            154. - height / 2.,
-                            4.,
-                            height,
-                        ),
-                        2.,
-                        if lit { ORANGE } else { FAINT },
-                    )
-                }
-                center(
-                    c,
-                    &match m {
-                        60 => "1h".into(),
-                        90 => "1½h".into(),
-                        120 => "2h".into(),
-                        _ => m.to_string(),
-                    },
-                    Rect::new(x, 183., step, 28.),
-                    12.,
-                    if lit { TEXT } else { DIM },
-                );
-                h.push((hit, Action::Minutes(m)));
-            }
+            dial(c, h, r, state.minutes);
             let x = r.right() + 10.;
             let width = w - x - 20.;
             c.fill(Rect::new(x, 44., width, 36.), 18., TILE);
             for (k, name) in ["Once", "Every", "Daily", "Study"].iter().enumerate() {
                 let r = Rect::new(x + k as f32 * width / 4. + 3., 47., width / 4. - 6., 30.);
-                button(c, h, r, name, Action::TimerMode(k), k == state.mode)
+                if k == state.mode {
+                    button(c, h, r, name, Action::TimerMode(k), true)
+                } else {
+                    center(c, name, r, 13., SUB);
+                    h.push((r, Action::TimerMode(k)));
+                }
             }
             let field = Rect::new(x, 90., width, 36.);
             c.fill(field, 18., TILE);
