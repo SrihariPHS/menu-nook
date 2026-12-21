@@ -1,5 +1,73 @@
 #![windows_subsystem = "windows"]
+mod book;
 mod companions;
+#[derive(Clone, Copy, PartialEq)]
+enum Page {
+    Timers,
+    Plan,
+    Tray,
+    Clipboard,
+    Books,
+    Stats,
+    Websites,
+}
+impl Page {
+    const ALL: [(Self, &'static str); 7] = [
+        (Self::Timers, "Timers"),
+        (Self::Plan, "Plan"),
+        (Self::Tray, "Tray"),
+        (Self::Clipboard, "Clipboard"),
+        (Self::Books, "Book"),
+        (Self::Stats, "Stats"),
+        (Self::Websites, "Websites"),
+    ];
+    fn name(self) -> &'static str {
+        Self::ALL.iter().find(|p| p.0 == self).unwrap().1
+    }
+    fn rows(self, mut all: Rows, d: &Data) -> Rows {
+        all.retain(|(_, a)| match self {
+            Self::Timers => {
+                matches!(a, Action::Timer(_))
+                    || matches!(a,Action::Fill(t) if t=="timer " || t=="study ")
+            }
+            Self::Plan => {
+                matches!(a, Action::Item(_))
+                    || matches!(a,Action::Fill(t) if t=="todo " || t=="note ")
+            }
+            Self::Tray => matches!(a, Action::File(_)),
+            Self::Books => matches!(a,Action::File(i) if pdf(&d.files[*i])),
+            Self::Clipboard => matches!(a, Action::Clip(_) | Action::History),
+            Self::Websites => {
+                matches!(a,Action::Open(t) if t.starts_with("https:"))
+                    || matches!(a,Action::Fill(t) if t=="search ")
+            }
+            Self::Stats => false,
+        });
+
+        if self == Self::Books {
+            for (label, _) in &mut all {
+                *label = label.trim_start_matches("Tray    ").to_owned();
+            }
+        }
+        if all.is_empty() {
+            all.push((
+                match self {
+                    Self::Books => "Drop a PDF on Nook to start reading",
+                    Self::Tray => "Drop files on Nook to keep them here",
+                    _ => "Nothing to show",
+                }
+                .into(),
+                Action::Idle,
+            ))
+        }
+        all.push(("Back to Nook".into(), Action::Back));
+        all
+    }
+}
+fn pdf(path: &str) -> bool {
+    path.to_ascii_lowercase().ends_with(".pdf")
+}
+
 mod spotify;
 use companions::Companion;
 mod clipboard;
@@ -46,7 +114,8 @@ enum Action {
     Playback(spotify::Command),
     Back,
     Media(VIRTUAL_KEY),
-    Stats,
+    Page(Page),
+    Idle,
     History,
     Clip(usize),
     File(usize),
@@ -78,7 +147,7 @@ fn shortcuts(dir: &std::path::Path, rows: &mut Rows, depth: u8) {
         }
     }
 }
-fn results(d: &Data, q: &str, apps: &Rows, awake: bool, clips: &Option<Vec<String>>) -> Rows {
+fn catalog(d: &Data, awake: bool, clips: &Option<Vec<String>>) -> Rows {
     let mut rows = vec![];
     let now = Utc::now();
     for (i, t) in d.timers.iter().enumerate() {
@@ -158,7 +227,9 @@ fn results(d: &Data, q: &str, apps: &Rows, awake: bool, clips: &Option<Vec<Strin
         .into(),
         Action::Awake,
     ));
-    rows.push(("Stats · Memory and power".into(), Action::Stats));
+    for (page, title) in Page::ALL {
+        rows.push((title.into(), Action::Page(page)))
+    }
     for (name, key) in [
         ("Music · Play or pause", VK_MEDIA_PLAY_PAUSE),
         ("Music · Next track", VK_MEDIA_NEXT_TRACK),
@@ -194,8 +265,46 @@ fn results(d: &Data, q: &str, apps: &Rows, awake: bool, clips: &Option<Vec<Strin
         ),
     );
     rows.push(("Quit Nook".into(), Action::Quit));
+    rows
+}
+fn results(d: &Data, q: &str, apps: &Rows, awake: bool, clips: &Option<Vec<String>>) -> Rows {
+    let rows = catalog(d, awake, clips);
     if q.is_empty() {
-        return rows;
+        let mut home: Rows = rows
+            .iter()
+            .filter(|(_, a)| matches!(a, Action::Timer(_)))
+            .take(2)
+            .cloned()
+            .collect();
+        home.extend([
+            ("Plan · To-dos and notes".into(), Action::Page(Page::Plan)),
+            (
+                "Timers · Focus and breaks".into(),
+                Action::Page(Page::Timers),
+            ),
+            ("Spotify · Now playing".into(), Action::Spotify),
+            ("Clipboard".into(), Action::Page(Page::Clipboard)),
+            ("Tray · Files".into(), Action::Page(Page::Tray)),
+            ("Book · Read PDFs".into(), Action::Page(Page::Books)),
+            (
+                "Connected apps · Flick, ClipSync and Tandem".into(),
+                Action::Apps,
+            ),
+            (
+                "Nook settings · Shape and position".into(),
+                Action::Settings,
+            ),
+        ]);
+        home.extend(rows.into_iter().filter(|(_, a)| {
+            matches!(
+                a,
+                Action::Page(Page::Stats | Page::Websites)
+                    | Action::Awake
+                    | Action::Quit
+                    | Action::Media(_)
+            )
+        }));
+        return home;
     }
     let mut hits: Vec<_> = rows
         .iter()
@@ -203,6 +312,12 @@ fn results(d: &Data, q: &str, apps: &Rows, awake: bool, clips: &Option<Vec<Strin
         .filter_map(|r| search::score(q, &r.0, &[]).map(|s| (s, r.clone())))
         .collect();
     hits.sort_by_key(|r| std::cmp::Reverse(r.0));
+    if let Some(&(page, title)) = Page::ALL
+        .iter()
+        .find(|(_, name)| name.eq_ignore_ascii_case(q.trim()))
+    {
+        return vec![(title.into(), Action::Page(page))];
+    }
     let direct = match q.trim().to_lowercase().as_str() {
         "spotify" => Some(("Spotify · Now playing", Action::Spotify)),
         "settings" | "nook settings" => {
@@ -279,6 +394,34 @@ fn main() {
     }
     trace("Returning from main");
 }
+fn stats() -> Rows {
+    unsafe {
+        use windows::Win32::System::Power::*;
+        use windows::Win32::System::SystemInformation::*;
+        let mut mem = MEMORYSTATUSEX {
+            dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
+            ..Default::default()
+        };
+        let mut power = SYSTEM_POWER_STATUS::default();
+        let mut lines = vec![];
+        if GlobalMemoryStatusEx(&mut mem).is_ok() {
+            lines.push(format!(
+                "Memory    {}% used of {:.1} GB",
+                mem.dwMemoryLoad,
+                mem.ullTotalPhys as f64 / 1073741824.
+            ))
+        }
+        if GetSystemPowerStatus(&mut power).is_ok() {
+            if power.BatteryLifePercent <= 100 {
+                lines.push(format!("Battery    {}%", power.BatteryLifePercent))
+            }
+            if power.ACLineStatus == 1 {
+                lines.push("Connected to power".into())
+            }
+        }
+        lines.into_iter().map(|l| (l, Action::Idle)).collect()
+    }
+}
 unsafe fn run() -> Result<()> {
     use windows::Win32::System::Power::*;
     win::dpi_aware();
@@ -343,6 +486,11 @@ unsafe fn run() -> Result<()> {
     let mut settings = !prefs.configured;
     let mut open = settings;
     let mut connections = false;
+    let mut metrics = vec![];
+    let mut page = None::<Page>;
+    let mut reader = None::<book::Reader>;
+    let mut image = None;
+    let mut places = store::load::<std::collections::HashMap<String, u32>>("bookmarks");
     let mut message = String::new();
     let mut pending = None::<std::sync::mpsc::Receiver<String>>;
     let mut player = None::<spotify::Player>;
@@ -378,6 +526,53 @@ unsafe fn run() -> Result<()> {
                 (at - now).num_milliseconds().clamp(1, i32::MAX as i64) as u32,
             )
         }
+        if !open || alert || settings || player.is_some() || connections {
+            page = None;
+            reader = None;
+            image = None;
+        }
+        if alert {
+            settings = false;
+            page = Some(
+                if d.items.iter().any(|p| {
+                    p.notified == p.remind_at
+                        && p.remind_at
+                            .is_some_and(|t| (now - t).num_seconds().abs() < 3)
+                }) {
+                    Page::Plan
+                } else {
+                    Page::Timers
+                },
+            );
+            selected = 0;
+        }
+        if let Some(r) = &mut reader {
+            while let Ok(reply) = r.pages.try_recv() {
+                if let Some(p) = reply {
+                    if r.count != 0 && p.number != r.requested {
+                        continue;
+                    }
+                    r.count = p.count;
+                    r.requested = p.number;
+                    if p.width > 0
+                        && p.height > 0
+                        && p.pixels.len() == p.width as usize * p.height as usize * 4
+                    {
+                        image = gfx::bitmap_from_bgra(p.width, p.height, &p.pixels)
+                            .map(|b| (b, p.width as f32, p.height as f32));
+                    }
+                    r.status = format!("Page {} of {}", p.number, p.count);
+                    if let Some(map) = &mut places {
+                        map.insert(r.path.clone(), p.number);
+                        store::save("bookmarks", map);
+                    }
+                    trace("PDF page ready");
+                } else {
+                    image = None;
+                    r.status = "Couldn’t read this PDF · Esc to go back".into()
+                }
+            }
+        }
         if !open || alert {
             player = None;
             cover = None;
@@ -399,7 +594,16 @@ unsafe fn run() -> Result<()> {
             message = reply;
             pending = None;
         }
-        let rows = if connections {
+        let rows = if let Some(p) = page {
+            if p == Page::Stats {
+                let mut v = metrics.clone();
+                v.push(("Refresh".into(), Action::Page(p)));
+                v.push(("Back to Nook".into(), Action::Back));
+                v
+            } else {
+                p.rows(catalog(&d, awake, &clips), &d)
+            }
+        } else if connections {
             let mut entries = vec![
                 (
                     "ClipSync · Check sync status".into(),
@@ -481,7 +685,12 @@ unsafe fn run() -> Result<()> {
         let screen = win::primary_screen();
         let scale = screen.scale;
         let timed = d.timers.iter().any(|t| t.end.is_some());
-        let (width, height) = if open {
+        let (width, height) = if reader.is_some() {
+            (
+                680f32.min((screen.work.right - screen.work.left) as f32 / scale),
+                860f32.min((screen.work.bottom - screen.work.top) as f32 / scale - 12.),
+            )
+        } else if open {
             (440., 344.)
         } else {
             prefs.shape.size(timed)
@@ -529,7 +738,7 @@ unsafe fn run() -> Result<()> {
                 )
             }
             if !open {
-                if width < 100. {
+                if width < 100. || height < 18. {
                     return;
                 }
                 let title = d
@@ -543,6 +752,24 @@ unsafe fn run() -> Result<()> {
                     &title,
                     Font::text(14., 600),
                     Rect::new(0., 0., width, height),
+                    Align::Center,
+                    TEXT,
+                );
+                return;
+            }
+            if let Some(r) = &reader {
+                if let Some((bitmap, w, h)) = &image {
+                    let z = ((width - 28.) / w).min((height - 64.) / h);
+                    c.bitmap(
+                        bitmap,
+                        Rect::new((width - w * z) / 2., 12., w * z, h * z),
+                        1.,
+                    );
+                }
+                c.text(
+                    &format!("‹ Previous      {}      Next ›       Esc  Close", r.status),
+                    Font::text(15., 500),
+                    Rect::new(0., height - 48., width, 38.),
                     Align::Center,
                     TEXT,
                 );
@@ -579,7 +806,9 @@ unsafe fn run() -> Result<()> {
                 );
             } else {
                 c.fill(Rect::new(14., 12., 412., 44.), 12., WELL);
-                let line = if connections {
+                let line = if let Some(p) = page {
+                    format!("{}    ·    Type to search Nook", p.name())
+                } else if connections {
                     if message.is_empty() {
                         "Connected apps".into()
                     } else {
@@ -595,7 +824,13 @@ unsafe fn run() -> Result<()> {
                 } else if field.is_empty() {
                     "Type an app, 25m tea, a task or a sum".into()
                 } else {
-                    field.shown()
+                    let mut visible = field.shown();
+                    let at = visible
+                        .char_indices()
+                        .nth(field.caret)
+                        .map_or(visible.len(), |p| p.0);
+                    visible.insert(at, '│');
+                    visible
                 };
                 c.text(
                     &line,
@@ -655,7 +890,7 @@ unsafe fn run() -> Result<()> {
                 return Ok(());
             }
             match msg.message {
-                spotify::UPDATED | companions::UPDATED => {}
+                book::UPDATED | spotify::UPDATED | companions::UPDATED => {}
                 WM_HOTKEY => {
                     settings = false;
                     open = !open
@@ -683,7 +918,11 @@ unsafe fn run() -> Result<()> {
                     settings = false;
                     player = None;
                     cover = None;
-                    field.set("tray");
+                    connections = false;
+                    reader = None;
+                    image = None;
+                    page = Some(Page::Tray);
+                    field.clear();
                     selected = 0;
                 }
                 WM_CLIPBOARDUPDATE => {
@@ -697,6 +936,16 @@ unsafe fn run() -> Result<()> {
                     if !open {
                         continue;
                     }
+                }
+                WM_MOUSEWHEEL if reader.is_some() => {
+                    reader
+                        .as_mut()
+                        .unwrap()
+                        .turn(if (msg.wParam.0 >> 16) as i16 > 0 {
+                            -1
+                        } else {
+                            1
+                        })
                 }
                 WM_MOUSEWHEEL if open => {
                     if (msg.wParam.0 >> 16) as i16 > 0 {
@@ -750,6 +999,20 @@ unsafe fn run() -> Result<()> {
                     }
                     continue;
                 }
+                WM_LBUTTONUP if reader.is_some() => {
+                    let x = (msg.lParam.0 & 65535) as f32 / scale;
+                    if x > width - 110.
+                        && ((msg.lParam.0 >> 16) & 65535) as f32 / scale > height - 50.
+                    {
+                        reader = None;
+                        image = None;
+                    } else {
+                        reader
+                            .as_mut()
+                            .unwrap()
+                            .turn(if x < width / 2. { -1 } else { 1 })
+                    }
+                }
                 WM_LBUTTONUP => {
                     if let Some((_, _, moved)) = drag.take() {
                         let _ = ReleaseCapture();
@@ -772,7 +1035,20 @@ unsafe fn run() -> Result<()> {
                         }
                     }
                 }
+                WM_KEYDOWN if reader.is_some() => match VIRTUAL_KEY(msg.wParam.0 as u16) {
+                    VK_ESCAPE => {
+                        reader = None;
+                        image = None;
+                    }
+                    VK_LEFT | VK_UP | VK_PRIOR => reader.as_mut().unwrap().turn(-1),
+                    VK_RIGHT | VK_DOWN | VK_NEXT | VK_SPACE => reader.as_mut().unwrap().turn(1),
+                    _ => continue,
+                },
                 WM_KEYDOWN if open => match VIRTUAL_KEY(msg.wParam.0 as u16) {
+                    VK_ESCAPE if page.is_some() => {
+                        page = None;
+                        selected = 0;
+                    }
                     VK_ESCAPE if connections => {
                         connections = false;
                         selected = 0
@@ -794,6 +1070,19 @@ unsafe fn run() -> Result<()> {
                             selected = 0
                         }
                     }
+                    VK_LEFT => field.left(
+                        GetKeyState(VK_CONTROL.0.into()) < 0,
+                        GetKeyState(VK_SHIFT.0.into()) < 0,
+                    ),
+                    VK_RIGHT => field.right(
+                        GetKeyState(VK_CONTROL.0.into()) < 0,
+                        GetKeyState(VK_SHIFT.0.into()) < 0,
+                    ),
+                    VK_HOME => field.home(GetKeyState(VK_SHIFT.0.into()) < 0),
+                    VK_END => field.end(GetKeyState(VK_SHIFT.0.into()) < 0),
+                    VK_DELETE if !field.is_empty() => {
+                        field.delete(GetKeyState(VK_CONTROL.0.into()) < 0)
+                    }
                     VK_UP => selected = selected.saturating_sub(1),
                     VK_DOWN => selected += 1,
                     VK_RETURN => activate = true,
@@ -803,6 +1092,7 @@ unsafe fn run() -> Result<()> {
                         connections = false;
                         player = None;
                         cover = None;
+                        page = None;
                         if let Some(s) = clipboard::read(h, false) {
                             field.insert(&s.replace(['\r', '\n'], " "));
                             selected = 0
@@ -851,6 +1141,7 @@ unsafe fn run() -> Result<()> {
                     player = None;
                     cover = None;
                     settings = false;
+                    page = None;
                     field.insert(&s);
                     selected = 0
                 }
@@ -913,6 +1204,8 @@ unsafe fn run() -> Result<()> {
                 continue;
             }
             Action::Back => {
+                page = None;
+                settings = false;
                 connections = false;
                 player = None;
                 cover = None;
@@ -934,6 +1227,16 @@ unsafe fn run() -> Result<()> {
                 last = (0, 0);
                 store::save("island", &prefs);
             }
+            Action::File(i) if pdf(&d.files[*i]) => {
+                let path = d.files[*i].clone();
+                let n = places
+                    .as_ref()
+                    .and_then(|m| m.get(&path))
+                    .copied()
+                    .unwrap_or(1);
+                reader = Some(book::Reader::open(h, path, n));
+                continue;
+            }
             Action::File(i) => {
                 if win::open(&d.files[*i]) {
                     open = false
@@ -946,31 +1249,14 @@ unsafe fn run() -> Result<()> {
                 keybd_event(k.0 as u8, 0, KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP, 0);
                 next = "music".into()
             }
-            Action::Stats => {
-                use windows::Win32::System::SystemInformation::*;
-                let mut mem = MEMORYSTATUSEX {
-                    dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
-                    ..Default::default()
-                };
-                let mut power = SYSTEM_POWER_STATUS::default();
-                let mut lines = vec![];
-                if GlobalMemoryStatusEx(&mut mem).is_ok() {
-                    lines.push(format!(
-                        "Memory    {}% used of {:.1} GB",
-                        mem.dwMemoryLoad,
-                        mem.ullTotalPhys as f64 / 1073741824.
-                    ))
+            Action::Page(p) => {
+                trace(p.name());
+                page = Some(*p);
+                if *p == Page::Stats {
+                    metrics = stats();
                 }
-                if GetSystemPowerStatus(&mut power).is_ok() {
-                    if power.BatteryLifePercent <= 100 {
-                        lines.push(format!("Battery    {}%", power.BatteryLifePercent))
-                    }
-                    if power.ACLineStatus == 1 {
-                        lines.push("Connected to power".into())
-                    }
-                }
-                win::message_box(&lines.join("\n"), "Nook · Stats");
             }
+            Action::Idle => continue,
             Action::History => {
                 if clips.is_some() {
                     RemoveClipboardFormatListener(h)?;
@@ -1008,6 +1294,7 @@ unsafe fn run() -> Result<()> {
                 } else if p.remember.is_some() {
                     p.revised(Local::now())
                 } else {
+                    page = None;
                     next = p.title.clone()
                 }
             }
@@ -1019,7 +1306,10 @@ unsafe fn run() -> Result<()> {
                     win::beep()
                 }
             }
-            Action::Fill(s) => next = s.clone(),
+            Action::Fill(s) => {
+                page = None;
+                next = s.clone()
+            }
             Action::Awake => {
                 if SetThreadExecutionState(if awake {
                     ES_CONTINUOUS
@@ -1050,6 +1340,22 @@ unsafe fn run() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn sections_keep_original_indices() {
+        let mut d = Data::default();
+        d.files = vec!["a.txt".into(), "b.PDF".into()];
+        submit("25m tea", &mut d, |_| false);
+        submit("note read", &mut d, |_| false);
+        let section = |p: Page| p.rows(catalog(&d, false, &None), &d);
+        assert!(matches!(section(Page::Books)[0].1, Action::File(1)));
+        assert!(matches!(section(Page::Timers)[0].1, Action::Timer(0)));
+        assert!(matches!(section(Page::Plan)[0].1, Action::Item(0)));
+        for (page, name) in Page::ALL {
+            assert!(
+                matches!(results(&d,name,&vec![],false,&None)[0].1,Action::Page(found) if found==page)
+            );
+        }
+    }
     #[test]
     fn nook_pages_precede_installed_apps() {
         let apps = vec![("Spotify".into(), Action::Open("Spotify.lnk".into()))];

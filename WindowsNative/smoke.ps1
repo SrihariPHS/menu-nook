@@ -17,6 +17,27 @@ public class Island {
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
 }
 '@
+# Build a disposable two-page PDF with valid byte offsets.
+$null = New-Item -ItemType Directory -Path $env:NOOK_DATA
+$book = Join-Path $env:NOOK_DATA 'Example book.pdf'
+$pdf = "%PDF-1.4`n"
+$offsets = @()
+$objects = @(
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 360 500] /Resources << >> >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 500 360] /Resources << >> >>'
+)
+foreach ($obj in $objects) {
+    $offsets += $pdf.Length
+    $pdf += "$($offsets.Count) 0 obj`n$obj`nendobj`n"
+}
+$start = $pdf.Length
+$pdf += "xref`n0 5`n0000000000 65535 f `n"
+foreach ($n in $offsets) { $pdf += $n.ToString('D10') + " 00000 n `n" }
+$pdf += "trailer`n<< /Size 5 /Root 1 0 R >>`nstartxref`n$start`n%%EOF`n"
+[IO.File]::WriteAllText($book,$pdf,[Text.Encoding]::ASCII)
+@{files=@($book); items=@(); timers=@()} | ConvertTo-Json | Set-Content (Join-Path $env:NOOK_DATA native.json)
 $proc = Start-Process ./target/release/Nook.exe -PassThru
 try {
     for ($i=0; $i -lt 100; $i++) {
@@ -52,6 +73,32 @@ try {
     }
     $settings = Get-Content (Join-Path $env:NOOK_DATA island.json) -Raw | ConvertFrom-Json
     if ($settings.shape -ne 'dot') { throw "Shape selection failed" }
+    foreach ($tool in 'plan','timers','stats','clipboard','tray','websites','book') {
+        foreach ($letter in $tool.ToCharArray()) { Send-IslandMessage 0x102 ([int]$letter) }
+        Send-IslandMessage 0x100 13
+        if ($tool -ne 'book') { Send-IslandMessage 0x100 27 }
+    }
+    function Wait-Page($number) {
+        $file = Join-Path $env:NOOK_DATA bookmarks.json
+        for ($i=0; $i -lt 100; $i++) {
+            Start-Sleep -Milliseconds 100
+            if ((Test-Path $file) -and (Get-Content $file -Raw | ConvertFrom-Json -AsHashtable)[$book] -eq $number) { return }
+        }
+        throw "PDF page $number failed"
+    }
+    Send-IslandMessage 0x100 13
+    Wait-Page 1
+    Send-IslandMessage 0x100 39
+    Wait-Page 2
+    Send-IslandMessage 0x100 27
+    Send-IslandMessage 0x100 13
+    for ($i=0; $i -lt 100; $i++) {
+        Start-Sleep -Milliseconds 100
+        if (@(Select-String -Path (Join-Path $env:NOOK_DATA shutdown.log) -Pattern 'PDF page ready').Count -ge 3) { break }
+    }
+    if ($i -eq 100) { throw 'Book did not reopen' }
+    Wait-Page 2
+    Send-IslandMessage 0x100 27
     # Reopen Settings with a right click and verify every shape reaches the window.
     $names = 'notch','indent','pill','dot','dynamic'
     $ratios = 5.25,10.8,3.27,1,5.19
