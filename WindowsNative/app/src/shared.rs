@@ -11,13 +11,27 @@ use windows::{
 };
 pub const COPIED: u32 = crate::win::WM_APP_EVENT + 9;
 pub fn choose(h: HWND) -> windows::core::Result<String> {
+    pick(h, true)
+}
+pub fn pick(h: HWND, folder: bool) -> windows::core::Result<String> {
     unsafe {
         let dialog: IFileOpenDialog =
             CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
         dialog.SetOptions(
-            dialog.GetOptions()? | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST,
+            dialog.GetOptions()?
+                | (if folder {
+                    FOS_PICKFOLDERS
+                } else {
+                    FOS_FILEMUSTEXIST
+                })
+                | FOS_FORCEFILESYSTEM
+                | FOS_PATHMUSTEXIST,
         )?;
-        dialog.SetTitle(w!("Choose a network or synced folder"))?;
+        dialog.SetTitle(if folder {
+            w!("Choose a network or synced folder")
+        } else {
+            w!("Add a file to Nook")
+        })?;
         dialog.Show(Some(h))?;
         let path = dialog.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
         let os = std::ffi::OsString::from_wide(path.as_wide());

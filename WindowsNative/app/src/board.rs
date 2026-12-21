@@ -12,11 +12,11 @@ pub struct Board {
 }
 impl Board {
     pub fn new(rows: &Rows, w: f32) -> Self {
-        let unit = (w - 32. - 30.) / 27.;
-        let date = Rect::new(16., 44., 6. * unit, 182.);
-        let timer = Rect::new(date.right() + 10., 44., 9. * unit, 182.);
-        let book = Rect::new(timer.right() + 10., 44., 5. * unit, 182.);
-        let plan = Rect::new(book.right() + 10., 44., 7. * unit, 86.);
+        let unit = (w - 40. + 10.) / 27.;
+        let date = Rect::new(20., 44., 6. * unit - 10., 182.);
+        let timer = Rect::new(date.right() + 10., 44., 9. * unit - 10., 182.);
+        let book = Rect::new(timer.right() + 10., 44., 5. * unit - 10., 182.);
+        let plan = Rect::new(book.right() + 10., 44., 7. * unit - 10., 86.);
         let clip = Rect { y: 140., ..plan };
         let mut slots = vec![];
         let mut strip = vec![];
@@ -64,8 +64,8 @@ impl Board {
         c: &mut Canvas,
         rows: &Rows,
         selected: usize,
-        d: &Data,
-        clips: &Option<Vec<String>>,
+        state: &pages::State,
+        targets: &mut pages::Targets,
         pinned: bool,
     ) {
         let now = Local::now();
@@ -112,135 +112,10 @@ impl Board {
             );
         }
         for &(i, r) in &self.slots {
-            let a = &rows[i].1;
-            c.fill(r, 20., if selected == i { LIT } else { WELL });
-            let inner = r.inset(14., 12.);
-            match a {
-                Action::Page(Page::Timers) => {
-                    let active = d.timers.first();
-                    let time = active
-                        .map(|t| fmt::clock(t.left(Utc::now())))
-                        .unwrap_or_else(|| "25:00".into());
-                    let label = active
-                        .map(|t| t.title().to_string())
-                        .unwrap_or_else(|| "Timer".into());
-                    c.text(
-                        &label,
-                        Font::text(14., 600),
-                        Rect { h: 24., ..inner },
-                        Align::Start,
-                        DIM,
-                    );
-                    c.text(
-                        &time,
-                        Font::text((r.w / 5.).min(if time.len() > 5 { 31. } else { 46. }), 600),
-                        r,
-                        Align::Center,
-                        TEXT,
-                    );
-                    let b = Rect::new(r.centre().0 - 17., r.bottom() - 49., 34., 34.);
-                    c.fill(b, 17., LIT);
-                    c.icon(
-                        glyph::TIMER,
-                        17.,
-                        b,
-                        if active.is_some() { ORANGE } else { TEXT },
-                    );
-                }
-                Action::Page(Page::Books) => {
-                    let title = d
-                        .files
-                        .iter()
-                        .find(|s| pdf(s))
-                        .and_then(|p| std::path::Path::new(p).file_stem())
-                        .and_then(|s| s.to_str())
-                        .unwrap_or("Add a PDF");
-                    c.icon('\u{e82d}', 30., Rect { h: 100., ..inner }, TEXT);
-                    c.text(
-                        "Book",
-                        Font::text(14., 600),
-                        Rect {
-                            y: r.bottom() - 66.,
-                            h: 24.,
-                            ..inner
-                        },
-                        Align::Center,
-                        TEXT,
-                    );
-                    c.text(
-                        title,
-                        Font::text(12., 500),
-                        Rect {
-                            y: r.bottom() - 42.,
-                            h: 22.,
-                            ..inner
-                        },
-                        Align::Center,
-                        DIM,
-                    );
-                }
-                _ => {
-                    let (name, value) = if matches!(a, Action::Page(Page::Plan)) {
-                        (
-                            "Plan",
-                            d.items
-                                .iter()
-                                .find(|p| !p.is_done())
-                                .map(|p| p.title.clone())
-                                .unwrap_or_else(|| "Add a to-do".into()),
-                        )
-                    } else {
-                        (
-                            "Clipboard",
-                            clips
-                                .as_ref()
-                                .map(|v| format!("{} saved", v.len()))
-                                .unwrap_or_else(|| "History is off".into()),
-                        )
-                    };
-                    c.icon(
-                        a.icon().unwrap(),
-                        14.,
-                        Rect {
-                            w: 18.,
-                            h: 23.,
-                            ..inner
-                        },
-                        DIM,
-                    );
-                    c.text(
-                        name,
-                        Font::text(13., 600),
-                        Rect::new(inner.x + 23., inner.y, inner.w - 23., 23.),
-                        Align::Start,
-                        DIM,
-                    );
-                    c.text(
-                        &value,
-                        Font::text(15., 600),
-                        Rect {
-                            y: inner.y + 28.,
-                            h: 28.,
-                            ..inner
-                        },
-                        Align::Start,
-                        TEXT,
-                    );
-                }
+            if let Action::Page(page) = rows[i].1 {
+                pages::home(c, targets, r, page, state);
             }
         }
-        let hint = if rows[selected].1.home_id().is_none() {
-            rows[selected].0.as_str()
-        } else {
-            rows[selected].0.split(" · ").next().unwrap_or("")
-        };
-        c.text(
-            hint,
-            Font::text(12., 500),
-            Rect::new(18., 229., self.pin.right() - 36., 24.),
-            Align::Center,
-            DIM,
-        );
     }
 }
 
@@ -325,6 +200,9 @@ pub fn cards(
         Rect::new(width - 50., 6., 36., 40.),
         if pinned { TEXT } else { DIM },
     );
+    if page.is_some() {
+        return;
+    }
     let fixed_count = if settings { 5 } else { 0 };
     let page_size = if settings { 6 } else { 8 };
     if rows.len() > fixed_count + page_size {

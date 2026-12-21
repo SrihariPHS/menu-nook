@@ -5,6 +5,7 @@ mod cli;
 mod companions;
 mod flick;
 mod mirror;
+mod pages;
 mod web;
 #[derive(Clone, Copy, PartialEq)]
 enum Page {
@@ -142,6 +143,13 @@ enum Action {
     Clip(usize),
     File(usize),
     PickShare,
+    Browse(bool),
+    PreviewClip(usize),
+    Minutes(u32),
+    TimerMode(usize),
+    StartMinutes(u32),
+    Extend(usize),
+    Dismiss(usize),
     UseClipFolder(String),
     DisconnectShare,
     Input,
@@ -761,6 +769,9 @@ unsafe fn run() -> Result<()> {
     let mut field = text::Field::default();
     let mut edit = None::<usize>;
     let mut pinned = false;
+    let mut minutes = 60u32;
+    let mut mode = 0usize;
+    let mut counts = store::load::<pages::Pages>("page-counts");
     let mut selected = 0usize;
     let mut awake = false;
     let mut until = None::<chrono::DateTime<Utc>>;
@@ -894,6 +905,12 @@ unsafe fn run() -> Result<()> {
                     }
                     view = book::View::default();
                     r.count = p.count;
+                    if let Some(map) = &mut counts {
+                        if map.get(&r.path) != Some(&p.count) {
+                            map.insert(r.path.clone(), p.count);
+                            store::save("page-counts", map);
+                        }
+                    }
                     r.requested = p.number;
                     if p.width > 0
                         && p.height > 0
@@ -1163,16 +1180,21 @@ unsafe fn run() -> Result<()> {
         win::kill_timer(h, 3);
         if open
             && timed
-            && rows
-                .iter()
-                .skip(offset)
-                .take(if cards { 8 } else { 7 })
-                .any(|(_, a)| matches!(a, Action::Timer(_)))
+            && (page == Some(Page::Timers)
+                || rows
+                    .iter()
+                    .skip(offset)
+                    .take(if cards { 8 } else { 7 })
+                    .any(|(_, a)| matches!(a, Action::Timer(_))))
         {
             win::set_timer(h, 3, 1000 - now.timestamp_subsec_millis());
         } else if home {
             // Refresh the date and time at the next minute boundary only while visible.
-            win::set_timer(h, 3, 60_000 - now.timestamp_millis().rem_euclid(60_000) as u32);
+            win::set_timer(
+                h,
+                3,
+                60_000 - now.timestamp_millis().rem_euclid(60_000) as u32,
+            );
         }
         let (width, height) = if reader.is_some() {
             (
@@ -1183,8 +1205,14 @@ unsafe fn run() -> Result<()> {
             (440., if p.track.available { 258. } else { 204. })
         } else if home {
             (
-                910f32.min((screen.work.right - screen.work.left) as f32 / scale),
-                258.,
+                894f32.min((screen.work.right - screen.work.left) as f32 / scale),
+                246.,
+            )
+        } else if cards && page.is_some() {
+            let (w, h) = pages::size(page.unwrap(), &d, &rows);
+            (
+                w.min((screen.work.right - screen.work.left) as f32 / scale),
+                h,
             )
         } else if cards {
             (
@@ -1197,7 +1225,15 @@ unsafe fn run() -> Result<()> {
             prefs.shape.size(timed)
         };
         let board = home.then(|| board::Board::new(&rows, width));
-        let card_hit = |point| board::hit(point, width, settings, offset, rows.len());
+        let mut targets = pages::Targets::new();
+        let state = pages::State {
+            data: &d,
+            clips: &clips,
+            places: places.as_ref(),
+            counts: counts.as_ref(),
+            minutes,
+            mode,
+        };
         let px = ((width * scale) as u32, (height * scale) as u32);
         if px != last {
             frosted = win::set_glass(
@@ -1322,7 +1358,7 @@ unsafe fn run() -> Result<()> {
                 return;
             }
             if let Some(board)=&board{
-                board.draw(c,&rows,selected,&d,&clips,pinned);
+                board.draw(c,&rows,selected,&state,&mut targets,pinned);
                 return;
             }
             if let Some(p) = &player {
@@ -1341,6 +1377,10 @@ unsafe fn run() -> Result<()> {
                     &message
                 };
                 board::cards(c,&rows,offset,selected,width,settings,title,page,pinned);
+                if let Some(p)=page{
+                    pages::draw(c,&mut targets,p,width,&rows,selected,&state);
+                    return;
+                }
             } else {
                 c.fill(Rect::new(14., 12., width-28., 44.), 16., WELL);
                 let line = if edit.is_some() && field.is_empty() {
@@ -1452,6 +1492,13 @@ unsafe fn run() -> Result<()> {
                 "Nook could not draw the island",
             ));
         }
+        let card_hit = |point| {
+            if page.is_none() {
+                return board::hit(point, width, settings, offset, rows.len());
+            }
+            let (_, a) = targets.iter().rev().find(|(r, _)| r.contains(point))?;
+            rows.iter().position(|(_,b)|matches!((a,b),(Action::Item(i),Action::Item(j))|(Action::File(i),Action::File(j)) if i==j))
+        };
         let mut activate = false;
         let mut remove = false;
         loop {
@@ -1857,6 +1904,18 @@ unsafe fn run() -> Result<()> {
                     } else {
                         let y = ((msg.lParam.0 >> 16) & 65535) as f32 / scale;
                         let x = (msg.lParam.0 & 65535) as f32 / scale;
+                        if let Some((_, a)) = targets.iter().rev().find(|(r, _)| r.contains((x, y)))
+                        {
+                            let mut a = a.clone();
+                            if let Action::Dismiss(i) = a {
+                                remove = true;
+                                a = Action::Timer(i);
+                            }
+                            rows.push((String::new(), a));
+                            selected = rows.len() - 1;
+                            activate = true;
+                            break;
+                        }
                         if let Some(board) = &board {
                             if board.pin.contains((x, y)) {
                                 pinned = !pinned;
@@ -1878,7 +1937,7 @@ unsafe fn run() -> Result<()> {
                             break;
                         }
                         if cards {
-                            if y < 50. && x < 50. {
+                            if y < 44. && x < 50. {
                                 page = None;
                                 connections = false;
                                 settings = false;
@@ -2224,6 +2283,47 @@ unsafe fn run() -> Result<()> {
                 store::save("island", &prefs);
                 message = "Tray now uses Nook Shared".into();
                 continue;
+            }
+            Action::Browse(books) => {
+                if let Ok(path) = shared::pick(h, false) {
+                    if *books && !pdf(&path) {
+                        win::message_box("Choose a PDF to add to Book.", "Nook");
+                    } else {
+                        d.files.retain(|v| v != &path);
+                        d.files.insert(0, path);
+                        page = Some(if *books { Page::Books } else { Page::Tray });
+                    }
+                }
+            }
+            Action::PreviewClip(i) => {
+                selected = *i;
+                continue;
+            }
+            Action::Minutes(m) => {
+                minutes = *m;
+                selected = 0;
+                continue;
+            }
+            Action::TimerMode(n) => {
+                mode = *n;
+                selected = 0;
+                continue;
+            }
+            Action::Extend(i) => {
+                d.timers[*i].extend(60., Utc::now());
+            }
+            Action::Dismiss(_) => continue,
+            Action::StartMinutes(m) => {
+                let cmd = match if home { 0 } else { mode } {
+                    1 => format!("every {m}m"),
+                    2 => format!(
+                        "daily {}",
+                        (Local::now() + chrono::Duration::minutes(*m as i64)).format("%H:%M")
+                    ),
+                    3 => format!("study {m}/5x4"),
+                    _ => format!("{m}m"),
+                };
+                submit(&cmd, &mut d, |_| false);
             }
             Action::PickShare => {
                 if let Ok(path) = shared::choose(h) {
