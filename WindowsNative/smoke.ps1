@@ -38,6 +38,22 @@ foreach ($n in $offsets) { $pdf += $n.ToString('D10') + " 00000 n `n" }
 $pdf += "trailer`n<< /Size 5 /Root 1 0 R >>`nstartxref`n$start`n%%EOF`n"
 [IO.File]::WriteAllText($book,$pdf,[Text.Encoding]::ASCII)
 @{files=@($book); items=@(); timers=@()} | ConvertTo-Json | Set-Content (Join-Path $env:NOOK_DATA native.json)
+$baseline = Start-Process ./target/release/Nook.exe -PassThru
+try {
+    for ($i=0; $i -lt 100; $i++) {
+        $handle = [Island]::FindWindow('NookNativeIsland','Nook')
+        if ($handle -ne 0) { break }
+        Start-Sleep -Milliseconds 100
+    }
+    [uint32]$owner = 0
+    $null = [Island]::GetWindowThreadProcessId($handle,[ref]$owner)
+    if ($owner -ne $baseline.Id) { throw 'Missing baseline island' }
+    $null = [Island]::PostMessage($handle,0x10,0,0)
+    if (!$baseline.WaitForExit(10000) -or $baseline.ExitCode -ne 0) { throw "Baseline shutdown failed $($baseline.ExitCode)" }
+    Write-Host 'Baseline shutdown passed'
+} finally {
+    if (!$baseline.HasExited) { $baseline.Kill() }
+}
 $proc = Start-Process ./target/release/Nook.exe -PassThru
 try {
     for ($i=0; $i -lt 100; $i++) {
@@ -73,9 +89,15 @@ try {
     }
     $settings = Get-Content (Join-Path $env:NOOK_DATA island.json) -Raw | ConvertFrom-Json
     if ($settings.shape -ne 'dot') { throw "Shape selection failed" }
-    foreach ($tool in 'plan','timers','stats','clipboard','tray','websites','book') {
+    foreach ($tool in 'plan','timers','stats','clipboard','tray','websites','videos','inbox','spotify','book') {
         foreach ($letter in $tool.ToCharArray()) { Send-IslandMessage 0x102 ([int]$letter) }
         Send-IslandMessage 0x100 13
+        if ($tool -eq 'spotify') {
+            for ($i=0; $i -lt 100; $i++) {
+                Start-Sleep -Milliseconds 100
+                if (Select-String -Path (Join-Path $env:NOOK_DATA shutdown.log) -Pattern '^Spotify$') { break }
+            }
+        }
         if ($tool -eq 'plan') {
             Send-IslandMessage 0x100 40
             Send-IslandMessage 0x100 113
@@ -107,7 +129,7 @@ try {
     Send-IslandMessage 0x100 27
     $data = Get-Content (Join-Path $env:NOOK_DATA native.json) -Raw | ConvertFrom-Json
     if ($data.items.Count -ne 2 -or $data.items[1].title -ne 'gate 12A') { throw 'Note edit created a duplicate or lost text' }
-    foreach ($name in 'Plan','Timers','Stats','Clipboard','Tray','Websites','Book') {
+    foreach ($name in 'Plan','Timers','Stats','Clipboard','Tray','Websites','Videos','Inbox','Spotify','Book') {
         if (!(Select-String -Path (Join-Path $env:NOOK_DATA shutdown.log) -Pattern "^$name$")) { throw "Missing page $name" }
     }
     # Reopen Settings with a right click and verify every shape reaches the window.
@@ -125,9 +147,19 @@ try {
         }
         if ($settings.shape -ne $names[$shape] -or [math]::Abs($ratio - $ratios[$shape]) -ge 0.7) { throw "Could not select $($names[$shape])" }
     }
+    Send-IslandMessage 0x312 771
+    $log = Join-Path $env:NOOK_DATA shutdown.log
+    for ($i=0; $i -lt 200; $i++) {
+        Start-Sleep -Milliseconds 100
+        if (Select-String -Path $log -Pattern 'WebView2 unavailable|Local site closed') { break }
+    }
+    if (!(Select-String -Path $log -Pattern 'WebView2 unavailable|Local site ready') -or $i -eq 200) { throw 'Local WebView test failed' }
     Send-IslandMessage 0x10 0
     if (!$proc.WaitForExit(5000)) { throw "Shutdown timed out with window $($proc.MainWindowTitle)" }
-    if ($proc.ExitCode -ne 0) { throw "Shutdown returned $($proc.ExitCode)" }
+    if ($proc.ExitCode -ne 0) {
+        Start-Sleep -Seconds 2
+        Get-WinEvent -FilterHashtable @{LogName='Application'; Id=1000; StartTime=$proc.StartTime} -ErrorAction SilentlyContinue | Where-Object { $_.Properties[0].Value -eq 'Nook.exe' } | ForEach-Object { Write-Host "Faulting module $($_.Properties[3].Value), offset $($_.Properties[7].Value)" }
+        throw "Shutdown returned $($proc.ExitCode)" }
 } finally {
     Get-Content (Join-Path $env:NOOK_DATA shutdown.log) -ErrorAction SilentlyContinue
     if (!$proc.HasExited) { $proc.Kill() }

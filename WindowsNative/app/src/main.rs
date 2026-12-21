@@ -2,6 +2,7 @@
 mod book;
 mod companions;
 mod flick;
+mod web;
 #[derive(Clone, Copy, PartialEq)]
 enum Page {
     Timers,
@@ -10,16 +11,20 @@ enum Page {
     Clipboard,
     Books,
     Stats,
+    Videos,
+    Inbox,
     Websites,
 }
 impl Page {
-    const ALL: [(Self, &'static str); 7] = [
+    const ALL: [(Self, &'static str); 9] = [
         (Self::Timers, "Timers"),
         (Self::Plan, "Plan"),
         (Self::Tray, "Tray"),
         (Self::Clipboard, "Clipboard"),
         (Self::Books, "Book"),
         (Self::Stats, "Stats"),
+        (Self::Inbox, "Inbox"),
+        (Self::Videos, "Videos"),
         (Self::Websites, "Websites"),
     ];
     fn name(self) -> &'static str {
@@ -38,7 +43,9 @@ impl Page {
             Self::Tray => matches!(a, Action::File(_)),
             Self::Books => matches!(a,Action::File(i) if pdf(&d.files[*i])),
             Self::Clipboard => matches!(a, Action::Clip(_) | Action::History),
-            Self::Websites => {
+            Self::Inbox=>matches!(a,Action::Open(t) if t.contains("outlook.live.com")||t.contains("whatsapp.com")||t.contains("mail.google.com")),
+ Self::Videos=>matches!(a,Action::Open(t) if t.contains("youtube.com")||t.contains("vimeo.com")),
+ Self::Websites => {
                 matches!(a,Action::Open(t) if t.starts_with("https:"))
                     || matches!(a,Action::Fill(t) if t=="search ")
             }
@@ -95,7 +102,7 @@ use windows::{
     core::{w, Result},
     Win32::{
         Foundation::*,
-        System::Com::*,
+        System::WinRT::*,
         UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
     },
 };
@@ -110,6 +117,7 @@ enum Action {
     Center,
     Snap,
     Movement,
+    FollowPointer,
     Shift(f32),
     Apps,
     Flick,
@@ -150,6 +158,8 @@ impl Action {
             Self::Page(Page::Stats) => STATS,
             Self::Page(Page::Clipboard) => CLIPBOARD,
             Self::Page(Page::Websites) => GLOBE,
+            Self::Page(Page::Videos) => PLAY,
+            Self::Page(Page::Inbox) => QUOTE,
             Self::Back => BACK,
             Self::Awake => MOON,
             Self::Quit => POWER,
@@ -198,7 +208,15 @@ fn catalog(d: &Data, awake: bool, clips: &Option<Vec<String>>) -> Rows {
         } else {
             "Finished".into()
         };
-        rows.push((format!("{}    {}", t.title(), status), Action::Timer(i)));
+        rows.push((
+            format!(
+                "{}{}    {}",
+                if t.repeats() { "↻  " } else { "" },
+                t.title(),
+                status
+            ),
+            Action::Timer(i),
+        ));
     }
     for (i, p) in d.items.iter().enumerate() {
         let prefix = if p.is_done() {
@@ -282,6 +300,10 @@ fn catalog(d: &Data, awake: bool, clips: &Option<Vec<String>>) -> Rows {
         ("Camera", "microsoft.windows.camera:"),
         ("Windows settings", "ms-settings:"),
         ("YouTube", "https://www.youtube.com"),
+        ("Vimeo", "https://vimeo.com"),
+        ("Gmail", "https://mail.google.com"),
+        ("Instagram", "https://www.instagram.com"),
+        ("Pinterest", "https://www.pinterest.com"),
         ("WhatsApp", "https://web.whatsapp.com"),
         ("Inbox · Outlook", "https://outlook.live.com"),
         ("Calendar", "https://calendar.google.com"),
@@ -338,7 +360,7 @@ fn results(d: &Data, q: &str, apps: &Rows, awake: bool, clips: &Option<Vec<Strin
         home.extend(rows.into_iter().filter(|(_, a)| {
             matches!(
                 a,
-                Action::Page(Page::Stats | Page::Websites)
+                Action::Page(Page::Stats | Page::Websites | Page::Inbox | Page::Videos)
                     | Action::Awake
                     | Action::Quit
                     | Action::Media(_)
@@ -424,7 +446,7 @@ fn trace(stage: &str) {
     }
 }
 fn main() {
-    let initialized = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok() };
+    let initialized = unsafe { RoInitialize(RO_INIT_SINGLETHREADED) };
     let com = initialized.is_ok();
     let result = initialized.and_then(|_| unsafe { run() });
     trace("Surface dropped");
@@ -432,7 +454,7 @@ fn main() {
     gfx::reset();
     trace("Graphics released");
     if com {
-        unsafe { CoUninitialize() };
+        unsafe { RoUninitialize() };
         trace("COM released");
     }
     if let Err(e) = result {
@@ -514,6 +536,16 @@ unsafe fn run() -> Result<()> {
         VK_SPACE.0.into(),
     );
     win::tray_icon(h, true);
+    struct IslandWindow(HWND);
+    impl Drop for IslandWindow {
+        fn drop(&mut self) {
+            unsafe {
+                let _ = DestroyWindow(self.0);
+            }
+        }
+    }
+    let _window = IslandWindow(h);
+
     let Some(mut d): Option<Data> = store::load("native") else {
         win::message_box(
             "Could not read native.json. Your data was left untouched.",
@@ -560,6 +592,7 @@ unsafe fn run() -> Result<()> {
     let mut pending = None::<std::sync::mpsc::Receiver<companions::Status>>;
     let mut player = None::<spotify::Player>;
     let mut cover = None;
+    let mut display = win::primary_screen();
     let mut position = Spring::new(prefs.position, 0.30, 1.);
     let mut frame = std::time::Instant::now();
     let mut drag = None::<(i32, i32, bool)>;
@@ -663,6 +696,7 @@ unsafe fn run() -> Result<()> {
             while let Ok(update) = p.updates.try_recv() {
                 cover = gfx::cover(&update.art);
                 p.track = update;
+                trace("Spotify");
             }
         }
         if !open || alert || settings || player.is_some() {
@@ -709,6 +743,10 @@ unsafe fn run() -> Result<()> {
                 ),
             ];
             entries.splice(0..0, details.iter().cloned());
+            entries.push((
+                "Tandem · View screens and pair devices".into(),
+                Action::Open("http://127.0.0.1:48480/".into()),
+            ));
             for name in ["Flick", "ClipSync", "Tandem"] {
                 if let Some((_, action)) = apps
                     .iter()
@@ -771,6 +809,15 @@ unsafe fn run() -> Result<()> {
                 .into(),
                 Action::Snap,
             ));
+            choices.push((
+                (if prefs.follow_pointer {
+                    "Shortcut opens on pointer’s display"
+                } else {
+                    "Shortcut opens on main display"
+                })
+                .into(),
+                Action::FollowPointer,
+            ));
             choices.push((format!("Movement · {:?}", prefs.movement), Action::Movement));
             if !prefs.locked {
                 choices.push(("Move left".into(), Action::Shift(-0.1)));
@@ -783,7 +830,7 @@ unsafe fn run() -> Result<()> {
         };
         selected = selected.min(rows.len() - 1);
         let offset = selected.saturating_sub(6);
-        let screen = win::primary_screen();
+        let screen = display;
         let scale = screen.scale;
         let timed = d.timers.iter().any(|t| t.end.is_some());
         win::kill_timer(h, 3);
@@ -1000,7 +1047,7 @@ unsafe fn run() -> Result<()> {
                 } else if matches!(rows[selected].1, Action::Item(_)) {
                     "F2  Edit     Ctrl+R  Remind in 10 min     Delete  Remove"
                 } else if matches!(rows[selected].1, Action::Timer(_)) {
-                    "Enter  Toggle     Ctrl+↑  Add a minute     Delete  Remove"
+                    "Enter  Toggle     Ctrl+↑  +1 min     Ctrl+R  Repeat     Del  Remove"
                 } else if flick.is_some() {
                     "Enter  Send draft      Esc  Disconnect"
                 } else if settings {
@@ -1031,11 +1078,30 @@ unsafe fn run() -> Result<()> {
             }
             match msg.message {
                 flick::UPDATED | book::UPDATED | spotify::UPDATED | companions::UPDATED => {}
+                WM_HOTKEY
+                    if msg.wParam.0 == 771 && std::env::var_os("NOOK_SMOKE_DIR").is_some() =>
+                {
+                    open = false;
+                    web::smoke();
+                }
                 WM_HOTKEY => {
+                    if !open && prefs.follow_pointer {
+                        use windows::Win32::Graphics::Gdi::*;
+                        display = win::screen_of(MonitorFromPoint(
+                            win::cursor(),
+                            MONITOR_DEFAULTTONEAREST,
+                        ));
+                        last = (0, 0);
+                    }
                     settings = false;
                     open = !open
                 }
-                WM_DISPLAYCHANGE | WM_DPICHANGED => {
+                WM_DISPLAYCHANGE => {
+                    display = win::primary_screen();
+                    last = (0, 0);
+                }
+                WM_DPICHANGED => {
+                    display = win::screen_of(display.handle);
                     last = (0, 0);
                 }
                 win::WM_APP_EVENT if pinned => continue,
@@ -1232,6 +1298,27 @@ unsafe fn run() -> Result<()> {
                         field = text::Field::default();
                         page = Some(Page::Plan);
                         selected = 0;
+                    }
+                    VK_R if GetKeyState(VK_CONTROL.0.into()) < 0
+                        && matches!(rows[selected].1, Action::Timer(_)) =>
+                    {
+                        if let Action::Timer(i) = rows[selected].1 {
+                            let timer = &mut d.timers[i];
+                            if timer.study.is_none()
+                                && timer.daily.is_none()
+                                && timer.duration >= 1.
+                            {
+                                timer.repeat_every = if timer.repeats() {
+                                    None
+                                } else {
+                                    Some(timer.duration)
+                                };
+                                store::save("native", &d);
+                                undo = None
+                            } else {
+                                win::beep()
+                            }
+                        }
                     }
                     VK_F2 if matches!(rows[selected].1, Action::Item(_)) => {
                         if let Action::Item(i) = rows[selected].1 {
@@ -1485,6 +1572,15 @@ unsafe fn run() -> Result<()> {
                 prefs.locked = !prefs.locked;
                 store::save("island", &prefs);
             }
+            Action::FollowPointer => {
+                prefs.follow_pointer = !prefs.follow_pointer;
+                if !prefs.follow_pointer {
+                    display = win::primary_screen();
+                    last = (0, 0);
+                }
+                store::save("island", &prefs);
+                continue;
+            }
             Action::Movement => {
                 prefs.movement = prefs.movement.next();
                 store::save("island", &prefs);
@@ -1586,6 +1682,10 @@ unsafe fn run() -> Result<()> {
                 }
             }
             Action::Input => next = submit(&field.text, &mut d, win::open).unwrap_or_default(),
+            Action::Open(s) if s.starts_with("https://") || s == "http://127.0.0.1:48480/" => {
+                web::open(s);
+                open = false;
+            }
             Action::Open(s) => {
                 if win::open(s) {
                     open = false

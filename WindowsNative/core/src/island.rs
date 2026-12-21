@@ -44,6 +44,7 @@ pub struct Settings {
     pub locked: bool,
     pub movement: Motion,
     pub snap: bool,
+    pub follow_pointer: bool,
     pub position: f32,
     pub configured: bool,
 }
@@ -72,7 +73,6 @@ mod tests {
         assert_eq!(Shape::Dot.size(false), Shape::Dot.size(true));
     }
 }
-
 
 #[derive(Default, Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
