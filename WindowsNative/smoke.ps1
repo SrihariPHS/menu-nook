@@ -40,7 +40,8 @@ try {
         throw "Timer, to-do or note failed"
     }
     Send-IslandMessage 0x10 0
-    if (!$proc.WaitForExit(5000) -or $proc.ExitCode -ne 0) { throw "Shutdown failed" }
+    if (!$proc.WaitForExit(5000)) { throw "Shutdown timed out with window $($proc.MainWindowTitle)" }
+    if ($proc.ExitCode -ne 0) { throw "Shutdown returned $($proc.ExitCode)" }
 } finally {
     if (!$proc.HasExited) { $proc.Kill() }
 }

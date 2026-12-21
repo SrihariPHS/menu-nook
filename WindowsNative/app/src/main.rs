@@ -203,7 +203,9 @@ fn results(d: &Data, q: &str, apps: &Rows, awake: bool, clips: &Option<Vec<Strin
 unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     match m {
         WM_ACTIVATE if w.0 & 65535 == 0 => win::post(h, win::WM_APP_EVENT, 0, 0),
-        WM_DESTROY => PostQuitMessage(0),
+        // Finish the message loop before destroying the composition target.
+        // Otherwise deactivation queues a redraw against an already closed window.
+        WM_CLOSE | WM_DESTROY => PostQuitMessage(0),
         _ => return DefWindowProcW(h, m, w, l),
     }
     LRESULT(0)
