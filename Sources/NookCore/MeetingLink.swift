@@ -6,9 +6,13 @@ public enum MeetingLink {
     /// Looks through each in turn: an event's own link, then its place, then its notes.
     public static func find(in texts: [String?]) -> URL? {
         for text in texts.compactMap({ $0 }) where !text.isEmpty {
+            #if canImport(Darwin)
             let range = NSRange(text.startIndex..., in: text)
             let links = (try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue))?.matches(in: text, range: range) ?? []
             if let url = links.compactMap(\.url).first(where: joins) { return url }
+            #else
+            if let url = text.matches(of: /https:\/\/[^\s<>"]+/).compactMap({ URL(string: String($0.output)) }).first(where: joins) { return url }
+            #endif
         }
         return nil
     }

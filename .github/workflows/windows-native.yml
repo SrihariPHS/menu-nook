@@ -2,6 +2,7 @@ name: Native Windows Nook
 on:
   push:
     branches: [windows-native]
+    paths: ['WindowsNative/**']
   workflow_dispatch:
 permissions:
   contents: read

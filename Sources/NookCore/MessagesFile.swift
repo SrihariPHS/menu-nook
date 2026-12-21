@@ -1,3 +1,4 @@
+#if canImport(SQLite3)
 import Foundation
 import SQLite3
 
@@ -45,3 +46,4 @@ public enum MessagesFile {
         return out
     }
 }
+#endif

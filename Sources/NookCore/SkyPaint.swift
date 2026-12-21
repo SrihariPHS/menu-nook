@@ -146,9 +146,13 @@ public enum SkyPaint {
                 }
             }
         }
+        #if canImport(CoreImage)
         guard !stopped, let provider = CGDataProvider(data: data as CFData), let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
         let kind: CGImageAlphaInfo = opaque ? .noneSkipFirst : .premultipliedFirst
         return CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4, space: space, bitmapInfo: [.byteOrder32Little, CGBitmapInfo(rawValue: kind.rawValue)], provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+        #else
+        return stopped ? nil : CGImage(width: w, height: h, pixels: data)
+        #endif
     }
     @inline(__always) private static func bytes(_ v: F) -> SIMD8<UInt32> { SIMD8<UInt32>(truncatingIfNeeded: SIMD8<Int32>(v.clamped(lowerBound: .zero, upperBound: F(repeating: 1)) * 255 + 0.5)) }
     @inline(__always) private static func smooth(_ a: Float, _ b: Float, _ x: Float) -> Float { let t = min(1, max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t) }

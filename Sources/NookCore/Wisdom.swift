@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(NaturalLanguage)
 import NaturalLanguage
+#endif
 
 /// Short lines of wisdom: timeless classics, lines found in the books you're reading, and lines
 /// you keep yourself. Shown now and then, quietly, like a margin note.
@@ -84,13 +86,28 @@ public enum Wisdom {
         let lines = page.components(separatedBy: .newlines).filter { $0.contains(where: \.isLowercase) }
         let text = clean(lines.joined(separator: "\n"))
         var out: [String] = []
+        for s in sentences(in: text) where isAphorism(s) { out.append(s) }
+        return out
+    }
+
+    private static func sentences(in text: String) -> [String] {
+        var out: [String] = []
+        #if canImport(NaturalLanguage)
         let tokenizer = NLTokenizer(unit: .sentence)
         tokenizer.string = text
         tokenizer.enumerateTokens(in: text.startIndex..<text.endIndex) { range, _ in
-            let s = text[range].trimmingCharacters(in: .whitespaces)
-            if isAphorism(s) { out.append(s) }
+            out.append(text[range].trimmingCharacters(in: .whitespaces))
             return true
         }
+        #else
+        // A full stop, question or exclamation mark, any closing quote, then a space.
+        var from = text.startIndex
+        for match in text.matches(of: /[.!?]["”’)]*\s+/) {
+            out.append(text[from..<match.range.upperBound].trimmingCharacters(in: .whitespaces))
+            from = match.range.upperBound
+        }
+        out.append(text[from...].trimmingCharacters(in: .whitespaces))
+        #endif
         return out
     }
 
@@ -120,6 +137,7 @@ public enum Wisdom {
     }
 
     private static func namesSomeone(_ s: String) -> Bool {
+        #if canImport(NaturalLanguage)
         let tagger = NLTagger(tagSchemes: [.nameType])
         tagger.string = s
         var found = false
@@ -129,6 +147,9 @@ public enum Wisdom {
             return !found
         }
         return found
+        #else
+        return false
+        #endif
     }
 
     private static let narrative: Set<String> = [

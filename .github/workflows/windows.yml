@@ -1,0 +1,33 @@
+name: Nook for Windows
+on:
+  push:
+    branches: [windows-native]
+    paths: ['Sources/**', 'Tests/**', 'Package.swift', 'WindowsHost/**', 'scripts/windows/**', '.github/workflows/windows.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-latest, arch: x64, path: windows10, file: windows10 }
+          - { runner: windows-11-arm, arch: arm64, path: windows10-arm64, file: windows10-arm64 }
+    runs-on: ${{ matrix.runner }}
+    env:
+      SWIFT: 6.4.4
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Swift
+        shell: pwsh
+        run: ./scripts/windows/install-swift.ps1 -Version $env:SWIFT -Path ${{ matrix.path }} -File ${{ matrix.file }}
+      - name: Core logic tests
+        shell: pwsh
+        run: |
+          swift --version
+          swift test --filter NookTests 2>&1 | Tee-Object test.log | Select-Object -Last 150
+          exit $LASTEXITCODE
