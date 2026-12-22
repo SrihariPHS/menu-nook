@@ -33,7 +33,7 @@ const faq = [
   {
     id: "line",
     title: "What does the line do?",
-    description: "It downloads Nook from its page on GitHub, puts it with your apps and opens it. Run it again to update. You can read it first: open the address in it. Nook isn't signed through Apple's or Microsoft's paid programs, so a strict work computer may still block it.",
+    description: "It downloads Nook from its page on GitHub, puts it with your apps and opens it. Run it again to update. Some work computers may still block it.",
   },
   {
     id: "updates",

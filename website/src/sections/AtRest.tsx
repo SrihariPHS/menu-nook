@@ -1,9 +1,8 @@
 import { Reveal } from "@/components/site/Reveal"
 
 const points = [
-  ["It sleeps until it's needed", "No checking in the background. Nook wakes for the next thing that's due, then stops again."],
-  ["A little memory, then less", "Pages open quickly and give their memory back once you've finished with them."],
-  ["Kind to your battery", "Closed, it draws nothing and measures nothing. Even Stats only reads while you're looking."],
+  ["It won't slow you down", "Leave it open all day. Your other apps have the computer to themselves."],
+  ["It won't drain your battery", "When you're not using Nook, it does next to nothing."],
 ]
 
 /** What Nook costs while it's closed. The 0% was measured with it closed and no timers, on a Mac and on Windows 11. */
@@ -13,10 +12,10 @@ export function AtRest() {
       <div className="mx-auto grid max-w-[1000px] items-center gap-12 lg:grid-cols-[1fr_1fr]">
         <Reveal>
           <div className="display tabular text-[clamp(120px,19vw,260px)] leading-[0.85] tracking-[-0.05em]">0%</div>
-          <p className="ui mt-5 text-[14px] font-medium text-white/70">Processor use while closed, on Mac and Windows</p>
+          <p className="ui mt-5 text-[14px] font-medium text-white/70">of your computer's power, while Nook is closed</p>
         </Reveal>
         <Reveal delay={0.08}>
-          <h2 className="display text-[clamp(34px,4vw,56px)]">Endlessly polished to do nothing.</h2>
+          <h2 className="display text-[clamp(34px,4vw,56px)]">Endlessly polished, so you never notice it.</h2>
           <dl className="mt-8 flex flex-col gap-6">
             {points.map(([title, body]) => (
               <div key={title}>
