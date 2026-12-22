@@ -28,11 +28,15 @@ final class Icon {
     private func mix<T: VectorArithmetic>(_ l: [T], _ w: Int) -> T { let t = Double(min(800, max(400, w)) - 400) / 200, i = t < 1 ? 0 : 1; return l[i] + (l[i + 1] - l[i]).scaled(by: t - Double(i)) }
     func size(_ em: CGFloat, _ w: Int) -> CGSize { .init(width: mix(wide, w) * em, height: mix(tall, w) * em) }
     func baseline(_ em: CGFloat, _ w: Int) -> CGFloat { base * em }
-    func draw(_ pen: Pen, _ em: CGFloat, _ w: Int, _ look: Paint, many: Bool, small: CGRect) {
+    func draw(_ pen: Pen, _ em: CGFloat, _ w: Int, _ look: Paint, many: Bool, layers: [Paint] = [], small: CGRect) {
         let extra = mix(bold, w), a = ink[0], b = CGRect(origin: mix(ink.map(\.origin), w), size: mix(ink.map(\.size), w))
         let t = CGAffineTransform(translationX: b.minX * em, y: b.minY * em).scaledBy(x: b.width / a.width * em, y: b.height / a.height * em).translatedBy(x: -a.minX, y: -a.minY)
         for (c, p) in parts {
-            let p = p.applying(t), look = many ? Self.colour(c).map { Paint($0) } ?? look : look
+            // A to C are the symbol's layers, and D to F what the first layers draw inside the others.
+            let inside = "DEF".contains(c)
+            if inside, layers.isEmpty { continue }
+            let layer = c.asciiValue.map { (Int($0) - 65) % 3 } ?? 0, own = many ? Self.colour(c).map { Paint($0) } : c.isUppercase && !layers.isEmpty ? layers[min(layer, layers.count - 1)] : nil
+            let p = p.applying(t), extra = inside ? 0 : extra, look = own ?? look
             pen.fill(p, look, in: small, eo: true)
             if extra * em > 0.05 { pen.stroke(p, StrokeStyle(lineWidth: extra * em, lineJoin: .round), look, in: small) }
         }

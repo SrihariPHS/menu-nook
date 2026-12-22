@@ -90,12 +90,12 @@ extension Pen {
     public func fill(_ p: Path, _ g: RadialGradient, in r: CGRect) { fill(p, g._paint(EnvironmentValues()).paint, in: r, eo: false) }
     public func stroke(_ p: Path, _ c: Color, width: CGFloat) { stroke(p, StrokeStyle(lineWidth: width), Paint(c.resolve(EnvironmentValues())), in: p.boundingRect) }
     public func draw(_ i: Picture, in r: CGRect) { image(i, r, tint: nil, smooth: true) }
-    public func draw(_ i: CGImage?, in r: CGRect, opacity: Double = 1) { guard let i, let p = Self.kept(i) else { return }; faded(opacity, simple: true) { image(p, r, tint: nil, smooth: true) } }
+    public func draw(_ i: CGImage?, in r: CGRect, opacity: Double = 1) { guard let i, let p = Self.kept(i) else { return }; faded(opacity) { image(p, r, tint: nil, smooth: true) } }
     public func draw(_ i: NSImage, in r: CGRect, tint: Color? = nil) { if let p = i.picture { picture(p, r, tint: tint.map { Paint($0.resolve(EnvironmentValues())) }, smooth: true) } }
     /// Draws a view where its superview puts it.
     public func draw(_ v: NSView, in s: NSView) { v._drawIn(self, s.bounds.size, s.isFlipped) }
     public func within(_ p: Path, _ f: () -> Void) { save(); clip(p); f(); restore() }
-    public func moved(_ t: CGAffineTransform, opacity: Double = 1, _ f: () -> Void) { guard opacity > 0.002 else { return }; save(); concat(t); if opacity < 0.999 { begin(opacity: opacity, blur: 0, saturation: 1, mask: nil); f(); end() } else { f() }; restore() }
+    public func moved(_ t: CGAffineTransform, opacity: Double = 1, _ f: () -> Void) { guard opacity > 0.002 else { return }; save(); concat(t); if opacity < 0.999 { together(opacity: opacity, f) } else { f() }; restore() }
     /// A word on its own, centred on a place.
     public func write(_ s: String, size: CGFloat, weight: NSFont.Weight, at p: CGPoint, scale: CGFloat = 1, opacity: Double = 1) {
         let t = TextCache.layout([TextRun(text: s, font: NSFont.systemFont(ofSize: size, weight: weight).resolved, color: nil)], TextShape(width: .infinity, lines: 1, align: .leading, cut: .tail, spacing: 0))

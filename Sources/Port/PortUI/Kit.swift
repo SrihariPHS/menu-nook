@@ -193,10 +193,10 @@ open class NSView: NSResponder {
     func _draw(_ pen: Pen, _ l: LayerLook? = nil) {
         guard !isHidden else { return }
         func own() { portDraw(pen); for v in subviews { v._drawIn(pen, bounds.size, isFlipped) } }
-        guard let layer else { if alphaValue > 0.002 { pen.faded(alphaValue, simple: false, own) }; return }
+        guard let layer else { if alphaValue > 0.002 { if alphaValue < 0.999 { pen.together(opacity: alphaValue, own) } else { own() } }; return }
         var l = l ?? layer.look(pen.now, &pen.moving)
         l.bounds = bounds
-        if l.opacity > 0.002 { pen.faded(l.opacity, simple: false) { layer.inside(pen, l, isFlipped, views: own) } }
+        if l.opacity > 0.998 { layer.inside(pen, l, isFlipped, views: own) } else if l.opacity > 0.002 { pen.together(opacity: l.opacity) { layer.inside(pen, l, isFlipped, views: own) } }
     }
     func _drawIn(_ pen: Pen, _ box: CGSize, _ flipped: Bool) {
         pen.save(); defer { pen.restore() }

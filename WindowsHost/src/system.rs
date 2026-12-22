@@ -39,6 +39,7 @@ pub fn listen() {
         let _ = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(front), 0, 0, WINEVENT_OUTOFCONTEXT);
     }
     tell("look", look());
+    std::thread::spawn(crate::update::tidy);
 }
 unsafe extern "system" fn front(_: HWINEVENTHOOK, _: u32, _: HWND, _: i32, _: i32, _: u32, _: u32) {
     tell("front", Value::Null);

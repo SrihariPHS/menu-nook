@@ -31,10 +31,13 @@ public class Pen {
     var pixels: CGFloat { 1 }
 
     final func move(_ p: CGPoint) { concat(CGAffineTransform(translationX: p.x, y: p.y)) }
-    /// Draws something fainter. One thing alone just takes a fainter paint; several need drawing together first.
-    final func faded(_ a: Double, simple: Bool, _ draw: () -> Void) {
-        if a >= 0.999 { return draw() }
-        if simple { let was = alpha; alpha *= a; draw(); alpha = was } else { begin(opacity: a, blur: 0, saturation: 1, mask: nil); draw(); end() }
+    /// Draws things fainter, each by itself, as SwiftUI does: what is behind a faded letter shows through it.
+    final func faded(_ a: Double, _ draw: () -> Void) { let was = alpha; alpha *= a; draw(); alpha = was }
+    /// Draws things together first, then fades, blurs or masks the lot, as a layer does.
+    final func together(opacity: Double = 1, blur: CGFloat = 0, saturation: Double = 1, mask: (Paint, CGRect)? = nil, _ draw: () -> Void) {
+        let was = alpha
+        begin(opacity: opacity, blur: blur, saturation: saturation, mask: mask); draw(); end()
+        alpha = was
     }
 }
 

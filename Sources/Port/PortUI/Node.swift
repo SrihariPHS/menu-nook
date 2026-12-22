@@ -73,7 +73,7 @@ class Node {
             let a = fade!.value(pen.now)
             if fade!.isMoving { pen.moving = true } else if a >= 1 { fade = nil }
             if a <= 0.001 { return }
-            if a < 1 { return pen.faded(a, simple: simple) { paint(pen, s) } }
+            if a < 1 { return pen.faded(a) { paint(pen, s) } }
         }
         paint(pen, s)
     }
@@ -86,8 +86,6 @@ class Node {
         guard children.count > 1, children.contains(where: { $0.z != 0 }) else { return children }
         return children.enumerated().sorted { ($0.element.z, $0.offset) < ($1.element.z, $1.offset) }.map(\.element)
     }
-    /// One thing drawn once, so making it fainter needs no picture of its own.
-    var simple: Bool { ghosts.isEmpty && (children.isEmpty || children.count == 1 && children[0].simple) }
 
     // MARK: Finding
     /// The boxes under a point, the innermost first. False when nothing here can be pressed.

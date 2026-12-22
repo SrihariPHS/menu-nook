@@ -34,9 +34,9 @@ extension EnvironmentValues {
     }
 }
 extension ResolvedFont {
-    // As AppKit rounds the system font and New York: the part above the baseline to the nearest point, the part below up.
-    var ascent: CGFloat { (size * (design == .serif ? 0.952 : 0.9668)).rounded() }
-    var descent: CGFloat { (size * (design == .serif ? 0.2422 : 0.2109375)).rounded(.up) }
+    // As AppKit rounds the system font and New York: to the nearest point, but at small sizes the part below the baseline goes up.
+    var ascent: CGFloat { (size * (design == .serif ? 0.95215 : 0.966797)).rounded() }
+    var descent: CGFloat { (size * (design == .serif ? 0.241211 : 0.2109375)).rounded(size < 22 ? .up : .toNearestOrAwayFromZero) }
     var lineHeight: CGFloat { ascent + descent }
 }
 
@@ -252,7 +252,6 @@ final class TextNode: Node {
         }
         for (j, c) in old.enumerated() where !(new.indices.contains(j + shift) && new[j + shift] == c) { one(c, x, from[j], Double(1 - min(1, m * 1.4)), -m * tall * 0.45 * dir) }
     }
-    override var simple: Bool { !mix.isMoving }
 }
 
 public struct ContentTransition: Equatable, Sendable {
@@ -267,7 +266,7 @@ private struct ContentTransitionKey: EnvironmentKey { static let defaultValue = 
 extension EnvironmentValues { var contentTransition: ContentTransition.Kind { get { self[ContentTransitionKey.self] } set { self[ContentTransitionKey.self] = newValue } } }
 
 extension View {
-    public func font(_ f: Font?) -> some View { told { $0.env.font = f; $0.env.weight = nil; $0.env.design = nil; $0.env.fontWidth = nil } }
+    public func font(_ f: Font?) -> some View { told { $0.env.font = f } }
     public func fontWeight(_ w: Font.Weight?) -> some View { environment(\.weight, w) }
     public func fontWidth(_ w: Font.Width?) -> some View { environment(\.fontWidth, w) }
     public func fontDesign(_ d: Font.Design?) -> some View { environment(\.design, d) }
@@ -324,10 +323,12 @@ public struct Image: Equatable, @unchecked Sendable {
 }
 public enum SymbolRenderingMode: Sendable { case monochrome, multicolor, hierarchical, palette }
 extension Image: View {
-    public var body: some View { Leaf(make: ImageNode.init) { n, c, new in n.image = self; n.paint.go(HierarchicalShapeStyle.primary._paint(c.env).paint, new ? nil : c.tx.animation, n.host.now) } }
+    public var body: some View { Leaf(make: ImageNode.init) { n, c, new in n.image = self; n.paint.go(HierarchicalShapeStyle.primary._paint(c.env).paint, new ? nil : c.tx.animation, n.host.now); n.layers = c.env.foreground.count > 1 ? c.env.foreground.indices.map { HierarchicalShapeStyle(level: $0)._paint(c.env).paint } : [] } }
 }
 final class ImageNode: Node {
     var image = Image(systemName: ""), paint = MovingPaint()
+    /// Several styles at once are for a symbol's layers, one each.
+    var layers: [Paint] = []
     private var icon: (Icon, CGFloat, Int)? {
         guard let name = image.symbol, let i = Icons.find(name) else { return nil }
         let f = env.resolve()
@@ -345,7 +346,7 @@ final class ImageNode: Node {
             let own = i.size(em, w), look = paint.value(pen)
             pen.save()
             if image.resizes, own.width > 0 { pen.concat(CGAffineTransform(scaleX: s.width / own.width, y: s.height / own.height)) }
-            i.draw(pen, em, w, look, many: env.multicolour, small: CGRect(origin: .zero, size: own))
+            i.draw(pen, em, w, look, many: env.multicolour, layers: layers, small: CGRect(origin: .zero, size: own))
             pen.restore()
         } else if let picture = image.picture { pen.picture(picture, CGRect(origin: .zero, size: s), tint: image.template ? paint.value(pen) : nil, smooth: image.smooth) }
     }

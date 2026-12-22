@@ -348,7 +348,6 @@ final class LayerNode: Pairing {
         ghosts.forEach { $0.draw(pen) }
         if behind { others.forEach { $0.draw(pen) }; firsts.forEach { $0.draw(pen) } } else { firsts.forEach { $0.draw(pen) }; others.forEach { $0.draw(pen) } }
     }
-    override var simple: Bool { false }
     override func hit(_ p: CGPoint, _ out: inout [Node]) -> Bool {
         let list = behind ? Array(others) + Array(firsts) : Array(firsts) + Array(others)
         for c in list.reversed() where c.hit(c.inward(p - c.origin), &out) { out.append(self); return true }
@@ -368,6 +367,11 @@ final class ValueNode: Node {
     override func layoutValue(_ k: ObjectIdentifier) -> Any? { values[k] ?? super.layoutValue(k) }
     override func custom(_ h: HorizontalAlignment, _ p: ProposedViewSize) -> CGFloat? { if let (g, f) = hGuide, g == h, let c = children.first { return f(.init(node: c, p: p)) }; return children.first?.custom(h, p) }
     override func custom(_ v: VerticalAlignment, _ p: ProposedViewSize) -> CGFloat? { if let (g, f) = vGuide, g == v, let c = children.first { return f(.init(node: c, p: p)) }; return children.first?.custom(v, p) }
+    /// A line of text moved by hand is where everything around it looks for one.
+    override func baseline(_ last: Bool, _ p: ProposedViewSize) -> CGFloat? {
+        if let (g, f) = vGuide, g == (last ? .lastTextBaseline : .firstTextBaseline), let c = children.first { return f(.init(node: c, p: p)) }
+        return super.baseline(last, p)
+    }
 }
 public struct ContainerValues { var values: [AnyHashable: Any] = [:]; public init() {}; public subscript<K: ContainerValueKey>(k: K.Type) -> K.Value { get { values[ObjectIdentifier(k)] as? K.Value ?? K.defaultValue } set { values[ObjectIdentifier(k)] = newValue } } }
 public protocol ContainerValueKey { associatedtype Value; static var defaultValue: Value { get } }

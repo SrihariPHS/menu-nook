@@ -1,11 +1,11 @@
 # Which open icon stands for each SF Symbol on Windows, where Apple's may not be shipped.
-# f7: Framework7 Icons (MIT). ph: Phosphor (MIT). own: a path drawn here, in a 100-unit square.
+# draw: from simple shapes, described in icons.swift. f7: Framework7 Icons (MIT). ph: Phosphor (MIT). own: a path drawn here, in a 100-unit square.
 airplay.audio ph:regular/airplay
 airplayvideo ph:regular/airplay
-airpods f7:headphones
-airpods.gen3 f7:headphones
+airpods draw:O 20 20 19; O 80 20 19; R 23 30 16 68 7; R 61 30 16 68 7; -R 9 10 7 20 3; -R 84 10 7 20 3
+airpods.gen3 draw:O 24 22 22; O 90 22 22; R 30 30 15 48 7; R 69 30 15 48 7; -R 10 14 8 18 4; -R 96 14 8 18 4
 airpodsmax f7:headphones
-airpodspro f7:headphones
+airpodspro draw:O 24 22 22; O 90 22 22; R 30 30 15 48 7; R 69 30 15 48 7; -p6 M10 12 L18 30; -p6 M104 12 L96 30
 antenna.radiowaves.left.and.right f7:antenna_radiowaves_left_right
 arrow.down.right.and.arrow.up.left f7:arrow_down_right_arrow_up_left
 arrow.left.arrow.right f7:arrow_right_arrow_left
@@ -17,7 +17,7 @@ arrow.up.left.and.arrow.down.right f7:arrow_up_left_arrow_down_right
 arrow.uturn.backward f7:arrow_uturn_left
 battery.100percent f7:battery_100
 battery.25percent f7:battery_25
-battery.75percent ph:regular/battery-high
+battery.75percent draw:S8 4 20 112 56 17; R 17 33 64 30 6; f M123 37 q9 3 9 11 q0 8 -9 11 Z
 bell.badge f7:bell own:M72 8 a14 14 0 1 0 28 0 a14 14 0 1 0 -28 0 Z
 bell.badge.fill f7:bell_fill own:M72 8 a14 14 0 1 0 28 0 a14 14 0 1 0 -28 0 Z
 book.closed ph:regular/book
@@ -26,32 +26,31 @@ books.vertical ph:regular/books
 brain ph:regular/brain
 brain.head.profile ph:regular/brain
 bubble.left.and.bubble.right.fill f7:bubble_left_bubble_right_fill
-checklist ph:regular/list-checks
+checklist draw:O 18 20 18; -p6 M10 21 L16 27 L26 13; o8 18 74 14; p8 M52 20 H100; p8 M52 74 H100
 chevron.backward f7:chevron_left
 chevron.left.forwardslash.chevron.right f7:chevron_left_slash_chevron_right
 circle.grid.2x2.fill ph:fill/circles-four
-circle.inset.filled f7:smallcircle_fill_circle
-clipboard ph:regular/clipboard
+circle.inset.filled draw:o7 50 50 46; O 50 50 33
+clipboard draw:S8 10 16 62 84 12; R 25 8 32 17 6; O 41 9 9; -O 41 9 3.4
 clock.arrow.circlepath ph:regular/clock-counter-clockwise
 computermouse ph:regular/mouse
-cpu ph:regular/cpu
-cube.transparent ph:regular/cube-transparent
+cpu draw:S9 18 18 64 64 10; S8 35 35 30 30 3; p7 M34 4 V14 M50 4 V14 M66 4 V14 M34 86 V96 M50 86 V96 M66 86 V96 M4 34 H14 M4 50 H14 M4 66 H14 M86 34 H96 M86 50 H96 M86 66 H96
+cube.transparent draw:p9 M50 4 L90 27 V73 L50 96 L10 73 V27 Z; b8 M50 50 L31 39 M50 50 L69 39 M50 50 V62 M50 42 V30 M50 22 V8 M42 55 L33 60 M26 64 L12 72 M58 55 L67 60 M74 64 L88 72
 cup.and.heat.waves ph:regular/coffee
 cup.and.heat.waves.fill ph:fill/coffee
-cup.and.saucer ph:regular/coffee
-cup.and.saucer.fill ph:fill/coffee
-cursorarrow ph:regular/cursor
+cup.and.saucer draw:e8 48 15 30 10; p8 M18 15 V32 C18 48 30 56 48 56 C66 56 78 48 78 32 V15; p8 M78 22 H84 C96 22 98 40 74 44; p8 M17 46 C2 52 0 62 12 69 C30 79 66 79 84 69 C96 62 94 52 79 46
+cup.and.saucer.fill draw:F8 M6 60 C6 74 90 74 90 60 C90 54 80 48 76 46 H20 C16 48 6 54 6 60 Z; -F16 M18 15 V32 C18 46 30 54 48 54 C66 54 78 46 78 32 V15 Z; F8 M18 15 V32 C18 46 30 54 48 54 C66 54 78 46 78 32 V15 C78 1 18 1 18 15 Z; -E0 48 14 25 5.5; p8 M78 21 H84 C96 21 98 39 76 42
+cursorarrow draw:F5 M20 4 V78 L37 62 L50 93 L63 87 L50 57 H74 Z
 cursorarrow.rays f7:cursor_rays
-display ph:regular/monitor
-display.2 ph:regular/monitor
-doc.badge.plus ph:regular/file-plus
-doc.viewfinder f7:doc_text_viewfinder
-document.on.clipboard f7:doc_on_clipboard
+display draw:S8 4 4 98 70 10; F6 M43 78 H59 L62 87 H40 Z
+display.2 draw:S8 4 4 98 66 9; F6 M42 72 H58 L61 86 H39 Z; -R 60 28 84 74 12; S8 70 38 64 44 8; F6 M96 84 H108 L111 94 H93 Z
+doc.badge.plus draw:p9 M36 60 V16 q0 -10 10 -10 H64 L94 36 V82 q0 10 -10 10 H50; p9 M64 8 V26 q0 10 10 10 H92; -O 26 82 29; O 26 82 22; -p7 M26 71 V93 M15 82 H37
+doc.viewfinder draw:p8 M6 30 V20 Q6 6 20 6 H30 M70 6 H80 Q94 6 94 20 V30 M94 70 V80 Q94 94 80 94 H70 M30 94 H20 Q6 94 6 80 V70; p8 M33 32 q0 -7 7 -7 H52 L67 40 V68 q0 7 -7 7 H40 q-7 0 -7 -7 Z; F3 M52 25 V40 H67 Z
 document.on.document f7:doc_on_doc
 document.on.document.fill f7:doc_on_doc_fill
 dot.radiowaves.left.and.right ph:regular/broadcast
-externaldrive.fill ph:fill/hard-drive
-gauge.with.dots.needle.50percent ph:regular/gauge
+externaldrive.fill draw:F8 M24 5 H76 Q80 5 82 9 L93 30 H7 L18 9 Q20 5 24 5 Z; R 1 40 98 33 15; -O 80 56 5.5
+gauge.with.dots.needle.50percent draw:o9 50 50 46; O 50 60 8; F3 M48 20 H52 L56 60 H44 Z; O 23 50 5; O 31 31 5; O 69 31 5; O 77 50 5; O 31 69 5; O 69 69 5
 gearshape f7:gear_alt
 gearshape.fill f7:gear_alt_fill
 globe.badge.chevron.backward f7:globe
@@ -59,12 +58,12 @@ graduationcap ph:regular/graduation-cap
 graduationcap.fill ph:fill/graduation-cap
 hand.wave.fill ph:fill/hand-waving
 inset.filled.topthird.rectangle own:M12 14 H88 Q100 14 100 26 V74 Q100 86 88 86 H12 Q0 86 0 74 V26 Q0 14 12 14 Z M13 20.5 Q6.5 20.5 6.5 27 V73 Q6.5 79.5 13 79.5 H87 Q93.5 79.5 93.5 73 V27 Q93.5 20.5 87 20.5 Z M16 26 H84 Q88 26 88 30 V42 Q88 46 84 46 H16 Q12 46 12 42 V30 Q12 26 16 26 Z
-internaldrive ph:regular/hard-drive
-internaldrive.fill ph:fill/hard-drive
+internaldrive draw:p9 M5 48 L21 11 Q23 5 30 5 H70 Q77 5 79 11 L95 48 V58 Q95 69 83 69 H17 Q5 69 5 58 Z; p8 M9 42 Q13 38 19 38 H81 Q87 38 91 42; p5 M44 49 V58 M54 49 V58 M64 49 V58 M74 49 V58
+internaldrive.fill draw:F8 M24 5 H76 Q80 5 82 9 L93 30 H7 L18 9 Q20 5 24 5 Z; R 1 40 98 33 15; -p5 M40 51 V63 M50 51 V63 M60 51 V63 M70 51 V63 M80 51 V63
 iphone ph:regular/device-mobile
-iphone.and.arrow.forward ph:regular/device-mobile
+iphone.and.arrow.forward draw:p9 M30 34 V17 q0 -11 11 -11 H69 q11 0 11 11 V93 q0 11 -11 11 H41 q-11 0 -11 -11 V76; p9 M2 55 H56 M39 38 L56 55 L39 72
 smartphone ph:regular/device-mobile
-key ph:regular/key
+key draw:p8 M29 58 C14 52 9 42 9 32 A30 30 0 0 1 69 32 C69 44 62 52 53 57 L62 68 L53 76 L62 86 L41 106 L29 94 Z; O 39 24 6
 laptopcomputer f7:device_laptop
 macbook f7:device_laptop
 macbook.and.iphone ph:regular/devices
@@ -72,35 +71,35 @@ leaf ph:regular/leaf
 leaf.fill ph:fill/leaf
 line.3.horizontal f7:line_horizontal_3
 lock.doc ph:regular/file-lock
-macmini own:M14 36 H86 Q100 36 100 48 V60 Q100 70 88 70 H12 Q0 70 0 60 V48 Q0 36 14 36 Z M14 42.5 Q6.5 42.5 6.5 49 V59 Q6.5 63.5 12 63.5 H88 Q93.5 63.5 93.5 59 V49 Q93.5 42.5 86 42.5 Z
-macwindow.on.rectangle ph:regular/browsers
+macmini draw:S8 4 4 112 46 13; p6 M22 23 V32 M33 23 V32; O 86 27 5; O 99 27 5
+macwindow.on.rectangle draw:S8 4 4 82 60 15; -R 21 19 100 80 18; S8 28 26 82 62 15; O 44 42 4.5; O 56 42 4.5; O 68 42 4.5
 magnifyingglass f7:search
-memorychip ph:regular/memory
-menubar.arrow.down.rectangle own:M12 14 H88 Q100 14 100 26 V74 Q100 86 88 86 H12 Q0 86 0 74 V26 Q0 14 12 14 Z M6.5 34 V73 Q6.5 79.5 13 79.5 H87 Q93.5 79.5 93.5 73 V34 Z M46.7 40 H53.3 V60 L60 53.5 L64.6 58 L50 72 L35.4 58 L40 53.5 L46.7 60 Z
-menubar.rectangle own:M12 14 H88 Q100 14 100 26 V74 Q100 86 88 86 H12 Q0 86 0 74 V26 Q0 14 12 14 Z M6.5 34 V73 Q6.5 79.5 13 79.5 H87 Q93.5 79.5 93.5 73 V34 Z
+memorychip draw:S9 8 18 86 52 13; p7 M22 4 V11 M36.5 4 V11 M51 4 V11 M65.5 4 V11 M80 4 V11 M22 77 V84 M36.5 77 V84 M51 77 V84 M65.5 77 V84 M80 77 V84
+menubar.arrow.down.rectangle draw:S8 4 4 94 74 15; b7 M6 20 H96; p8 M51 33 V60 M39 49 L51 61 L63 49
+menubar.rectangle draw:S8 4 4 94 74 15; b7 M6 20 H96
 message f7:chat_bubble
 message.fill f7:chat_bubble_fill
 mountain.2 ph:regular/mountains
 network f7:globe
-note ph:regular/note-blank
-note.text ph:regular/note
-note.text.badge.plus ph:regular/note-pencil
+note draw:S7 5 5 78 72 13; -f M0 0 H90 V12 H0 Z; R 1.5 1.5 85 40 16; -f M8.5 17 H79.5 V60 H8.5 Z
+note.text draw:S7 5 5 78 72 13; -f M0 0 H90 V12 H0 Z; R 1.5 1.5 85 40 16; -f M8.5 17 H79.5 V60 H8.5 Z; p6 M23 36 H65 M23 48 H65 M23 60 H48
+note.text.badge.plus draw:S7 5 5 78 72 13; -f M0 0 H90 V12 H0 Z; R 1.5 1.5 85 40 16; -f M8.5 17 H79.5 V60 H8.5 Z; p6 M23 36 H65 M23 48 H65 M23 60 H48; -O 83 68 30; O 83 68 22; -p7 M83 57 V79 M72 68 H94
 numbers f7:textformat_123
 paintpalette ph:regular/palette
-pip ph:regular/picture-in-picture
-pip.enter ph:regular/picture-in-picture
-pip.fill ph:fill/picture-in-picture
-powerplug.fill ph:fill/plug
+pip draw:S8 4 4 82 60 14; -R 39 35 90 70 15; S8 47 43 66 45 12
+pip.enter draw:S8 4 4 82 60 14; -R 39 35 90 70 15; R 45 41 70 49 13; p7 M20 19 L33 32 M34 19 V33 H20
+pip.fill draw:R 0 0 90 68 15; -R 39 35 90 70 17; R 45 41 70 49 13
+powerplug.fill draw:p11 M5 40 H24; F6 M26 34 C36 34 36 17 50 13 C56 11 60 11 66 11 V69 C60 69 56 69 50 67 C36 63 36 46 26 46 Z; p10 M72 27 H101 M72 53 H101
 questionmark.folder.fill f7:folder_fill
-quote.opening ph:fill/quotes
+quote.opening draw:O 21 49 20; F5 M4 49 C3 26 16 10 36 5 C39 5 39 7 37 9 C27 16 21 24 20 36 Z; O 79 49 20; F5 M62 49 C61 26 74 10 94 5 C97 5 97 7 95 9 C85 16 79 24 78 36 Z
 record.circle f7:smallcircle_fill_circle
-rectangle.and.hand.point.up.left ph:regular/hand-tap
+rectangle.and.hand.point.up.left draw:p8 M34 70 H18 Q4 70 4 56 V18 Q4 4 18 4 H78 Q92 4 92 18 V28; p8 M82 106 C62 106 58 94 50 84 L38 70 Q33 62 40 58 Q46 56 52 62 L58 68 L42 34 Q39 25 46 22 Q53 21 56 28 L68 54 Q71 47 77 50 Q80 46 86 51 Q92 48 96 56 L104 76 C108 90 98 106 82 106 Z
 rectangle.inset.filled own:M12 14 H88 Q100 14 100 26 V74 Q100 86 88 86 H12 Q0 86 0 74 V26 Q0 14 12 14 Z M13 20.5 Q6.5 20.5 6.5 27 V73 Q6.5 79.5 13 79.5 H87 Q93.5 79.5 93.5 73 V27 Q93.5 20.5 87 20.5 Z M16 26 H84 Q88 26 88 30 V70 Q88 74 84 74 H16 Q12 74 12 70 V30 Q12 26 16 26 Z
 rectangle.on.rectangle.fill f7:rectangle_fill_on_rectangle_fill
 rectangle.topthird.inset.filled own:M12 14 H88 Q100 14 100 26 V74 Q100 86 88 86 H12 Q0 86 0 74 V26 Q0 14 12 14 Z M13 20.5 Q6.5 20.5 6.5 27 V73 Q6.5 79.5 13 79.5 H87 Q93.5 79.5 93.5 73 V27 Q93.5 20.5 87 20.5 Z M16 26 H84 Q88 26 88 30 V42 Q88 46 84 46 H16 Q12 46 12 42 V30 Q12 26 16 26 Z
-restart f7:arrow_clockwise
-siri ph:regular/waveform
-sleep f7:moon_zzz
+restart draw:p10 M8 45 L64 10 V80 Z
+siri draw:o8 50 50 46; p7 M7 44 C24 28 38 42 50 50 C64 60 80 66 93 56; p7 M8 60 C24 70 40 58 50 50 C62 40 78 30 92 42
+sleep draw:o9 50 50 46; b8 M8 64 H92
 sparkle ph:fill/star-four
 speaker.wave.1.fill f7:speaker_1_fill
 speaker.wave.2 f7:speaker_2
@@ -111,10 +110,10 @@ square.and.pencil f7:square_pencil
 square.dashed ph:regular/selection
 sun.horizon.fill ph:fill/sun-horizon
 swift ph:fill/bird
-switch.2 ph:regular/sliders-horizontal
+switch.2 draw:S8 6 6 86 32 16; R 14 14 36 16 8; R 2 54 94 40 20; -R 48 62 40 24 12
 tablecells.fill f7:table_fill
 terminal.fill ph:fill/terminal-window
-text.viewfinder f7:doc_text_viewfinder
+text.viewfinder draw:p8 M6 30 V20 Q6 6 20 6 H30 M70 6 H80 Q94 6 94 20 V30 M94 70 V80 Q94 94 80 94 H70 M30 94 H20 Q6 94 6 80 V70; p8 M29 34 H71 M29 50 H71 M29 66 H55
 thermometer.medium f7:thermometer
 tray.and.arrow.down f7:tray_arrow_down
 tray.and.arrow.down.fill f7:tray_arrow_down_fill
@@ -123,3 +122,11 @@ video.fill f7:videocam_fill
 video.slash ph:regular/video-camera-slash
 xmark.bin f7:bin_xmark
 xmark.bin.fill f7:bin_xmark_fill
+bookmark draw:p9 M12 96 V14 q0 -10 10 -10 H58 q10 0 10 10 V96 L40 71 Z
+bookmark.fill draw:F9 M12 96 V14 q0 -10 10 -10 H58 q10 0 10 10 V96 L40 71 Z
+ellipsis draw:O 10 10 10; O 49 10 10; O 88 10 10
+lightbulb draw:p8 M24 78 C24 60 7 52 7 31 A26 27 0 0 1 59 31 C59 52 42 60 42 78 Z; p7 M22 90 H44; p7 M29 101 H37
+macwindow draw:S8 4 4 96 76 17; O 22 22 5; O 36 22 5; O 50 22 5
+minus draw:p10 M5 5 H67
+doc.on.clipboard draw:R 32 2 58 76 11; -R 50 8 22 7 3.5; -F20 M8 38 q0 -8 8 -8 H30 L50 50 V88 q0 8 -8 8 H16 q-8 0 -8 -8 Z; p8 M8 38 q0 -8 8 -8 H30 L50 50 V88 q0 8 -8 8 H16 q-8 0 -8 -8 Z; p7 M30 32 V44 q0 6 6 6 H48
+document.on.clipboard draw:R 32 2 58 76 11; -R 50 8 22 7 3.5; -F20 M8 38 q0 -8 8 -8 H30 L50 50 V88 q0 8 -8 8 H16 q-8 0 -8 -8 Z; p8 M8 38 q0 -8 8 -8 H30 L50 50 V88 q0 8 -8 8 H16 q-8 0 -8 -8 Z; p7 M30 32 V44 q0 6 6 6 H48

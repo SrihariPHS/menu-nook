@@ -268,7 +268,7 @@ nonisolated final class WinPicture: Picture, @unchecked Sendable {
 
 /// How wide words are on a Mac, from a table made there, so everything breaks and lines up as it does there.
 enum Widths {
-    private static let index: [UInt32: Int] = Dictionary(uniqueKeysWithValues: widthLetters.enumerated().map { ($1, $0) })
+    private static let index: [UInt32: Int] = Dictionary(widthLetters.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
     /// Rows by kind and weight, one after another for each size.
     private static let rows: [String: Int] = { var d: [String: Int] = [:]; for (i, l) in lines.enumerated() { let k = String(l.prefix { $0 != "|" }); if d[k] == nil { d[k] = i } }; return d }()
     private static let lines = widthData.split(separator: "\n")
@@ -295,7 +295,7 @@ enum Widths {
         return t
     }
     static func measure(_ s: String, _ f: ResolvedFont) -> [CGFloat] {
-        let t = table(f), kern = f.design == .default && f.wide < 1.05, z = min(1, max(0, (Double(f.size) - 13) / 15)), figure = f.mono && f.design != .monospaced
+        let t = table(f), kern = f.design != .monospaced, z = min(1, max(0, (Double(f.size) - 13) / 15)), figure = f.mono && f.design != .monospaced
         var x: [CGFloat] = [0], at = 0.0, before: UInt32 = 0, odd: [UInt16] = []
         x.reserveCapacity(s.utf16.count + 1)
         func others() {

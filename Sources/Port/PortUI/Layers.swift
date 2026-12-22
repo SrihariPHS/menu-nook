@@ -402,7 +402,7 @@ open class CALayer: NSObject {
         guard l.opacity > 0.002 else { return }
         pen.save(); defer { pen.restore() }
         pen.concat(Self.place(l.bounds.size, anchorPoint, l.position, l.turn, in: box.height, flipped: flipped))
-        pen.faded(l.opacity, simple: sublayers?.isEmpty != false && l.over == nil) { inside(pen, l, flipped) { } }
+        if l.opacity > 0.998 { inside(pen, l, flipped) { } } else if sublayers?.isEmpty != false && l.over == nil { pen.faded(l.opacity) { inside(pen, l, flipped) { } } } else { pen.together(opacity: l.opacity) { inside(pen, l, flipped) { } } }
     }
     /// What it holds, with whatever is in the view it belongs to in between.
     final func inside(_ pen: Pen, _ l: LayerLook, _ flipped: Bool, views: () -> Void) {
@@ -428,10 +428,10 @@ open class CALayer: NSObject {
     private func picture(_ pen: Pen, _ c: Any?, _ r: CGRect, _ a: Double) {
         guard let c else { return }
         // A view as it is right now, at whatever size this is.
-        if let v = c as? NSView { let z = v.bounds.size; if z.width > 0, z.height > 0 { pen.save(); pen.move(r.origin); pen.concat(.init(scaleX: r.width / z.width, y: r.height / z.height)); pen.faded(a, simple: false) { v._draw(pen) }; pen.restore() }; return }
+        if let v = c as? NSView { let z = v.bounds.size; if z.width > 0, z.height > 0 { pen.save(); pen.move(r.origin); pen.concat(.init(scaleX: r.width / z.width, y: r.height / z.height)); pen.together(opacity: a) { v._draw(pen) }; pen.restore() }; return }
         if let i = c as? NSImage {
             let ink = i.ink.map { Paint($0) }
-            pen.faded(a, simple: true) {
+            pen.faded(a) {
                 if let p = i.picture { pen.picture(p, r, tint: ink, smooth: true) }
                 else if let s = i.symbolName, let icon = Icons.find(s) { icon.draw(pen, in: r, ink ?? Paint(.init(0, 0, 0))) }
             }

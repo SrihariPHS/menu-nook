@@ -237,11 +237,8 @@ pub fn wheel(id: i32, x: i32, y: i32, d: f64, across: bool, mods: i32) {
     let coarse = d as i64 % 120 == 0;
     let (dx, dy) = if across { (-d, 0.) } else { (0., d) };
     let (dx, dy) = if mods & 1 != 0 && !across { (dy, 0.) } else { (dx, dy) };
-    let p = unsafe {
-        let mut r = RECT::default();
-        let _ = window::get(id).map(|w| r = w.rect.get());
-        (r.left + x, r.top + y)
-    };
+    let r = window::get(id).map(|w| w.rect.get()).unwrap_or_default();
+    let p = (r.left + x, r.top + y);
     let send = |dx: f64, dy: f64, fine: bool, phase: i32| {
         tell("wheel", json!({"id": id, "kind": "wheel", "x": x, "y": y, "sx": p.0, "sy": p.1, "dx": dx, "dy": dy, "fine": fine, "phase": phase, "mods": mods, "buttons": window::buttons()}));
     };

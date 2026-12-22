@@ -9,7 +9,7 @@ let names = try! String(contentsOfFile: args[1], encoding: .utf8).split(separato
 var map: [String: [String]] = [:]
 for l in try! String(contentsOfFile: "scripts/windows/icon-map.txt", encoding: .utf8).split(separator: "\n") where !l.hasPrefix("#") {
     let i = l.firstIndex(of: " ")!, rest = String(l[l.index(after: i)...])
-    if let own = rest.range(of: "own:") { map[String(l[..<i])] = [rest[..<own.lowerBound].trimmingCharacters(in: .whitespaces), String(rest[own.lowerBound...])].filter { !$0.isEmpty } } else { map[String(l[..<i])] = [rest] }
+    if rest.hasPrefix("draw:") { map[String(l[..<i])] = [rest] } else if let own = rest.range(of: "own:") { map[String(l[..<i])] = [rest[..<own.lowerBound].trimmingCharacters(in: .whitespaces), String(rest[own.lowerBound...])].filter { !$0.isEmpty } } else { map[String(l[..<i])] = [rest] }
 }
 
 func parse(_ d: String) -> CGPath {
@@ -64,8 +64,39 @@ func arc(_ p: CGMutablePath, _ a: CGPoint, _ b: CGPoint, _ rx0: CGFloat, _ ry0: 
         p.addCurve(to: at(u, 0), control1: at(t, q), control2: at(u, -q)); t = u
     }
 }
+/// An icon drawn here from simple shapes, one after another, each added to what is there or, after a minus, cut out of it.
+/// p: a line, with round ends. b: square ends. F: filled and rounded by a line. f: filled. S, R: a round-cornered box, as a line or filled.
+/// o, O: a circle, as a line or filled. e, E: an oval, as a line or filled. The number after the letter is how thick the line is.
+func drawing(_ s: String) -> CGPath {
+    var out: CGPath = CGMutablePath()
+    for part in s.split(separator: ";") {
+        var t = part.trimmingCharacters(in: .whitespaces)
+        let cut = t.hasPrefix("-"); if cut { t.removeFirst() }
+        let kind = t.removeFirst(), gap = t.firstIndex(of: " ")!, w = CGFloat(Double(t[..<gap]) ?? 0), rest = String(t[gap...])
+        let n = rest.split(separator: " ").compactMap { Double($0).map { CGFloat($0) } }
+        func line(_ p: CGPath, _ cap: CGLineCap = .round) -> CGPath { p.copy(strokingWithWidth: w, lineCap: cap, lineJoin: cap == .round ? .round : .miter, miterLimit: 10) }
+        func box() -> CGPath { CGPath(roundedRect: CGRect(x: n[0], y: n[1], width: n[2], height: n[3]), cornerWidth: min(n[4], n[2] / 2), cornerHeight: min(n[4], n[3] / 2), transform: nil) }
+        func oval(_ rx: CGFloat, _ ry: CGFloat) -> CGPath { CGPath(ellipseIn: CGRect(x: n[0] - rx, y: n[1] - ry, width: 2 * rx, height: 2 * ry), transform: nil) }
+        let shape: CGPath = switch kind {
+        case "p": line(parse(rest)).normalized(using: .winding)
+        case "b": line(parse(rest), .butt).normalized(using: .winding)
+        case "f": parse(rest)
+        case "F": parse(rest).union(line(parse(rest)).normalized(using: .winding))
+        case "S": line(box()).normalized(using: .winding)
+        case "R": box()
+        case "o": line(oval(n[2], n[2])).normalized(using: .winding)
+        case "O": oval(n[2], n[2])
+        case "e": line(oval(n[2], n[3])).normalized(using: .winding)
+        case "E": oval(n[2], n[3])
+        default: fatalError("shape \(part)")
+        }
+        out = out.isEmpty ? shape : cut ? out.subtracting(shape) : out.union(shape)
+    }
+    return out
+}
 func load(_ ref: String) -> CGPath {
     let f = CGMutablePath()
+    if ref.hasPrefix("draw:") { return drawing(String(ref.dropFirst(5))) }
     if ref.hasPrefix("own:") { return parse(String(ref.dropFirst(4))) }
     let file = ref.hasPrefix("ph:") ? args[3] + "/" + ref.dropFirst(3).replacingOccurrences(of: "fill/", with: "fill/") + (ref.contains("fill/") ? "-fill" : "") + ".svg" : args[2] + "/" + ref.dropFirst(3) + ".svg"
     guard let s = try? String(contentsOfFile: file, encoding: .utf8) else { fatalError("no \(file)") }
@@ -92,6 +123,36 @@ func area(_ p: CGPath, _ extra: CGFloat) -> Double {
     c.addPath(p); extra > 0 ? c.drawPath(using: .eoFillStroke) : c.fillPath(using: .evenOdd)
     return ink(c.makeImage()!).1
 }
+/// Which layer of the symbol each part belongs to, for places that give the layers their own strengths: the first is A, then B and C. What
+/// the symbol draws inside a hole of ours, like the tick in a filled circle, is D, E or F, and only drawn there.
+@MainActor func layered(_ name: String, _ art: CGPath, _ size: CGSize, _ text: (CGPath) -> String) -> String {
+    let i = look(Image(systemName: name).font(.system(size: em)).symbolRenderingMode(.palette).foregroundStyle(Color(red: 1, green: 0, blue: 0), Color(red: 0, green: 1, blue: 0), Color(red: 0, green: 0, blue: 1)).frame(width: size.width, height: size.height).padding(pad))
+    let w = i.width, h = i.height
+    var d = [UInt8](repeating: 0, count: w * h * 4)
+    CGContext(data: &d, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!.draw(i, in: CGRect(x: 0, y: 0, width: w, height: h))
+    /// The commonest layer in a shape, and how much of the shape has any.
+    func layer(_ p: CGPath) -> (Int, Double) {
+        let b = p.boundingBoxOfPath; var n = [0, 0, 0], all = 0
+        for y in stride(from: b.minY + 0.5, to: b.maxY, by: 1.5) { for x in stride(from: b.minX + 0.5, to: b.maxX, by: 1.5) where p.contains(CGPoint(x: x, y: y), using: .evenOdd) {
+            all += 1
+            let k = (Int(y + pad) * w + Int(x + pad)) * 4
+            guard k >= 0, k + 3 < d.count, d[k + 3] > 128 else { continue }
+            n[(0..<3).max { d[k + $0] < d[k + $1] }!] += 1
+        } }
+        return (n.firstIndex(of: n.max()!)!, all == 0 ? 0 : Double(n.reduce(0, +)) / Double(all))
+    }
+    let parts = pieces(art).map { ($0, layer($0).0) }
+    var holes: [(CGPath, Int)] = []
+    for (p, own) in parts {
+        // Its outer edge alone, then what it leaves empty inside that.
+        var edges: [CGMutablePath] = []
+        p.applyWithBlock { e in let e = e.pointee; switch e.type { case .moveToPoint: edges.append(CGMutablePath()); edges.last!.move(to: e.points[0]); case .addLineToPoint: edges.last!.addLine(to: e.points[0]); case .addQuadCurveToPoint: edges.last!.addQuadCurve(to: e.points[1], control: e.points[0]); case .addCurveToPoint: edges.last!.addCurve(to: e.points[2], control1: e.points[0], control2: e.points[1]); case .closeSubpath: edges.last!.closeSubpath(); @unknown default: break } }
+        guard edges.count > 1, let outer = edges.max(by: { $0.boundingBoxOfPath.width * $0.boundingBoxOfPath.height < $1.boundingBoxOfPath.width * $1.boundingBoxOfPath.height }) else { continue }
+        for q in edges where q !== outer { let (l, full) = layer(q); if full > 0.6, l != own { holes.append((q, l)) } }
+    }
+    guard holes.count > 0 || Set(parts.map(\.1)).count > 1 || parts.contains(where: { $0.1 != 0 }) else { return text(art) }
+    return (parts.map { "ABC".map(String.init)[$0.1] + text($0.0) } + holes.map { "DEF".map(String.init)[$0.1] + text($0.0) }).joined(separator: ";")
+}
 struct Base: View { let name: String, w: Font.Weight; let told: (CGFloat) -> Void; var body: some View { Image(systemName: name).font(.system(size: em, weight: w)).alignmentGuide(.firstTextBaseline) { d in told(d[.firstTextBaseline]); return d[.firstTextBaseline] } } }
 
 @MainActor func run() {
@@ -100,9 +161,9 @@ struct Base: View { let name: String, w: Font.Weight; let told: (CGFloat) -> Voi
     for name in names {
         let refs = map[name] ?? (FileManager.default.fileExists(atPath: args[2] + "/" + name.replacingOccurrences(of: ".", with: "_") + ".svg") ? ["f7:" + name.replacingOccurrences(of: ".", with: "_")] : [])
         guard !refs.isEmpty else { print("skipped", name); continue }
-        var wide: [Int] = [], tall: [Int] = [], bold: [Int] = [], base = 0, art = CGMutablePath(), rects: [String] = []
+        var first = CGSize.zero, wide: [Int] = [], tall: [Int] = [], bold: [Int] = [], base = 0, art = CGMutablePath(), rects: [String] = []
         for (n, w) in weights.enumerated() {
-            let v = Image(systemName: name).font(.system(size: em, weight: w)).foregroundStyle(.black), s = NSHostingView(rootView: v).fittingSize
+            let v = Image(systemName: name).font(.system(size: em, weight: w)).symbolRenderingMode(.monochrome).foregroundStyle(.black), s = NSHostingView(rootView: v).fittingSize
             let (r, a) = ink(look(v.frame(width: s.width, height: s.height).padding(pad)))
             let to = r.offsetBy(dx: -pad, dy: -pad)
             let h = NSHostingView(rootView: HStack(alignment: .firstTextBaseline, spacing: 0) { Base(name: name, w: w) { base = Int(($0 / em * 1000).rounded()) }; Text("x").font(.system(size: 40)) }); _ = h.fittingSize; h.frame.size = CGSize(width: 900, height: 900); h.layoutSubtreeIfNeeded()
@@ -112,15 +173,15 @@ struct Base: View { let name: String, w: Font.Weight; let told: (CGFloat) -> Voi
                 let b = raw.boundingBoxOfPath, t = to.insetBy(dx: extra / 2, dy: extra / 2)
                 // Kept in proportion unless the two are close enough for a small stretch to go unseen.
                 var kx = t.width / b.width, ky = t.height / b.height
-                if max(kx, ky) / min(kx, ky) > 1.14 { let k = min(kx, ky); (kx, ky) = (k, k) }
+                if max(kx, ky) / min(kx, ky) > (refs[0].hasPrefix("draw:") ? 100 : 1.14) { let k = min(kx, ky); (kx, ky) = (k, k) }
                 var m = CGAffineTransform(translationX: t.midX, y: t.midY).scaledBy(x: kx, y: ky).translatedBy(x: -b.midX, y: -b.midY)
                 return raw.copy(using: &m)!
             }
             // As much heavier as it takes to put down the same amount of ink.
             var lo: CGFloat = 0, hi = em * 0.09
-            if area(fitted(0), 0) >= a { hi = 0 } else { for _ in 0..<7 { let m = (lo + hi) / 2; if area(fitted(m), m) < a { lo = m } else { hi = m } } }
+            if n == 0 && refs[0].hasPrefix("draw:") || area(fitted(0), 0) >= a { hi = 0 } else { for _ in 0..<7 { let m = (lo + hi) / 2; if area(fitted(m), m) < a { lo = m } else { hi = m } } }
             let e = hi == 0 ? 0 : (lo + hi) / 2
-            if n == 0 { art = fitted(e).mutableCopy()! }
+            if n == 0 { art = fitted(e).mutableCopy()!; first = s }
             let f = fitted(e).boundingBoxOfPath
             rects.append([f.minX, f.minY, f.width, f.height].map { String(Int(($0 / em * 1000).rounded())) }.joined(separator: " "))
             wide.append(Int((s.width / em * 1000).rounded())); tall.append(Int((s.height / em * 1000).rounded())); bold.append(Int((e / em * 1000).rounded()))
@@ -134,7 +195,7 @@ struct Base: View { let name: String, w: Font.Weight; let told: (CGFloat) -> Voi
             }
             return s
         }
-        var drawn = text(art)
+        var drawn = layered(name, art, first, text)
         // Weather comes in its own colours: a white cloud, a yellow sun, blue rain.
         if name.hasPrefix("cloud.") || name.hasPrefix("sun.") || name.hasPrefix("moon.") {
             let l = pieces(art).sorted { $0.boundingBoxOfPath.width > $1.boundingBoxOfPath.width }, cloud = name.hasPrefix("cloud.") ? l[0].boundingBoxOfPath : nil

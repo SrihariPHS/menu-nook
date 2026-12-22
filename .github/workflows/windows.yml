@@ -36,7 +36,7 @@ jobs:
         shell: pwsh
         run: ./scripts/windows/build.ps1 -Arch ${{ matrix.arch }}
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: ${{ !cancelled() }}
         with:
           name: Nook-${{ matrix.arch }}
           path: build/Nook
@@ -44,19 +44,19 @@ jobs:
         shell: pwsh
         run: ./scripts/windows/shots.ps1
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: ${{ !cancelled() }}
         with:
           name: Shots-${{ matrix.arch }}
           path: |
             build/shots
             build.log
       - name: Host tests
-        if: always()
+        if: ${{ !cancelled() }}
         shell: pwsh
         working-directory: WindowsHost
         run: cargo test --locked
       - name: Core logic tests
-        if: always()
+        if: ${{ !cancelled() }}
         shell: pwsh
         run: |
           swift test --filter NookTests 2>&1 | Tee-Object test.log | Select-Object -Last 60

@@ -9,7 +9,7 @@ final class LookNode: Node {
         guard a > 0.002, k.width != 0, k.height != 0 else { return }
         pen.save(); defer { pen.restore() }
         pen.concat(matrix(k, CGSize(width: o.width + h.width * s.width, height: o.height + h.height * s.height), r, s))
-        if b > 0.05 || c < 0.995 { pen.begin(opacity: min(1, a), blur: b, saturation: c, mask: nil); paintChildren(pen); pen.end() } else { pen.faded(min(1, a), simple: simple) { paintChildren(pen) } }
+        if b > 0.05 || c < 0.995 { pen.together(blur: b, saturation: c) { pen.faded(min(1, a)) { paintChildren(pen) } } } else { pen.faded(min(1, a)) { paintChildren(pen) } }
     }
     private func matrix(_ k: CGSize, _ o: CGSize, _ r: Double, _ s: CGSize) -> CGAffineTransform {
         if k.width == 1, k.height == 1, r == 0 { return CGAffineTransform(translationX: o.width, y: o.height) }
@@ -36,7 +36,7 @@ final class MaskNode: Pairing {
         var look: Paint?, r = CGRect(origin: .zero, size: s)
         func find(_ n: Node, _ at: CGPoint) { if let n = n as? ShapeNode, look == nil { look = n.paint.value(pen); r = CGRect(origin: at, size: n.size) }; for c in n.children { find(c, at + c.origin) } }
         others.forEach { find($0, $0.origin) }
-        pen.begin(opacity: 1, blur: 0, saturation: 1, mask: look.map { ($0, r) }); firsts.forEach { $0.draw(pen) }; pen.end()
+        pen.together(mask: look.map { ($0, r) }) { firsts.forEach { $0.draw(pen) } }
     }
     override func hit(_ p: CGPoint, _ out: inout [Node]) -> Bool { for c in firsts where c.hit(c.inward(p - c.origin), &out) { out.append(self); return true }; return false }
 }

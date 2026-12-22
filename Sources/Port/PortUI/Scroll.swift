@@ -32,7 +32,6 @@ final class ScrollNode: Node {
             pen.fill(Path(roundedRect: r, cornerRadius: 2.5, style: .circular), Paint(.init(1, 1, 1, 0.4 * a)), in: r, eo: false)
         }
     }
-    override var simple: Bool { false }
     override func outward(_ p: CGPoint) -> CGPoint { .init(x: p.x - offset.target.x, y: p.y - offset.target.y) }
     override func inward(_ p: CGPoint) -> CGPoint { p + offset.target }
     override func hit(_ p: CGPoint, _ out: inout [Node]) -> Bool {
