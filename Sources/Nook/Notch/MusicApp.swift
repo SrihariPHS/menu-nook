@@ -30,6 +30,7 @@ enum MusicApp: String, CaseIterable, Identifiable {
     }
     enum Response: Sendable { case ok, unavailable, denied }
 
+    #if !PORT
     nonisolated static func codes(for action: Transport, in url: URL) -> (UInt32, UInt32)? {
         guard let bundle = Bundle(url: url),
               let dictionary = bundle.object(forInfoDictionaryKey: "OSAScriptingDefinition") as? String,
@@ -55,6 +56,7 @@ enum MusicApp: String, CaseIterable, Identifiable {
             return (error as NSError).code == -1743 ? .denied : .unavailable
         }
     }
+    #endif
 }
 
 nonisolated enum MusicPlayer: String, Choice {
@@ -70,6 +72,7 @@ struct MusicIcon: View {
     }
 }
 
+#if !PORT
 extension MusicApp {
     nonisolated static func spotifyCover(_ value: String?) -> URL? {
         guard let value, let url = URL(string: value), url.scheme == "https",
@@ -105,6 +108,7 @@ extension MusicApp {
         return (lines[0], lines[1], lines[2], lines.count > 3 ? spotifyCover(lines[3]) : nil)
     }
 }
+#endif
 
 /// One player as the notch shows it. It listens only while something on screen follows it.
 @Observable

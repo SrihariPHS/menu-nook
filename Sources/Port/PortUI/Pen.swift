@@ -1,3 +1,7 @@
+#if os(Windows)
+import WinSDK
+#endif
+
 // Drawing, whatever is underneath: Core Graphics on a Mac (to compare with the real thing), Direct2D on Windows.
 
 /// What a frame is drawn with. Everything is in points, y going down.
@@ -35,8 +39,8 @@ public class Pen {
 }
 
 /// A picture ready to draw.
-public class Picture {
-    let size: CGSize
+nonisolated public class Picture: @unchecked Sendable {
+    public let size: CGSize
     init(size: CGSize) { self.size = size }
 }
 
@@ -52,5 +56,10 @@ struct TextShape: Hashable { var width: CGFloat, lines: Int, align: TextAlignmen
     static var stillness = false, solid = false
     static func soon(_ f: @escaping @MainActor () -> Void) { DispatchQueue.main.async { MainActor.assumeIsolated { f() } } }
     static func later(_ s: Double, _ f: @escaping @MainActor () -> Void) { DispatchQueue.main.asyncAfter(deadline: .now() + s) { MainActor.assumeIsolated { f() } } }
+    /// The host's frames are timed by the same clock.
+    #if os(Windows)
+    nonisolated static func clock() -> Double { var now = LARGE_INTEGER(), each = LARGE_INTEGER(); QueryPerformanceCounter(&now); QueryPerformanceFrequency(&each); return Double(now.QuadPart) / Double(each.QuadPart) }
+    #else
     nonisolated static func clock() -> Double { ProcessInfo.processInfo.systemUptime }
+    #endif
 }

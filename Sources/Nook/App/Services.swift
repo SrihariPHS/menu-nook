@@ -1,3 +1,4 @@
+#if !PORT
 import AppKit
 import NookCore
 
@@ -37,3 +38,4 @@ final class Services: NSObject {
         if !files.isEmpty { AppModel.shared.notch.receiveFiles(files, on: nil) }
     }
 }
+#endif

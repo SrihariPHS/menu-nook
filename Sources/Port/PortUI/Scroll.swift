@@ -56,7 +56,8 @@ final class ScrollNode: Node {
         _Platform.later(0.9) { [weak self] in guard let self, barWork == n else { return }; barShown.go(0, .easeOut(duration: 0.3), _Platform.clock()); host.onDirty() }
     }
     func scroll(by d: CGSize, _ e: NSEvent) -> Bool {
-        var d = d
+        // A wheel counts its clicks; each goes about three lines.
+        var d = e.hasPreciseScrollingDeltas ? d : .init(width: d.width * 48, height: d.height * 48)
         if axes == .horizontal, d.width == 0 { d.width = d.height }
         let to = limit(.init(x: offset.target.x - (axes.contains(.horizontal) ? d.width : 0), y: offset.target.y - (axes.contains(.vertical) ? d.height : 0)))
         guard content.height > size.height + 0.5 && axes.contains(.vertical) || content.width > size.width + 0.5 && axes.contains(.horizontal) else { return false }

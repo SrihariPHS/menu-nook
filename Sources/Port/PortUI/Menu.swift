@@ -5,12 +5,14 @@ open class NSMenuItem: NSObject {
     public weak var target: AnyObject?
     public var action: Selector?, keyEquivalent: String, keyEquivalentModifierMask: NSEvent.ModifierFlags = .command
     public var subtitle: String?
+    public var _symbol: String? { get { symbol } set { symbol = newValue } }
+    public var _run: (() -> Void)? { get { run } set { run = newValue } }
     var symbol: String?, run: (() -> Void)?, isHeader = false, warns = false
     public private(set) var isSeparatorItem = false
     public init(title: String, action: Selector?, keyEquivalent: String) { (self.title, self.action, self.keyEquivalent) = (title, action, keyEquivalent) }
     convenience init(_ t: String, run: @escaping () -> Void) { self.init(title: t, action: nil, keyEquivalent: ""); self.run = run }
     public override convenience init() { self.init(title: "", action: nil, keyEquivalent: "") }
-    func _choose() { if let run { run() } else if let a = action, let t = target ?? NSApp.delegate as AnyObject? { _Platform.perform(t, a, self) } }
+    public func _choose() { if let run { run() } else if let a = action, let t = target ?? NSApp.delegate as AnyObject? { _Platform.perform(t, a, self) } }
     public static func separator() -> NSMenuItem { let i = NSMenuItem(); i.isSeparatorItem = true; return i }
     public static func sectionHeader(title: String) -> NSMenuItem { let i = NSMenuItem(title: title, action: nil, keyEquivalent: ""); i.isHeader = true; i.isEnabled = false; return i }
 }
@@ -151,14 +153,14 @@ extension View {
     public func confirmationDialog<A: View, M: View>(_ t: LocalizedStringKey, isPresented: Binding<Bool>, titleVisibility: Visibility = .automatic, @ViewBuilder actions: @escaping () -> A, @ViewBuilder message: @escaping () -> M) -> some View { modifier(Asked(title: t.text, words: "", on: isPresented, actions: actions)) }
     public func onDrag(_ f: @escaping () -> NSItemProvider) -> some View { Around(content: self, make: DragNode.init) { n, _, _ in n.make = f } }
     public func onDrag<P: View>(_ f: @escaping () -> NSItemProvider, @ViewBuilder preview: () -> P) -> some View { onDrag(f) }
-    public func dropDestination<T>(for: T.Type, action: @escaping ([T], CGPoint) -> Bool, isTargeted: @escaping (Bool) -> Void = { _ in }) -> some View { Around(content: self, make: DropNode.init) { n, _, _ in n.take = { files, at in let l = files.compactMap { $0 as? T }; return !l.isEmpty && action(l, at) }; n.over = isTargeted } }
+    public func dropDestination<T>(for: T.Type, action: @escaping ([T], CGPoint) -> Bool, isTargeted: @escaping (Bool) -> Void = { _ in }) -> some View { Around(content: self, make: DropNode.init) { n, _, _ in n.take = { files, _, at in let l = files.compactMap { $0 as? T }; return !l.isEmpty && action(l, at) }; n.over = isTargeted } }
     public func onDrop(of types: [String], isTargeted: Binding<Bool>?, perform f: @escaping ([NSItemProvider]) -> Bool) -> some View { onDrop(of: types.map { UTType(exportedAs: $0) }, isTargeted: isTargeted, perform: f) }
-    public func onDrop(of types: [UTType], isTargeted: Binding<Bool>?, perform f: @escaping ([NSItemProvider]) -> Bool) -> some View { Around(content: self, make: DropNode.init) { n, _, _ in n.take = { files, _ in f(files.map { NSItemProvider(object: $0 as NSURL) }) }; n.over = { isTargeted?.wrappedValue = $0 } } }
+    public func onDrop(of types: [UTType], isTargeted: Binding<Bool>?, perform f: @escaping ([NSItemProvider]) -> Bool) -> some View { Around(content: self, make: DropNode.init) { n, _, _ in n.take = { _, given, _ in f(given) }; n.over = { isTargeted?.wrappedValue = $0 } } }
 }
 public enum MenuOrder: Sendable { case automatic, fixed, priority }
 public enum PopoverAttachmentAnchor { case rect(Where), point(UnitPoint); public enum Where { case bounds } }
 final class DragNode: Node { var make: (() -> NSItemProvider)? }
-final class DropNode: Node { var take: (([URL], CGPoint) -> Bool)?, over: ((Bool) -> Void)? }
+final class DropNode: Node { var take: (([URL], [NSItemProvider], CGPoint) -> Bool)?, over: ((Bool) -> Void)? }
 /// A question over the page it was asked from.
 private struct Asked<A: View>: ViewModifier {
     let title: String, words: String, on: Binding<Bool>, actions: () -> A

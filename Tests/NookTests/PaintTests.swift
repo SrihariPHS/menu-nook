@@ -5,7 +5,11 @@ import Testing
 
 struct PaintTests {
     private func average(_ i: CGImage) -> (r: Double, g: Double, b: Double, a: Double) {
+        #if canImport(Darwin)
         let d = i.dataProvider!.data! as Data
+        #else
+        let d = i.pixels
+        #endif
         var s = [0.0, 0, 0, 0]
         for p in stride(from: 0, to: d.count, by: 4) { for k in 0..<4 { s[k] += Double(d[p + k]) } }
         let n = Double(d.count / 4) * 255

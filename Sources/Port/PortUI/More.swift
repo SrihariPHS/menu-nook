@@ -4,7 +4,7 @@
 // MARK: Pictures from vectors
 
 /// A picture that is an outline, sharp at any size: the marks of the sites.
-final class Outline: Picture { let path: Path; init(_ p: Path, _ s: CGSize) { path = p; super.init(size: s) } }
+nonisolated final class Outline: Picture, @unchecked Sendable { let path: Path; init(_ p: Path, _ s: CGSize) { path = p; super.init(size: s) } }
 extension Path {
     /// The `d` of an SVG path.
     init(svg d: String) {
@@ -89,6 +89,7 @@ extension Pen {
     public func fill(_ p: Path, _ g: LinearGradient, in r: CGRect) { fill(p, g._paint(EnvironmentValues()).paint, in: r, eo: false) }
     public func fill(_ p: Path, _ g: RadialGradient, in r: CGRect) { fill(p, g._paint(EnvironmentValues()).paint, in: r, eo: false) }
     public func stroke(_ p: Path, _ c: Color, width: CGFloat) { stroke(p, StrokeStyle(lineWidth: width), Paint(c.resolve(EnvironmentValues())), in: p.boundingRect) }
+    public func draw(_ i: Picture, in r: CGRect) { image(i, r, tint: nil, smooth: true) }
     public func draw(_ i: CGImage?, in r: CGRect, opacity: Double = 1) { guard let i, let p = Self.kept(i) else { return }; faded(opacity, simple: true) { image(p, r, tint: nil, smooth: true) } }
     public func draw(_ i: NSImage, in r: CGRect, tint: Color? = nil) { if let p = i.picture { picture(p, r, tint: tint.map { Paint($0.resolve(EnvironmentValues())) }, smooth: true) } }
     /// Draws a view where its superview puts it.
@@ -212,7 +213,7 @@ extension NSHostingView {
 }
 public final class NSStatusBar: NSObject { public static let system = NSStatusBar(); public var thickness: CGFloat { 24 }; public func statusItem(withLength l: CGFloat) -> NSStatusItem { .init() }; public func removeStatusItem(_ i: NSStatusItem) {} }
 public final class NSStatusItem: NSObject { public static let variableLength: CGFloat = -1, squareLength: CGFloat = -2; public var button: NSStatusBarButton?, length: CGFloat = 0, isVisible = false, menu: NSMenu?, autosaveName: String! = "" }
-public final class NSStatusBarButton: NSButton { public enum Position: Sendable { case imageOnly, imageLeading, noImage }; public weak var target: AnyObject?; public var action: Selector?, imagePosition = Position.imageOnly, attributedTitle = NSAttributedString(); public func sendAction(on m: NSEvent.EventTypeMask) {}; public func performClick(_ s: Any?) {}; public func setAccessibilityHelp(_ s: String?) {}; public func setAccessibilityValue(_ s: String?) {}; public func setAccessibilityCustomActions(_ a: [NSAccessibilityCustomAction]?) {}; public func accessibilityCustomActions() -> [NSAccessibilityCustomAction]? { nil } }
+public final class NSStatusBarButton: NSButton { public enum Position: Sendable { case imageOnly, imageLeading, noImage }; public weak var target: AnyObject?; public var action: Selector?, imagePosition = Position.imageOnly, attributedTitle = NSAttributedString(string: ""); public func sendAction(on m: NSEvent.EventTypeMask) {}; public func performClick(_ s: Any?) {}; public func setAccessibilityHelp(_ s: String?) {}; public func setAccessibilityValue(_ s: String?) {}; public func setAccessibilityCustomActions(_ a: [NSAccessibilityCustomAction]?) {}; public func accessibilityCustomActions() -> [NSAccessibilityCustomAction]? { nil } }
 public final class NSAccessibilityCustomAction: NSObject { public let name: String; public init(name: String, handler: (() -> Bool)? = nil) { self.name = name } }
 public final class NSTitlebarAccessoryViewController: NSObject { public var view = NSView(), layoutAttribute = NSLayoutConstraint.Attribute.trailing, fullScreenMinHeight: CGFloat = 0 }
 public enum NSLayoutConstraint { public enum Attribute: Sendable { case leading, trailing, top, bottom } }

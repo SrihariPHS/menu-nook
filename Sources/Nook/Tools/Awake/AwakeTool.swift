@@ -38,7 +38,11 @@ final class AwakeTool: NookTool {
     @ObservationIgnored private var timer: DispatchSourceTimer?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private var power: PowerListener?
+    #if PORT
+    @ObservationIgnored private var downloads: Windows.Folder?
+    #else
     @ObservationIgnored private var downloads: DispatchSourceFileSystemObject?
+    #endif
     @ObservationIgnored private var watchingDownloads = false
     @ObservationIgnored private var downloading = false
     @ObservationIgnored private var lastPrefs: [String] = []
@@ -238,6 +242,10 @@ final class AwakeTool: NookTool {
         downloading = false
         guard on else { return }
         let url = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
+        #if PORT
+        downloads = Windows.Folder(url) { [weak self] in self?.checkDownloads(url) }
+        checkDownloads(url)
+        #else
         DispatchQueue.global(qos: .utility).async { [weak self] in
             let fd = open(url.path, O_EVTONLY)
             guard fd >= 0 else { return }
@@ -251,6 +259,7 @@ final class AwakeTool: NookTool {
                 self.checkDownloads(url)
             }
         }
+        #endif
     }
 
     private func checkDownloads(_ url: URL) {

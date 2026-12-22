@@ -24,8 +24,12 @@ final class FlickLink {
     @ObservationIgnored private var number = 0
     @ObservationIgnored private var settling = false
     @ObservationIgnored private var fd: Int32 = -1
+    #if PORT
+    @ObservationIgnored private var ear: Windows.Ear?
+    #else
     @ObservationIgnored private var source: DispatchSourceRead?
     @ObservationIgnored private var lines = LineReader()
+    #endif
     @ObservationIgnored private var tries = 0
     @ObservationIgnored private var round = 0
     /// What you press and type now is meant for Flick, not for the app it is working in.
@@ -130,6 +134,19 @@ final class FlickLink {
 
     // MARK: The line
 
+    #if PORT
+    /// The same line, over the pipe Flick opens on Windows. The host checks who is at the other end.
+    private func connect() -> Bool {
+        guard Windows.values("flick.join").yes("ok") else { return false }
+        fd = 1
+        stage = .asking
+        ear = Windows.on("flick") { [weak self] v in
+            guard let self else { return }
+            if let line = v["line"] as? [String: Any] { hear(line) } else { drop(to: stage == .asking ? .refused : .off) }
+        }
+        return true
+    }
+    #else
     private func connect() -> Bool {
         var address = sockaddr_un()
         address.sun_family = sa_family_t(AF_UNIX)
@@ -170,12 +187,17 @@ final class FlickLink {
             else { return drop(to: stage == .asking ? .refused : .off) }
         }
     }
+    #endif
 
     private func drop(to new: Stage) {
         // The source closes it when macOS gets round to it, which can take seconds. This is now.
+        #if PORT
+        if fd >= 0 { Windows.stop(ear); ear = nil; Windows.call("flick.leave") }
+        #else
         if fd >= 0 { shutdown(fd, SHUT_RDWR) }
         source?.cancel()
         source = nil
+        #endif
         fd = -1
         round += 1
         rest?.cancel()
@@ -187,6 +209,9 @@ final class FlickLink {
         FlickPill.shared.changed()
     }
 
+    #if PORT
+    func send(_ d: [String: Any]) { if fd >= 0 { Windows.call("flick.send", ["line": d]) } }
+    #else
     func send(_ d: [String: Any]) {
         guard fd >= 0, let body = try? JSONSerialization.data(withJSONObject: d) else { return }
         let data = body + Data([10])
@@ -203,6 +228,7 @@ final class FlickLink {
         }
         if sent < data.count { drop(to: .off) }
     }
+    #endif
 
     // MARK: What Flick says
 

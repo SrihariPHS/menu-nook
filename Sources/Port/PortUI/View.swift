@@ -269,7 +269,11 @@ public enum _Defaults {
             }
         }
     }
+    #if canImport(Darwin)
     private static func read(_ key: String) -> NSObject? { UserDefaults.standard.object(forKey: key) as? NSObject }
+    #else
+    private static func read(_ key: String) -> NSObject? { UserDefaults.standard.mark(key) }
+    #endif
     private static func look() {
         watchers.removeAll { $0.element == nil || $0.element?.gone == true }
         var seen: [String: NSObject?] = [:]

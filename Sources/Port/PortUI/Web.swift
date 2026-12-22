@@ -10,7 +10,7 @@ public final class WKNavigationAction: NSObject {
     public let request: URLRequest, targetFrame: WKFrameInfo?, navigationType: WKNavigationType, shouldPerformDownload = false
     init(_ u: URL, main: Bool, clicked: Bool) { request = URLRequest(url: u); targetFrame = WKFrameInfo(main); navigationType = clicked ? .linkActivated : .other }
 }
-public final class WKNavigationResponse: NSObject { public let response = URLResponse(), canShowMIMEType = true }
+public final class WKNavigationResponse: NSObject { public let response = _response, canShowMIMEType = true }
 public final class WKOpenPanelParameters: NSObject { public let allowsMultipleSelection = true, allowsDirectories = false }
 public final class WKSecurityOrigin: NSObject {}
 public final class WKWindowFeatures: NSObject {}
@@ -207,7 +207,7 @@ open class WKWebView: NSView {
             guard let key = v.whole("key"), let u = v.text("url").flatMap(URL.init(string:)) else { return }
             let d = WKDownload(); saving[key] = d
             nav?.webView(self, navigationAction: WKNavigationAction(u, main: true, clicked: true), didBecome: d)
-            d.delegate?.download(d, decideDestinationUsing: URLResponse(), suggestedFilename: v.text("name") ?? "Download") { f in if let f { Windows.call("web.saveTo", ["key": key, "path": f.path]) } }
+            d.delegate?.download(d, decideDestinationUsing: _response, suggestedFilename: v.text("name") ?? "Download") { f in Windows.call("web.saveTo", ["key": key, "path": f?.path ?? ""]) }
         case "saved": if let d = v.whole("key").flatMap({ saving.removeValue(forKey: $0) }) { d.delegate?.downloadDidFinish(d) }
         case "unsaved": if let d = v.whole("key").flatMap({ saving.removeValue(forKey: $0) }) { d.delegate?.download(d, didFailWithError: NSError(domain: NSURLErrorDomain, code: v.yes("stopped") ? NSURLErrorCancelled : -1), resumeData: nil) }
         case "menu":
@@ -280,3 +280,4 @@ public final class QLPreviewView: NSView {
         }
     }
 }
+nonisolated(unsafe) private let _response = URLResponse(url: URL(string: "about:blank")!, mimeType: nil, expectedContentLength: 0, textEncodingName: nil)

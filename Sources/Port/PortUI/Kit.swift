@@ -326,6 +326,8 @@ public protocol Backing: AnyObject {
     func close()
     func drag()
     func title(_ s: String)
+    /// Fills the screen, shrinks away, or comes back.
+    func size(_ how: String)
     var scale: CGFloat { get }
 }
 open class NSWindow: NSResponder {
@@ -355,11 +357,12 @@ open class NSWindow: NSResponder {
     public weak var parent: NSWindow?
     public let windowNumber: Int
     private static var numbers = 0
-    public var contentView: NSView? { didSet { oldValue?.holder = nil; oldValue?._moved(); if let v = contentView { v.holder = self; v.nextResponder = self; v.frame = NSRect(origin: .zero, size: place.size); v._moved(); v.needsLayout = true }; _dirty() } }
+    public var contentView: NSView? { didSet { oldValue?.holder = nil; oldValue?._moved(); if let v = contentView { v.holder = self; v.nextResponder = self; v.frame = inside; v._moved(); v.needsLayout = true }; _dirty() } }
     public private(set) var firstResponder: NSResponder?
     var over: Set<ObjectIdentifier> = []
 
     public init(contentRect r: NSRect, styleMask s: StyleMask, backing b: BackingStoreType, defer d: Bool) {
+        var r = r; if s.contains(.titled), !s.contains(.fullSizeContentView) { r.size.height += WindowBar.tall }
         place = r; styleMask = s; Self.numbers += 1; windowNumber = Self.numbers
         super.init()
         back = _Platform.window(self)
@@ -370,6 +373,10 @@ open class NSWindow: NSResponder {
     public convenience init(contentRect r: NSRect, styleMask s: StyleMask, backing b: BackingStoreType, defer d: Bool, screen: NSScreen?) { self.init(contentRect: r, styleMask: s, backing: b, defer: d) }
 
     open var frame: NSRect { place }
+    /// The title's own strip, above what is in the window.
+    private var strip: CGFloat { styleMask.contains(.titled) && !styleMask.contains(.fullSizeContentView) ? WindowBar.tall : 0 }
+    private var inside: NSRect { NSRect(x: 0, y: 0, width: place.width, height: max(0, place.height - strip)) }
+    private lazy var titleBar = WindowBar(self)
     open var canBecomeKey: Bool { true }
     open var canBecomeMain: Bool { true }
     public var isMainWindow: Bool { isKeyWindow }
@@ -378,13 +385,13 @@ open class NSWindow: NSResponder {
     public var backingScaleFactor: CGFloat { back.scale }
     public var occlusionState: OcclusionState { isVisible ? .visible : [] }
     public struct OcclusionState: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let visible = Self(rawValue: 2) }
-    open func setFrame(_ r: NSRect, display: Bool) { guard r != place else { return }; let s = place.size, o = place.origin; place = r; back.frame(r); if s != r.size { contentView?.frame = NSRect(origin: .zero, size: r.size); contentView?.layoutSubtreeIfNeeded(); delegate?.windowDidResize(Notification(name: .init("resize"), object: self)) }; if o != r.origin { delegate?.windowDidMove(Notification(name: .init("move"), object: self)) }; _dirty() }
+    open func setFrame(_ r: NSRect, display: Bool) { guard r != place else { return }; let s = place.size, o = place.origin; place = r; back.frame(r); if s != r.size { contentView?.frame = inside; contentView?.layoutSubtreeIfNeeded(); delegate?.windowDidResize(Notification(name: .init("resize"), object: self)) }; if o != r.origin { delegate?.windowDidMove(Notification(name: .init("move"), object: self)) }; _dirty() }
     public func setFrame(_ r: NSRect, display: Bool, animate: Bool) { setFrame(r, display: display) }
     public func setFrameOrigin(_ p: NSPoint) { setFrame(.init(origin: p, size: place.size), display: true) }
     public func setFrameTopLeftPoint(_ p: NSPoint) { setFrameOrigin(.init(x: p.x, y: p.y - place.height)) }
-    public func setContentSize(_ s: NSSize) { setFrame(.init(x: place.minX, y: place.maxY - s.height, width: s.width, height: s.height), display: true) }
-    public func contentRect(forFrameRect r: NSRect) -> NSRect { r }
-    public func frameRect(forContentRect r: NSRect) -> NSRect { r }
+    public func setContentSize(_ s: NSSize) { setFrame(.init(x: place.minX, y: place.maxY - s.height - strip, width: s.width, height: s.height + strip), display: true) }
+    public func contentRect(forFrameRect r: NSRect) -> NSRect { .init(x: r.minX, y: r.minY, width: r.width, height: r.height - strip) }
+    public func frameRect(forContentRect r: NSRect) -> NSRect { .init(x: r.minX, y: r.minY, width: r.width, height: r.height + strip) }
     public func center() { if let s = screen ?? NSScreen.main { let v = s.visibleFrame; setFrameOrigin(.init(x: v.midX - place.width / 2, y: v.midY - place.height / 2 + v.height * 0.06)) } }
     private func appear(_ o: OrderingMode, key: Bool) { let new = !isVisible; isVisible = true; contentView?.layoutSubtreeIfNeeded(); back.show(o, key: key); if key { _key(true) }; if new { _dirty() } }
     open func orderFront(_ s: Any?) { appear(.above, key: false) }
@@ -399,7 +406,7 @@ open class NSWindow: NSResponder {
     open func resignKey() { delegate?.windowDidResignKey(Notification(name: .init("key"), object: self)); NotificationCenter.default.post(name: Self.didResignKeyNotification, object: self) }
     open func close() { guard delegate?.windowShouldClose(self) != false else { return }; delegate?.windowWillClose(Notification(name: .init("close"), object: self)); NotificationCenter.default.post(name: Self.willCloseNotification, object: self); orderOut(nil); if isReleasedWhenClosed { back.close(); Self.all.removeAll { $0 === self } } }
     open func performClose(_ s: Any?) { close() }
-    open func miniaturize(_ s: Any?) {}
+    open func miniaturize(_ s: Any?) { back.size("min") }
     open func sendEvent(_ e: NSEvent) { _route(e) }
     open func display() { _dirty() }
     open func displayIfNeeded() { _dirty() }
@@ -425,7 +432,8 @@ open class NSWindow: NSResponder {
     public func _paint(_ pen: Pen) -> Bool {
         if let c = backgroundColor, c.rgba.a > 0.01 { let r = NSRect(origin: .zero, size: place.size); pen.fill(Path(r), Paint(c.rgba), in: r, eo: false) }
         pen.alpha = alphaValue
-        contentView?._draw(pen)
+        pen.save(); pen.move(.init(x: 0, y: strip)); contentView?._draw(pen); pen.restore()
+        if styleMask.contains(.titled) { titleBar.draw(pen, place.width, titleVisibility == .visible) }
         return pen.moving
     }
     /// The system gave the keyboard to this window, or took it.
@@ -473,6 +481,7 @@ open class NSWindow: NSResponder {
         switch e.type {
         case .leftMouseDown, .rightMouseDown, .otherMouseDown:
             _help(nil)
+            if styleMask.contains(.titled), e.type == .leftMouseDown, titleBar.press(e, place.size, contentView) { return }
             guard let v = contentView, let hit = v.hitTest(e.locationInWindow) else { return }
             if e.type == .leftMouseDown { pressed = hit; if canBecomeKey, !isKeyWindow, !styleMask.contains(.nonactivatingPanel) { makeKey() }; hit.mouseDown(with: e) } else if e.type == .rightMouseDown { hit.rightMouseDown(with: e) } else { hit.otherMouseDown(with: e) }
         case .leftMouseDragged: if let f = drags { f.click(f.host.view?.convert(e.locationInWindow, from: nil) ?? .zero, 1, drag: true) }; pressed?.mouseDragged(with: e)
@@ -484,7 +493,10 @@ open class NSWindow: NSResponder {
         default: break
         }
     }
+    /// Whether there is anything at a place, from the bottom left.
+    func _solid(_ p: NSPoint) -> Bool { !ignoresMouseEvents && (styleMask.contains(.titled) || isOpaque || (backgroundColor?.rgba.a ?? 0) > 0.02 || contentView?.hitTest(p) != nil) }
     private func hover(_ e: NSEvent) {
+        if styleMask.contains(.titled) { titleBar.hover(e.locationInWindow, place.height) }
         let hit = contentView?.hitTest(e.locationInWindow)
         contentView?._tracked { v in
             if let h = v as? any _Hosts { h._pointer.hover(hit === v ? v.convert(e.locationInWindow, from: nil) : nil); h._host.node.each { if let n = $0 as? NativeNode { n.view._tracked { self.track($0, e) } } } }
@@ -537,26 +549,72 @@ public protocol NSWindowDelegate: AnyObject { func windowWillClose(_ n: Notifica
 extension NSWindowDelegate { public func windowWillClose(_ n: Notification) {}; public func windowShouldClose(_ w: NSWindow) -> Bool { true }; public func windowDidResize(_ n: Notification) {}; public func windowDidMove(_ n: Notification) {}; public func windowDidBecomeKey(_ n: Notification) {}; public func windowDidResignKey(_ n: Notification) {}; public func windowWillResize(_ w: NSWindow, to s: NSSize) -> NSSize { s } }
 open class NSPanel: NSWindow {}
 
+/// The top of a window: its three buttons, its name, and somewhere to hold it by.
+private final class WindowBar {
+    static let tall: CGFloat = 32
+    private unowned let window: NSWindow
+    private var over = false, down: Int?
+    init(_ w: NSWindow) { window = w }
+    private func box(_ i: Int) -> CGRect { CGRect(x: 9 + 23 * CGFloat(i), y: 9, width: 14, height: 14) }
+    private func on(_ i: Int) -> Bool { window.styleMask.contains([.closable, .miniaturizable, .resizable][i]) }
+    func draw(_ pen: Pen, _ w: CGFloat, _ named: Bool) {
+        if named, !window.title.isEmpty {
+            let t = TextCache.layout([TextRun(text: window.title, font: NSFont.systemFont(ofSize: 13, weight: .bold).resolved, color: nil)], TextShape(width: max(0, w - 180), lines: 1, align: .center, cut: .tail, spacing: 0))
+            pen.save(); pen.move(.init(x: 87, y: (Self.tall - t.size.height) / 2)); pen.text(t, Paint(.init(1, 1, 1, window.isKeyWindow ? 0.85 : 0.4))); pen.restore()
+        }
+        let lit = window.isKeyWindow || over
+        for (i, c) in [RGBA(1, 0.373, 0.341), RGBA(0.996, 0.737, 0.18), RGBA(0.157, 0.784, 0.251)].enumerated() {
+            let r = box(i)
+            pen.fill(Path(ellipseIn: r), Paint(lit && on(i) ? down == i ? RGBA(c.r * 0.75, c.g * 0.75, c.b * 0.75) : c : RGBA(1, 1, 1, 0.2)), in: r, eo: false)
+            guard over, on(i) else { continue }
+            var p = Path(); let m = CGPoint(x: r.midX, y: r.midY), a: CGFloat = 2.8, ink = Paint(RGBA(0, 0, 0, 0.55))
+            switch i {
+            case 0: p.move(to: .init(x: m.x - a, y: m.y - a)); p.addLine(to: .init(x: m.x + a, y: m.y + a)); p.move(to: .init(x: m.x + a, y: m.y - a)); p.addLine(to: .init(x: m.x - a, y: m.y + a))
+            case 1: p.move(to: .init(x: m.x - 3.6, y: m.y)); p.addLine(to: .init(x: m.x + 3.6, y: m.y))
+            default:
+                p.addLines([.init(x: m.x - 3.1, y: m.y - 1.6), .init(x: m.x - 3.1, y: m.y + 3.1), .init(x: m.x + 1.6, y: m.y + 3.1)]); p.closeSubpath()
+                p.addLines([.init(x: m.x + 3.1, y: m.y + 1.6), .init(x: m.x + 3.1, y: m.y - 3.1), .init(x: m.x - 1.6, y: m.y - 3.1)]); p.closeSubpath()
+                pen.fill(p, ink, in: r, eo: false); continue
+            }
+            pen.stroke(p, StrokeStyle(lineWidth: 1.3, lineCap: .round), ink, in: r)
+        }
+    }
+    func hover(_ p: NSPoint, _ h: CGFloat) { let now = CGRect(x: 4, y: 4, width: 70, height: 24).contains(CGPoint(x: p.x, y: h - p.y)); if now != over { over = now; window._dirty() } }
+    /// Takes a press on a button, or on the bar where nothing else is.
+    func press(_ e: NSEvent, _ s: CGSize, _ content: NSView?) -> Bool {
+        let p = CGPoint(x: e.locationInWindow.x, y: s.height - e.locationInWindow.y)
+        guard p.y < Self.tall else { return false }
+        if let i = (0..<3).first(where: { box($0).insetBy(dx: -4, dy: -4).contains(p) }) {
+            if on(i) { switch i { case 0: window.performClose(nil); case 1: window.miniaturize(nil); default: window.back.size("zoom") } }
+            return true
+        }
+        if window.styleMask.contains(.fullSizeContentView), let h = content?.hitTest(e.locationInWindow) as? any _Hosts, h._host.hit(h.convert(e.locationInWindow, from: nil)).contains(where: { $0 is GestureNode || $0 is FieldNode || $0 is NativeNode }) { return false }
+        if e.clickCount == 2 { window.back.size("zoom") } else { window.back.drag() }
+        return true
+    }
+}
+
 public final class NSScreen: NSObject {
     nonisolated(unsafe) static var list: [NSScreen] = [NSScreen(frame: .init(x: 0, y: 0, width: 1440, height: 900), visible: .init(x: 0, y: 48, width: 1440, height: 852), scale: 1, id: 1, name: "Display")]
     public static var screens: [NSScreen] { list }
     public static var main: NSScreen? { list.first { $0.frame.contains(NSEvent.mouseLocation) } ?? list.first }
     public let frame: NSRect, visibleFrame: NSRect, backingScaleFactor: CGFloat, localizedName: String
-    let id: UInt32
-    init(frame: NSRect, visible: NSRect, scale: CGFloat, id: UInt32, name: String) { (self.frame, visibleFrame, backingScaleFactor, self.id, localizedName) = (frame, visible, scale, id, name) }
+    nonisolated let id: UInt32
+    init(frame: NSRect, visible: NSRect, scale: CGFloat, id: UInt32, name: String, hertz: Int = 60, builtin: Bool = false) { (self.frame, visibleFrame, backingScaleFactor, self.id, localizedName, maximumFramesPerSecond, self.builtin) = (frame, visible, scale, id, name, hertz, builtin) }
     public var safeAreaInsets: NSEdgeInsets { .init() }
     public var auxiliaryTopLeftArea: NSRect? { nil }
     public var auxiliaryTopRightArea: NSRect? { nil }
-    public var maximumFramesPerSecond: Int { 60 }
+    public let maximumFramesPerSecond: Int, builtin: Bool
     public var deviceDescription: [NSDeviceDescriptionKey: Any] { [.init("NSScreenNumber"): NSNumber(value: id)] }
-    public override func isEqual(_ o: Any?) -> Bool { (o as? NSScreen)?.id == id }
-    public override var hash: Int { Int(id) }
+    nonisolated public override func isEqual(_ o: Any?) -> Bool { (o as? NSScreen)?.id == id }
+    nonisolated public override var hash: Int { Int(id) }
 }
 public struct NSEdgeInsets: Equatable, Sendable { public var top: CGFloat = 0, left: CGFloat = 0, bottom: CGFloat = 0, right: CGFloat = 0; public init() {}; public init(top: CGFloat, left: CGFloat, bottom: CGFloat, right: CGFloat) { (self.top, self.left, self.bottom, self.right) = (top, left, bottom, right) } }
 public struct NSDeviceDescriptionKey: Hashable, Sendable { let raw: String; public init(_ s: String) { raw = s }; public init(rawValue: String) { raw = rawValue } }
 
 public func CACurrentMediaTime() -> CFTimeInterval { _Platform.clock() }
 #if !canImport(Darwin)
+public struct NSKeyValueObservingOptions: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let new = Self(rawValue: 1), old = Self(rawValue: 2), initial = Self(rawValue: 4) }
 public typealias CFTimeInterval = Double
 public struct Selector: Hashable, Sendable { let name: String; public init(_ s: String) { name = s } }
 #endif

@@ -1,5 +1,7 @@
 #if !PORT
+#if canImport(Darwin)
 import Darwin
+#endif
 #endif
 import NookCore
 import SwiftUI
@@ -91,6 +93,12 @@ private struct Usage {
 
     static func now() -> Usage {
         var u = Usage()
+        #if PORT
+        let v = Windows.values("self.usage")
+        if let m = v.whole("memory") { u.memory = ByteCountFormatter.string(fromByteCount: Int64(m), countStyle: .memory) }
+        if let s = v.number("cpu") { u.cpu = String(format: "%.1f s", s) }
+        if let w = v.whole("wakeups") { u.wakeups = "\(w)" }
+        #else
         var ri = rusage_info_v4()
         let ok = withUnsafeMutablePointer(to: &ri) {
             $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(getpid(), RUSAGE_INFO_V4, $0) }
@@ -108,6 +116,7 @@ private struct Usage {
             let s = Double(r.ru_utime.tv_sec + r.ru_stime.tv_sec) + Double(r.ru_utime.tv_usec + r.ru_stime.tv_usec) / 1e6
             u.cpu = String(format: "%.1f s", s)
         }
+        #endif
 
         let now = Date()
         func next(_ d: Date?) -> String { d.map { $0 > now ? "in " + Fmt.short($0.timeIntervalSince(now)) : "now" } ?? "none" }

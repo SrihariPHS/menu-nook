@@ -59,7 +59,7 @@ final class FloatDrop: NSObject {
     }
 
     private weak var tool: FloatTool?
-    private var prefsObserver: NSObjectProtocol?
+    private var prefsObserver: NSObjectProtocol?, screensObserver: NSObjectProtocol?
     private var applied: [String] = []
     private var waiting = false
     private var enabled = false
@@ -73,7 +73,9 @@ final class FloatDrop: NSObject {
         prefsObserver = center.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.updatePreference() }
         }
-        center.addObserver(self, selector: #selector(refreshCutouts), name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        screensObserver = center.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshCutouts() }
+        }
         updatePreference()
     }
 
@@ -89,7 +91,7 @@ final class FloatDrop: NSObject {
     }
 
     /// Covers only the physical gap between the two menu areas, never a menu or a page.
-    @objc private func refreshCutouts() {
+    private func refreshCutouts() {
         (enabled, mode) = (Pref.bool("float.edgeDrop"), Pref.string(Pref.notchOpen))
         let notch = AppModel.shared.notch
         notch.hide(animated: false)
@@ -156,7 +158,7 @@ final class FloatDrop: NSObject {
     }
 
     func stop() {
-        NotificationCenter.default.removeObserver(self)
+        if let screensObserver { NotificationCenter.default.removeObserver(screensObserver); self.screensObserver = nil }
         if let prefsObserver { NotificationCenter.default.removeObserver(prefsObserver); self.prefsObserver = nil }
         cutoutTargets.forEach { $0.orderOut(nil) }
         cutoutTargets.removeAll()

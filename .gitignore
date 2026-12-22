@@ -4,3 +4,6 @@ build/
 *.xcodeproj
 Windows/__pycache__/
 Windows/.pytest_cache/
+WindowsHost/target/
+WindowsHost/version.h
+WindowsHost/nook.res

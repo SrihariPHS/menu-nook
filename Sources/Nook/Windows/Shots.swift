@@ -1,31 +1,46 @@
-#if canImport(Darwin)
 import AppKit
+#if canImport(Darwin)
 import ImageIO
+#endif
 import NookCore
 import SwiftUI
 
-/// Draws every page the way Windows will, without a Windows machine, to put next to the Mac's own. Only for
-/// `scripts/port-check.sh`, which gives it a home of its own: it never sees your data.
+/// Draws every page the way Windows does, to put next to the Mac's own: on Windows from its screen, and on a Mac without a
+/// Windows machine. Only for `scripts/port-check.sh` and `scripts/windows/shots.ps1`, which give it a home of its own: it never
+/// sees your data.
 enum Shots {
     static let out = ProcessInfo.processInfo.environment["NOOK_SHOTS"]
     private static func wait(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
     private static var window: NSWindow? { NSWindow._all.first { $0.title == "Nook Notch" } }
 
+    #if canImport(Darwin)
     static func save(_ i: CGImage?, _ name: String) {
         guard let i, let out, let d = CGImageDestinationCreateWithURL(URL(filePath: out).appending(path: name + ".png") as CFURL, "public.png" as CFString, 1, nil) else { return print("no picture", name) }
         CGImageDestinationAddImage(d, i, nil); CGImageDestinationFinalize(d)
     }
     private static func shoot(_ name: String) { save(window?._picture(behind: NSColor(srgbRed: 0.47, green: 0.55, blue: 0.6, alpha: 1)), name) }
+    private static let home = FileManager.default.homeDirectoryForCurrentUser.path
+    #else
+    /// What is really on the screen where a window is, or a part of it.
+    private static func shoot(_ name: String, of title: String = "Nook Notch", part: CGRect? = nil) {
+        var v: Windows.Values = ["file": (out ?? ".") + "/" + name + ".png", "title": title]
+        if let r = part { v["part"] = [r.minX, r.minY, r.width, r.height].map(Double.init) }
+        if (Windows.call("app.shoot", v) as? [String: Any])?.yes("ok") != true { print("no picture", name) }
+    }
+    private static let home = ProcessInfo.processInfo.environment["NOOK_DATA"] ?? ""
+    #endif
 
     static func begin() {
-        guard FileManager.default.homeDirectoryForCurrentUser.path.contains("nook-shots") else { print("Needs a home of its own"); exit(2) }
+        guard home.contains("nook-shots") else { print("Needs a home of its own"); exit(2) }
         let d = UserDefaults.standard
         Pref.register()
         d.setVolatileDomain([Pref.notchOpen: "click", Pref.notchActivity: false, Pref.timerBanner: false, Pref.timerSound: false, Pref.miniCastShow: true, Pref.mirrorShow: false, Pref.statsShow: true, Pref.speakShow: true, Pref.wisdomShow: true,
                              Pref.planAgenda: false, Pref.planReminders: false, Pref.planCalendar: false, Pref.preferIsland: false, Pref.floatRestore: false, Pref.speakSchedule: false, Pref.wisdomSchedule: false, Pref.onboarded: true, Pref.weather: true,
                              Pref.notchStripPicks: "timer,plan,clipboard,book,media,float,awake,stats,inbox,minicast"], forName: UserDefaults.argumentDomain)
         weather()
+        #if canImport(Darwin)
         AppModel.shared.startIfNeeded()
+        #endif
         Task { await run(); exit(0) }
     }
     private static func weather() {
@@ -42,9 +57,15 @@ enum Shots {
     /// The page alone, as `scripts/notch-check.sh draw` has it on a Mac.
     private static func page(_ name: String) async {
         for _ in 0..<60 where SkyPaintView.painting > 0 { await wait(0.1) }
+        let z = AppModel.shared.notch.state.size
+        #if canImport(Darwin)
         guard let w = window, let all = w._picture() else { return }
-        let z = AppModel.shared.notch.state.size, k = CGFloat(all.width) / w.frame.width
+        let k = CGFloat(all.width) / w.frame.width
         save(all.cropping(to: CGRect(x: (w.frame.width - z.width) / 2 * k, y: 0, width: z.width * k, height: z.height * k)), "page-" + name)
+        #else
+        guard let w = window else { return }
+        shoot("page-" + name, part: CGRect(x: (w.frame.width - z.width) / 2, y: 0, width: z.width, height: z.height))
+        #endif
         shoot(name)
     }
     private static func run() async {
@@ -66,10 +87,16 @@ enum Shots {
         }
         if wanted("settings") {
             let settings = SettingsModel(), box = FloatingPanel()
+            box.title = "Nook Settings"
             box.setFrame(NSRect(origin: NSPoint(x: 60, y: 60), size: SettingsView.size), display: false)
             box.contentView = NSHostingView(rootView: SettingsView(model: settings)); box.orderFrontRegardless(); box.makeKey()
-            for p in SettingsPlace.nook + SettingsPlace.connected + SettingsPlace.tools + SettingsPlace.more { settings.go(p.id); await wait(0.6); save(box._picture(behind: NSColor(srgbRed: 0.1, green: 0.1, blue: 0.11, alpha: 1)), "settings-" + p.id) }
+            for p in SettingsPlace.nook + SettingsPlace.connected + SettingsPlace.tools + SettingsPlace.more { settings.go(p.id); await wait(0.6)
+                #if canImport(Darwin)
+                save(box._picture(behind: NSColor(srgbRed: 0.1, green: 0.1, blue: 0.11, alpha: 1)), "settings-" + p.id)
+                #else
+                shoot("settings-" + p.id, of: box.title)
+                #endif
+            }
         }
     }
 }
-#endif

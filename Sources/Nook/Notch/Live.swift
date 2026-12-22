@@ -967,6 +967,10 @@ final class LiveShelf {
 
     /// How far it is to the first menu bar icon.
     private static func room(right edge: NSRect, on screen: NSScreen) -> CGFloat {
+        #if PORT
+        // Nothing of Windows' own is up there.
+        return max(0, min(420, screen.frame.maxX - 160 - edge.maxX - 8))
+        #else
         let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[CFString: Any]] ?? []
         let top = (NSScreen.screens.first?.frame.maxY ?? 0) - screen.frame.maxY, mine = Int(ProcessInfo.processInfo.processIdentifier)
         let first = windows.compactMap { w -> CGFloat? in
@@ -976,6 +980,7 @@ final class LiveShelf {
             return x
         }.min() ?? screen.frame.maxX - 160
         return max(0, min(420, first - edge.maxX - 8))
+        #endif
     }
 
     private final class Host: NSHostingView<LiveRowView> { override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true } }

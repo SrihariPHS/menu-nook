@@ -2,7 +2,7 @@ name: Nook for Windows
 on:
   push:
     branches: [windows-native]
-    paths: ['Sources/**', 'Tests/**', 'Package.swift', 'WindowsHost/**', 'scripts/windows/**', '.github/workflows/windows.yml']
+    paths: ['Sources/**', 'Tests/**', 'Package.swift', 'VERSION', 'WindowsHost/**', 'scripts/windows/**', '.github/workflows/windows.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -25,9 +25,39 @@ jobs:
       - name: Install Swift
         shell: pwsh
         run: ./scripts/windows/install-swift.ps1 -Version $env:SWIFT -Path ${{ matrix.path }} -File ${{ matrix.file }}
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            WindowsHost/target
+          key: host-${{ matrix.arch }}-${{ hashFiles('WindowsHost/Cargo.lock') }}
+          restore-keys: host-${{ matrix.arch }}-
+      - name: Build
+        shell: pwsh
+        run: ./scripts/windows/build.ps1 -Arch ${{ matrix.arch }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Nook-${{ matrix.arch }}
+          path: build/Nook
+      - name: Every page, as Windows shows it
+        shell: pwsh
+        run: ./scripts/windows/shots.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Shots-${{ matrix.arch }}
+          path: |
+            build/shots
+            build.log
+      - name: Host tests
+        if: always()
+        shell: pwsh
+        working-directory: WindowsHost
+        run: cargo test --locked
       - name: Core logic tests
+        if: always()
         shell: pwsh
         run: |
-          swift --version
-          swift test --filter NookTests 2>&1 | Tee-Object test.log | Select-Object -Last 150
+          swift test --filter NookTests 2>&1 | Tee-Object test.log | Select-Object -Last 60
           exit $LASTEXITCODE

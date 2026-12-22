@@ -44,7 +44,11 @@ final class FlickDock {
         let p = NSEvent.mouseLocation
         // Flick's pill sits under the menu bar; anything lower can't be on its way into the notch in one drag.
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(p) }), p.y > screen.visibleFrame.maxY - 260 else { return }
+        #if PORT
+        let id = CGWindowID(Windows.other(at: p)?.id ?? 0)
+        #else
         let id = CGWindowID(NSWindow.windowNumber(at: p, belowWindowWithWindowNumber: 0))
+        #endif
         if let frame = Self.flickWindow(id) { held = (id, frame) }
     }
 
@@ -75,6 +79,12 @@ final class FlickDock {
     }
 
     /// The window's frame in screen coordinates, if it is one of Flick's and big enough to be its pill or box.
+    #if PORT
+    private static func flickWindow(_ id: CGWindowID) -> CGRect? {
+        guard id != 0, let w = Windows.other(id: Int(id)), w.pid == FlickLink.running?.processIdentifier, w.frame.width >= 200 else { return nil }
+        return w.frame
+    }
+    #else
     private static func flickWindow(_ id: CGWindowID) -> CGRect? {
         guard id != 0, let pid = FlickLink.running?.processIdentifier,
               let info = (CGWindowListCopyWindowInfo([.optionIncludingWindow], id) as? [[String: Any]])?.first,
@@ -83,4 +93,5 @@ final class FlickDock {
               b.width >= 200, let main = NSScreen.screens.first else { return nil }
         return CGRect(x: b.minX, y: main.frame.maxY - b.maxY, width: b.width, height: b.height)
     }
+    #endif
 }

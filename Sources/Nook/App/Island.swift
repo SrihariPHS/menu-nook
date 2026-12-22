@@ -234,8 +234,10 @@ final class IslandShelf: NSObject {
             let item = NSStatusBar.system.statusItem(withLength: width)
             activityItem = item
             if let button = item.button {
+                #if !PORT
                 button.target = self
                 button.action = #selector(activityClicked(_:))
+                #endif
                 button.sendAction(on: [.leftMouseUp])
                 button.imagePosition = .imageOnly
                 button.setAccessibilityHelp("Open Quick Actions. Option-click to pause or resume.")
@@ -259,9 +261,11 @@ final class IslandShelf: NSObject {
         unwatchActivityWindow()
         guard let window else { return }
         activityWindow = window
+        #if !PORT
         for name in Self.layoutNotifications {
             NotificationCenter.default.addObserver(self, selector: #selector(activityLayoutChanged(_:)), name: name, object: window)
         }
+        #endif
     }
 
     private func unwatchActivityWindow() {
@@ -289,6 +293,7 @@ final class IslandShelf: NSObject {
         DispatchQueue.main.async { AppModel.shared.status.refresh() }
     }
 
+    #if !PORT
     @objc private func activityLayoutChanged(_ notification: Notification) {
         renderActivity()
         syncMainTimer()
@@ -306,6 +311,7 @@ final class IslandShelf: NSObject {
         }
         AppModel.shared.notch.clickLauncher(on: sender.window?.screen)
     }
+    #endif
 
     private func toggleActivityPlayback() -> Bool {
         if let displayed = menuBarTimer {

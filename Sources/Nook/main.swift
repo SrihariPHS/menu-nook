@@ -10,8 +10,13 @@ if invokedAsCLI || arguments.first.map({ !$0.hasPrefix("-") }) == true {
     exit(CLI.run(arguments))
 }
 
-#if PORT && canImport(Darwin)
-if Shots.out != nil { Shots.begin(); NSApplication.shared.run() }
+#if PORT
+if Shots.out != nil {
+    Shots.begin()
+    #if canImport(Darwin)
+    NSApplication.shared.run()
+    #endif
+}
 #endif
 
 let app = NSApplication.shared

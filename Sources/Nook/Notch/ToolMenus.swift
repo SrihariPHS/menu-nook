@@ -60,7 +60,11 @@ struct MenuLines: View {
         }
     }
     private func label(_ item: NSMenuItem) -> some View { Label { Text(item.title) } icon: { if let image = item.image { Image(nsImage: image) } } }
+    #if PORT
+    private func fire(_ item: NSMenuItem) { item._choose() }
+    #else
     private func fire(_ item: NSMenuItem) { if let action = item.action { _ = item.target?.perform(action) } }
+    #endif
 }
 
 struct HomeTileMenu: View {

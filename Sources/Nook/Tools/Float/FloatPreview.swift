@@ -1,6 +1,8 @@
 import AppKit
 #if !PORT
+#if canImport(Darwin)
 import Darwin
+#endif
 import QuickLookUI
 #endif
 import SwiftUI

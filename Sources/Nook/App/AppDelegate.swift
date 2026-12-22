@@ -5,16 +5,20 @@ import ServiceManagement
 import NookCore
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    #if !os(Windows)
     private var sigterm: DispatchSourceSignal?
+    #endif
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         AppModel.shared.startIfNeeded()
+        #if !os(Windows)
         // `pkill`/`kill` become a normal quit so pending state is saved. No polling: a signal source.
         signal(SIGTERM, SIG_IGN)
         let source = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
         source.setEventHandler { NSApp.terminate(nil) }
         source.resume()
         sigterm = source
+        #endif
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -55,7 +59,9 @@ final class AppModel {
         tools.forEach { $0.start() }
         status.install()
         hotkeys.install()
+        #if !PORT
         NSApp.servicesProvider = Services.shared
+        #endif
         LevelWatch.shared.start()
         LiveCenter.shared.start()
         updater.start()

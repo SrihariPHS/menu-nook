@@ -278,11 +278,15 @@ final class NotchController: NSObject {
     /// Another app has a menu down. Passing the camera on the way along the menu bar, or down a menu
     /// that hangs over it, isn't reaching for the notch.
     private static var menuIsOpen: Bool {
+        #if PORT
+        return Windows.values("menu.open").yes("on")
+        #else
         let mine = ProcessInfo.processInfo.processIdentifier, level = CGWindowLevelForKey(.popUpMenuWindow)
         let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[CFString: Any]] ?? []
         return windows.contains { w in
             (w[kCGWindowLayer] as? Int32) == level && (w[kCGWindowOwnerPID] as? Int32) != mine && (w[kCGWindowAlpha] as? Double ?? 1) > 0
         }
+        #endif
     }
 
     private func hoverIsBlocked(at point: NSPoint) -> Bool {
@@ -1176,21 +1180,25 @@ final class NotchController: NSObject {
         }) { monitors.append(m) }
         // A menu opening anywhere else means you have moved on, and it must not share the pointer
         // with whatever is behind it. Nook's own menus announce themselves here first.
-        let ours = NotificationCenter.default, all = DistributedNotificationCenter.default()
+        let ours = NotificationCenter.default
         menus = [
             ours.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.ownMenu = true } },
             ours.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.ownMenu = false } },
         ]
-        all.addObserver(self, selector: #selector(menuOpened), name: Notification.Name("com.apple.HIToolbox.beginMenuTrackingNotification"), object: nil, suspensionBehavior: .deliverImmediately)
+        #if !PORT
+        DistributedNotificationCenter.default().addObserver(self, selector: #selector(menuOpened), name: Notification.Name("com.apple.HIToolbox.beginMenuTrackingNotification"), object: nil, suspensionBehavior: .deliverImmediately)
+        #endif
     }
 
     private var menus: [NSObjectProtocol] = []
     private var keyWatch: [NSObjectProtocol] = []
     private var ownMenu = false
+    #if !PORT
     @objc private func menuOpened() {
         guard state.open, state.page != "alert", !state.pinned, !ownMenu, Self.menuIsOpen else { return }
         hide()
     }
+    #endif
 
     func hide(animated: Bool = true) {
         token += 1
@@ -1389,8 +1397,12 @@ enum AirDrop {
             #if PORT
             if !FileManager.default.isReadableFile(atPath: url.path) { out[url] = EACCES }
             #else
+            #if PORT
+            if FileManager.default.fileExists(atPath: url.path), !FileManager.default.isReadableFile(atPath: url.path) { out[url] = EACCES }
+            #else
             let fd = url.hasDirectoryPath ? Darwin.open(url.path, O_RDONLY | O_DIRECTORY) : Darwin.open(url.path, O_RDONLY)
             if fd >= 0 { Darwin.close(fd) } else if errno == EPERM || errno == EACCES { out[url] = errno }
+            #endif
             #endif
         }
         return out

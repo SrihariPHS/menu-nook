@@ -494,6 +494,14 @@ struct Footprint: Equatable {
     static let room = Double(ProcessInfo.processInfo.physicalMemory)
 
     struct Reading { var mine = 0.0, at = 0.0, busy = 0.0, all = 0.0 }
+    #if PORT
+    private static var held = 0.0
+    static func read() -> Reading {
+        let v = Windows.values("self.usage")
+        held = v.number("memory") ?? 0
+        return Reading(mine: v.number("cpu") ?? 0, at: ProcessInfo.processInfo.systemUptime, busy: v.number("busy") ?? 0, all: v.number("all") ?? 0)
+    }
+    #else
     static func read() -> Reading {
         var r = Reading(), u = rusage(), load = host_cpu_load_info(), count = mach_msg_type_number_t(MemoryLayout<host_cpu_load_info>.size / MemoryLayout<integer_t>.size)
         if getrusage(RUSAGE_SELF, &u) == 0 { r.mine = Double(u.ru_utime.tv_sec + u.ru_stime.tv_sec) + Double(u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1e6 }
@@ -508,12 +516,18 @@ struct Footprint: Equatable {
         }
         return r
     }
+    #endif
     static func between(_ a: Reading, _ b: Reading) -> Footprint {
-        var f = Footprint(), ri = rusage_info_v4()
+        var f = Footprint()
         let cores = Double(ProcessInfo.processInfo.activeProcessorCount)
         f.nook = b.at > a.at ? max(0, (b.mine - a.mine) / (b.at - a.at) / cores) : 0
         f.mac = b.all > a.all ? max(f.nook, (b.busy - a.busy) / (b.all - a.all)) : 0
+        #if PORT
+        f.memory = held
+        #else
+        var ri = rusage_info_v4()
         if withUnsafeMutablePointer(to: &ri, { $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(getpid(), RUSAGE_INFO_V4, $0) } }) == 0 { f.memory = Double(ri.ri_phys_footprint) }
+        #endif
         return f
     }
 }

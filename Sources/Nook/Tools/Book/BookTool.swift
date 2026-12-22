@@ -212,10 +212,14 @@ final class BookTool: NookTool {
 
     /// Opens the file for reading and reports `errno` (0 when it can be read). Off the main thread on purpose.
     @concurrent nonisolated private static func tryRead(_ path: String) async -> Int32 {
+        #if PORT
+        return FileManager.default.isReadableFile(atPath: path) ? 0 : FileManager.default.fileExists(atPath: path) ? EACCES : ENOENT
+        #else
         let fd = Darwin.open(path, O_RDONLY)
         guard fd >= 0 else { return errno }
         Darwin.close(fd)
         return 0
+        #endif
     }
 
     func remove(_ id: UUID) {

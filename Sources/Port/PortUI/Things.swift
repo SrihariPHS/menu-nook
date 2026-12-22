@@ -52,10 +52,10 @@ nonisolated public final class NSImage: NSObject, @unchecked Sendable {
     public convenience init?(systemSymbolName s: String, accessibilityDescription: String?) { self.init(picture: nil, size: .init(width: 16, height: 16), symbol: s) }
     public convenience init?(data: Data) {
         if data.first == 60, let s = String(data: data, encoding: .utf8), s.contains("<svg"), let o = Path.outline(svg: s) { self.init(picture: o, size: o.size); return }
-        guard let p = MainActor.assumeIsolated({ _Platform.picture(data) }) else { return nil }; self.init(picture: p, size: p.size) }
+        guard let p = _Platform.picture(data) else { return nil }; self.init(picture: p, size: p.size) }
     public convenience init?(contentsOf u: URL) { guard let d = try? Data(contentsOf: u) else { return nil }; self.init(data: d) }
     public convenience init?(contentsOfFile p: String) { self.init(contentsOf: URL(fileURLWithPath: p)) }
-    public convenience init(cgImage i: CGImage, size: NSSize) { self.init(picture: MainActor.assumeIsolated { _Platform.picture(i) }, size: size == .zero ? .init(width: i.width, height: i.height) : size) }
+    public convenience init(cgImage i: CGImage, size: NSSize) { self.init(picture: _Platform.picture(i), size: size == .zero ? .init(width: i.width, height: i.height) : size) }
     /// A picture made of one shape.
     public convenience init(path: Path, size: NSSize) { self.init(picture: Outline(path, size), size: size) }
     var ink: RGBA?
@@ -112,7 +112,7 @@ public final class NSItemProvider: NSObject {
     public enum Visibility: Sendable { case all, ownProcess }
     var own: [String: Data] = [:]
     public func registerDataRepresentation(forTypeIdentifier t: String, visibility: Visibility, loadHandler: @escaping (@escaping (Data?, Error?) -> Void) -> Progress?) { _ = loadHandler { d, _ in self.own[t] = d } }
-    @discardableResult public func loadDataRepresentation(forTypeIdentifier t: String, completionHandler: @escaping (Data?, Error?) -> Void) -> Progress { completionHandler(own[t], nil); return Progress() }
+    @discardableResult public func loadDataRepresentation(forTypeIdentifier t: String, completionHandler: @escaping (Data?, Error?) -> Void) -> Progress { completionHandler(own[t], nil); return Progress(totalUnitCount: 1) }
 }
 #if canImport(Darwin)
 @_exported import UniformTypeIdentifiers
@@ -122,8 +122,9 @@ nonisolated public struct UTType: Hashable, Sendable {
     public init(exportedAs s: String, conformingTo: UTType? = nil) { identifier = s }
     public init(importedAs s: String, conformingTo: UTType? = nil) { identifier = s }
     public init?(_ s: String) { identifier = s }
-    public init?(filenameExtension e: String) { switch e.lowercased() { case "png", "jpg", "jpeg", "gif", "webp", "heic", "bmp", "tiff": identifier = "public.image"; case "mp4", "mov", "m4v", "mkv", "webm", "avi": identifier = "public.movie"; case "pdf": identifier = "com.adobe.pdf"; case "mp3", "m4a", "wav", "flac", "aac": identifier = "public.audio"; case "txt", "md": identifier = "public.plain-text"; default: return nil } }
+    public init?(filenameExtension e: String) { switch e.lowercased() { case "png", "jpg", "jpeg", "gif", "webp", "heic", "bmp", "tiff": identifier = "public.image"; case "mp4", "mov", "m4v", "mkv", "webm", "avi": identifier = "public.movie"; case "pdf": identifier = "com.adobe.pdf"; case "mp3", "m4a", "wav", "flac", "aac": identifier = "public.audio"; case "txt", "md": identifier = "public.plain-text"; case "zip", "7z", "rar", "gz", "tar": identifier = "public.archive"; case "iso", "dmg", "vhdx": identifier = "public.disk-image"; case "xlsx", "xls", "csv", "numbers", "ods": identifier = "public.spreadsheet"; case "pptx", "ppt", "key", "odp": identifier = "public.presentation"; case "swift", "py", "js", "ts", "c", "cpp", "h", "rs", "java", "cs", "html", "css", "sh", "ps1": identifier = "public.source-code"; case "ttf", "otf", "woff", "woff2": identifier = "public.font"; case "exe", "msi", "lnk", "app": identifier = "app"; case "json": identifier = "public.json"; default: return nil } }
     public static let pdf = Self(exportedAs: "com.adobe.pdf"), fileURL = Self(exportedAs: "public.file-url"), url = Self(exportedAs: "public.url"), text = Self(exportedAs: "public.text"), plainText = Self(exportedAs: "public.plain-text"), image = Self(exportedAs: "public.image"), png = Self(exportedAs: "public.png"), movie = Self(exportedAs: "public.movie"), video = Self(exportedAs: "public.movie"), audio = Self(exportedAs: "public.audio"), audiovisualContent = Self(exportedAs: "public.movie"), json = Self(exportedAs: "public.json"), data = Self(exportedAs: "public.data"), item = Self(exportedAs: "public.item"), folder = Self(exportedAs: "public.folder"), applicationBundle = Self(exportedAs: "app"), application = Self(exportedAs: "app")
+    public static let archive = Self(exportedAs: "public.archive"), diskImage = Self(exportedAs: "public.disk-image"), spreadsheet = Self(exportedAs: "public.spreadsheet"), presentation = Self(exportedAs: "public.presentation"), sourceCode = Self(exportedAs: "public.source-code"), font = Self(exportedAs: "public.font")
     public func conforms(to t: UTType) -> Bool { identifier == t.identifier }
 }
 #endif
@@ -135,14 +136,14 @@ public final class NSRunningApplication: NSObject {
     public convenience init?(processIdentifier p: Int32) { guard let a = _Platform.running().first(where: { $0.processIdentifier == p }) else { return nil }; self.init(id: a.bundleIdentifier, name: a.localizedName, pid: p, url: a.bundleURL) }
     init(id: String?, name: String?, pid: Int32, url: URL?) { (bundleIdentifier, localizedName, processIdentifier, bundleURL) = (id, name, pid, url) }
     public var icon: NSImage? { bundleURL.flatMap { NSWorkspace.shared.icon(forFile: $0.path) } }
-    public var isTerminated: Bool { false }
+    public var isTerminated: Bool { Windows.isHere && !Windows.values("app.alive", ["id": Int(processIdentifier)]).yes("on") }
     public var isHidden: Bool { false }
     public var isFinishedLaunching: Bool { true }
-    @discardableResult public func hide() -> Bool { false }
+    @discardableResult public func hide() -> Bool { Windows.call("app.hide", ["id": Int(processIdentifier)]) != nil }
     public var isActive: Bool { NSWorkspace.shared.frontmostApplication?.processIdentifier == processIdentifier }
     public var activationPolicy: NSApplication.ActivationPolicy { .regular }
     @discardableResult public func activate() -> Bool { _Platform.activate(processIdentifier) }
-    @discardableResult public func terminate() -> Bool { false }
+    @discardableResult public func terminate() -> Bool { Windows.call("app.close", ["id": Int(processIdentifier)]) != nil }
     public static var current: NSRunningApplication { .init(id: "app.nook.Nook", name: "Nook", pid: ProcessInfo.processInfo.processIdentifier, url: Bundle.main.executableURL) }
     public static func runningApplications(withBundleIdentifier id: String) -> [NSRunningApplication] { NSWorkspace.shared.runningApplications.filter { $0.bundleIdentifier == id } }
 }

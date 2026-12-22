@@ -3,11 +3,11 @@ import PackageDescription
 
 // Nook is one app. On a Mac it is drawn by SwiftUI and AppKit. Windows has neither, so there the same source is
 // built on `Sources/Port`, which provides the parts of them Nook uses. NOOK_PORT=1 builds that version on a Mac,
-// to compare the two (`scripts/port-check.sh`).
+// to compare the two (`scripts/port-check.sh`), and NOOK_PORT=bare leaves out everything of Apple's, as on Windows.
 #if os(Windows)
 let windows = true, port = true
 #else
-let windows = false, port = Context.environment["NOOK_PORT"] != nil
+let windows = Context.environment["NOOK_PORT"] == "bare", port = Context.environment["NOOK_PORT"] != nil
 #endif
 
 let coreGraphics: [Target.Dependency] = windows ? ["CoreGraphics"] : []

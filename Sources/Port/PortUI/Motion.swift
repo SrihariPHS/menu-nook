@@ -1,6 +1,9 @@
 // Springs, curves and values in motion. The spring is the closed-form one SwiftUI uses, so the same numbers move the same way.
 @_exported import CoreGraphics
 @_exported import Foundation
+#if canImport(FoundationNetworking)
+@_exported import FoundationNetworking
+#endif
 @_exported import Observation
 
 nonisolated public protocol VectorArithmetic: AdditiveArithmetic {

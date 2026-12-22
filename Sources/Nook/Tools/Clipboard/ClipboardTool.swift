@@ -219,12 +219,16 @@ final class ClipboardTool: NookTool {
         guard AXIsProcessTrusted() else { return Allow.ask(.access) }
         // The keyboard is back with the app in front by then.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
+            #if PORT
+            Windows.call("keys.paste")
+            #else
             let source = CGEventSource(stateID: .hidSystemState)
             for down in [true, false] {
                 let key = CGEvent(keyboardEventSource: source, virtualKey: 9, keyDown: down)
                 key?.flags = .maskCommand
                 key?.post(tap: .cgSessionEventTap)
             }
+            #endif
         }
     }
     /// ⌃⌘1–9: the last nine things you copied.

@@ -122,12 +122,12 @@ public final class MacPen: Pen {
         c.restoreGState()
     }
 }
-final class MacPicture: Picture { let cg: CGImage; init(_ i: CGImage) { cg = i; super.init(size: .init(width: i.width, height: i.height)) } }
+nonisolated final class MacPicture: Picture, @unchecked Sendable { let cg: CGImage; init(_ i: CGImage) { cg = i; super.init(size: .init(width: i.width, height: i.height)) } }
 
 /// A window nobody sees.
 final class Unseen: Backing {
     var scale: CGFloat { NSScreen.screens.first?.backingScaleFactor ?? 2 }
-    func frame(_ r: NSRect) {}; func show(_ o: NSWindow.OrderingMode, key: Bool) {}; func style(_ w: NSWindow) {}; func dirty() {}; func close() {}; func drag() {}; func title(_ s: String) {}
+    func frame(_ r: NSRect) {}; func show(_ o: NSWindow.OrderingMode, key: Bool) {}; func style(_ w: NSWindow) {}; func dirty() {}; func close() {}; func drag() {}; func title(_ s: String) {}; func size(_ how: String) {}
 }
 extension View {
     public func onReceive<P: Publisher>(_ p: P, perform: @escaping (P.Output) -> Void) -> some View where P.Failure == Never {
@@ -146,8 +146,8 @@ extension _Platform {
         guard n > 0 else { return [0] }
         return (0...n).map { $0 == n ? CGFloat(CTLineGetTypographicBounds(l, nil, nil, nil)) : CTLineGetOffsetForStringIndex(l, $0, nil) }
     }
-    static func picture(_ d: Data) -> Picture? { CGImageSourceCreateWithData(d as CFData, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }.map(MacPicture.init) }
-    static func picture(_ i: CGImage) -> Picture? { MacPicture(i) }
+    nonisolated static func picture(_ d: Data) -> Picture? { CGImageSourceCreateWithData(d as CFData, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }.map(MacPicture.init) }
+    nonisolated static func picture(_ i: CGImage) -> Picture? { MacPicture(i) }
     static func taken(_ handle: Int) -> Picture? { nil }
     static func window(_ w: NSWindow) -> Backing { Unseen() }
     static func open(_ u: URL) {}

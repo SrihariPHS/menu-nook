@@ -89,7 +89,11 @@ nonisolated public struct Text: Equatable, @unchecked Sendable {
             var p = Piece(text: String(a[r.range].characters))
             if let c = r[PortAttributes.ForegroundKey.self] { p.change.style = AnyShapeStyle(c) }
             if let f = r[PortAttributes.FontKey.self] { p.change.font = f }
+            if r[PortAttributes.BoldKey.self] == true { p.change.bold = true }
+            if r[PortAttributes.SlantKey.self] == true { p.change.italic = true }
+            #if canImport(Darwin)
             if let i = r.inlinePresentationIntent { if i.contains(.stronglyEmphasized) { p.change.bold = true }; if i.contains(.emphasized) { p.change.italic = true } }
+            #endif
             return p
         }
     }
@@ -142,6 +146,8 @@ private final class TextLive: _Live<Text> {
 /// Attributes a string can carry from code that sets them.
 public enum PortAttributes: AttributeScope {
     public enum ForegroundKey: AttributedStringKey { public typealias Value = Color; public static let name = "PortForeground" }
+    enum BoldKey: AttributedStringKey { typealias Value = Bool; static let name = "PortBold" }
+    enum SlantKey: AttributedStringKey { typealias Value = Bool; static let name = "PortSlant" }
     public enum FontKey: AttributedStringKey { public typealias Value = Font; public static let name = "PortFont" }
 }
 extension AttributedString {

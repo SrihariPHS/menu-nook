@@ -11,13 +11,12 @@ enum AVCaptureDevice {
 }
 /// On from `start` to `stop`, and only then.
 final class CameraSession {
-    fileprivate var frame: ((CGImage) -> Void)?
-    private var ear: Windows.Ear?
+    fileprivate var frame: ((Picture) -> Void)?
     func start(_ running: @escaping @MainActor @Sendable (Bool) -> Void) {
-        _Frames.heard = { [weak self] in self?.frame?($0) }
+        _Frames.follow { [weak self] in self?.frame?($0) }
         Windows.ask("camera.start") { running(($0 as? [String: Any])?.yes("ok") == true) }
     }
-    func stop() { _Frames.heard = nil; Windows.call("camera.stop") }
+    func stop() { _Frames.follow(nil); Windows.call("camera.stop") }
     func capture(aspect: CGFloat, flip: Bool, _ done: @escaping @Sendable (MirrorPhoto?) -> Void) { Windows.ask("camera.photo", ["aspect": Double(aspect), "flip": flip]) { done(($0 as? String).flatMap { Data(base64Encoded: $0) }.map(MirrorPhoto.init)) } }
 }
 /// A finished photo, as the JPEG it is saved as.
@@ -39,11 +38,11 @@ struct CameraPreview: NSViewRepresentable {
     /// The live picture, filling its box.
     final class Glass: NSView {
         var flip = false
-        private var now: CGImage?
-        func show(_ i: CGImage) { now = i; needsDisplay = true }
+        private var now: Picture?
+        func show(_ i: Picture) { now = i; needsDisplay = true }
         override func portDraw(_ pen: Pen) {
             guard let now else { return }
-            let w = CGFloat(now.width), h = CGFloat(now.height), k = max(bounds.width / w, bounds.height / h)
+            let w = now.size.width, h = now.size.height, k = max(bounds.width / w, bounds.height / h)
             pen.within(Path(CGRect(origin: .zero, size: bounds.size))) {
                 pen.moved(flip ? CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: bounds.width, ty: 0) : .identity) { pen.draw(now, in: CGRect(x: (bounds.width - w * k) / 2, y: (bounds.height - h * k) / 2, width: w * k, height: h * k)) }
             }

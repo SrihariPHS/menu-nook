@@ -161,7 +161,7 @@ final class Pointer {
     private var live: [(r: Recognizer, rank: GestureNode.Rank)] = []
     private var press: Press0?, trail: [(CGPoint, Double)] = []
     private(set) var hovered: [HoverNode] = []
-    private var native: NativeNode?
+    private var native: NativeNode?, carried: DragNode?
     init(_ h: ViewHost) { host = h }
     var isDown: Bool { press != nil }
 
@@ -173,7 +173,7 @@ final class Pointer {
         host.view?.window?._focus(chain.first { $0 is FieldNode } as? FieldNode, at: p, clicks: clicks)
         if let n = chain.first(where: { $0 is NativeNode }) as? NativeNode, n.takesMouse(p) { native = n; n.send(.down, event); return true }
         let start = Press0(start: p, now: p, time: .now, speed: .zero, clicks: clicks, mods: mods)
-        press = start; trail = [(p, _Platform.clock())]
+        press = start; trail = [(p, _Platform.clock())]; carried = chain.first { ($0 as? DragNode)?.make != nil } as? DragNode
         let nodes = chain.compactMap { $0 as? GestureNode }.filter { $0.on && $0.env.isEnabled }
         // Whatever claims priority is asked before the things inside it.
         for n in nodes.filter({ $0.rank == .high }).reversed() + nodes.filter({ $0.rank != .high }) { let r = n.make(); r.node = n; live.append((r, n.rank)) }
@@ -188,6 +188,8 @@ final class Pointer {
         trail.append((p, t)); trail.removeAll { t - $0.1 > 0.1 }
         if let a = trail.first, t - a.1 > 0.005 { s.speed = .init(width: (p.x - a.0.x) / (t - a.1), height: (p.y - a.0.y) / (t - a.1)) }
         s.now = p; s.time = .now; press = s
+        // Pulled off its place, it is dragged as any file is, and the press is over.
+        if let d = carried, hypot(p.x - s.start.x, p.y - s.start.y) > 4, !live.contains(where: { $0.r.state == .mine && $0.rank != .alongside }) { carried = nil; cancel(); if let g = d.make?() { Dropping.begin(g) }; return }
         for (r, _) in live where r.state == .waiting || r.state == .mine { r.moved(s); settle() }
     }
     func up(_ p: CGPoint, event: NSEvent) {
