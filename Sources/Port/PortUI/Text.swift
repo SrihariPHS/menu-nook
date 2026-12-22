@@ -79,9 +79,9 @@ nonisolated public struct Text: Equatable, @unchecked Sendable {
     }
     var pieces: [Piece]
     init(pieces: [Piece]) { self.pieces = pieces }
-    public init(verbatim s: String) { pieces = [.init(text: s)] }
-    @_disfavoredOverload public init<S: StringProtocol>(_ s: S) { pieces = [.init(text: String(s))] }
-    public init(_ k: LocalizedStringKey) { pieces = k.styled?.pieces ?? Self.marked(k.text) }
+    public init(verbatim s: String) { pieces = [.init(text: Here.say(s))] }
+    @_disfavoredOverload public init<S: StringProtocol>(_ s: S) { pieces = [.init(text: Here.say(String(s)))] }
+    public init(_ k: LocalizedStringKey) { pieces = k.styled?.pieces ?? Self.marked(Here.say(k.text)) }
     public init(_ i: Image) { pieces = [.init(text: "\u{FFFC}", symbol: i.symbol)] }
     public init<F: FormatStyle>(_ v: F.FormatInput, format: F) where F.FormatOutput == String { pieces = [.init(text: format.format(v))] }
     @_disfavoredOverload public init(_ a: AttributedString) {

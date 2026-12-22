@@ -76,7 +76,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             NSApp.activate()
             w.makeKeyAndOrderFront(nil)
             w.makeMain()
-            if !NSApp.isActive && Bundle.main.bundleURL.pathExtension == "app" {
+            if !NSApp.isActive && Bundle.main.isApp {
                 let config = NSWorkspace.OpenConfiguration()
                 config.activates = true
                 config.createsNewApplicationInstance = false
@@ -740,6 +740,13 @@ struct AboutPage: View {
     }
 }
 
+#if PORT
+/// Lets a terminal find `nook`, which is beside the app.
+enum CLIInstaller {
+    static var installedPath: String? { let v = Windows.values("app.terminal"); return v.yes("on") ? v.text("path") : nil }
+    static func install() -> String { Windows.values("app.terminal", ["set": true]).yes("ok") ? "Done. In a new terminal, try: nook timer 25m" : "Couldn’t change where Windows looks for commands." }
+}
+#else
 /// Symlinks the app binary as `nook`.
 enum CLIInstaller {
     static let candidates = ["/usr/local/bin/nook", NSHomeDirectory() + "/.local/bin/nook"]
@@ -768,3 +775,4 @@ enum CLIInstaller {
         return "Couldn't install. Run: ln -s \"\(target)\" /usr/local/bin/nook"
     }
 }
+#endif

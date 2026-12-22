@@ -146,7 +146,7 @@ final class SpeakNode: Node { var label: String?, traits = AccessibilityTraits()
 extension View {
     func speaks(_ f: @escaping (SpeakNode) -> Void) -> some View { Around(content: self, make: SpeakNode.init) { n, _, _ in f(n) } }
     public func accessibilityElement(children: AccessibilityChildBehavior = .ignore) -> some View { self }
-    public func accessibilityLabel<S: StringProtocol>(_ s: S) -> some View { let s = String(s); return speaks { $0.label = s } }
+    public func accessibilityLabel<S: StringProtocol>(_ s: S) -> some View { let s = Here.say(String(s)); return speaks { $0.label = s } }
     public func accessibilityLabel(_ t: Text) -> some View { let s = t.string; return speaks { $0.label = s } }
     public func accessibilityValue<S: StringProtocol>(_ s: S) -> some View { let s = String(s); return speaks { $0.value = s } }
     public func accessibilityHint<S: StringProtocol>(_ s: S) -> some View { self }
@@ -159,7 +159,7 @@ extension View {
     public func accessibilityIdentifier(_ s: String) -> some View { self }
     public func accessibilitySortPriority(_ p: Double) -> some View { self }
     public func accessibilityRepresentation<V: View>(@ViewBuilder _ v: () -> V) -> some View { self }
-    public func help(_ s: String) -> some View { Around(content: self, make: HelpNode.init) { n, _, _ in n.text = s } }
+    public func help(_ s: String) -> some View { Around(content: self, make: HelpNode.init) { n, _, _ in n.text = Here.say(s) } }
     public func help(_ t: Text) -> some View { help(t.string) }
     public func scrollEdgeEffectStyle(_ s: ScrollEdgeEffectStyle?, for e: Edge.Set) -> some View { self }
     public func allowsWindowActivationEvents(_ on: Bool?) -> some View { self }

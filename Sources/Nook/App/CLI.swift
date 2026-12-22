@@ -1,3 +1,6 @@
+#if PORT
+import AppKit
+#endif
 import Foundation
 import NookCore
 
@@ -8,7 +11,11 @@ import NookCore
 enum CLI {
     static func run(_ argv: [String]) -> Int32 {
         guard let cmd = NookCommand(argv: argv), !["help", "-h", "--help"].contains(cmd.tool) else {
+            #if PORT
+            print(Here.words(usage))
+            #else
             print(usage)
+            #endif
             return 0
         }
         switch cmd.tool {
@@ -88,6 +95,16 @@ enum CLI {
         }
     }
 
+    #if PORT
+    private static func forward(_ cmd: NookCommand, _ message: String) -> Int32 {
+        guard Windows.call("app.go", ["to": cmd.url.absoluteString]) as? Bool == true else {
+            FileHandle.standardError.write(Data("Couldn't reach Nook.\n".utf8))
+            return 1
+        }
+        if !message.isEmpty { print(Here.words(message)) }
+        return 0
+    }
+    #else
     private static func forward(_ cmd: NookCommand, _ message: String) -> Int32 {
         let open = Process()
         open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
@@ -106,12 +123,18 @@ enum CLI {
         if !message.isEmpty { print(message) }
         return 0
     }
+    #endif
 
     private static func fail(_ message: String) -> Int32 {
         FileHandle.standardError.write(Data((message + "\n").utf8))
         return 2
     }
 
+    #if PORT
+    private static let kept = "%LOCALAPPDATA%\\Nook\\<tool>.json"
+    #else
+    private static let kept = "~/Library/Application Support/Nook/<tool>.json"
+    #endif
     static var usage: String {
         let tools = Registry.makeTools().flatMap(\.cliUsage).map { "  " + $0 }.joined(separator: "\n")
         return """
@@ -133,7 +156,7 @@ enum CLI {
           nook help
 
         Add --json to any read for machine-readable output.
-        State files: ~/Library/Application Support/Nook/<tool>.json
+        State files: \(Self.kept)
         """
     }
 }

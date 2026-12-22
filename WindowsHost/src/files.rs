@@ -1,17 +1,21 @@
 //! Files: their pictures, showing them in Explorer, the Recycle Bin, and folders to keep an eye on.
 use crate::draw::pictures;
 use crate::util::{self, int, list, num, path, text, wide, Noted};
-use crate::{answer, apps, post};
+use crate::{answer, apps, post, window};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::Mutex;
-use windows::core::{HSTRING, PCWSTR};
+use windows::core::{Interface, HSTRING, PCWSTR};
+use windows::ApplicationModel::DataTransfer::{DataRequestedEventArgs, DataTransferManager};
+use windows::Foundation::TypedEventHandler;
+use windows::Storage::{IStorageItem, StorageFile};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Imaging::*;
 use windows::Win32::Storage::FileSystem::*;
 use windows::Win32::System::Com::*;
 use windows::Win32::System::Threading::*;
 use windows::Win32::UI::Shell::*;
+use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
 pub fn call(kind: &str, rest: &str, v: &Value) -> Option<Value> {
     match (kind, rest) {
@@ -93,11 +97,43 @@ unsafe fn picture(f: &str, side: i32, icon: bool) -> Option<pictures::Picture> {
     }
     Some(p)
 }
-/// The share sheet needs a Store app's papers, so this is what Explorer's “Send to” does for an email.
+/// Windows' own sharing: nearby computers and phones, mail, and whatever else is set up.
 fn share(files: &[String]) {
-    if let Some(f) = files.first() {
-        let _ = call("file", "reveal", &json!({"file": f}));
+    if unsafe { sheet(files) }.noted("sharing").is_none() {
+        if let Some(f) = files.first() {
+            let _ = call("file", "reveal", &json!({"file": f}));
+        }
     }
+}
+unsafe fn sheet(files: &[String]) -> windows::core::Result<()> {
+    let front = GetForegroundWindow();
+    let on = if window::ours(front) { front } else { window::all().iter().find(|w| w.visible.get()).map(|w| w.hwnd).ok_or(E_FAIL)? };
+    let door = windows::core::factory::<DataTransferManager, IDataTransferManagerInterop>()?;
+    let m: DataTransferManager = door.GetForWindow(on)?;
+    thread_local! { static WAS: std::cell::Cell<Option<(DataTransferManager, i64)>> = const { std::cell::Cell::new(None) }; }
+    if let Some((m, t)) = WAS.take() {
+        let _ = m.RemoveDataRequested(t);
+    }
+    let files: Vec<String> = files.iter().map(|f| path(f)).collect();
+    let t = m.DataRequested(&TypedEventHandler::<DataTransferManager, DataRequestedEventArgs>::new(move |_, a| {
+        let Some(a) = a.as_ref() else { return Ok(()) };
+        let r = a.Request()?;
+        let (d, wait) = (r.Data()?, r.GetDeferral()?);
+        let title = match files.as_slice() {
+            [f] => f.rsplit('\\').next().unwrap_or("File").to_string(),
+            l => format!("{} files", l.len()),
+        };
+        d.Properties()?.SetTitle(&HSTRING::from(title))?;
+        let files = files.clone();
+        std::thread::spawn(move || {
+            let l: Vec<Option<IStorageItem>> = files.iter().filter_map(|f| StorageFile::GetFileFromPathAsync(&HSTRING::from(f)).and_then(|a| a.join()).and_then(|f| f.cast()).noted("sharing").map(Some)).collect();
+            let _ = d.SetStorageItemsReadOnly(&windows_collections::IIterable::from(l)).noted("sharing");
+            let _ = wait.Complete();
+        });
+        Ok(())
+    }))?;
+    WAS.set(Some((m, t)));
+    door.ShowShareUIForWindow(on)
 }
 
 static WATCHED: Mutex<Option<HashMap<i64, isize>>> = Mutex::new(None);

@@ -4,6 +4,13 @@ import ServiceManagement
 #endif
 import NookCore
 
+#if canImport(Darwin)
+extension Bundle {
+    /// Installed and opened as an app, not run from a build folder.
+    var isApp: Bool { bundleURL.pathExtension == "app" }
+}
+#endif
+
 final class AppDelegate: NSObject, NSApplicationDelegate {
     #if !os(Windows)
     private var sigterm: DispatchSourceSignal?
@@ -84,7 +91,7 @@ final class AppModel {
     /// re-registered elsewhere, it points at nothing, so Nook re-points it at itself.
     private func keepLoginItem() {
         let d = UserDefaults.standard, here = Bundle.main.bundlePath
-        guard Bundle.main.bundleURL.pathExtension == "app" else { return }
+        guard Bundle.main.isApp else { return }
         if d.object(forKey: Pref.loginItem) == nil { d.set(SMAppService.mainApp.status == .enabled, forKey: Pref.loginItem) }
         if d.bool(forKey: Pref.loginItem), SMAppService.mainApp.status != .enabled || d.string(forKey: Pref.installedAt) != here {
             try? SMAppService.mainApp.register()

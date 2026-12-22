@@ -23,6 +23,13 @@ nonisolated struct Shortcut: Equatable {
     var stored: String { "\(keyCode):\(modifiers.rawValue):\(display)" }
 
     var label: String {
+        #if PORT
+        return Here.keys(symbols)
+        #else
+        return symbols
+        #endif
+    }
+    private var symbols: String {
         (modifiers.contains(.control) ? "⌃" : "") + (modifiers.contains(.option) ? "⌥" : "")
             + (modifiers.contains(.shift) ? "⇧" : "") + (modifiers.contains(.command) ? "⌘" : "") + display
     }

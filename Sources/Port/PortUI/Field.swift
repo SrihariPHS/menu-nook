@@ -12,7 +12,7 @@ extension View { public func textFieldStyle<S: TextFieldStyle>(_ s: S) -> some V
 public struct TextField<L: View>: View {
     let text: Binding<String>, prompt: String, axis: Axis
     @Environment(\.field) private var style
-    init(text: Binding<String>, prompt: String, axis: Axis) { (self.text, self.prompt, self.axis) = (text, prompt, axis) }
+    init(text: Binding<String>, prompt: String, axis: Axis) { (self.text, self.prompt, self.axis) = (text, Here.say(prompt), axis) }
     public var body: some View { AnyView(one(style)) }
     private func one<S: TextFieldStyle>(_ s: S) -> any View { s._body(configuration: TextField<Text>(text: text, prompt: prompt, axis: axis)) }
     var bare: some View { Leaf(make: FieldNode.init) { [text, prompt, axis] n, c, _ in n.set(text, prompt, many: axis == .vertical, tall: false, secret: false, c) } }
@@ -69,7 +69,7 @@ final class FieldNode: Node {
         pen.move(many ? .init(x: 0, y: -shift) : .init(x: -shift, y: (s.height - l.size.height) / 2))
         let ink = HierarchicalShapeStyle.primary._paint(env).paint
         if focused, from != to { for r in l.rects(min(from, to)..<max(from, to)) { pen.fill(Path(roundedRect: r, cornerRadius: 2, style: .circular), Paint(_Platform.accent.faded(0.5)), in: r, eo: false) } }
-        if string.isEmpty, composing.isEmpty { if !prompt.isEmpty { pen.text(layout(prompt, wide), ink.faded(0.42)) } } else { pen.text(l, ink) }
+        if string.isEmpty, composing.isEmpty { if !prompt.isEmpty { pen.text(layout(prompt, wide), ink.faded(0.8)) } } else { pen.text(l, ink) }
         if focused, lit, from == to { let c = l.caret(to + composing.utf16.count), r = CGRect(x: c.minX - 0.5, y: c.minY + 0.5, width: 1.6, height: c.height - 1); pen.fill(Path(roundedRect: r, cornerRadius: 0.8, style: .circular), Paint(_Platform.accent), in: r, eo: false) }
     }
     /// Where the caret is, for the window that offers characters while you compose them.

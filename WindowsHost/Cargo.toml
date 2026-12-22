@@ -27,7 +27,7 @@ windows-collections = "0.3"
 [dependencies.windows]
 version = "0.62"
 features = [
-  "Foundation", "Foundation_Collections", "Data_Xml_Dom", "Graphics", "Graphics_DirectX", "Graphics_Effects", "Graphics_Imaging",
+  "ApplicationModel", "ApplicationModel_DataTransfer", "Foundation", "Foundation_Collections", "Data_Xml_Dom", "Graphics", "Graphics_DirectX", "Graphics_Effects", "Graphics_Imaging",
   "Media_Capture", "Media_Capture_Frames", "Media_MediaProperties", "Media_Control", "Media_Ocr", "Security_Cryptography", "Globalization", "Storage", "Storage_Streams", "System", "Devices_Enumeration",
   "UI", "UI_Composition", "UI_Composition_Desktop", "UI_Notifications", "UI_ViewManagement",
   "Win32_Foundation", "Win32_Globalization", "Win32_Graphics_Direct2D", "Win32_Graphics_Direct2D_Common", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11",

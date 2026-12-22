@@ -126,6 +126,17 @@ pub fn reg_set(root: HKEY, key: &str, value: &str, data: Option<&str>) -> bool {
     }
 }
 
+/// Where this person's commands are looked for, with anything like %USERPROFILE% in it left as it is.
+pub fn reg_path() -> Option<String> {
+    let (k, v, mut b) = (wide("Environment"), wide("Path"), vec![0u16; 32768]);
+    let mut n = (b.len() * 2) as u32;
+    unsafe { RegGetValueW(HKEY_CURRENT_USER, PCWSTR(k.as_ptr()), PCWSTR(v.as_ptr()), RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND, None, Some(b.as_mut_ptr().cast()), Some(&mut n)) }.is_ok().then(|| narrow(&b))
+}
+pub fn reg_path_set(s: &str) -> bool {
+    let (k, v, d) = (wide("Environment"), wide("Path"), wide(s));
+    unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, PCWSTR(k.as_ptr()), PCWSTR(v.as_ptr()), REG_EXPAND_SZ.0, Some(d.as_ptr().cast()), (d.len() * 2) as u32) }.is_ok()
+}
+
 /// Seconds on the clock everything on screen moves by.
 pub fn now() -> f64 {
     use windows::Win32::System::Performance::*;

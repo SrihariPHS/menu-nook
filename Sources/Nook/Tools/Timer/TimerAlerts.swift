@@ -15,7 +15,7 @@ final class TimerAlerts: NSObject, UNUserNotificationCenterDelegate {
     private var scheduled: Set<String> = []
 
     /// UserNotifications needs a real app bundle; `swift run` has none.
-    private var canNotify: Bool { Bundle.main.bundleURL.pathExtension == "app" }
+    private var canNotify: Bool { Bundle.main.isApp }
 
     func setUp(tool: TimerTool) {
         self.tool = tool

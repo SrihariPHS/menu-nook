@@ -388,6 +388,11 @@ pub fn call(kind: &str, rest: &str, v: &Value) -> Option<Value> {
             }
             (_, "about") => Some(json!({"version": update::VERSION, "windows": system::build(), "name": std::env::var("COMPUTERNAME").unwrap_or_default()})),
             (_, "login") => Some(login(v)),
+            (_, "identity") => {
+                let p = shell(text(v, "file"));
+                Some(json!(known(&p).map(str::to_owned).unwrap_or(p)))
+            }
+            (_, "terminal") => Some(terminal(yes(v, "set"))),
             (_, "reopen") => {
                 let _ = std::process::Command::new(std::env::current_exe().ok()?).args(["--after", &std::process::id().to_string()]).spawn();
                 None
@@ -416,6 +421,22 @@ fn register() {
     util::reg_set(root, "Software\\Classes\\nook", "URL Protocol", Some(""));
     util::reg_set(root, "Software\\Classes\\nook\\shell\\open\\command", "", Some(&format!("\"{exe}\" --link \"%1\"")));
     util::reg_set(root, "Software\\Classes\\AppUserModelId\\Nook.App", "DisplayName", Some("Nook"));
+}
+/// Whether a terminal finds `nook`, and making it so.
+fn terminal(set: bool) -> Value {
+    let dir = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.to_string_lossy().into_owned())).unwrap_or_default();
+    let has = |p: &str| p.split(';').any(|x| x.trim_end_matches('\\').eq_ignore_ascii_case(&dir));
+    let now = util::reg_path().unwrap_or_default();
+    let mut on = has(&now);
+    if set && !on && !dir.is_empty() {
+        let new = if now.is_empty() { dir.clone() } else { format!("{};{dir}", now.trim_end_matches(';')) };
+        on = util::reg_path_set(&new);
+        unsafe {
+            // Programs opened from now on see it.
+            SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, WPARAM(0), LPARAM(w!("Environment").0 as isize), SMTO_ABORTIFHUNG, 2000, None);
+        }
+    }
+    json!({"on": on, "ok": on, "path": format!("{dir}\\nook.com")})
 }
 fn login(v: &Value) -> Value {
     let key = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";

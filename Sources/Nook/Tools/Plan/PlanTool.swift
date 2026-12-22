@@ -337,7 +337,7 @@ final class PlanTool: NookTool {
 
     /// Scheduled system notifications for upcoming reminders (the 40 soonest; macOS keeps 64 per app).
     private func syncNotifications() {
-        guard Bundle.main.bundleURL.pathExtension == "app" else { return }
+        guard Bundle.main.isApp else { return }
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: Array(scheduled.union(items.map { "plan-\($0.id.uuidString)" })))
         scheduled = []

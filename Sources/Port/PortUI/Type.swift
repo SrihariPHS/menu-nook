@@ -65,6 +65,15 @@ final class TextLayout {
             if s.lines > 0, spans.count == s.lines { break }
             if a == n, units.last != 10 { break }
         }
+        // One short word is never left on the second line alone, as on a Mac: the word before it comes down too.
+        for k in spans.indices.dropLast() {
+            let (a, b) = spans[k], (_, e) = spans[k + 1], from = visible(b, e)
+            guard k == 0 || units[a - 1] == 10, units[b - 1] != 10, e == n || units[e - 1] == 10, from > b, !units[b..<from].contains(where: { Self.gap($0) || Self.wide($0) }) else { continue }
+            var w = visible(a, b)
+            let first = width(a, w)
+            while w > a, !Self.gap(units[w - 1]) { w -= 1 }
+            if w > a, Self.gap(units[b - 1]), width(b, from) <= first / 3 { spans[k].1 = w; spans[k + 1].0 = w }
+        }
         let cut = (spans.last?.1 ?? 0) < n && visible(spans.last!.1, n) > spans.last!.1
         truncated = cut
         var y: CGFloat = 0
