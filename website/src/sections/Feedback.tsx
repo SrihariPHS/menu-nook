@@ -9,6 +9,7 @@ import { links } from "@/sections/Install"
 import { cn } from "@/lib/utils"
 
 const news = [
+  "Now the same Nook on Windows: the same pages, look and typing as on a Mac.",
   "Type as soon as it opens: an app, a site, a timer, a reminder or a sum, with the answer shown first.",
   "On a Mac without a notch, a Dynamic Island in the menu bar: a dip, a pill or a dot.",
   "Flick's pill comes out of the camera, and Tandem shows your phone in a window of Nook's.",

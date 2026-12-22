@@ -2,10 +2,11 @@ import { ArrowDownToLine, ArrowUpRight } from "lucide-react"
 import { CopyButton } from "@/components/motion/copy-button"
 import { BouncyAccordion } from "@/components/motion/bouncy-accordion"
 import { PressButton } from "@/components/ui/press-button"
+import { onWindows } from "@/lib/platform"
 
 export const links = {
   mac: "https://github.com/SrihariPHS/menu-nook/releases/download/beta-3/Nook-Mac.zip",
-  windows: "https://github.com/SrihariPHS/menu-nook/releases/download/beta-3/Nook-Setup-x64.exe",
+  windows: "https://github.com/SrihariPHS/menu-nook/releases/download/beta-4/Nook-Windows-x64.zip",
   repo: "https://github.com/SrihariPHS/menu-nook",
   changelog: "https://github.com/SrihariPHS/menu-nook/blob/main/CHANGELOG.md",
   agents: "https://github.com/SrihariPHS/menu-nook/blob/main/AGENTS.md",
@@ -19,6 +20,11 @@ const faq = [
     description: "Yes. On a display without one, Nook is a small island at the top of the screen, or a dot by the camera if you'd rather see less. It opens the same way.",
   },
   {
+    id: "windows",
+    title: "Is it the same on Windows?",
+    description: "It's the same Nook, built from the same source: the same pages, look and typing. A few things only a Mac has are left out, such as Apple Reminders, Calendar, Messages and tidying menu bar icons.",
+  },
+  {
     id: "permissions",
     title: "What will it ask for?",
     description: "Only what a tool needs, when you first use it. Mirror asks for the camera. Syncing Plan with Apple Reminders and Calendar is off until you turn it on.",
@@ -27,6 +33,11 @@ const faq = [
     id: "open",
     title: "macOS says it can't check it. Is that right?",
     description: "Nook is signed but not notarized by Apple, so macOS may block it the first time. Open System Settings, then Privacy & Security, and choose Open Anyway.",
+  },
+  {
+    id: "smartscreen",
+    title: "Windows says it doesn't recognise it. Is that right?",
+    description: "Yes. Nook isn't signed for Windows yet, so SmartScreen asks the first time. Choose More info, then Run anyway.",
   },
   {
     id: "updates",
@@ -51,18 +62,19 @@ export function Install() {
       <div className="mx-auto max-w-[1180px]">
         <div className="mx-auto max-w-[760px] text-center">
           <h2 className="display text-[clamp(48px,7vw,104px)]">Get Nook.</h2>
-          <p className="lede mx-auto mt-5 max-w-[480px] text-white/80">Free, for macOS 26 and later. Move it to Applications, open it and point at the camera.</p>
+          <p className="lede mx-auto mt-5 max-w-[480px] text-white/80">Free, for macOS 26 and Windows 11. On a Mac, move it to Applications. On Windows, unzip it and open Nook.</p>
           <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
-            <a href={links.mac} className="contents">
-              <PressButton size="lg" className="h-[52px] rounded-full bg-white px-7 text-[16px] font-semibold text-black hover:opacity-100">
-                <ArrowDownToLine size={18} strokeWidth={2.4} /> Download for Mac
-              </PressButton>
-            </a>
-            <a href={links.windows} className="contents">
-              <PressButton size="lg" variant="ghost" className="h-[52px] rounded-full bg-white/15 px-6 text-[16px] font-semibold text-white backdrop-blur-xl hover:bg-white/25 hover:text-white">
-                Windows beta
-              </PressButton>
-            </a>
+            {(onWindows ? ["windows", "mac"] : ["mac", "windows"]).map((id, i) => (
+              <a key={id} href={id === "mac" ? links.mac : links.windows} className="contents">
+                <PressButton
+                  size="lg"
+                  variant={i ? "ghost" : undefined}
+                  className={i ? "h-[52px] rounded-full bg-white/15 px-6 text-[16px] font-semibold text-white backdrop-blur-xl hover:bg-white/25 hover:text-white" : "h-[52px] rounded-full bg-white px-7 text-[16px] font-semibold text-black hover:opacity-100"}
+                >
+                  <ArrowDownToLine size={18} strokeWidth={2.4} /> Download for {id === "mac" ? "Mac" : "Windows"}
+                </PressButton>
+              </a>
+            ))}
           </div>
           <div className="ui mx-auto mt-7 flex max-w-[640px] items-center gap-2 rounded-full bg-black/35 py-1.5 pl-5 pr-1.5 text-left backdrop-blur-xl">
             <code className="min-w-0 flex-1 truncate font-mono text-[13px] text-white/85" title={curl}>
@@ -70,7 +82,7 @@ export function Install() {
             </code>
             <CopyButton value={curl} showLabel className="shrink-0 rounded-full bg-white/15 px-3 text-white hover:bg-white/25" aria-label="Copy the install command" />
           </div>
-          <p className="ui mt-3 text-[13px] text-white/55">Or paste this into Terminal. It installs the newest build.</p>
+          <p className="ui mt-3 text-[13px] text-white/55">Or on a Mac, paste this into Terminal. It installs the newest build.</p>
         </div>
 
         <div id="faq" className="mx-auto mt-[12vh] grid max-w-[1000px] gap-10 rounded-[32px] bg-white/[0.08] p-6 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.08)] backdrop-blur-2xl sm:p-10 lg:grid-cols-[0.8fr_1.2fr]">

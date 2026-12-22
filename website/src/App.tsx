@@ -11,6 +11,7 @@ import { ReaderHost } from "@/components/nook/Reader"
 import { nook } from "@/nook/store"
 import { useScroll, useTransform } from "motion/react"
 import { Tour } from "@/sections/Tour"
+import { AtRest } from "@/sections/AtRest"
 import { Footer, Install } from "@/sections/Install"
 import { Feedback } from "@/sections/Feedback"
 
@@ -50,6 +51,7 @@ export default function App() {
         <More />
         <Shapes />
         <Tour />
+        <AtRest />
         <Install />
         <Feedback />
       </main>
