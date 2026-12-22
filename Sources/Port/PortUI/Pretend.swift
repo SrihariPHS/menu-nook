@@ -44,6 +44,14 @@ nonisolated enum Pretend {
             case "key": key(Int(a) ?? 0, "")
             case "type": for c in a { key(Int(c.uppercased().utf8.first ?? 0), String(c)); try? await Task.sleep(for: .milliseconds(40)) }
             case "write": for c in a { send("commit", ["id": NSApp.keyWindow?.windowNumber ?? 0, "text": String(c)]); try? await Task.sleep(for: .milliseconds(40)) }
+            case "click", "right":
+                // Points across and down from the middle of the top of the screen, or of the window in front.
+                let q = a.split(separator: ",").compactMap { Double($0) }, w = NSApp.keyWindow
+                let x = ((w?.frame.width ?? 0) / 2 + q[0]) * 1.25, y = q[1] * 1.25
+                for kind in p[0] == "click" ? ["move", "down", "up"] : ["move", "right", "rightUp"] {
+                    send("mouse", ["id": w?.windowNumber ?? 0, "kind": kind, "x": x, "y": y, "sx": x, "sy": y, "buttons": kind == "down" ? 1 : 0, "mods": 0, "clicks": 1])
+                    try? await Task.sleep(for: .milliseconds(60))
+                }
             case "wait": try? await Task.sleep(for: .seconds(Double(a) ?? 1))
             case "quit": send("quit", [:])
             default: print("now", NSWindow.all.filter(\.isVisible).map { "\($0.title) \($0.frame) key:\($0.isKeyWindow) typing:\(($0.firstResponder as? FieldEditor) != nil)" })

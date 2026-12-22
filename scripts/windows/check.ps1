@@ -56,7 +56,14 @@ function See($name) {
 function Keys([uint16[]]$k) { foreach ($v in $k) { [Hand]::Key($v, $true); Wait 0.03 }; [array]::Reverse($k); foreach ($v in $k) { [Hand]::Key($v, $false); Wait 0.02 } }
 function Go($x, $y) { [Hand]::Move($x, $y); Wait 0.06; [Hand]::Move($x + 1, $y); Wait 0.06 }
 function Click { [Hand]::Down(); Wait 0.06; [Hand]::Up() }
-function Ask { $o = & "$Nook\nook.com" @args 2>&1 | Out-String; $script:code = $LASTEXITCODE; $o.Trim() }
+function Ask {
+    # Never waits for ever: an answer that doesn't come is a finding too.
+    $i = [Diagnostics.ProcessStartInfo]::new("$Nook\nook.com"); $args | ForEach-Object { $i.ArgumentList.Add("$_") }
+    $i.RedirectStandardOutput = $i.RedirectStandardError = $true; $i.UseShellExecute = $false
+    $p = [Diagnostics.Process]::Start($i); $o = $p.StandardOutput.ReadToEndAsync(); $e = $p.StandardError.ReadToEndAsync()
+    if (-not $p.WaitForExit(15000)) { $p.Kill($true); $script:code = -99; Check "nook $args answers" $false; return '' }
+    $script:code = $p.ExitCode; if ($o.Wait(3000)) { "$($o.Result)$(if ($e.Wait(500)) { $e.Result })".Trim() } else { Check "nook $args lets go" $false; '' }
+}
 function Check($what, $ok, $said = '') { Write-Host ("{0}  {1}{2}" -f $(if ($ok) { 'ok  ' } else { 'FAIL' }), $what, $(if ($said -and -not $ok) { ": $said" })); if (-not $ok) { $script:bad += $what }; $script:kept += [pscustomobject]@{ what = $what; ok = [bool]$ok } }
 function Begin { $p = Start-Process "$Nook\Nook.exe" -PassThru -RedirectStandardOutput "$Out\out-$($script:n).txt" -RedirectStandardError "$Out\err-$($script:n).txt"; Wait 4; $p }
 
@@ -129,7 +136,7 @@ try {
     [void](Ask settings timer); Wait 2.5; See 'settings'; $was = Settings; Go ($mid + 387) 270; Click; Wait 1.2
     Check 'A switch in Settings is kept' ((Settings) -ne $was); See 'switched'; Click; Wait 0.8
     Go ($mid - 340) 166; Click; Wait 0.4; [Hand]::Type('clipboard'); Wait 1; See 'settings-search'
-    Keys 0x12, 0x73; Wait 1; See 'settings-closed'
+    Go ($mid - 435) 120; Click; Wait 1; See 'settings-closed'
 
     # A timer that ends.
     [void](Ask timer 3s ready); Wait 5; See 'timer-ended'; Until 'A timer ends' { -not ((Ask timer list --json) -match 'ready') } { Ask timer list --json }; Wait 6

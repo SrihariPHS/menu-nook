@@ -299,7 +299,10 @@ pub fn call(kind: &str, rest: &str, v: &Value) -> Option<Value> {
                     if !send(to) {
                         if system::other_desk().is_none() && !window::all().iter().any(|w| w.visible.get()) && !args().is_empty() {
                             // From a command, with no Nook running: this starts it.
-                            let _ = std::process::Command::new(std::env::current_exe().ok()?).args(["--link", to]).spawn();
+                            // Through Windows' shell, so it doesn't hold on to the output of whoever is reading that command's.
+                            let exe = wide(&std::env::current_exe().ok()?.to_string_lossy());
+                            let with = wide(&format!("--link \"{}\"", to.replace('"', "%22")));
+                            ShellExecuteW(None, w!("open"), PCWSTR(exe.as_ptr()), PCWSTR(with.as_ptr()), PCWSTR::null(), SW_SHOWNORMAL);
                         } else {
                             opened(to);
                         }

@@ -8,8 +8,15 @@ Write-Host "Downloading $url"
 Invoke-WebRequest $url -OutFile $installer
 $signature = Get-AuthenticodeSignature $installer
 if ($signature.Status -ne 'Valid') { throw "The Swift installer's signature is $($signature.Status)" }
-$run = Start-Process $installer -ArgumentList '/quiet', '/norestart', '/log', (Join-Path $env:RUNNER_TEMP 'swift-install.log') -Wait -PassThru
-if ($run.ExitCode -notin 0, 3010) { Get-Content (Join-Path $env:RUNNER_TEMP 'swift-install.log') -Tail 60; throw "Installing Swift failed: $($run.ExitCode)" }
+$there = { Get-ChildItem "$env:LOCALAPPDATA\Programs\Swift\Toolchains\*\usr\bin\swift.exe", 'C:\Program Files\Swift\Toolchains\*\usr\bin\swift.exe' -ErrorAction Ignore }
+$log = Join-Path $env:RUNNER_TEMP 'swift-install.log'
+# Now and then it says it's done and has left the compiler out.
+foreach ($how in '/install', '/repair', '/repair') {
+    $run = Start-Process $installer -ArgumentList $how, '/quiet', '/norestart', '/log', $log -Wait -PassThru
+    if ($run.ExitCode -in 0, 3010 -and (& $there)) { break }
+    Write-Host "$how ended with $($run.ExitCode), without a compiler"; Start-Sleep 5
+}
+if (-not (& $there)) { Get-Content $log -Tail 60; throw 'Installing Swift failed' }
 # The installer changes the environment for new sessions; carry that into the job.
 foreach ($scope in 'Machine', 'User') {
     $values = [Environment]::GetEnvironmentVariables($scope)

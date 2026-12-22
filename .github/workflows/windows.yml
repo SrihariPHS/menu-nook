@@ -44,6 +44,7 @@ jobs:
         shell: pwsh
         run: ./scripts/windows/shots.ps1
       - name: Used as somebody would
+        timeout-minutes: 8
         if: ${{ !cancelled() }}
         shell: pwsh
         run: ./scripts/windows/check.ps1
