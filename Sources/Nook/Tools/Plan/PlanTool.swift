@@ -429,6 +429,9 @@ final class PlanTool: NookTool {
     func cli(_ cmd: NookCommand) -> CLIResult {
         let saved = store.load().value?.items ?? []
         let action = cmd.action.lowercased()
+        #if PORT
+        if ["reminders", "calendar", "agenda", "sync"].contains(action) { return .failure("Windows has no Reminders or Calendar for Nook to join. Plan keeps everything itself.") }
+        #endif
         switch action {
         case "", "list", "ls", "todos", "notes":
             let kind: PlanItem.Kind = action == "notes" || cmd.args.first == "notes" ? .note : .todo

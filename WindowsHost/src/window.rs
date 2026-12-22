@@ -139,7 +139,7 @@ pub fn start() {
             RegisterClassExW(&c);
         }
         // Not message-only: it has to hear about screens, sessions and a second Nook.
-        let h = CreateWindowExW(WS_EX_TOOLWINDOW, w!("NookDesk"), w!("Nook"), WS_POPUP, 0, 0, 0, 0, None, None, Some(instance()), None);
+        let h = CreateWindowExW(WS_EX_TOOLWINDOW, w!("NookDesk"), PCWSTR(crate::system::own().as_ptr()), WS_POPUP, 0, 0, 0, 0, None, None, Some(instance()), None);
         DESK.store(h.map(|h| h.0 as isize).unwrap_or(0), Release);
     }
 }

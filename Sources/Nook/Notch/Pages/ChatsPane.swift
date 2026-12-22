@@ -243,9 +243,11 @@ private struct Composer: View {
         // Taking focus selects what's there, and the next key would wipe the draft.
         .onChange(of: focused) { _, on in if on { NotchController.caretToEnd(of: person.draft); DispatchQueue.main.async { NotchController.caretToEnd(of: person.draft) } } }
         .contextMenu {
+#if !PORT
             if person.service == .messages {
                 Toggle("Send without opening Messages", isOn: Binding(get: { Pref.bool(Pref.chatDirect) }, set: { UserDefaults.standard.set($0, forKey: Pref.chatDirect) }))
             }
+#endif
             Button("Remind me to reply…") { Remind.about(Remind.reply(person)) }
             Button("Clear what I typed") { chats.edit(person.id) { ($0.draft, $0.files) = ("", []) } }
         }

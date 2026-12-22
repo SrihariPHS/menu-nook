@@ -11,6 +11,7 @@ mod files;
 mod fonts;
 mod input;
 mod link;
+mod mail;
 mod media;
 mod notices;
 mod pdf;
@@ -161,6 +162,7 @@ fn call(name: &str, v: &Value) -> Option<Value> {
         "pdf" => pdf::call(rest, v),
         "port" => system::port(v),
         "flick" => link::call(rest, v),
+        "mail" => mail::call(rest, v),
         "web" => web::call(rest, v),
         _ => {
             util::log(&format!("unknown: {name}"));
@@ -169,7 +171,7 @@ fn call(name: &str, v: &Value) -> Option<Value> {
     };
     // Whoever waits is told, even when there is nothing to say.
     if let (None, Some(ask)) = (&out, v["ask"].as_i64()) {
-        if !matches!(kind, "web" | "music" | "camera" | "pdf" | "pick" | "colour" | "people" | "words" | "file" | "app") {
+        if !matches!(kind, "web" | "music" | "mail" | "camera" | "pdf" | "pick" | "colour" | "people" | "words" | "file" | "app") {
             answer(ask, Value::Null);
         }
     }

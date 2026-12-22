@@ -75,7 +75,7 @@ final class Remind {
             if url.scheme == "nook" { AppModel.shared.handle(url); return true }
             if url.isFileURL, !FileManager.default.fileExists(atPath: url.path) { notch.confirm("That file has moved or been deleted", symbol: "questionmark.folder.fill"); return false }
             // A page goes back to the browser it was in.
-            if !url.isFileURL, let bundle = about.bundle, bundle != "com.apple.mail", let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle), NSWorkspace.shared.urlsForApplications(toOpen: url).contains(app) {
+            if !url.isFileURL, let bundle = about.bundle, bundle != MailBox.bundle, let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle), NSWorkspace.shared.urlsForApplications(toOpen: url).contains(app) {
                 notch.hide()
                 NSWorkspace.shared.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
                 return true

@@ -72,6 +72,7 @@ private struct InboxSettings: View {
     private var history: ChatHistory { .shared }
     var body: some View {
         Form {
+            #if !PORT
             Section("Messages on this Mac") {
                 Toggle("Show my newest conversations", isOn: $reads)
                     .onChange(of: reads) { history.settingChanged(); if reads { history.askForNames() } }
@@ -80,6 +81,7 @@ private struct InboxSettings: View {
                 Toggle("Send without opening Messages", isOn: $direct)
                 Note("Off: Messages opens with your words ready and you press Send. On: Send in Nook sends it. macOS asks once.")
             }
+            #endif
             Section("Other apps") {
                 Note("WhatsApp, Telegram and Teams open the right chat with your words in it. Instagram and Messenger open the right chat with your words copied, ready to paste. They don’t let other apps read your messages or send for you, so you press Send there.")
                 Note("Unread counts are the numbers on apps’ Dock icons, read when you open the notch. An app has to be open to have one. Instagram and Messenger show the count from when you last looked.")
@@ -115,8 +117,16 @@ enum MailReader {
       return JSON.stringify(items);
     }
     """#
-    enum Problem: Error { case denied, slow, other }
+    enum Problem: Error { case denied, slow, other, missing }
 
+    #if PORT
+    /// Windows' own mail apps tell nobody what they have. Classic Outlook does.
+    static func fetch(streams: Bool, unread: Bool) async -> Result<[MailHeader], Error> {
+        let v = await Windows.ask("mail.new", ["live": streams, "unread": unread]) as? [String: Any] ?? [:]
+        guard let rows = v.text("rows") else { return .failure(v.text("problem") == "missing" ? Problem.missing : v.text("problem") == "slow" ? .slow : .other) }
+        return Result { try MailHeader.parse(Data(rows.utf8)) }
+    }
+    #else
     nonisolated static func fetch(streams: Bool, unread: Bool) throws -> [MailHeader] {
         let process = Process()
         process.executableURL = URL(filePath: "/usr/bin/osascript")
@@ -137,4 +147,5 @@ enum MailReader {
         guard process.terminationStatus == 0 else { throw said.contains("-1743") ? Problem.denied : said.contains("-1712") ? Problem.slow : Problem.other }
         return try MailHeader.parse(data)
     }
+    #endif
 }

@@ -46,9 +46,11 @@ struct AdvancedPage: View {
                 Toggle("Speaking questions", isOn: Binding(get: { speak }, set: { tool(SpeakTool.self, "speak")?.setSchedule($0) }))
                 Toggle("Quotes", isOn: Binding(get: { wisdom }, set: { tool(WisdomTool.self, "wisdom")?.setSchedule($0) }))
                 Toggle("Lines found in your books", isOn: $books)
+#if !PORT
                 Toggle("Apple Reminders", isOn: $reminders)
                 Toggle("Apple Calendar", isOn: $calendar)
                 Toggle("Today's agenda in Plan", isOn: $agenda)
+#endif
                 ChoicePicker("Updates", key: Pref.updates, UpdateMode.self, segmented: false)
             } header: {
                 Text("Background work")
@@ -57,8 +59,10 @@ struct AdvancedPage: View {
             }
 
             Section("Memory") {
+#if !PORT
                 Toggle("Use Apple Intelligence", isOn: $ai)
                 Note("Picks the lines worth keeping from your books and coaches your Speak answers, on this Mac. Off keeps the model out of memory; book lines are then chosen by pattern alone.")
+#endif
                 ChoicePicker("Free a closed book", key: Pref.readerMemory, ReaderMemory.self)
                 Note("After 2 minutes, reopening is instant. Right away frees its pages sooner; reopening reads the file again.")
             }

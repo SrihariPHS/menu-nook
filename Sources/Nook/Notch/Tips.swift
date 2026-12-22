@@ -66,14 +66,18 @@ enum Tip: String, CaseIterable, Identifiable {
         case .phone: "doc.on.clipboard"
         }
     }
-    private var app: String? { switch self { case .mail: "com.apple.mail"; case .calendar: "com.apple.iCal"; default: nil } }
+    private var app: String? { switch self { case .mail: MailBox.bundle; case .calendar: "com.apple.iCal"; default: nil } }
     var icon: NSImage? { app.flatMap(AppArt.icon) }
 
     /// Its tool is on, and this Mac has what it needs.
     var possible: Bool {
         switch self {
         case .mail, .people: Strip.isOn("inbox")
+        #if PORT
+        case .calendar: false
+        #else
         case .calendar: Strip.isOn("plan")
+        #endif
         case .book: Strip.isOn("book")
         case .paste, .words: Strip.isOn("clipboard")
         case .phone: ConnectedApp.clipsync.here

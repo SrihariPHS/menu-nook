@@ -27,16 +27,22 @@ enum ConnectedApp: String, CaseIterable, Identifiable {
         }
     }
     var installs: String? {
+        #if PORT
+        // Each has a page that says how to set it up on Windows.
+        return nil
+        #else
         switch self {
         case .flick: "Builds it on this Mac, with up to 1 GB of speech models. It takes a few minutes and needs Apple’s Command Line Tools."
         case .clipsync: "A small download from its own page, checked before it is used."
         case .tandem: nil
         }
+        #endif
     }
     var page: URL { URL(string: "https://github.com/SrihariPHS/" + ["Flick", "clipsync", "Tandem"][Self.allCases.firstIndex(of: self)!])! }
     /// Its own installer, the same one its page gives.
     fileprivate var script: String? {
-        switch self {
+        if installs == nil { return nil }
+        return switch self {
         case .flick: "curl -fsSL https://raw.githubusercontent.com/SrihariPHS/Flick/main/install.sh | bash -s -- --no-open"
         case .clipsync: "curl -fsSL https://raw.githubusercontent.com/SrihariPHS/clipsync/main/install.sh | bash"
         case .tandem: nil
@@ -174,7 +180,7 @@ struct ConnectCard: View {
                 switch state {
                 case .missing:
                     if app.installs != nil { HoodButton(title: installer.failed[app] == nil ? "Install" : "Try again", symbol: "arrow.down", filled: true, label: true) { installer.install(app) }.disabled(installer.app != nil) }
-                    // Only Tandem, which needs setting up on the other devices too.
+                    // Tandem, which needs setting up on the other devices too, and all of them on Windows.
                     if app.installs == nil { HoodButton(title: "How to get it", symbol: "arrow.up.right", label: true) { NSWorkspace.shared.open(app.page) } }
                 case .found: HoodButton(title: "Connect", symbol: "link", filled: true, label: true) { withAnimation(Motion.page) { app.connect(); asked += 1 } }
                 case .old:

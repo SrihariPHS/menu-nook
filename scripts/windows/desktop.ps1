@@ -18,4 +18,6 @@ public static class Screens {
 }
 '@
 Write-Host "Screen $([Screens]::Widen())"
+Get-Process wsl, WindowsTerminal -ErrorAction Ignore | Stop-Process -Force -ErrorAction Ignore
+(New-Object -ComObject Shell.Application).MinimizeAll()
 Start-Sleep 2

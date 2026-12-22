@@ -305,7 +305,7 @@ struct ClosedSettings: View {
     private var kinds: [LiveKind] { LiveKind.list(saved) }
 
     var body: some View {
-        let off = LiveKind.allCases.filter { !kinds.contains($0) }
+        let off = LiveKind.here.filter { !kinds.contains($0) }
         VStack(alignment: .leading, spacing: 7) {
             LivePreview(kinds: kinds).opacity(on ? 1 : 0.3)
             HStack(spacing: 12) {

@@ -64,5 +64,5 @@ jobs:
         if: ${{ !cancelled() }}
         shell: pwsh
         run: |
-          swift test --filter NookTests 2>&1 | Tee-Object test.log | Select-Object -Last 60
+          swift test --filter NookTests 2>&1 | Tee-Object test.log | Where-Object { $_ -notmatch "passed|started\.|^\s*$" } | Select-Object -Last 80
           exit $LASTEXITCODE

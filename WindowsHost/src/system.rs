@@ -205,11 +205,16 @@ pub fn port(v: &Value) -> Option<Value> {
         Some(json!({"listening": listening, "others": others}))
     }
 }
+/// What this Nook goes by. One with a folder of its own, as tests have, is a Nook apart: it neither finds yours nor is found by it.
+pub fn own() -> Vec<u16> {
+    util::wide(&std::env::var("NOOK_DATA").map(|d| format!("Nook {}", d.replace(['\\', '/'], "|"))).unwrap_or("Nook".into()))
+}
 /// Finds another Nook's hidden window.
 pub fn other_desk() -> Option<HWND> {
+    let own = own();
     unsafe {
         let mut h = HWND::default();
-        while let Ok(n) = FindWindowExW(None, Some(h), w!("NookDesk"), PCWSTR::null()) {
+        while let Ok(n) = FindWindowExW(None, Some(h), w!("NookDesk"), PCWSTR(own.as_ptr())) {
             if !window::ours(n) {
                 return Some(n);
             }

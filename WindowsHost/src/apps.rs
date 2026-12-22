@@ -278,12 +278,15 @@ pub fn call(kind: &str, rest: &str, v: &Value) -> Option<Value> {
                         let _ = CloseHandle(h);
                     }
                 }
+                let mut name = wide("Local\\Running ");
+                name.pop();
+                name.extend(system::own());
+                let _ = CreateMutexW(None, true, PCWSTR(name.as_ptr()));
+                if GetLastError() == ERROR_ALREADY_EXISTS && system::other_desk().is_some() {
+                    send(&after("--link").unwrap_or_else(|| "nook://notch".into()));
+                    return Some(json!({"first": false}));
+                }
                 if !apart() {
-                    let _ = CreateMutexW(None, true, w!("Local\\Nook.Running"));
-                    if GetLastError() == ERROR_ALREADY_EXISTS && system::other_desk().is_some() {
-                        send(&after("--link").unwrap_or_else(|| "nook://notch".into()));
-                        return Some(json!({"first": false}));
-                    }
                     register();
                 }
                 system::listen();

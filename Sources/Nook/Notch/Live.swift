@@ -65,13 +65,19 @@ nonisolated enum LiveKind: String, Choice {
         case .flick: "Show what Flick is doing"
         }
     }
+    /// Windows shares no calendar.
+    #if PORT
+    static let here = allCases.filter { $0 != .event }
+    #else
+    static let here = allCases
+    #endif
     /// What a tool can show by the camera, for that tool's own settings.
     static func of(_ tool: String) -> [LiveKind] {
         switch tool {
         case "timer": [.timer]
         case "float": [.video]
         case "media": [.music, .sound]
-        case "plan": [.reminder, .event, .word]
+        case "plan": here.contains(.event) ? [.reminder, .event, .word] : [.reminder, .word]
         case "clipboard": [.copied, .sharing]
         case "tray": [.files]
         case "awake": [.awake]

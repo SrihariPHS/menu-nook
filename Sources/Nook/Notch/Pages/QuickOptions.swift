@@ -39,10 +39,14 @@ struct QuickOptions: View {
         case "timer":
             Flip("Sound when it ends", Pref.timerSound)
             Flip("Several timers at once", Pref.timerMultiple)
+            #if !PORT
             ChoicePicker("Ticks you can feel", key: Pref.timerHaptics, HapticStrength.self)
+            #endif
         case "plan":
+#if !PORT
             Flip("Keep to-dos in Apple Reminders too", Pref.planReminders)
             Flip("Show today’s calendar here", Pref.planAgenda)
+#endif
             ChoicePicker("Finished to-dos", key: Pref.planFinished, FinishedTodos.self)
         case "clipboard":
             ChoicePicker("Keep the newest", key: Pref.clipboardKeep, ClipboardKeep.self, segmented: false)
@@ -62,7 +66,9 @@ struct QuickOptions: View {
             Flip("Block ads and trackers", Pref.floatBlockAds)
             Flip("Phone layout, for narrow windows", Pref.floatMobile)
             Flip("Hide reposts on X", "feeds.reposts")
+        #if !PORT
         case "inbox": InboxOptions()
+        #endif
         case "awake":
             Flip("Keep the screen on too", Pref.awakeScreen)
             Flip("Stay awake while charging", Pref.awakeWhileCharging)

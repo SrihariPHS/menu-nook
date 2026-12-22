@@ -531,7 +531,13 @@ struct SettingsIndex: Identifiable {
         guard !query.trimmingCharacters(in: .whitespaces).isEmpty else { return [] }
         let tools = ToolCard.all.map { SettingsIndex(title: ToolCard.name($0), words: Strip.blurb($0), section: $0, isTool: true) }
         var seen = Set<String>()
-        return (tools + all + labels).enumerated().compactMap { n, item -> (SettingsIndex, Int, Int)? in
+        #if PORT
+        // Pages here leave these out: they are Apple's.
+        let labels = (all + labels).filter { x in !["aptic", "Tick on every", "Apple ", "eminders", "alendar", "Today's agenda", "Messages on", "newest conversations", "Full Disk", "opening Messages"].contains { x.title.contains($0) } }
+        #else
+        let labels = all + labels
+        #endif
+        return (tools + labels).enumerated().compactMap { n, item -> (SettingsIndex, Int, Int)? in
             let words = item.words.split(separator: " ").map(String.init) + (item.isSetting ? [item.place] : [])
             guard var score = TypedSearch.score(query, name: item.title, also: words) else { return nil }
             // A whole page or tool before one of its settings, when both answer as well.

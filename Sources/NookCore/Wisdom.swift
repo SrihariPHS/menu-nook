@@ -148,7 +148,10 @@ public enum Wisdom {
         }
         return found
         #else
-        return false
+        // Nobody to tell names from words here: a capital inside the sentence is taken for one, and so is
+        // a first word that did something ("Elon developed…").
+        let words = s.split(separator: " ")
+        return words.dropFirst().contains { $0.first?.isUppercase == true } || words.count > 1 && words[1].hasSuffix("ed")
         #endif
     }
 
