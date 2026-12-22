@@ -23,13 +23,14 @@ export function Bars({ on = true, className }: { on?: boolean; className?: strin
 }
 
 /** What Nook would show beside the camera right now, from what is going on in this page. */
-export function useLiveItems(demo = false): LiveItem[] {
+export function useLiveItems(demo = false, only?: Record<LiveKind, boolean>): LiveItem[] {
   useSecond()
   const timers = useNook((s) => s.timers)
   const playing = useNook((s) => s.playing)
   const track = useNook((s) => s.track)
   const said = useNook((s) => s.said)
-  const kinds = useNook((s) => s.live.kinds)
+  const chosen = useNook((s) => s.live.kinds)
+  const kinds = only ?? chosen
   const items: LiveItem[] = []
   if (said && !demo) items.push({ kind: "said", lead: <span className="size-2 rounded-full bg-timer" />, trail: <span className="truncate">{said.text}</span>, tint: "#ff9f0a", trailWidth: Math.min(320, said.text.length * 7.4 + 18), label: said.text })
   const t = timers[0]
@@ -58,29 +59,34 @@ export function useLiveItems(demo = false): LiveItem[] {
   return items
 }
 
-/** A dot or pill beside the camera, outside the hood. */
+/** How wide a mark is beside the camera, so a row of them can be fitted before it's drawn. */
+export const chipWidth = (item: LiveItem, style: "dots" | "pills") => (style === "pills" ? item.trailWidth + 46 : 14)
+
+/** A dot or pill beside the camera, outside the hood. Its real size is animated, so a circle stays a circle on the way. */
 export function LiveChip({ item, style, expanded, onHover }: { item: LiveItem; style: "dots" | "pills"; expanded?: boolean; onHover?: (on: boolean) => void }) {
-  const open = style === "pills" || expanded
+  const open = style === "pills" || !!expanded
+  const size = open ? { width: chipWidth(item, "pills"), height: 30 } : { width: 14, height: 14 }
   return (
     <motion.div
-      layout
-      initial={{ opacity: 0, scale: 0.6 }}
-      animate={{ opacity: 1, scale: 1 }}
+      initial={{ opacity: 0, scale: 0.6, ...size }}
+      animate={{ opacity: 1, scale: 1, ...size }}
       exit={{ opacity: 0, scale: 0.6, transition: { duration: 0.12 } }}
-      transition={{ type: "spring", visualDuration: 0.34, bounce: 0.24 }}
+      transition={{ type: "spring", visualDuration: 0.34, bounce: 0.12 }}
       onPointerEnter={() => onHover?.(true)}
       onPointerLeave={() => onHover?.(false)}
       aria-label={item.label}
-      className={cn("ui flex items-center overflow-hidden bg-black text-[13px] font-semibold text-white", open ? "h-[30px] gap-2 rounded-full pl-2 pr-3" : "size-[14px] justify-center rounded-full")}
+      className="ui relative grid shrink-0 place-items-center overflow-hidden rounded-full bg-black text-[13px] font-semibold text-white"
     >
-      {open ? (
-        <>
-          <span className="grid shrink-0 place-items-center">{item.lead}</span>
-          <span className="flex items-center whitespace-nowrap">{item.trail}</span>
-        </>
-      ) : (
-        <span className="size-2 rounded-full" style={{ background: item.tint }} />
-      )}
+      <motion.span key={open ? "pill" : "dot"} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.16, delay: open ? 0.08 : 0 }} className="col-start-1 row-start-1 flex items-center justify-center gap-2">
+        {open ? (
+          <>
+            <span className="grid shrink-0 place-items-center">{item.lead}</span>
+            <span className="flex items-center whitespace-nowrap">{item.trail}</span>
+          </>
+        ) : (
+          <span className="size-2 rounded-full" style={{ background: item.tint }} />
+        )}
+      </motion.span>
     </motion.div>
   )
 }

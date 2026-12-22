@@ -118,10 +118,10 @@ function Minutes({ value, className }: { value: number; className?: string }) {
   const pace = useRef({ value, at: 0, fast: false, up: true })
   if (pace.current.value !== value) {
     const now = performance.now()
-    pace.current = { value, at: now, fast: now - pace.current.at < 160, up: value > pace.current.value }
+    pace.current = { value, at: now, fast: now - pace.current.at < 130, up: value > pace.current.value }
   }
   const { fast, up } = pace.current
-  return <DigitSwap value={value} direction={up ? "up" : "down"} duration={fast ? 0 : 0.18} stagger={fast ? 0 : 0.006} className={className} />
+  return <DigitSwap value={value} direction={up ? "up" : "down"} duration={fast ? 0 : 0.26} stagger={fast ? 0 : 0.006} className={className} />
 }
 
 function TimerTile({ className, height }: { className?: string; height: number }) {

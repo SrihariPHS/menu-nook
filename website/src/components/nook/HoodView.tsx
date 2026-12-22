@@ -26,6 +26,8 @@ type Props = {
   /** How clear the glass gets at its foot, 0 to 1 (Nook's default is 0.6). */
   clear?: number
   blur?: number
+  /** For phones: an island cut by its corner radius rather than a path, with its page on its own layer, so moving it draws nothing again. */
+  light?: boolean
   children?: ReactNode
   className?: string
   style?: CSSProperties
@@ -36,10 +38,11 @@ type Props = {
  * over whatever is behind it. Every frame comes from one progress value, as NotchHost does, and the
  * glass is only ever as big as the hood, so a closed notch blurs a few pixels, not a screenful.
  */
-export function HoodView({ progress, sizes, opening = "pour", shape = "notch", inset = 0, clear = 0.6, blur = 22, children, className, style, ...rest }: Props) {
+export function HoodView({ progress, sizes, opening = "pour", shape = "notch", inset = 0, clear = 0.6, blur = 22, light = false, children, className, style, ...rest }: Props) {
   const glass = useRef<HTMLDivElement>(null)
   const tint = useRef<HTMLDivElement>(null)
   const floating = shape !== "notch"
+  const round = light && floating
 
   useLayoutEffect(() => {
     let raf = 0
@@ -55,14 +58,16 @@ export function HoodView({ progress, sizes, opening = "pour", shape = "notch", i
       if (floating) h.radius = Math.min(h.height / 2, restH / 2 + (30 - restH / 2) * Math.min(1, p))
       const pad = floating ? 0 : Math.min(h.flare, h.height * 0.45)
       const w = h.width + pad * 2
-      const ht = h.height + (floating ? 0 : h.sag) + 1
+      const ht = h.height + (floating ? 0 : h.sag) + (round ? 0 : 1)
       g.style.width = `${w}px`
       g.style.height = `${ht}px`
       g.style.top = `${inset}px`
-      const d = `path("${hoodPath(h, w / 2, 0, floating)}")`
+      const d = round ? "none" : `path("${hoodPath(h, w / 2, 0, floating)}")`
       g.style.clipPath = d
       g.style.setProperty("-webkit-clip-path", d)
-      s.style.background = floating ? islandShade(clear) : shade(restH, h.height, clear)
+      g.style.borderRadius = round ? `${h.radius}px` : ""
+      g.style.overflow = round ? "hidden" : ""
+      s.style.background = floating ? islandShade(clear * Math.min(1, Math.max(0, p) * 2.5)) : shade(restH, h.height, clear)
       g.style.visibility = h.width < 1 ? "hidden" : "visible"
     }
     const schedule = () => {
@@ -74,7 +79,7 @@ export function HoodView({ progress, sizes, opening = "pour", shape = "notch", i
       cancelAnimationFrame(raf)
       offs.forEach((o) => o())
     }
-  }, [progress, sizes, opening, floating, inset, clear])
+  }, [progress, sizes, opening, floating, round, inset, clear])
 
   return (
     <HoodCtx.Provider value={{ progress, opening }}>
@@ -95,7 +100,7 @@ export function HoodView({ progress, sizes, opening = "pour", shape = "notch", i
   )
 }
 
-/** An island has no camera seam to hide: black at the top, easing into clear glass. */
+/** An island has no camera seam to hide: black at the top, easing into clear glass as it opens. Closed, it is all black. */
 const islandShade = (clear: number) =>
   `linear-gradient(to bottom, rgb(0 0 0 / 1) 0px, rgb(0 0 0 / 1) 30px, rgb(0 0 0 / ${(1 - clear * 0.45).toFixed(2)}) 55%, rgb(0 0 0 / ${(1 - clear * 0.85).toFixed(2)}) 100%)`
 

@@ -196,7 +196,7 @@
 }
 
 html {
-  background: #000;
+  background: #93a3ba; /* the sky's own colour, for the moment a phone shows past its edge */
   color-scheme: light;
   -webkit-text-size-adjust: 100%;
 }
@@ -205,7 +205,7 @@ html.lenis, html.lenis body { height: auto; }
 body {
   margin: 0;
   font-family: var(--font-sans);
-  background: var(--background);
+  background: transparent;
   color: var(--foreground);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -249,3 +249,14 @@ button { cursor: pointer; }
 /* A text field shows focus with its caret and a brighter fill, as in the app: no ring drawn round it.
    Every field on the page has its own focus fill; buttons and links keep the ring. */
 input:focus, input:focus-visible, textarea:focus, textarea:focus-visible { outline: none; }
+
+/* Phones: these cards sit on soft sky, where a blur can't be seen but costs a good part of every frame. */
+@media (max-width: 759px) {
+  main [class*="backdrop-blur"] { -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+@media (pointer: coarse) {
+  html { scroll-padding-top: 40px; }
+}
+@media (pointer: coarse) and (prefers-reduced-motion: no-preference) {
+  html { scroll-behavior: smooth; }
+}

@@ -93,7 +93,9 @@ export function Sky({ part, to, blend, className, drift = 0, still = false }: { 
     gl.uniform1f(u("drift"), drift)
 
     // Clouds are soft: half resolution is plenty, and costs a quarter.
-    const scale = Math.min(window.devicePixelRatio, 2) * 0.5
+    // A phone gets by on less, and its clouds hold nearly still while the page is moving under a finger.
+    const touch = matchMedia("(pointer: coarse)").matches
+    const scale = touch ? 0.6 : Math.min(window.devicePixelRatio, 2) * 0.5
     const size = () => {
       const { width, height } = canvas.getBoundingClientRect()
       canvas.width = Math.max(1, Math.round(width * scale))
@@ -112,9 +114,12 @@ export function Sky({ part, to, blend, className, drift = 0, still = false }: { 
     let raf = 0
     let visible = false
     let last = 0
+    let scrolled = -1000
+    const onScroll = () => (scrolled = performance.now())
+    if (touch) window.addEventListener("scroll", onScroll, { passive: true })
     const loop = (now: number) => {
       raf = requestAnimationFrame(loop)
-      if (now - last < 33) return // thirty frames a second is plenty for clouds
+      if (now - last < (now - scrolled < 200 ? 200 : 33)) return // thirty frames a second is plenty for clouds
       last = now
       draw(now)
     }
@@ -142,6 +147,7 @@ export function Sky({ part, to, blend, className, drift = 0, still = false }: { 
     })
     return () => {
       offBlend?.()
+      window.removeEventListener("scroll", onScroll)
       cancelAnimationFrame(raf)
       io.disconnect()
       ro.disconnect()

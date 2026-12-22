@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { AnimatePresence, animate, motion, useMotionValue, useReducedMotion, useScroll, useTransform, type MotionValue } from "motion/react"
 import { ArrowDownToLine } from "lucide-react"
 import { contentOpacity, hoodAt, springs } from "@/nook/hood"
@@ -8,13 +8,13 @@ import { HomePage } from "./HomePage"
 import { BookPage, ClipboardPage, MusicPage, PlanPage, TimerPage } from "./ToolPages"
 import { TypePage } from "./TypePage"
 import { Strip, stripTools } from "./Strip"
-import { LiveChip, useLiveItems } from "./Live"
+import { LiveChip, chipWidth, useLiveItems } from "./Live"
 import { PageBox } from "./kit"
 import { cn } from "@/lib/utils"
 
 export const pageWidth: Record<Page, number> = { home: 1010, timer: 670, plan: 708, clipboard: 680, book: 534, music: 520, type: 700 }
 
-export function NookPage({ page, onDone, autoFocus }: { page: Page; onDone?: () => void; autoFocus?: boolean }) {
+export const NookPage = memo(function NookPage({ page, onDone, autoFocus }: { page: Page; onDone?: () => void; autoFocus?: boolean }) {
   switch (page) {
     case "home": return <HomePage />
     case "timer": return <TimerPage />
@@ -24,12 +24,19 @@ export function NookPage({ page, onDone, autoFocus }: { page: Page; onDone?: () 
     case "music": return <MusicPage />
     case "type": return <TypePage onDone={onDone} autoFocus={autoFocus} />
   }
-}
+})
 
 export function useViewport() {
   const [v, set] = useState(() => ({ width: window.innerWidth, height: window.innerHeight }))
   useEffect(() => {
-    const on = () => set({ width: window.innerWidth, height: window.innerHeight })
+    // A phone's address bar coming and going changes only the height, and mid-scroll: nothing should move for it.
+    const on = () =>
+      set((v) => {
+        const width = window.innerWidth
+        const height = window.innerHeight
+        const bar = width === v.width && Math.abs(height - v.height) < 160 && matchMedia("(pointer: coarse)").matches
+        return bar ? v : { width, height }
+      })
     window.addEventListener("resize", on)
     return () => window.removeEventListener("resize", on)
   }, [])
@@ -64,10 +71,13 @@ export function NotchNav() {
   const chosen = useNook((s) => s.shape)
   const shape: Shape = chosen ?? "island"
   const floating = shape !== "notch"
-  const cam = shape === "notch" ? { w: 204, h: 38 } : shape === "island" ? { w: compact ? 124 : 148, h: 34 } : { w: 34, h: 34 }
+  const cam = shape === "notch" ? { w: compact ? 150 : 204, h: 38 } : shape === "island" ? { w: compact ? 124 : 148, h: 34 } : { w: 34, h: 34 }
   const inset = floating ? (compact ? 8 : 6) : 0
   const lead = live.style === "notch" ? items[0] : undefined
-  const wing = lead ? lead.trailWidth + 18 : 0
+  // On a phone it stays between the two buttons, whatever it has to say.
+  const wing = lead ? Math.min(lead.trailWidth + 18, compact ? (vw - 100 - cam.w) / 2 : Infinity) : 0
+  // There is no room for pills beside the camera on a phone, so they go under it.
+  const side = compact && live.style === "pills" ? "below" : live.side
   const pageW = compact ? Math.min(vw - 16, 480) : Math.min(pageWidth[page], vw - 48)
 
   const restW = useMotionValue(cam.w)
@@ -107,7 +117,25 @@ export function NotchNav() {
     const t = window.setTimeout(() => animate(intro, 1, reduce ? { duration: 0.2 } : { type: "spring", visualDuration: 0.64, bounce: 0.04 }), 420)
     return () => clearTimeout(t)
   }, [intro, reduce])
+  // On a phone the finger is too coarse to scrub it by: past the first bit of scrolling it closes by itself,
+  // in the time the app takes, and it opens again back at the top.
   useEffect(() => {
+    if (!compact) return
+    let open: boolean | null = null
+    const on = (y: number) => {
+      const next = y < (open ? 72 : 36)
+      if (next === open) return
+      const first = open === null
+      open = next
+      setHeroOpen(next)
+      if (first) scrollOpen.set(next ? 1 : 0)
+      else animate(scrollOpen, next ? 1 : 0, reduce ? { duration: 0.15 } : { type: "spring", visualDuration: next ? 0.56 : 0.42, bounce: 0 })
+    }
+    on(scrollY.get())
+    return scrollY.on("change", on)
+  }, [compact, reduce, scrollY, scrollOpen])
+  useEffect(() => {
+    if (compact) return
     const on = (y: number) => {
       const v = 1 - Math.min(1, Math.max(0, (y - 24) / (vh * 0.5)))
       scrollOpen.set(v)
@@ -115,7 +143,7 @@ export function NotchNav() {
     }
     on(scrollY.get())
     return scrollY.on("change", on)
-  }, [scrollY, scrollOpen, vh])
+  }, [compact, scrollY, scrollOpen, vh])
   const heroP = useTransform(() => Math.min(intro.get(), scrollOpen.get()))
   const progress = useTransform(() => Math.max(heroP.get(), userP.get()))
 
@@ -126,6 +154,14 @@ export function NotchNav() {
     // Motion.notchOpen with Pour, and Motion.notchClose: slow and damped to look at, and every value retargets.
     animate(userP, want ? 1 : 0, reduce ? { duration: 0.14 } : want ? { type: "spring", visualDuration: 0.64, bounce: 0.04 } : { type: "spring", visualDuration: 0.34, bounce: 0 })
   }, [want, userP, reduce])
+
+  // On a phone the glass blurs only what a tap opens it over. At the top there is nothing behind it but sky.
+  const [glass, setGlass] = useState(false)
+  useEffect(() => {
+    if (want) return setGlass(true)
+    const t = window.setTimeout(() => setGlass(false), 600)
+    return () => clearTimeout(t)
+  }, [want])
 
   // A section that let go of the notch, while it is closed: back to Home for next time.
   useEffect(() => {
@@ -138,12 +174,12 @@ export function NotchNav() {
     if (stage) nook.set({ page: stage })
   }, [stage])
 
-  const close = () => {
+  const close = useCallback(() => {
     setHover(false)
     setTapped(false)
     nook.set({ pinned: false, query: "", page: "home" })
     ;(document.activeElement as HTMLElement | null)?.blur?.()
-  }
+  }, [])
 
   // Pointing: in opens, out closes after a moment, unless you are typing or it is pinned.
   const pointer = () => matchMedia("(hover: hover) and (pointer: fine)").matches
@@ -203,12 +239,16 @@ export function NotchNav() {
   const closedO = useTransform(progress, (p) => Math.max(0, 1 - p * 3.2))
   const camera = useTransform(progress, (p) => (p < 0.5 ? "auto" : "none"))
 
+  const box = useMemo(() => ({ width: pageW, compact }), [pageW, compact])
   const others = lead ? items.slice(1) : items
   const [expanded, setExpanded] = useState<string | null>(null)
+  // The links in the bar step aside when what's beside the camera needs their room.
+  const row = live.style === "notch" || side !== "right" ? 0 : others.reduce((n, it) => n + chipWidth(it, live.style === "pills" ? "pills" : "dots") + 6, 8)
+  const crowded = vw / 2 + cam.w / 2 + wing + row > vw - 450
 
   return (
     <div ref={root} className="dark" data-nook>
-      <MenuBar compact={compact} height={38} closed={closedO} />
+      <MenuBar compact={compact} height={38} closed={closedO} crowded={crowded} />
       <div className="fixed inset-x-0 top-0 z-50 h-0">
         <HoodView
           progress={progress}
@@ -216,6 +256,8 @@ export function NotchNav() {
           shape={shape}
           inset={inset}
           clear={0.5}
+          light={compact}
+          blur={compact ? (glass ? 16 : 0) : 22}
           onPointerEnter={enter}
           onPointerLeave={leave}
         >
@@ -239,14 +281,14 @@ export function NotchNav() {
             {!lead && <span />}
             <AnimatePresence mode="popLayout">
               {lead && (
-                <motion.span key={`t-${lead.kind}`} initial={{ opacity: 0, filter: "blur(4px)" }} animate={{ opacity: 1, filter: "blur(0px)" }} exit={{ opacity: 0 }} className="flex max-w-[320px] items-center justify-end overflow-hidden whitespace-nowrap" style={{ width: lead.trailWidth }}>
+                <motion.span key={`t-${lead.kind}`} initial={{ opacity: 0, filter: "blur(4px)" }} animate={{ opacity: 1, filter: "blur(0px)" }} exit={{ opacity: 0 }} className="flex max-w-[320px] items-center justify-end overflow-hidden whitespace-nowrap" style={{ width: Math.min(lead.trailWidth, wing - 18) }}>
                   {lead.trail}
                 </motion.span>
               )}
             </AnimatePresence>
           </motion.div>
-          <Appear order={0} className="absolute left-1/2 top-0 -translate-x-1/2" style={{ width: pageW }}>
-            <PageBox.Provider value={{ width: pageW, compact }}>
+          <Appear order={0} className="absolute left-1/2 top-0 -translate-x-1/2" style={{ width: pageW, willChange: compact ? "opacity" : undefined }}>
+            <PageBox.Provider value={box}>
               <div ref={content}>
                 <AnimatePresence mode="popLayout" initial={false}>
                   <motion.div key={page} initial={{ opacity: 0 }} animate={{ opacity: 1, transition: { duration: 0.18, delay: 0.06 } }} exit={{ opacity: 0, transition: { duration: 0.1 } }}>
@@ -260,11 +302,11 @@ export function NotchNav() {
 
         {/* Dots and pills sit beside the camera, outside the hood. */}
         <motion.div
-          className={cn("absolute flex items-center gap-1.5", live.side === "below" ? "left-1/2 -translate-x-1/2" : "")}
+          className={cn("absolute flex items-center gap-1.5", side === "below" ? "left-1/2 -translate-x-1/2" : "")}
           style={{
             opacity: closedO,
-            top: live.side === "below" ? inset + cam.h + 6 : inset + (cam.h - 30) / 2,
-            ...(live.side === "right" ? { left: `calc(50% + ${cam.w / 2 + wing + 8}px)` } : live.side === "left" ? { right: `calc(50% + ${cam.w / 2 + wing + 8}px)`, flexDirection: "row-reverse" } : {}),
+            top: side === "below" ? inset + cam.h + 6 : inset + (cam.h - 30) / 2,
+            ...(side === "right" ? { left: `calc(50% + ${cam.w / 2 + wing + 8}px)` } : side === "left" ? { right: `calc(50% + ${cam.w / 2 + wing + 8}px)`, flexDirection: "row-reverse" } : {}),
           }}
         >
           <AnimatePresence>
@@ -285,7 +327,7 @@ export function NotchNav() {
 }
 
 /** The site's menu bar: no bar at all, just the name on the left and the way in on the right, on the sky. */
-function MenuBar({ compact, height, closed }: { compact: boolean; height: number; closed: MotionValue<number> }) {
+function MenuBar({ compact, height, closed, crowded }: { compact: boolean; height: number; closed: MotionValue<number>; crowded: boolean }) {
   const glass = "bg-white/[0.14] shadow-[inset_0_0_0_0.5px_rgb(255_255_255/0.28),0_8px_24px_-12px_rgb(20_30_60/0.35)] backdrop-blur-xl backdrop-saturate-150"
   return (
     <header className="ui pointer-events-none fixed inset-x-0 top-0 z-40 flex items-center justify-between px-3 text-white sm:px-5" style={{ height: compact ? 56 : height + 14 }}>
@@ -293,13 +335,17 @@ function MenuBar({ compact, height, closed }: { compact: boolean; height: number
         <Mark /> {!compact && "Nook"}
       </a>
       <nav className={cn("pointer-events-auto flex h-9 items-center gap-1 rounded-full p-1 text-[14px] font-semibold", glass)} aria-label="Sections">
-        {!compact && (
-          <motion.span className="hidden items-center xl:flex" style={{ opacity: closed, pointerEvents: useTransform(closed, (o) => (o > 0.5 ? "auto" : "none")) }}>
-            <BarLink href="#tools">Tools</BarLink>
-            <BarLink href="#shapes">Notch or island</BarLink>
-            <BarLink href="#tour">Watch it work</BarLink>
-          </motion.span>
-        )}
+        <AnimatePresence initial={false}>
+          {!compact && !crowded && (
+            <motion.span key="links" className="hidden overflow-hidden xl:block" initial={{ width: 0, opacity: 0 }} animate={{ width: "auto", opacity: 1 }} exit={{ width: 0, opacity: 0 }} transition={{ type: "spring", visualDuration: 0.34, bounce: 0 }}>
+              <motion.span className="flex w-max items-center" style={{ opacity: closed, pointerEvents: useTransform(closed, (o) => (o > 0.5 ? "auto" : "none")) }}>
+                <BarLink href="#tools">Tools</BarLink>
+                <BarLink href="#shapes">Notch or island</BarLink>
+                <BarLink href="#tour">Watch it work</BarLink>
+              </motion.span>
+            </motion.span>
+          )}
+        </AnimatePresence>
         <a href="#install" aria-label="Download Nook" className={cn("flex h-7 items-center gap-1.5 rounded-full bg-white text-[13px] font-semibold text-black transition-transform active:scale-95", compact ? "w-7 justify-center" : "px-3.5")}>
           <ArrowDownToLine size={14} strokeWidth={2.6} />
           {!compact && "Download"}
