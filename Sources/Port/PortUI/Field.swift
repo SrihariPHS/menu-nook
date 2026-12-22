@@ -67,7 +67,7 @@ final class FieldNode: Node {
         pen.save(); defer { pen.restore() }
         pen.clip(Path(CGRect(origin: .zero, size: s).insetBy(dx: -1.5, dy: many ? 0 : -3)))
         pen.move(many ? .init(x: 0, y: -shift) : .init(x: -shift, y: (s.height - l.size.height) / 2))
-        let ink = HierarchicalShapeStyle.primary._paint(env).paint
+        let ink = ForegroundStyle()._paint(env).paint
         if focused, from != to { for r in l.rects(min(from, to)..<max(from, to)) { pen.fill(Path(roundedRect: r, cornerRadius: 2, style: .circular), Paint(_Platform.accent.faded(0.5)), in: r, eo: false) } }
         if string.isEmpty, composing.isEmpty { if !prompt.isEmpty { pen.text(layout(prompt, wide), ink.faded(0.8)) } } else { pen.text(l, ink) }
         if focused, lit, from == to { let c = l.caret(to + composing.utf16.count), r = CGRect(x: c.minX - 0.5, y: c.minY + 0.5, width: 1.6, height: c.height - 1); pen.fill(Path(roundedRect: r, cornerRadius: 0.8, style: .circular), Paint(_Platform.accent), in: r, eo: false) }

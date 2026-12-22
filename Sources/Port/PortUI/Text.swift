@@ -127,9 +127,8 @@ nonisolated public struct Text: Equatable, @unchecked Sendable {
             var e = env
             if let w = p.change.weight { e.weight = w }; if let w = p.change.wide { e.fontWidth = w }; if let d = p.change.design { e.design = d }
             if p.change.bold { e.bold = true }; if p.change.italic { e.italic = true }; if p.change.mono { e.monoDigits = true }
-            if p.change.font != nil { if p.change.weight == nil { e.weight = nil }; if p.change.design == nil { e.design = nil } }
             let text = e.textCase == .uppercase ? p.text.uppercased() : e.textCase == .lowercase ? p.text.lowercased() : p.text
-            return TextRun(text: text, font: e.resolve(p.change.font), color: p.change.style.map { $0._paint(env).paint.stops[0].color }, underline: p.change.underline || env.underline, strike: p.change.strike || env.strike, tracking: p.change.tracking ?? env.tracking, symbol: p.symbol)
+            return TextRun(text: text, font: e.resolve(p.change.font), color: p.change.style.map { s in (s.words(env) ?? s._paint(env).paint).stops[0].color }, underline: p.change.underline || env.underline, strike: p.change.strike || env.strike, tracking: p.change.tracking ?? env.tracking, symbol: p.symbol)
         }
     }
 }
@@ -191,7 +190,7 @@ final class TextNode: Node {
             old = laid; mix = Moving(1); mix.arrive(from: 0, a, host.now)
         }
         runs = r
-        paint.go(HierarchicalShapeStyle.primary._paint(c.env).paint, new ? nil : c.tx.animation, host.now)
+        paint.go(ForegroundStyle()._paint(c.env).paint, new ? nil : c.tx.animation, host.now)
     }
     private func shape(_ w: CGFloat?) -> TextShape { TextShape(width: max(0, w ?? .infinity), lines: env.lineLimit ?? 0, align: env.multilineTextAlignment, cut: env.truncationMode, spacing: env.lineSpacing) }
     /// Smaller only when it doesn't fit, and never smaller than asked.
@@ -323,7 +322,7 @@ public struct Image: Equatable, @unchecked Sendable {
 }
 public enum SymbolRenderingMode: Sendable { case monochrome, multicolor, hierarchical, palette }
 extension Image: View {
-    public var body: some View { Leaf(make: ImageNode.init) { n, c, new in n.image = self; n.paint.go(HierarchicalShapeStyle.primary._paint(c.env).paint, new ? nil : c.tx.animation, n.host.now); n.layers = c.env.foreground.count > 1 ? c.env.foreground.indices.map { HierarchicalShapeStyle(level: $0)._paint(c.env).paint } : [] } }
+    public var body: some View { Leaf(make: ImageNode.init) { n, c, new in n.image = self; n.paint.go(ForegroundStyle()._paint(c.env).paint, new ? nil : c.tx.animation, n.host.now); n.layers = c.env.current == nil && c.env.foreground.count > 1 ? c.env.foreground.indices.map { HierarchicalShapeStyle(level: $0)._paint(c.env).paint } : [] } }
 }
 final class ImageNode: Node {
     var image = Image(systemName: ""), paint = MovingPaint()

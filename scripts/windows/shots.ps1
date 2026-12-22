@@ -2,6 +2,7 @@
 param([string]$Nook = 'build\Nook', [string]$Out = 'build\shots', [string]$Pages = '', [int]$Wait = 240)
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..\..')
+& scripts\windows\desktop.ps1
 New-Item $Out -ItemType Directory -Force | Out-Null
 $Out = (Resolve-Path $Out).Path
 $home_ = Join-Path ([IO.Path]::GetTempPath()) "nook-shots-$PID"

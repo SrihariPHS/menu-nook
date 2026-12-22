@@ -579,19 +579,30 @@ public struct GridRow<C: View>: View {
 final class RowNode: Node {}
 final class TableNode: Node {
     var align = Alignment.center, h: CGFloat = 8, v: CGFloat = 8
-    private func sums() -> (w: [CGFloat], tall: [CGFloat]) {
-        var w: [CGFloat] = [], tall: [CGFloat] = []
-        for r in children {
-            guard r is RowNode else { tall.append(r.size(.unspecified).height); continue }
-            var t: CGFloat = 0
-            for (i, c) in r.children.enumerated() { let s = c.size(.unspecified); if i < w.count { w[i] = max(w[i], s.width) } else { w.append(s.width) }; t = max(t, s.height) }
-            tall.append(t)
+    /// How much each of some rows or columns gets: what it asks for, or a fair share of the room there is.
+    private func share(_ least: [CGFloat], _ usual: [CGFloat], _ most: [CGFloat], _ gap: CGFloat, _ room: CGFloat?) -> [CGFloat] {
+        guard let room, room.isFinite else { return room == nil ? usual : most }
+        var out = usual, left = room - gap * CGFloat(max(0, usual.count - 1))
+        for (n, i) in usual.indices.sorted(by: { let x = most[$0] - least[$0], y = most[$1] - least[$1]; return x == y ? $0 < $1 : x < y }).enumerated() {
+            out[i] = min(most[i], max(least[i], left / CGFloat(usual.count - n))); left -= out[i]
         }
-        return (w, tall)
+        return out
     }
-    override func fit(_ p: ProposedViewSize) -> CGSize { let s = sums(); return .init(width: s.w.reduce(0, +) + h * CGFloat(max(0, s.w.count - 1)), height: s.tall.reduce(0, +) + v * CGFloat(max(0, s.tall.count - 1))) }
+    private var known: [ProposedViewSize: (w: [CGFloat], tall: [CGFloat])] = [:], knownIn = -1
+    private func sums(_ p: ProposedViewSize) -> (w: [CGFloat], tall: [CGFloat]) {
+        if knownIn != host.pass { known = [:]; knownIn = host.pass }
+        if let k = known[p] { return k }
+        let rows = children.filter { $0 is RowNode }, n = rows.map(\.children.count).max() ?? 0
+        func across(_ w: CGFloat?) -> [CGFloat] { (0..<n).map { i in rows.map { i < $0.children.count ? $0.children[i].size(.init(width: w, height: nil)).width : 0 }.max() ?? 0 } }
+        let w = share(across(0), across(nil), across(.infinity), h, p.width), full = w.reduce(0, +) + h * CGFloat(max(0, n - 1))
+        func down(_ t: CGFloat?) -> [CGFloat] { children.map { r in r is RowNode ? r.children.enumerated().map { $1.size(.init(width: w[$0], height: t)).height }.max() ?? 0 : r.size(.init(width: n == 0 ? p.width : full, height: t)).height } }
+        let out = (w, share(down(0), down(nil), down(.infinity), v, p.height))
+        known[p] = out
+        return out
+    }
+    override func fit(_ p: ProposedViewSize) -> CGSize { let s = sums(p); return .init(width: s.w.reduce(0, +) + h * CGFloat(max(0, s.w.count - 1)), height: s.tall.reduce(0, +) + v * CGFloat(max(0, s.tall.count - 1))) }
     override func arrange(_ p: ProposedViewSize) {
-        let s = sums()
+        let s = sums(p)
         var y: CGFloat = 0
         for (r, t) in zip(children, s.tall) {
             r.put(.init(x: 0, y: y), .init(width: size.width, height: t), fixed: .init(width: size.width, height: t))

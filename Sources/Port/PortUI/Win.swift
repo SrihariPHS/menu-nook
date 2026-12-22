@@ -10,15 +10,15 @@ nonisolated struct HostDLL: @unchecked Sendable {
     typealias Heard = @convention(c) (UnsafePointer<UInt8>?, Int, UnsafePointer<UInt8>?, Int) -> Int32
     typealias Paint = @convention(c) (Int32, Double) -> Void
     typealias Solid = @convention(c) (Int32, Double, Double) -> Int32
-    private(set) var start: (@convention(c) (Heard, Paint, Solid) -> Int32)?
-    private(set) var call: (@convention(c) (UnsafePointer<UInt8>?, Int, UnsafePointer<UInt8>?, Int, UnsafeMutablePointer<Int>?) -> UnsafeMutablePointer<UInt8>?)?
-    private(set) var free: (@convention(c) (UnsafeMutablePointer<UInt8>?, Int) -> Void)?
-    private(set) var measure: (@convention(c) (UnsafePointer<UInt16>?, Int, UnsafePointer<Float>?, UnsafeMutablePointer<Float>?) -> Void)?
-    private(set) var frame: (@convention(c) (Int32, UnsafePointer<UInt8>?, Int, Int32) -> Void)?
-    private(set) var picture: (@convention(c) (UnsafePointer<UInt8>?, Int, Int32, Int32, UnsafeMutablePointer<Int32>?, UnsafeMutablePointer<Int32>?) -> Int64)?
-    private(set) var pixels: (@convention(c) (Int64, UnsafeMutablePointer<UInt8>?, Int) -> Int32)?
-    private(set) var drop: (@convention(c) (Int64) -> Void)?
-    private(set) var run: (@convention(c) () -> Void)?
+    var start: (@convention(c) (Heard, Paint, Solid) -> Int32)?
+    var call: (@convention(c) (UnsafePointer<UInt8>?, Int, UnsafePointer<UInt8>?, Int, UnsafeMutablePointer<Int>?) -> UnsafeMutablePointer<UInt8>?)?
+    var free: (@convention(c) (UnsafeMutablePointer<UInt8>?, Int) -> Void)?
+    var measure: (@convention(c) (UnsafePointer<UInt16>?, Int, UnsafePointer<Float>?, UnsafeMutablePointer<Float>?) -> Void)?
+    var frame: (@convention(c) (Int32, UnsafePointer<UInt8>?, Int, Int32) -> Void)?
+    var picture: (@convention(c) (UnsafePointer<UInt8>?, Int, Int32, Int32, UnsafeMutablePointer<Int32>?, UnsafeMutablePointer<Int32>?) -> Int64)?
+    var pixels: (@convention(c) (Int64, UnsafeMutablePointer<UInt8>?, Int) -> Int32)?
+    var drop: (@convention(c) (Int64) -> Void)?
+    var run: (@convention(c) () -> Void)?
 
     static let it: HostDLL = {
         var h = HostDLL()
@@ -27,6 +27,8 @@ nonisolated struct HostDLL: @unchecked Sendable {
         func door<T>(_ name: String) -> T? { GetProcAddress(lib, name).map { unsafeBitCast($0, to: T.self) } }
         h.start = door("nook_start"); h.call = door("nook_call"); h.free = door("nook_free"); h.measure = door("nook_measure"); h.frame = door("nook_frame")
         h.picture = door("nook_picture"); h.pixels = door("nook_pixels"); h.drop = door("nook_drop"); h.run = door("nook_run")
+        #elseif os(Linux)
+        Pretend.host(&h)
         #endif
         _ = h.start?({ name, n, json, m in
             let name = String(decoding: UnsafeBufferPointer(start: name, count: n), as: UTF8.self)

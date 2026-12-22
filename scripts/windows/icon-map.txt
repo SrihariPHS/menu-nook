@@ -48,7 +48,6 @@ doc.badge.plus draw:p9 M36 60 V16 q0 -10 10 -10 H64 L94 36 V82 q0 10 -10 10 H50;
 doc.viewfinder draw:p8 M6 30 V20 Q6 6 20 6 H30 M70 6 H80 Q94 6 94 20 V30 M94 70 V80 Q94 94 80 94 H70 M30 94 H20 Q6 94 6 80 V70; p8 M33 32 q0 -7 7 -7 H52 L67 40 V68 q0 7 -7 7 H40 q-7 0 -7 -7 Z; F3 M52 25 V40 H67 Z
 document.on.document f7:doc_on_doc
 document.on.document.fill f7:doc_on_doc_fill
-dot.radiowaves.left.and.right ph:regular/broadcast
 externaldrive.fill draw:F8 M24 5 H76 Q80 5 82 9 L93 30 H7 L18 9 Q20 5 24 5 Z; R 1 40 98 33 15; -O 80 56 5.5
 gauge.with.dots.needle.50percent draw:o9 50 50 46; O 50 60 8; F3 M48 20 H52 L56 60 H44 Z; O 23 50 5; O 31 31 5; O 69 31 5; O 77 50 5; O 31 69 5; O 69 69 5
 gearshape f7:gear_alt
@@ -130,3 +129,5 @@ macwindow draw:S8 4 4 96 76 17; O 22 22 5; O 36 22 5; O 50 22 5
 minus draw:p10 M5 5 H67
 doc.on.clipboard draw:R 32 2 58 76 11; -R 50 8 22 7 3.5; -F20 M8 38 q0 -8 8 -8 H30 L50 50 V88 q0 8 -8 8 H16 q-8 0 -8 -8 Z; p8 M8 38 q0 -8 8 -8 H30 L50 50 V88 q0 8 -8 8 H16 q-8 0 -8 -8 Z; p7 M30 32 V44 q0 6 6 6 H48
 document.on.clipboard draw:R 32 2 58 76 11; -R 50 8 22 7 3.5; -F20 M8 38 q0 -8 8 -8 H30 L50 50 V88 q0 8 -8 8 H16 q-8 0 -8 -8 Z; p8 M8 38 q0 -8 8 -8 H30 L50 50 V88 q0 8 -8 8 H16 q-8 0 -8 -8 Z; p7 M30 32 V44 q0 6 6 6 H48
+dot.radiowaves.left.and.right draw:O 60 40 7; p7 M47 27 Q41 32 41 40 Q41 48 47 53 M73 27 Q79 32 79 40 Q79 48 73 53; p7 M34 16 Q24 26 24 40 Q24 54 34 64 M86 16 Q96 26 96 40 Q96 54 86 64; p7 M21 5 Q7 20 7 40 Q7 60 21 75 M99 5 Q113 20 113 40 Q113 60 99 75
+chevron.up.chevron.down draw:p9 M5 28 L28 5 L51 28 M5 62 L28 85 L51 62

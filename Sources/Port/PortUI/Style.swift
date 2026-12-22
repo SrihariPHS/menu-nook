@@ -56,6 +56,7 @@ nonisolated public struct AnyShapeStyle: ShapeStyle {
     let style: any ShapeStyle
     public init<S: ShapeStyle>(_ s: S) { style = (s as? AnyShapeStyle)?.style ?? s }
     public func _paint(_ env: EnvironmentValues) -> _Paint { style._paint(env) }
+    func words(_ env: EnvironmentValues) -> Paint? { (style as? HierarchicalShapeStyle)?._words(env) ?? (style as? _Faded).flatMap { f in f.style.words(env)?.faded(f.by) } }
 }
 
 nonisolated public struct Color: ShapeStyle, View, Hashable, Sendable {
@@ -132,13 +133,16 @@ nonisolated public struct HierarchicalShapeStyle: ShapeStyle {
     public static let primary = Self(level: 0), secondary = Self(level: 1), tertiary = Self(level: 2), quaternary = Self(level: 3), quinary = Self(level: 4)
     public func _paint(_ env: EnvironmentValues) -> _Paint {
         let f = env.foreground
-        if level < f.count { return f[level]._paint(env.plain) }
-        if let base = f.first, !(base.style is HierarchicalShapeStyle) { return .init(base._paint(env.plain).paint.faded([1, 0.5, 0.25, 0.18, 0.1][min(4, level)])) }
+        if f.count > 1 { return f[min(level, f.count - 1)]._paint(env.plain) }
+        if let base = f.first { return .init(base._paint(env.plain).paint.faded(Self.quieter[min(4, level)])) }
         return Color(.level(level))._paint(env)
     }
+    private static let quieter = [1, 0.5, 0.25, 0.18, 0.18]
+    /// Set on words themselves it is a quieter version of what they would have been, not one of the styles around them.
+    func _words(_ env: EnvironmentValues) -> Paint { env.foreground.isEmpty ? _paint(env).paint : ForegroundStyle()._paint(env).paint.faded(Self.quieter[min(4, level)]) }
     public func opacity(_ o: Double) -> AnyShapeStyle { AnyShapeStyle(_Faded(style: AnyShapeStyle(self), by: o)) }
 }
-nonisolated extension EnvironmentValues { fileprivate var plain: EnvironmentValues { var e = self; e.foreground = []; return e } }
+nonisolated extension EnvironmentValues { fileprivate var plain: EnvironmentValues { var e = self; e.foreground = []; e.current = nil; return e } }
 nonisolated extension ShapeStyle where Self == HierarchicalShapeStyle {
     public static var primary: Self { .init(level: 0) }
     public static var secondary: Self { .init(level: 1) }
@@ -146,7 +150,7 @@ nonisolated extension ShapeStyle where Self == HierarchicalShapeStyle {
     public static var quaternary: Self { .init(level: 3) }
     public static var quinary: Self { .init(level: 4) }
 }
-nonisolated public struct ForegroundStyle: ShapeStyle { public init() {}; public func _paint(_ env: EnvironmentValues) -> _Paint { HierarchicalShapeStyle.primary._paint(env) } }
+nonisolated public struct ForegroundStyle: ShapeStyle { public init() {}; public func _paint(_ env: EnvironmentValues) -> _Paint { env.current?._paint(env.plain) ?? HierarchicalShapeStyle.primary._paint(env) } }
 nonisolated public struct TintShapeStyle: ShapeStyle { public init() {}; public func _paint(_ env: EnvironmentValues) -> _Paint { Color.accentColor._paint(env) } }
 nonisolated public struct BackgroundStyle: ShapeStyle { public init() {}; public func _paint(_ env: EnvironmentValues) -> _Paint { Color(.adaptive(light: .init(0.93, 0.93, 0.93), dark: .init(0.12, 0.12, 0.12)))._paint(env) } }
 nonisolated public struct SeparatorShapeStyle: ShapeStyle { public init() {}; public func _paint(_ env: EnvironmentValues) -> _Paint { Color(.adaptive(light: .init(0, 0, 0, 0.1), dark: .init(1, 1, 1, 0.1)))._paint(env) } }
@@ -304,13 +308,18 @@ extension View {
     public func preferredColorScheme(_ s: ColorScheme?) -> some View { told { if let s { $0.env.colorScheme = s } } }
 }
 nonisolated extension EnvironmentValues {
-    /// ".secondary" as a foreground means a quieter version of the one already there.
+    /// ".secondary" as a foreground is one of the styles already there; anything else takes their place.
     mutating func setForeground(_ l: [AnyShapeStyle]) {
         let was = self
-        foreground = l.map { s in
-            guard s.style is HierarchicalShapeStyle || s.style is ForegroundStyle || s.style is _Faded else { return s }
-            return AnyShapeStyle(_Fixed(paint: s._paint(was).paint))
+        func fixed(_ s: some ShapeStyle) -> AnyShapeStyle { AnyShapeStyle(_Fixed(paint: s._paint(was).paint)) }
+        if l.count == 1, let h = l[0].style as? HierarchicalShapeStyle { current = h.level == 0 ? nil : fixed(h); return }
+        if l.count == 1, l[0].style is ForegroundStyle { return }
+        current = nil
+        if l.count == 1, let f = l[0].style as? _Faded, let h = f.style.style as? HierarchicalShapeStyle {
+            foreground = (0..<3).map { fixed(_Faded(style: AnyShapeStyle(HierarchicalShapeStyle(level: h.level + $0)), by: f.by)) }
+            return
         }
+        foreground = l.map { $0.style is HierarchicalShapeStyle || $0.style is ForegroundStyle || $0.style is _Faded ? fixed($0) : $0 }
     }
 }
 nonisolated struct _Fixed: ShapeStyle, @unchecked Sendable { let paint: Paint; func _paint(_ env: EnvironmentValues) -> _Paint { .init(paint) } }

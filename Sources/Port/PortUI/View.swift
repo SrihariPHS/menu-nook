@@ -51,6 +51,8 @@ public class Element {
     func collect(_ out: inout [Node]) { kids.forEach { $0.collect(&out) } }
     /// Something it depends on changed.
     func refresh(_ tx: Transaction) {}
+    /// Shown somewhere that looks different from where it was made.
+    func redress(_ c: _Context) {}
     /// Taken out of the tree for good.
     func end() { guard !gone else { return }; gone = true; kids.forEach { $0.end() } }
     /// Everything below is up to date, so what is laid out can be gathered again.
@@ -65,6 +67,7 @@ public class _Live<V: View>: Element {
     var view: V
     init(_ v: V, _ c: _Context) { view = v; super.init(c) }
     func update(_ v: V, _ c: _Context) { view = v; env = c.env }
+    override func redress(_ c: _Context) { guard let parent else { return }; update(view, c.under(parent)) }
 }
 
 /// A view made of other views: its body, asked for again whenever something it read changes.
@@ -318,7 +321,8 @@ public struct EnvironmentValues {
     public subscript<K: EnvironmentKey>(key: K.Type) -> K.Value { get { values[ObjectIdentifier(key)] as? K.Value ?? K.defaultValue } set { values[ObjectIdentifier(key)] = newValue } }
 
     public var font: Font?
-    var foreground: [AnyShapeStyle] = []
+    /// The styles around, and the one things are drawn in when it isn't the first of them.
+    var foreground: [AnyShapeStyle] = [], current: AnyShapeStyle?
     var tint: AnyShapeStyle?
     var weight: Font.Weight?, fontWidth: Font.Width?, design: Font.Design?
     var bold = false, italic = false, monoDigits = false, underline = false, strike = false

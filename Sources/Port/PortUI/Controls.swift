@@ -350,9 +350,15 @@ protocol Sectioned: Element { var parts: (Element, Element, Element) { get } }
 /// A view already made elsewhere, shown here.
 public struct Subview: Primitive, Identifiable {
     let node: Node
+    /// What made it, when it should take on the look of where it is shown: a section's heading.
+    var source: Element?
     public var id: ObjectIdentifier { ObjectIdentifier(node) }
     public var containerValues: ContainerValues { node.find { ($0 as? ValueNode)?.container } ?? .init() }
-    private final class Slot: _Live<Subview> { override func collect(_ out: inout [Node]) { out.append(view.node) } }
+    private final class Slot: _Live<Subview> {
+        override init(_ v: Subview, _ c: _Context) { super.init(v, c); v.source?.redress(c) }
+        override func update(_ v: Subview, _ c: _Context) { super.update(v, c); v.source?.redress(c) }
+        override func collect(_ out: inout [Node]) { out.append(view.node) }
+    }
     public static func _make(_ v: Self, _ c: _Context) -> _Live<Self> { Slot(v, c) }
 }
 public struct SubviewsCollection: RandomAccessCollection, View {
@@ -378,10 +384,10 @@ struct SectionReader<C: View, R: View>: Primitive {
         private func sections() -> SectionCollection {
             var out: SectionCollection = [], loose: [Node] = []
             seen = []
-            func list(_ e: Element) -> SubviewsCollection { let n = e.nodes; seen += n.map(ObjectIdentifier.init); return .init(list: n.map(Subview.init)) }
-            func end() { guard !loose.isEmpty else { return }; seen += loose.map(ObjectIdentifier.init); out.append(.init(id: AnyHashable(ObjectIdentifier(loose[0])), header: .init(list: []), content: .init(list: loose.map(Subview.init)), footer: .init(list: []))); loose = [] }
+            func list(_ e: Element, heading: Bool = false) -> SubviewsCollection { let n = e.nodes; seen += n.map(ObjectIdentifier.init); return .init(list: n.map { Subview(node: $0, source: heading && n.count == 1 ? e : nil) }) }
+            func end() { guard !loose.isEmpty else { return }; seen += loose.map(ObjectIdentifier.init); out.append(.init(id: AnyHashable(ObjectIdentifier(loose[0])), header: .init(list: []), content: .init(list: loose.map { Subview(node: $0) }), footer: .init(list: []))); loose = [] }
             func walk(_ e: Element) {
-                if let s = e as? any Sectioned { end(); let p = s.parts; seen.append(ObjectIdentifier(s)); out.append(.init(id: AnyHashable(ObjectIdentifier(s)), header: list(p.0), content: list(p.1), footer: list(p.2))); return }
+                if let s = e as? any Sectioned { end(); let p = s.parts; seen.append(ObjectIdentifier(s)); out.append(.init(id: AnyHashable(ObjectIdentifier(s)), header: list(p.0, heading: true), content: list(p.1), footer: list(p.2))); return }
                 if e.holdsSection { e.kids.forEach(walk) } else { loose += e.nodes }
             }
             walk(from); end()

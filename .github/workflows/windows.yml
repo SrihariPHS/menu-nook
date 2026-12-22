@@ -43,12 +43,17 @@ jobs:
       - name: Every page, as Windows shows it
         shell: pwsh
         run: ./scripts/windows/shots.ps1
+      - name: Used as somebody would
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: ./scripts/windows/check.ps1
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
           name: Shots-${{ matrix.arch }}
           path: |
             build/shots
+            build/check
             build.log
       - name: Host tests
         if: ${{ !cancelled() }}

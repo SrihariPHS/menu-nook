@@ -204,9 +204,9 @@ private struct MusicDeck: View {
                 HoodButton(title: "Next", symbol: "forward.fill") { model.send(.next) }
             } else {
                 if model.app.url == nil {
-                    HoodButton(title: "Get the app", symbol: "arrow.down.circle", label: true) {
+                    HoodButton(title: "Get app", symbol: "arrow.down.circle", label: true) {
                         AppModel.shared.notch.hide()
-                        NSWorkspace.shared.open(URL(string: "https://www.spotify.com/download/mac/")!)
+                        NSWorkspace.shared.open(URL(string: "https://www.spotify.com/download/")!)
                     }
                 }
                 HoodButton(title: model.opens, symbol: "arrow.up.right", filled: model.app.url == nil, label: model.app.url == nil) { model.open() }
