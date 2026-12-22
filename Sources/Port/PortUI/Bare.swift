@@ -2,11 +2,21 @@
 // What Apple's Foundation has and Swift's own leaves out.
 
 #if os(Windows)
+import WinSDK
 public typealias pid_t = Int32
 nonisolated public let O_NONBLOCK: Int32 = 0
 /// Nought asks whether Nook may end it.
 @discardableResult public func kill(_ pid: pid_t, _ signal: Int32) -> Int32 { Windows.values("process.end", ["id": Int(pid), "ask": signal == 0 ? 1 : 0]).yes("ok") ? 0 : -1 }
 #endif
+
+/// Ends Nook at once. Windows' usual way takes its libraries away one by one, under threads and drawing that still need them.
+nonisolated public func leave(_ code: Int32) -> Never {
+    #if os(Windows)
+    fflush(nil)
+    TerminateProcess(GetCurrentProcess(), UInt32(bitPattern: code))
+    #endif
+    exit(code)
+}
 
 extension ProcessInfo { public var isLowPowerModeEnabled: Bool { MainActor.assumeIsolated { Windows.values("power.read").yes("saver") } } }
 extension Notification.Name { public static let NSSystemClockDidChange = Notification.Name("NSSystemClockDidChangeNotification")

@@ -358,9 +358,9 @@ extension _Platform {
     }
     static func watchPointer(_ on: Bool) { Windows.call("pointer.watch", ["on": on]) }
     static func sound(_ n: String) { Windows.call("sound.play", ["name": n]) }
-    static func quit() { Windows.call("app.quit"); exit(0) }
+    static func quit() { Windows.call("app.quit"); leave(0) }
     static func run() {
-        if Windows.values("app.first")["first"] as? Bool == false { exit(0) }
+        if Windows.values("app.first")["first"] as? Bool == false { leave(0) }
         Desk.look()
         NSApp.delegate?.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification, object: NSApp))
         if let v = Windows.call("app.begun") as? String, let u = URL(string: v) { NSApp.delegate?.application(NSApp, open: [u]) }

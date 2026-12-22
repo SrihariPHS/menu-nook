@@ -4,6 +4,7 @@ import AppKit
 #if os(Windows)
 /// Said here too, for the files that ask for nothing but Foundation.
 typealias pid_t = Int32
+func exit(_ code: Int32) -> Never { leave(code) }
 #endif
 
 /// Settings are kept in Nook's own folder: see `PortUI/Defaults.swift`.

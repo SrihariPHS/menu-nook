@@ -183,13 +183,14 @@ thread_local! {
     static ASKED: Cell<bool> = const { Cell::new(false) };
 }
 fn ask_frame() {
-    if !ASKED.replace(true) {
-        FRAMES.with(|f| {
-            if let Some(f) = &*f.borrow() {
+    // Before the loop starts nobody is there to ask; it looks for whatever is waiting when it does.
+    FRAMES.with(|f| {
+        if let Some(f) = &*f.borrow() {
+            if !ASKED.replace(true) {
                 let _ = f.send(());
             }
-        });
-    }
+        }
+    });
 }
 pub fn run() {
     unsafe {
