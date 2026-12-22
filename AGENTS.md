@@ -85,6 +85,24 @@ scripts/float-check.sh        # floating windows, typing, drops and the island (
 scripts/frame-check.sh        # frame-by-frame: the notch opening and the reader's zoom (fails on jumps, clipping, choppiness)
 ```
 
+## Windows
+
+Windows runs the same source. `Sources/Port` provides the parts of SwiftUI and AppKit Nook uses, and `WindowsHost` (Rust) does the windows,
+drawing and everything else Windows has to be asked for. Change the Mac's files and both change.
+
+```bash
+NOOK_PORT=1 swift build           # the Windows version built on a Mac: run it after any change here
+scripts/windows/words.py          # after changing what Nook says about a Mac, its keys or its apps
+scripts/windows/pretend.sh        # runs it with no Windows at all; also acts out steps you give it
+scripts/windows/build.ps1         # on Windows: builds build\Nook
+scripts/windows/check.ps1         # on Windows: points, types, clicks, reads, quits and comes back, and keeps pictures
+```
+
+- GitHub builds and checks both kinds of PC on every push (`.github/workflows/windows.yml`), and keeps the app and the pictures.
+- What only Apple has is in `#if !PORT`, or a file left out in `Package.swift` with one of the same name in `Sources/Nook/Windows`.
+  Leave the setting out too: never show a switch that does nothing.
+- Ask Windows for things by name with `Windows.call` or `Windows.ask`, and answer in `WindowsHost/src/lib.rs`.
+
 ## Layout
 
 ```

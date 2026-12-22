@@ -73,6 +73,7 @@ function Settings { Get-Content "$data\settings.json" -Raw -ErrorAction Ignore }
 function Rest($name) { $it.Refresh(); $c = $it.TotalProcessorTime.TotalMilliseconds; Wait 15; $it.Refresh(); $c = ($it.TotalProcessorTime.TotalMilliseconds - $c) / 150
     Write-Host ('{0}: {1:N2}% of a core, {2:N0} MB private, {3:N0} MB in use' -f $name, $c, ($it.PrivateMemorySize64 / 1MB), ($it.WorkingSet64 / 1MB)); $c }
 
+try { Start-Transcript "$Out\said.txt" | Out-Null } catch {}
 try {
     # The first time: the welcome, and its Next button.
     Go $mid 700; $it = Begin
@@ -96,7 +97,7 @@ try {
     Keys 0x1B; Wait 0.9; Keys 0x1B; Wait 0.9; See 'beside-the-camera'; Write-Host ('Closed: ' + [Hand]::Front())
 
     # Written without keys, straight after opening.
-    [void](Ask notch open); Wait 1.4; Write-Host ([Hand]::Front()); [Hand]::Type('10m egg'); Wait 0.8; See 'written'; Keys 0x0D
+    [void](Ask notch home); Wait 1.6; Write-Host ([Hand]::Front()); [Hand]::Type('10m egg'); Wait 0.8; See 'written'; Keys 0x0D
     Until 'Words from no keyboard are taken too' { (Ask timer list --json) -match 'egg' } { Ask timer list --json }; [void](Ask timer stop egg)
 
     # Home's own buttons, and the strip under it.
@@ -114,7 +115,7 @@ try {
     [void](Ask notch inbox); Wait 1.2; See 'page-inbox'
 
     [void](Ask notch timer); Wait 1.4; Go ($mid - 165) 153; Wait 0.3; [Hand]::Wheel(-360); Wait 0.8; See 'dial-turned'
-    [Hand]::RightClick(); Wait 0.9; See 'right-click'; Keys 0x1B; Wait 0.5
+    [void](Ask notch home); Wait 1.4; Go ($mid - 176) 286; [Hand]::RightClick(); Wait 0.9; See 'right-click'; Keys 0x1B; Wait 0.5
     [void](Ask notch close); Wait 0.8
 
     [void](Ask book open $pdf); Wait 3; See 'book'; Check 'A book opens' ((Ask book status --json) -match 'Sample') (Ask book status --json)

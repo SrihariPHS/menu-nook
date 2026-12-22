@@ -76,12 +76,14 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             NSApp.activate()
             w.makeKeyAndOrderFront(nil)
             w.makeMain()
+            #if !PORT  // On Windows starting Nook again opens the notch, over this.
             if !NSApp.isActive && Bundle.main.isApp {
                 let config = NSWorkspace.OpenConfiguration()
                 config.activates = true
                 config.createsNewApplicationInstance = false
                 NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: config)
             }
+            #endif
         }
     }
 
