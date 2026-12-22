@@ -113,7 +113,7 @@ try {
     Go ($mid - 114) 286; Wait 0.4; See 'over-the-strip'; Click; Wait 1.6; See 'plan'
     Go ($mid - 150) 60; Click; Wait 0.4; Write-Host ([Hand]::Front()); [Hand]::Keys('buy milk tomorrow 4pm'); Wait 0.4; Keys 0x0D
     Until 'A to-do typed on Plan' { (Ask plan list --json) -match 'buy milk' } { Ask plan list --json }; See 'to-do-added'
-    [void](Ask timer 45m stretch); Until 'Two timers' { (Timers).Count -ge 2 } { Ask timer list --json }
+    [void](Ask timer '45m' stretch); Until 'Two timers' { (Timers).Count -ge 2 } { Ask timer list --json }
 
     Set-Clipboard 'Copied on Windows'; Wait 1.2; Set-Clipboard 'And another'
     Until 'What is copied is kept' { $c = Ask clipboard list --json; $c -match 'Copied on Windows' -and $c -match 'And another' } { Ask clipboard list --json }
@@ -139,7 +139,7 @@ try {
     Go ($mid - 435) 120; Click; Wait 1; See 'settings-closed'
 
     # A timer that ends.
-    [void](Ask timer 3s ready); Wait 5; See 'timer-ended'; Until 'A timer ends' { -not ((Ask timer list --json) -match 'ready') } { Ask timer list --json }; Wait 6
+    [void](Ask timer '3s' ready); Wait 5; See 'timer-ended'; Until 'A timer ends' { -not ((Ask timer list --json) -match 'ready') } { Ask timer list --json }; Wait 6
 
     [void](Ask notch close); Go $mid 900; Wait 8
     $c = Rest 'At rest with a timer'; Check 'Quiet with a timer running' ($c -lt 3) "$c%"
