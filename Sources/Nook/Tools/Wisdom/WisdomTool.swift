@@ -1,6 +1,8 @@
 import AppKit
 import NookCore
+#if !PORT
 import PDFKit
+#endif
 import SwiftUI
 
 /// A line of wisdom now and then: classics, lines found in pages you've already read, and lines
@@ -88,7 +90,7 @@ final class WisdomTool: NookTool {
             // Asked for with the notch open on something else: its own page has a line ready.
             if notch.isOpen, notch.state.page != "whisper" { return notch.select(id) }
             guard let line = fresh(not: whisper) else { return }
-            withAnimation(Motion.page) { whisper = line }
+            withAnimation(Motion.page) { self.whisper = line }
             notch.showWhisper(stays: WisdomStay.current(Pref.wisdomStay) != .fade)
         }
     }

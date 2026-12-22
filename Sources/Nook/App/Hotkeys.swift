@@ -1,5 +1,4 @@
 import AppKit
-import Carbon.HIToolbox
 import NookCore
 import SwiftUI
 
@@ -28,15 +27,6 @@ nonisolated struct Shortcut: Equatable {
             + (modifiers.contains(.shift) ? "⇧" : "") + (modifiers.contains(.command) ? "⌘" : "") + display
     }
 
-    var carbonModifiers: UInt32 {
-        var m: UInt32 = 0
-        if modifiers.contains(.command) { m |= UInt32(cmdKey) }
-        if modifiers.contains(.option) { m |= UInt32(optionKey) }
-        if modifiers.contains(.control) { m |= UInt32(controlKey) }
-        if modifiers.contains(.shift) { m |= UInt32(shiftKey) }
-        return m
-    }
-
     static func from(_ event: NSEvent) -> Shortcut? {
         let mods = event.modifierFlags.intersection([.command, .option, .control])
         guard !mods.isEmpty else { return nil } // needs ⌘, ⌥ or ⌃ so it can't hijack typing
@@ -53,7 +43,7 @@ nonisolated struct Shortcut: Equatable {
 final class Hotkeys {
     private(set) var unavailable = Set<String>()
     private static var actions: [UInt32: () -> Void] = [:]
-    private var refs: [UInt32: EventHotKeyRef] = [:]
+    private var refs: [UInt32: HotkeySystem.Ref] = [:]
     private var observer: NSObjectProtocol?
     private var lastStored: [String] = []
 
@@ -88,8 +78,7 @@ final class Hotkeys {
     }
 
     func install() {
-        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        InstallEventHandler(GetApplicationEventTarget(), hotKeyHandler, 1, &spec, nil, nil)
+        HotkeySystem.install()
         reload()
         observer = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.reload() }
@@ -102,13 +91,13 @@ final class Hotkeys {
         nine(Pref.bool(Pref.clipboardQuick) && Pref.bool(Pref.clipboardShow))
         guard stored != lastStored else { return }
         lastStored = stored
-        refs.values.forEach { UnregisterEventHotKey($0) }
+        refs.values.forEach { HotkeySystem.remove($0) }
         refs.removeAll()
         Self.actions.removeAll()
         unavailable.removeAll()
         for b in Self.bindings {
             guard let s = Shortcut(stored: Pref.string(b.key)) else { continue }
-            if let ref = Self.register(s, id: b.id) {
+            if let ref = HotkeySystem.add(s, id: b.id) {
                 refs[b.id] = ref
                 Self.actions[b.id] = b.action
             } else { unavailable.insert(b.key) }
@@ -118,38 +107,38 @@ final class Hotkeys {
     /// Is this combo free system-wide? (Another app may hold it.)
     func isAvailable(_ s: Shortcut, ignoring key: String) -> Bool {
         if let current = Shortcut(stored: Pref.string(key)), current == s, !unavailable.contains(key) { return true }
-        guard let ref = Self.register(s, id: 99) else { return false }
-        UnregisterEventHotKey(ref)
+        guard let ref = HotkeySystem.add(s, id: 99) else { return false }
+        HotkeySystem.remove(ref)
         return true
     }
 
-    private var numbers: [EventHotKeyRef] = []
+    private var numbers: [HotkeySystem.Ref] = []
     /// ⌃⌘1–9, while asked for.
     private func nine(_ on: Bool) {
         guard on == numbers.isEmpty else { return }
-        numbers.forEach { UnregisterEventHotKey($0) }
+        numbers.forEach { HotkeySystem.remove($0) }
         numbers.removeAll()
         guard on else { return }
         for (i, code) in [UInt32(18), 19, 20, 21, 23, 22, 26, 28, 25].enumerated() {
             Self.digits[300 + UInt32(i)] = { (AppModel.shared.tool("clipboard") as? ClipboardTool)?.quick(i + 1) }
-            if let ref = Self.register(Shortcut(keyCode: code, modifiers: [.control, .command], display: ""), id: 300 + UInt32(i)) { numbers.append(ref) }
+            if let ref = HotkeySystem.add(Shortcut(keyCode: code, modifiers: [.control, .command], display: ""), id: 300 + UInt32(i)) { numbers.append(ref) }
         }
     }
     private static var digits: [UInt32: () -> Void] = [:]
 
-    private var borrowed: [EventHotKeyRef] = []
+    private var borrowed: [HotkeySystem.Ref] = []
     /// Takes the four bare arrow keys while `action` is set, and gives them back on nil.
     func arrows(_ action: (@MainActor (UInt16) -> Void)?) {
         guard (action != nil) != !borrowed.isEmpty else { return }
-        borrowed.forEach { UnregisterEventHotKey($0) }
+        borrowed.forEach { HotkeySystem.remove($0) }
         borrowed.removeAll()
         for code in UInt32(123)...126 {
             Self.actions[200 + code] = action.map { act in { act(UInt16(code)) } }
-            if action != nil, let ref = Self.register(Shortcut(keyCode: code, modifiers: [], display: ""), id: 200 + code) { borrowed.append(ref) }
+            if action != nil, let ref = HotkeySystem.add(Shortcut(keyCode: code, modifiers: [], display: ""), id: 200 + code) { borrowed.append(ref) }
         }
     }
 
-    private var escapeRef: EventHotKeyRef?
+    private var escapeRef: HotkeySystem.Ref?
     private(set) var escapeArmed = false
     /// The checks' own copies leave your real Esc key alone while they run.
     static let takesRealEscape = true
@@ -157,34 +146,17 @@ final class Hotkeys {
     /// when the app you are in still has the keyboard.
     func escape(_ action: (@MainActor () -> Void)?) {
         guard (action != nil) != escapeArmed else { return }
-        if let escapeRef { UnregisterEventHotKey(escapeRef) }
+        if let escapeRef { HotkeySystem.remove(escapeRef) }
         escapeRef = nil
         Self.actions[250] = action
         escapeArmed = action != nil
-        if action != nil, Self.takesRealEscape { escapeRef = Self.register(Shortcut(keyCode: 53, modifiers: [], display: ""), id: 250) }
+        if action != nil, Self.takesRealEscape { escapeRef = HotkeySystem.add(Shortcut(keyCode: 53, modifiers: [], display: ""), id: 250) }
     }
 
     /// What pressing the borrowed Esc does (for the checks, which never press real keys).
     func pressEscape() { Self.actions[250]?() }
 
-    private static func register(_ s: Shortcut, id: UInt32) -> EventHotKeyRef? {
-        var ref: EventHotKeyRef?
-        let hotKeyID = EventHotKeyID(signature: OSType(0x4E4F_4F4B), id: id) // 'NOOK'
-        let status = RegisterEventHotKey(s.keyCode, s.carbonModifiers, hotKeyID, GetApplicationEventTarget(),
-                                         OptionBits(kEventHotKeyExclusive), &ref)
-        return status == noErr ? ref : nil
-    }
-
-    fileprivate static func fire(_ id: UInt32) { (actions[id] ?? digits[id])?() }
-}
-
-private nonisolated func hotKeyHandler(_: EventHandlerCallRef?, _ event: EventRef?, _: UnsafeMutableRawPointer?) -> OSStatus {
-    var hk = EventHotKeyID()
-    GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
-                      nil, MemoryLayout<EventHotKeyID>.size, nil, &hk)
-    let id = hk.id
-    MainActor.assumeIsolated { Hotkeys.fire(id) }
-    return noErr
+    static func fire(_ id: UInt32) { (actions[id] ?? digits[id])?() }
 }
 
 /// Listens for one combo at a time. Esc cancels, Delete clears.

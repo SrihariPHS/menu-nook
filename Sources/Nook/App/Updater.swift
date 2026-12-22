@@ -142,8 +142,3 @@ final class Updater {
         init(_ text: String) { errorDescription = text }
     }
 }
-
-nonisolated enum UpdateMode: String, Choice {
-    case automatic, notify, off
-    var label: String { ["Automatically", "Tell me", "Off"][Self.allCases.firstIndex(of: self)!] }
-}

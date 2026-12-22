@@ -176,8 +176,13 @@ struct Wrap: Layout {
 /// Your tools: which are on, and which of those stand in the strip under the notch. Everything that
 /// is on can always be reached from All tools, so the strip only needs the few used every day.
 enum Strip {
+    #if PORT
+    static let all = ["timer", "book", "plan", "clipboard", "tray", "float", "media", "feeds", "inbox",
+                      "awake", "stats", "mirror", "speak", "wisdom", "flick", "minicast", "clean"]
+    #else
     static let all = ["timer", "book", "plan", "clipboard", "tray", "float", "media", "feeds", "inbox",
                       "awake", "stats", "mirror", "speak", "wisdom", "flick", "minicast", "clean", "menubar"]
+    #endif
     static let usual = ["timer", "plan", "clipboard", "book", "media"]
     /// They need an app of their own, and are set up under Connected apps.
     static let connected = ["flick", "minicast"]

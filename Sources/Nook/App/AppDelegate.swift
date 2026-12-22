@@ -1,5 +1,7 @@
 import AppKit
+#if !PORT
 import ServiceManagement
+#endif
 import NookCore
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -64,6 +66,14 @@ final class AppModel {
         keepLoginItem()
     }
 
+    private var menuBarLines: [String] {
+        #if PORT
+        []
+        #else
+        (tool("menubar") as? MenuBarTool).map { $0.sections.debugLines + $0.debugLines } ?? []
+        #endif
+    }
+
     /// macOS's login entry names the copy that registered it. Moved (from ~/Applications, say) or
     /// re-registered elsewhere, it points at nothing, so Nook re-points it at itself.
     private func keepLoginItem() {
@@ -125,8 +135,7 @@ final class AppModel {
         case "debug" where cmd.action == "status" && UserDefaults.standard.bool(forKey: "debugFrames"):
             let w = status.buttonWindow
             let lines = ["nook frame=\(w?.frame ?? .zero) onscreen=\(w?.occlusionState.contains(.visible) ?? false)"]
-                + ((tool("menubar") as? MenuBarTool).map { $0.sections.debugLines + $0.debugLines } ?? [])
-                + ((tool("plan") as? PlanTool)?.links.debugLines ?? [])
+                + ((tool("plan") as? PlanTool)?.links.debugLines ?? []) + menuBarLines
             try? lines.joined(separator: "\n").write(toFile: cmd.args.first ?? "/tmp/nook-status.txt", atomically: true, encoding: .utf8)
         case "debug" where cmd.action == "shot": FrameProbe.shoot(to: URL(fileURLWithPath: cmd.args.first ?? NSTemporaryDirectory()))
         default: tool(cmd.tool == "tandem" ? "minicast" : cmd.tool)?.perform(cmd)

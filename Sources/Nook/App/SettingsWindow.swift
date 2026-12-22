@@ -1,6 +1,8 @@
 import AppKit
 import NookCore
+#if !PORT
 import ServiceManagement
+#endif
 import SwiftUI
 
 /// One page of the settings window. Every setting Nook has is on one of these, and nowhere else.
@@ -115,7 +117,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         window?.contentView = nil
         window = nil
         NSApp.setActivationPolicy(.accessory)
-        DispatchQueue.main.async { DispatchQueue.global(qos: .utility).async { _ = malloc_zone_pressure_relief(nil, 0) } }
+        DispatchQueue.main.async { Memory.giveBack() }
     }
 }
 

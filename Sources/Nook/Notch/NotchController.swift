@@ -398,13 +398,14 @@ final class NotchController: NSObject {
     }
 
     func clickTopEdge(on screen: NSScreen?, modifiers: NSEvent.ModifierFlags) {
-        let model = AppModel.shared
-        if modifiers.contains(.option), let bar = model.tool("menubar") as? MenuBarTool, bar.sections.isOn {
+        #if !PORT
+        if modifiers.contains(.option), let bar = AppModel.shared.tool("menubar") as? MenuBarTool, bar.sections.isOn {
             hide(animated: false)
             bar.toggle(all: true, reason: .click)
-        } else {
-            clickLauncher(on: screen)
+            return
         }
+        #endif
+        clickLauncher(on: screen)
     }
 
     /// A click pins a hover preview open and takes the keyboard. A second click closes it.
@@ -1270,7 +1271,7 @@ final class NotchController: NSObject {
         IconCache.rest()
         AppList.shared.rest()
         // Once the window's own memory has gone back too.
-        DispatchQueue.main.async { DispatchQueue.global(qos: .utility).async { _ = malloc_zone_pressure_relief(nil, 0) } }
+        DispatchQueue.main.async { Memory.giveBack() }
     }
 
     // MARK: Drops
@@ -1385,8 +1386,12 @@ enum AirDrop {
     @concurrent nonisolated private static func unreadable(_ urls: [URL]) async -> [URL: Int32] {
         var out: [URL: Int32] = [:]
         for url in urls {
+            #if PORT
+            if !FileManager.default.isReadableFile(atPath: url.path) { out[url] = EACCES }
+            #else
             let fd = url.hasDirectoryPath ? Darwin.open(url.path, O_RDONLY | O_DIRECTORY) : Darwin.open(url.path, O_RDONLY)
             if fd >= 0 { Darwin.close(fd) } else if errno == EPERM || errno == EACCES { out[url] = errno }
+            #endif
         }
         return out
     }

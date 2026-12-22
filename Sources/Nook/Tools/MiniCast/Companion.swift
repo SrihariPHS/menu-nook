@@ -1,5 +1,7 @@
 import AppKit
+#if !PORT
 import ApplicationServices
+#endif
 import NookCore
 import SwiftUI
 
@@ -39,6 +41,11 @@ enum Companion {
         }
     }
 
+    #if PORT
+    private var file: String { switch self { case .clipSync: "clipsync.exe"; case .miniCast: "MiniCastHost.exe"; case .tandem: "tandem-node.exe" } }
+    var running: NSRunningApplication? { Windows.values("process.find", ["name": file]).whole("id").flatMap { NSRunningApplication(processIdentifier: Int32($0)) } }
+    var url: URL? { Windows.values("app.find", ["file": file]).text("path").map { URL(filePath: $0) } }
+    #else
     var running: NSRunningApplication? {
         NSRunningApplication.runningApplications(withBundleIdentifier: identifier).first
     }
@@ -52,6 +59,7 @@ enum Companion {
         return [URL(filePath: "/Applications"), URL.homeDirectory.appending(path: "Applications")]
             .map { $0.appending(path: file) }.first { Bundle(url: $0)?.bundleIdentifier == identifier }
     }
+    #endif
     var status: String { running != nil ? "Running" : url != nil ? "Installed · Stopped" : "Not installed" }
 
     func report(json: Bool) -> CLIResult {
@@ -129,6 +137,7 @@ struct CompanionControls: View {
 
     private func openMenu() {
         guard let running = app.running else { refresh(); return }
+        #if !PORT
         if AXIsProcessTrusted(), let bar = AppModel.shared.tool("menubar") as? MenuBarTool {
             bar.refresh()
             if let item = bar.items.first(where: { $0.pid == running.processIdentifier }) {
@@ -136,6 +145,7 @@ struct CompanionControls: View {
                 return
             }
         }
+        #endif
         message = "Click the \(app.name) icon in the Mac menu bar. Opening it from Nook requires Accessibility access and a visible menu icon."
     }
 }
@@ -225,17 +235,21 @@ private struct TandemControls: View {
 }
 
 private struct MiniCastSettings: View {
+    #if !PORT
     @State private var old = MiniCastViewer.shared.active
+    #endif
     var body: some View {
         Form {
             Section("Tandem") { if TandemService.installed { TandemControls() } }
             Section("Set up a phone, or share this Mac") { CompanionControls(app: .tandem) }
+            #if !PORT
             Section {
                 DisclosureGroup("MiniCast, the older way", isExpanded: $old) {
                     CompanionControls(app: .miniCast)
                     MiniCastControls()
                 }
             }
+            #endif
         }
     }
 }

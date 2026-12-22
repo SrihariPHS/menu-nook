@@ -3,43 +3,6 @@ import Foundation
 import IOBluetooth
 
 /// One reading of everything, made off the main thread.
-nonisolated struct StatsSnapshot: Sendable {
-    var at = Date()
-    var cpu = CPUReading()
-    var uptime: TimeInterval = 0
-    var memory = MemoryReading()
-    var gpu = GPUReading()
-    var battery = BatteryReading()
-    var down = 0.0, up = 0.0, totalDown = 0.0, totalUp = 0.0
-    var read = 0.0, write = 0.0, totalRead = 0.0, totalWritten = 0.0
-    var volumes: [VolumeInfo] = []
-    var network = NetworkInfo()
-    var temps: [Sensor] = []
-    var fans: [FanReading] = []
-    var power: PowerReader.Reading?
-    var topCPU: [ProcessUse] = [], topMemory: [ProcessUse] = [], topDisk: [ProcessUse] = [], topEnergy: [ProcessUse] = []
-    var bluetooth: [BluetoothDevice] = []
-
-    var hottestCPU: Double? { SensorReader.hottestCPU(temps) }
-    var ssdTemp: Double? { temps.first { $0.name.contains("SSD") }?.value }
-    var batteryTemp: Double? { temps.first { $0.name == "Battery" }?.value }
-    var mainVolume: VolumeInfo? { volumes.first { $0.path == "/" } ?? volumes.first }
-}
-
-nonisolated struct BluetoothDevice: Sendable, Identifiable, Hashable {
-    var id: String { address }
-    var name: String, address: String
-    var battery: Int?, left: Int?, right: Int?, caseLevel: Int?
-}
-
-/// What to read on a tick: the cheap parts always, the rest only when on screen.
-nonisolated struct StatsNeeds: Sendable {
-    var processes = false
-    var sensors = true
-    var slow = false // volumes, network details, Bluetooth: every 10 s
-    var bluetooth = false
-}
-
 /// Keeps the previous counters (CPU ticks, bytes, per-process totals) between ticks. Used only
 /// on its own serial queue.
 nonisolated final class StatsSampler: @unchecked Sendable {

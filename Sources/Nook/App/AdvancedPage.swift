@@ -1,4 +1,6 @@
+#if !PORT
 import Darwin
+#endif
 import NookCore
 import SwiftUI
 

@@ -1,6 +1,8 @@
 import AppKit
 import NookCore
+#if !PORT
 import PDFKit
+#endif
 import SwiftUI
 
 @Observable
@@ -109,8 +111,13 @@ final class ReaderController: NSObject, NSWindowDelegate {
         pdfView.pageBreakMargins = NSEdgeInsets(top: 6, left: 10, bottom: 6, right: 10)
         pdfView.wantsLayer = true
         pdfView.layerUsesCoreImageFilters = true
+        #if PORT
+        pdfView.onPage = { [weak self] in self?.pageChanged() }
+        pdfView.onMove = { [weak self] in self?.scrolled() }
+        #else
         NotificationCenter.default.addObserver(self, selector: #selector(pageChanged), name: .PDFViewPageChanged, object: pdfView)
         NotificationCenter.default.addObserver(self, selector: #selector(scaleChanged), name: .PDFViewScaleChanged, object: pdfView)
+        #endif
         pdfView.frame = desk.bounds
         pdfView.autoresizingMask = [.width, .height]
         desk.addSubview(pdfView)
@@ -120,9 +127,11 @@ final class ReaderController: NSObject, NSWindowDelegate {
     /// where you've been, and each of those holds the whole file. So the view goes too.
     private func unload() {
         autoreleasepool {
+            #if !PORT
             NotificationCenter.default.removeObserver(self, name: NSView.boundsDidChangeNotification, object: nil)
             NotificationCenter.default.removeObserver(self, name: .PDFViewPageChanged, object: pdfView)
             NotificationCenter.default.removeObserver(self, name: .PDFViewScaleChanged, object: pdfView)
+            #endif
             if let panel, let first = panel.firstResponder as? NSView, first.isDescendant(of: pdfView) {
                 panel.makeFirstResponder(nil)
             }
@@ -140,7 +149,7 @@ final class ReaderController: NSObject, NSWindowDelegate {
             panel = nil
         }
         loadedID = nil
-        DispatchQueue.main.async { DispatchQueue.global(qos: .utility).async { _ = malloc_zone_pressure_relief(nil, 0) } }
+        DispatchQueue.main.async { Memory.giveBack() }
     }
 
     private var style: ReaderStyle { ReaderStyle.current(Pref.bookStyle) }
@@ -286,6 +295,10 @@ final class ReaderController: NSObject, NSWindowDelegate {
         let hover = HoverView()
         hover.onHover = { [weak self] in self?.hoverChanged($0) }
         let host = NSHostingView(rootView: ReaderView(model: model, controller: self))
+        #if PORT
+        host.autoresizingMask = [.width, .height]
+        hover.addSubview(host)
+        #else
         host.translatesAutoresizingMaskIntoConstraints = false
         hover.addSubview(host)
         NSLayoutConstraint.activate([
@@ -294,6 +307,7 @@ final class ReaderController: NSObject, NSWindowDelegate {
             host.topAnchor.constraint(equalTo: hover.topAnchor),
             host.bottomAnchor.constraint(equalTo: hover.bottomAnchor),
         ])
+        #endif
         p.contentView = hover
         panel = p
 
@@ -311,7 +325,9 @@ final class ReaderController: NSObject, NSWindowDelegate {
         // PDFKit can emit page and scroll notifications while changing documents. They describe
         // its interim position and must not overwrite the saved place in either book.
         defer { restoringPosition = false }
+        #if !PORT
         NotificationCenter.default.removeObserver(self, name: NSView.boundsDidChangeNotification, object: nil)
+        #endif
         loadedID = record.id
         pdfView.document = doc
         pdfView.setCurrentSelection(nil, animate: false)
@@ -339,12 +355,14 @@ final class ReaderController: NSObject, NSWindowDelegate {
         model.documentRevision += 1
         sync(record)
         applyDisplay()
+        #if !PORT
         // Watch scrolling within a page too, so the exact spot (not just the page) is kept.
         if let clip = pdfView.documentView?.enclosingScrollView?.contentView {
             clip.postsBoundsChangedNotifications = true
             NotificationCenter.default.addObserver(self, selector: #selector(scrolled), name: NSView.boundsDidChangeNotification,
                                                    object: clip)
         }
+        #endif
     }
 
     func unlock(_ password: String) {
@@ -416,11 +434,20 @@ final class ReaderController: NSObject, NSWindowDelegate {
         model.timeLeft = r.timeLeft
     }
 
-    @objc private func pageChanged() { if isOpen { capture() } }
-    @objc private func scaleChanged() { scrolled() }
+    #if !PORT
+    @objc
+    #endif
+    private func pageChanged() { if isOpen { capture() } }
+    #if !PORT
+    @objc
+    #endif
+    private func scaleChanged() { scrolled() }
 
     /// At most one capture per second while scrolling.
-    @objc private func scrolled() {
+    #if !PORT
+    @objc
+    #endif
+    private func scrolled() {
         guard isOpen, !restoringPosition, captureWork == nil else { return }
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
@@ -470,7 +497,7 @@ final class ReaderController: NSObject, NSWindowDelegate {
         withAnimation(Motion.pop) { model.kept = true }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { [weak self] in
             guard let self, keptToken == token else { return }
-            withAnimation(Motion.exit) { model.kept = false }
+            withAnimation(Motion.exit) { self.model.kept = false }
         }
     }
 
@@ -524,13 +551,21 @@ final class ReaderController: NSObject, NSWindowDelegate {
         switch e.type {
         case .magnify, .smartMagnify:
             pageSwipe = nil
+            #if PORT
+            pdfView.magnify(with: e)
+            #else
             guard let scroll = pdfView.documentView?.enclosingScrollView else { return false }
             e.type == .magnify ? scroll.magnify(with: e) : scroll.smartMagnify(with: e)
+            #endif
         case .scrollWheel where e.modifierFlags.contains(.command):
             pageSwipe = nil
+            #if PORT
+            pdfView.zoom(by: exp(e.scrollingDeltaY * 0.004), at: pdfView.convert(e.locationInWindow, from: nil))
+            #else
             let step = e.hasPreciseScrollingDeltas ? e.scrollingDeltaY * 0.01 : e.scrollingDeltaY * 0.1
             pdfView.autoScales = false
             pdfView.scaleFactor = min(max(pdfView.scaleFactor * exp(step), pdfView.minScaleFactor), pdfView.maxScaleFactor)
+            #endif
         case .scrollWheel: return swipePage(e)
         default: return false
         }
@@ -553,9 +588,7 @@ final class ReaderController: NSObject, NSWindowDelegate {
               !model.finding, !model.goingTo, NSEvent.pressedMouseButtons == 0,
               e.modifierFlags.intersection([.shift, .control, .option]).isEmpty,
               pdfView.currentSelection?.string?.isEmpty != false,
-              pdfView.bounds.contains(pdfView.convert(e.locationInWindow, from: nil)),
-              let document = pdfView.documentView, let clip = document.enclosingScrollView?.contentView,
-              document.frame.width <= clip.bounds.width + 2 else {
+              pdfView.bounds.contains(pdfView.convert(e.locationInWindow, from: nil)), fitsAcross else {
             pageSwipe = nil
             return false
         }
@@ -571,6 +604,16 @@ final class ReaderController: NSObject, NSWindowDelegate {
         default: return false
         }
         return movement.horizontal
+    }
+
+    /// The whole width of the document is in view.
+    private var fitsAcross: Bool {
+        #if PORT
+        pdfView.fitsAcross
+        #else
+        guard let document = pdfView.documentView, let clip = document.enclosingScrollView?.contentView else { return false }
+        return document.frame.width <= clip.bounds.width + 2
+        #endif
     }
 
     private func escape() {
@@ -722,7 +765,6 @@ final class ReaderController: NSObject, NSWindowDelegate {
         }
     }
 
-    /// Where the flight starts (opening) or ends (closing).
     private func probeFrames(_ label: String, frame: NSRect) {
         FrameProbe.start(label, columns: ["window", "card", "seen", "scale"]) { [weak self] in
             let panel = self?.panel
@@ -733,6 +775,7 @@ final class ReaderController: NSObject, NSWindowDelegate {
         }
     }
 
+    /// Where the flight starts (opening) or ends (closing).
     private func flightRect(origin: NSRect?, target: NSRect) -> NSRect {
         switch style {
         case .drawer: return target.offsetBy(dx: target.width + 30, dy: 0)
@@ -817,7 +860,9 @@ final class ReaderController: NSObject, NSWindowDelegate {
         card.backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(0.92).cgColor
         let pages = CALayer()
         pages.frame = card.bounds
+        #if !PORT
         pages.filters = pdfView.contentFilters
+        #endif
         card.addSublayer(pages)
         let scale = panel?.backingScaleFactor ?? 2
         for page in pagesOnScreen() {

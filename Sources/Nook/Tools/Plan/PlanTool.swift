@@ -1,7 +1,9 @@
 import AppKit
 import NookCore
 import SwiftUI
+#if !PORT
 import UserNotifications
+#endif
 
 /// Quick notes and to-dos that can grow into longer ones (docs/superpowers/specs/2026-12-04-plan-tool-design.md).
 ///
@@ -130,7 +132,7 @@ final class PlanTool: NookTool {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
             guard let self, settleTokens[id] == token else { return }
             settleTokens[id] = nil
-            withAnimation(Motion.layout) { _ = settling.remove(id) }
+            withAnimation(Motion.layout) { _ = self.settling.remove(id) }
         }
     }
 

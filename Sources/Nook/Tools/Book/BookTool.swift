@@ -1,6 +1,8 @@
 import AppKit
 import NookCore
+#if !PORT
 import PDFKit
+#endif
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -228,7 +230,7 @@ final class BookTool: NookTool {
         AppModel.shared.notch.removed("Removed") { [weak self] in
             guard let self, !state.records.contains(where: { $0.id == id }) else { return }
             state.records.append(record)
-            if was.shelfIDs.contains(id) { state.shelf = was.shelfIDs.filter { one in state.records.contains { $0.id == one } } }
+            if was.shelfIDs.contains(id) { state.shelf = was.shelfIDs.filter { one in self.state.records.contains { $0.id == one } } }
             if was.currentID == id { state.currentID = id }
             saveNow()
         }

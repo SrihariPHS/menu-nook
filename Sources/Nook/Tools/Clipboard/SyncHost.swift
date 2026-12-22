@@ -1,5 +1,7 @@
 import AppKit
+#if !PORT
 import CoreImage.CIFilterBuiltins
+#endif
 import NookCore
 import SwiftUI
 
@@ -48,11 +50,16 @@ final class SyncHost {
         return inside ?? installed
     }
     /// The one that comes with Nook, updated whenever Nook is.
+    #if PORT
+    static let inside: URL? = { let url = URL(filePath: CommandLine.arguments[0]).deletingLastPathComponent().appending(path: "clipsync.exe"); return FileManager.default.fileExists(atPath: url.path) ? url : nil }()
+    static var installed: URL? { Windows.values("app.find", ["file": "clipsync.exe"]).text("path").map { URL(filePath: $0) } }
+    #else
     static let inside = { let url = Bundle.main.bundleURL.appending(path: "Contents/Helpers/clipsync"); return FileManager.default.isExecutableFile(atPath: url.path) ? url : nil }()
     /// One you installed yourself. It shares its pairings with Nook's.
     static var installed: URL? {
         ["\(NSHomeDirectory())/.local/bin/clipsync", "/opt/homebrew/bin/clipsync", "/usr/local/bin/clipsync"].first { FileManager.default.isExecutableFile(atPath: $0) }.map { URL(filePath: $0) }
     }
+    #endif
     var anyoneHere: Bool { devices.contains { $0.here && $0.on } }
     var active: Bool { stage == .on || stage == .starting }
 
@@ -77,7 +84,9 @@ final class SyncHost {
             Task { @MainActor in SyncHost.shared.hear(data, mine) }
         }
         p.terminationHandler = { p in let code = p.terminationStatus; Task { @MainActor in SyncHost.shared.ended(code, mine) } }
+        #if !PORT
         _ = fcntl(to.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+        #endif
         do { try p.run() } catch { stage = .off; problem = "ClipSync couldn’t start. \(error.localizedDescription)"; return }
         (process, input) = (p, to.fileHandleForWriting)
     }
@@ -162,7 +171,11 @@ final class SyncHost {
         default: break
         }
     }
+    #if PORT
+    private static var name: String { String(ProcessInfo.processInfo.hostName.prefix(60)) }
+    #else
     private static var name: String { String((Host.current().localizedName ?? "This Mac").prefix(60)) }
+    #endif
 
     // MARK: What you do
 
@@ -334,11 +347,18 @@ private struct PhoneInvite: View {
 
     private static func square(_ text: String) -> NSImage? {
         guard !text.isEmpty else { return nil }
+        #if PORT
+        guard let rows = QRCode.make(text) else { return nil }
+        var path = Path()
+        for (y, row) in rows.enumerated() { for (x, on) in row.enumerated() where on { path.addRect(CGRect(x: x, y: y, width: 1, height: 1)) } }
+        return NSImage(path: path, size: CGSize(width: rows.count, height: rows.count))
+        #else
         let filter = CIFilter.qrCodeGenerator()
         (filter.message, filter.correctionLevel) = (Data(text.utf8), "M")
         guard let image = filter.outputImage else { return nil }
         let rep = NSCIImageRep(ciImage: image.transformed(by: .init(scaleX: 8, y: 8))), picture = NSImage(size: rep.size)
         picture.addRepresentation(rep)
         return picture
+        #endif
     }
 }

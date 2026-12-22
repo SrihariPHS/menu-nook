@@ -1,7 +1,6 @@
 import AppKit
 import NookCore
 import SwiftUI
-import WebKit
 import UniformTypeIdentifiers
 
 /// Floating windows, like picture in picture: a page (X, say) you scroll while you work, or just
@@ -517,9 +516,7 @@ struct FloatSettingsPage: View {
                     .disabled(cleared)
                     .confirmationDialog("Sign out of every website in Nook?", isPresented: $confirmSignOut) {
                         Button("Sign Out and Clear Data", role: .destructive) {
-                            WKWebsiteDataStore.default().removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) {
-                                cleared = true
-                            }
+                            FloatWeb.forgetEverything { cleared = true }
                         }
                     } message: {
                         Text("This removes cookies and website storage for all of Nook’s pages, including X and Pinterest. Safari stays signed in.")

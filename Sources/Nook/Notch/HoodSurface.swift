@@ -56,8 +56,9 @@ enum HoodSurface {
 }
 
 extension EnvironmentValues {
+    private struct Previewing: EnvironmentKey { static let defaultValue = false }
     /// Shown to be arranged, not used.
-    @Entry var previewing = false
+    var previewing: Bool { get { self[Previewing.self] } set { self[Previewing.self] = newValue } }
 }
 
 /// A lighter part of the same glass, evenly lit, so its edge looks the same on every side.

@@ -16,6 +16,31 @@ var targets: [Target] = [
     .target(name: "NookCore", dependencies: coreGraphics),
     .testTarget(name: "NookTests", dependencies: ["NookCore"]),
 ]
+if port {
+    let ui: [SwiftSetting] = [.defaultIsolation(MainActor.self), .swiftLanguageMode(.v5)]
+    targets.append(.target(name: "PortUI", dependencies: coreGraphics, path: "Sources/Port/PortUI", swiftSettings: ui))
+    // The names Nook imports. A Mac's own drawing brings the real file types with it.
+    let names = ["SwiftUI", "AppKit"] + (windows ? ["UniformTypeIdentifiers"] : [])
+    for name in names { targets.append(.target(name: name, dependencies: ["PortUI"], path: "Sources/Port/\(name)")) }
+}
+if port {
+    // The app itself, from the Mac's own files. Left out are the ones that are nothing but an Apple service; the file of
+    // the same name in `Windows` does that job on Windows.
+    let apple = [
+        "App/HotkeySystem.swift", "App/StatusItem.swift", "App/Updater.swift", "Notch/DialGlass.swift", "Notch/Sound.swift",
+        "Tools/Awake/Power.swift", "Tools/Book/FrameProbe.swift", "Tools/Clipboard/ClipSession.swift", "Tools/Clipboard/ScreenPick.swift",
+        "Tools/Float/FloatPlayer.swift", "Tools/Float/WebKey.swift",
+        "Tools/Inbox/ChatHistory.swift", "Tools/Inbox/ContactPick.swift", "Tools/MenuBar/AXDump.swift", "Tools/MenuBar/BarScanner.swift",
+        "Tools/MenuBar/MenuBarSections.swift", "Tools/MenuBar/MenuBarSettings.swift", "Tools/MenuBar/MenuBarTool.swift",
+        "Tools/MenuBar/MenuBarPage.swift", "Tools/MiniCast/MiniCastViewer.swift", "Tools/Mirror/Camera.swift",
+        "Tools/Plan/PlanLinks.swift", "Tools/Speak/SpeakCoach.swift", "Tools/Stats/Procs.swift", "Tools/Stats/Readers.swift",
+        "Tools/Stats/StatsSampler.swift", "Tools/Wisdom/WisdomJudge.swift",
+    ]
+    targets.append(.executableTarget(
+        name: "Nook", dependencies: ["NookCore"] + (windows ? ["SwiftUI", "AppKit", "UniformTypeIdentifiers"] : ["SwiftUI", "AppKit"]), path: "Sources/Nook", exclude: apple,
+        swiftSettings: [.defaultIsolation(MainActor.self), .swiftLanguageMode(.v5), .enableUpcomingFeature("BareSlashRegexLiterals"), .define("PORT")]
+    ))
+}
 if windows { targets.append(.target(name: "CoreGraphics", path: "Sources/Port/CoreGraphics")) }
 if !port {
     targets += [
@@ -25,6 +50,7 @@ if !port {
         .executableTarget(
             name: "Nook",
             dependencies: ["NookCore", "ClipSyncCore"],
+            exclude: ["Windows"],
             swiftSettings: [.defaultIsolation(MainActor.self)]
         ),
     ]

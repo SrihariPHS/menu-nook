@@ -230,7 +230,7 @@ struct Finding: Identifiable {
                 guard let float = model.tool("float") as? FloatTool else { return }
                 if let url = FloatTool.clipboardLink(), float.open(url, from: notch.anchor) { notch.hide() } else { notch.confirm("Copy a link first", symbol: "link") }
             },
-            make("Show hidden menu bar icons", "Until you’ve used them", "menubar.arrow.down.rectangle", ["bartender"], needs: "menubar") { notch.hide(); (model.tool("menubar") as? MenuBarTool)?.show(all: true, reason: .hotkey) },
+            make("Show hidden menu bar icons", "Until you’ve used them", "menubar.arrow.down.rectangle", ["bartender"], needs: "menubar") { notch.hide(); model.tool("menubar")?.perform(NookCommand(tool: "menubar", action: "show", args: ["all"])) },
             make("Lock the keyboard to clean it", "For a minute", "keyboard", ["wipe"], needs: "clean") { model.tool("clean")?.perform(NookCommand(tool: "clean", action: "")) },
             make("Settings", "Everything, in its own window", "gearshape", ["preferences", "options"]) { model.settings.show() },
         ].compactMap { $0 }

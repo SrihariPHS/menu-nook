@@ -1,6 +1,4 @@
 import AppKit
-import CoreAudio
-import IOKit.ps
 import NookCore
 import SwiftUI
 
@@ -190,12 +188,12 @@ final class LiveCenter {
     @ObservationIgnored private var prefs: [String] = []
     @ObservationIgnored private var music: [MusicApp: LiveItem] = [:]
     @ObservationIgnored private var ears: [(NotificationCenter, NSObjectProtocol)] = []
-    @ObservationIgnored private var power: CFRunLoopSource?
+    @ObservationIgnored private var power: PowerListener?
     @ObservationIgnored private var battery: (percent: Int?, onBattery: Bool) = (nil, true)
     @ObservationIgnored private var chargeUntil = Date.distantPast
     @ObservationIgnored private var low: Int?
-    @ObservationIgnored private var output: (id: AudioObjectID, until: Date)?
-    @ObservationIgnored private lazy var swapped: AudioObjectPropertyListenerBlock = { [weak self] _, _ in MainActor.assumeIsolated { self?.soundMoved() } }
+    @ObservationIgnored private var output: (id: SoundDevice, until: Date)?
+    @ObservationIgnored private lazy var swapped = SoundListener { [weak self] in self?.soundMoved() }
     @ObservationIgnored private var newest: (id: UUID, at: Date)?
     @ObservationIgnored private var copiedUntil = Date.distantPast
     @ObservationIgnored private var hidden: (what: LiveItem, until: Date, back: () -> Void)?
@@ -425,11 +423,9 @@ final class LiveCenter {
 
     private func watchPower(_ on: Bool) {
         guard on != (power != nil) else { return }
-        if let power { CFRunLoopRemoveSource(CFRunLoopGetMain(), power, .commonModes); self.power = nil; low = nil; return }
+        if let power { power.stop(); self.power = nil; low = nil; return }
         battery = Power.read()
-        let source = IOPSNotificationCreateRunLoopSource({ _ in DispatchQueue.main.async { LiveCenter.shared.powerChanged(Power.read()) } }, nil)?.takeRetainedValue()
-        if let source { CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes) }
-        power = source
+        power = PowerListener { [weak self] in self?.powerChanged(Power.read()) }
     }
     func powerChanged(_ new: (percent: Int?, onBattery: Bool)) {
         let old = battery
@@ -465,21 +461,14 @@ final class LiveCenter {
 
     // MARK: Headphones and speakers
 
-    private static var outputAddress = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
     private func watchSound(_ on: Bool) {
         guard on != (output != nil) else { return }
-        let system = AudioObjectID(kAudioObjectSystemObject)
-        if on {
-            output = (Sound.output, .distantPast)
-            AudioObjectAddPropertyListenerBlock(system, &Self.outputAddress, .main, swapped)
-        } else {
-            output = nil
-            AudioObjectRemovePropertyListenerBlock(system, &Self.outputAddress, .main, swapped)
-        }
+        output = on ? (Sound.output, .distantPast) : nil
+        Output.follow(on, swapped)
     }
     /// Sound went somewhere else: say where for a few seconds.
-    func soundMoved(to device: AudioObjectID = Sound.output) {
-        guard let was = output, was.id != device, device != kAudioObjectUnknown else { return }
+    func soundMoved(to device: SoundDevice = Sound.output) {
+        guard let was = output, was.id != device, device != Output.none else { return }
         output = (device, .now + 5)
         rebuild()
     }
@@ -599,32 +588,6 @@ final class LiveCenter {
         case "morph": d.set(arg, forKey: Pref.liveMorph)
         default: break
         }
-    }
-}
-
-/// Where the Mac's sound goes.
-enum Sound {
-    static var output: AudioObjectID { read(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyDefaultOutputDevice, AudioObjectID(kAudioObjectUnknown)) }
-
-    static func describe(_ device: AudioObjectID) -> (name: String, symbol: String) {
-        let raw: Unmanaged<CFString>? = read(device, kAudioObjectPropertyName, nil)
-        let name = raw.map { $0.takeRetainedValue() as String } ?? "Speakers"
-        let way: UInt32 = read(device, kAudioDevicePropertyTransportType, 0)
-        let symbol = switch true {
-        case name.contains("AirPods Max"): "airpodsmax"
-        case name.contains("AirPods Pro"): "airpodspro"
-        case name.contains("AirPods"): "airpods.gen3"
-        case way == kAudioDeviceTransportTypeBuiltIn && !name.contains("eadphone"): "speaker.wave.2.fill"
-        case way == kAudioDeviceTransportTypeHDMI, way == kAudioDeviceTransportTypeDisplayPort: "tv"
-        case way == kAudioDeviceTransportTypeAirPlay: "airplay.audio"
-        default: "headphones"
-        }
-        return (name, symbol)
-    }
-    private static func read<T>(_ object: AudioObjectID, _ what: AudioObjectPropertySelector, _ none: T) -> T {
-        var value = none, size = UInt32(MemoryLayout<T>.size)
-        var address = AudioObjectPropertyAddress(mSelector: what, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
-        return AudioObjectGetPropertyData(object, &address, 0, nil, &size, &value) == noErr ? value : none
     }
 }
 

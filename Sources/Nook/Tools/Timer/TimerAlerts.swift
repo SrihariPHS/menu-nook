@@ -1,7 +1,9 @@
 import AppKit
 import NookCore
 import SwiftUI
+#if !PORT
 import UserNotifications
+#endif
 
 /// What happens when a timer ends. Each piece is a setting (spec §5).
 /// Also the app's one notification delegate: banners carry a `tool` key, and their buttons are

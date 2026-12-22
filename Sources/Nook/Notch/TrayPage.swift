@@ -1,7 +1,9 @@
 import AppKit
 import NookCore
+#if !PORT
 import QuickLookThumbnailing
 import QuickLookUI
+#endif
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -34,8 +36,12 @@ struct FileThumb: View {
         .frame(width: side, height: side)
         .transition(.opacity)
         .task(id: file) {
+            #if PORT
+            image = await FilePicture.made(file, side: side * 1.4)
+            #else
             let request = QLThumbnailGenerator.Request(fileAt: file, size: CGSize(width: side * 1.4, height: side * 1.4), scale: 2, representationTypes: .thumbnail)
             if let made = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request) { image = made.nsImage }
+            #endif
         }
     }
 
@@ -231,6 +237,7 @@ private struct TrayTile: View {
     }
 }
 
+#if !PORT
 /// The system's own Quick Look panel, for the tray's Space bar.
 enum QuickLook {
     private final class Source: NSObject, QLPreviewPanelDataSource {
@@ -253,3 +260,4 @@ enum QuickLook {
         if QLPreviewPanel.sharedPreviewPanelExists(), QLPreviewPanel.shared().dataSource === source { QLPreviewPanel.shared().orderOut(nil) }
     }
 }
+#endif

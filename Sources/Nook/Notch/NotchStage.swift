@@ -106,7 +106,7 @@ final class NotchHost: NSView {
     private static var giving: DispatchWorkItem?
     static func giveBack() {
         giving?.cancel()
-        let work = DispatchWorkItem { DispatchQueue.global(qos: .utility).async { _ = malloc_zone_pressure_relief(nil, 0) } }
+        let work = DispatchWorkItem { Memory.giveBack() }
         giving = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
     }
@@ -142,6 +142,9 @@ final class NotchHost: NSView {
 
     /// Scrolls the page's list a little way.
     func nudge(_ by: Int) {
+        #if PORT
+        shown?._nudge(CGFloat(by) * 72, animated: Motion.moves)
+        #else
         guard let scroll = shown?.scroller, let doc = scroll.documentView else { return }
         let clip = scroll.contentView, most = max(0, doc.frame.height - clip.bounds.height)
         let to = min(most, max(0, clip.bounds.origin.y + CGFloat(by) * 72))
@@ -151,6 +154,7 @@ final class NotchHost: NSView {
             clip.animator().setBoundsOrigin(NSPoint(x: clip.bounds.origin.x, y: to))
         }
         scroll.reflectScrolledClipView(clip)
+        #endif
     }
 
     // MARK: Holding a spot
@@ -261,10 +265,10 @@ final class NotchHost: NSView {
         if !rim.isHidden { give(rim, [("path", frames.map(\.path)), ("opacity", frames.map(\.presence))]) }
         give(shade.gradient, [("bounds.size.height", frames.map(\.shade)), ("locations", frames.map(\.stops))])
         give(shade.cover, [("opacity", frames.map { 1 - $0.presence })])
-        give(pages.layer, [("transform", frames.map { NSValue(caTransform3D: $0.page) }), ("opacity", frames.map(\.content))])
+        give(pages.layer, [("transform", frames.map(\.page)), ("opacity", frames.map(\.content))])
         give(lead.layer, [("transform.translation.x", frames.map { -$0.edge }), ("opacity", frames.map(\.content))])
         give(tail.layer, [("transform.translation.x", frames.map(\.edge)), ("opacity", frames.map(\.content))])
-        give(dock.layer, [("transform", frames.map { NSValue(caTransform3D: $0.dock) }), ("opacity", frames.map(\.dockShown))])
+        give(dock.layer, [("transform", frames.map(\.dock)), ("opacity", frames.map(\.dockShown))])
         // Glass is never resized in motion; the hood uncovers it. It shrinks once nothing would show.
         let want = glassFrame(state.size), over = want.union(glass.frame)
         if over != glass.frame { glass.frame = over }

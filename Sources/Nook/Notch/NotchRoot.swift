@@ -44,7 +44,8 @@ struct PageRoot: View {
 
 extension EnvironmentValues {
     /// The page a view is on, which may not be the one showing.
-    @Entry var pageID: String?
+    var pageID: String? { get { self[PageID.self] } set { self[PageID.self] = newValue } }
+    private struct PageID: EnvironmentKey { static let defaultValue: String? = nil }
 }
 
 /// The dock with room under it for the names that appear on hover.

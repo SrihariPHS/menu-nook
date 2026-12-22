@@ -1,6 +1,8 @@
 import NookCore
 import SwiftUI
+#if !PORT
 import UserNotifications
+#endif
 
 struct TimerSettingsPage: View {
     @AppStorage(Pref.timerScale) private var scale = DragScaleMode.progressive.rawValue

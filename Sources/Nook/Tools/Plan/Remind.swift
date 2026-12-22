@@ -1,5 +1,7 @@
 import AppKit
+#if !PORT
 import ApplicationServices
+#endif
 import NookCore
 import SwiftUI
 
@@ -43,6 +45,12 @@ final class Remind {
         guard let app = NSWorkspace.shared.frontmostApplication, app.bundleIdentifier != Bundle.main.bundleIdentifier else { return PlanAbout(title: "") }
         let name = app.localizedName ?? "this app"
         var about = PlanAbout(title: "Go back to \(name)", bundle: app.bundleIdentifier, app: name)
+        #if PORT
+        let front = Windows.values("front.page")
+        if let title = front.text("title"), !title.isEmpty { about.title = title }
+        if let url = front.text("url") { about.url = url }
+        if let words = front.text("words"), !words.isEmpty { about.title = String(words.prefix(120)) }
+        #else
         guard AXIsProcessTrusted() else { return about }
         func read<T>(_ element: AXUIElement, _ what: String) -> T? { var v: CFTypeRef?; return AXUIElementCopyAttributeValue(element, what as CFString, &v) == .success ? v as? T : nil }
         let target = AXUIElementCreateApplication(app.processIdentifier)
@@ -55,6 +63,7 @@ final class Remind {
             let words = words.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
             if !words.isEmpty { about.title = String(words.prefix(120)) }
         }
+        #endif
         return about
     }
 
