@@ -81,7 +81,7 @@ export function Feedback() {
               ))}
             </ul>
             <div className="mt-auto pt-6">
-              <p className="text-[14px] leading-relaxed text-white/75">Nook updates itself. To update now:</p>
+              <p className="text-[14px] leading-relaxed text-white/75">To update now:</p>
               <div className="ui mt-2 flex items-center justify-between gap-2 rounded-full bg-black/25 py-1 pl-4 pr-1">
                 <code className="font-mono text-[13px]">nook update</code>
                 <CopyButton value="nook update" className="size-8 rounded-full text-white/80 hover:bg-white/15" aria-label="Copy the command" />

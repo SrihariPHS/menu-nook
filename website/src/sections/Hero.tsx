@@ -32,7 +32,7 @@ export function Hero() {
         <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 1.5, type: "spring", visualDuration: 0.5, bounce: 0.1 }} className="mt-9 flex flex-wrap items-center justify-center gap-3">
           <a href="#install" className="contents">
             <PressButton size="lg" className="h-[52px] rounded-full bg-white px-7 text-[16px] font-semibold text-black hover:opacity-100">
-              <ArrowDownToLine size={18} strokeWidth={2.4} /> Download for {onWindows ? "Windows" : "Mac"}
+              <ArrowDownToLine size={18} strokeWidth={2.4} /> Get Nook for {onWindows ? "Windows" : "Mac"}
             </PressButton>
           </a>
           <a href="#tour" className="contents">
