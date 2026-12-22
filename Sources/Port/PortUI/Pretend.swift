@@ -33,6 +33,23 @@ nonisolated enum Pretend {
         let n = Array(name.utf8), j = [UInt8]((try? JSONSerialization.data(withJSONObject: v)) ?? Data())
         _ = heard?(n, n.count, j, j.count)
     }
+    /// Acts out a line of steps: `link=nook://notch`, `key=27`, `type=25m tea`, `wait=1`, and `say` for how things stand.
+    @MainActor static func act(_ play: String) async {
+        try? await Task.sleep(for: .seconds(2))
+        for step in play.split(separator: ";") {
+            let p = step.split(separator: "=", maxSplits: 1).map(String.init), a = p.count > 1 ? p[1] : ""
+            func key(_ vk: Int, _ text: String) { for down in [true, false] { send("key", ["id": NSApp.keyWindow?.windowNumber ?? 0, "down": down, "vk": vk, "mods": 0, "text": text, "plain": text]) } }
+            switch p[0] {
+            case "link": send("link", ["url": a])
+            case "key": key(Int(a) ?? 0, "")
+            case "type": for c in a { key(Int(c.uppercased().utf8.first ?? 0), String(c)); try? await Task.sleep(for: .milliseconds(40)) }
+            case "write": for c in a { send("commit", ["id": NSApp.keyWindow?.windowNumber ?? 0, "text": String(c)]); try? await Task.sleep(for: .milliseconds(40)) }
+            case "wait": try? await Task.sleep(for: .seconds(Double(a) ?? 1))
+            case "quit": send("quit", [:])
+            default: print("now", NSWindow.all.filter(\.isVisible).map { "\($0.title) \($0.frame) key:\($0.isKeyWindow) typing:\(($0.firstResponder as? FieldEditor) != nil)" })
+            }
+        }
+    }
     static func draw() {
         let now = Double(DispatchTime.now().uptimeNanoseconds) / 1e9, l = dirty
         dirty = []
@@ -60,6 +77,7 @@ nonisolated enum Pretend {
         }
         h.drop = { _ in }
         h.run = {
+            if let play = ProcessInfo.processInfo.environment["NOOK_PLAY"] { Task { @MainActor in await Pretend.act(play) } }
             Timer.scheduledTimer(withTimeInterval: 1 / 60, repeats: true) { _ in Pretend.draw() }
             RunLoop.main.run()
         }

@@ -325,6 +325,7 @@ public protocol Backing: AnyObject {
     func dirty()
     func close()
     func drag()
+    func letGo()
     func title(_ s: String)
     /// Fills the screen, shrinks away, or comes back.
     func size(_ how: String)
@@ -403,7 +404,11 @@ open class NSWindow: NSResponder {
     open func makeKey() { if canBecomeKey, isVisible { back.show(.above, key: true); _key(true) } }
     open func makeMain() {}
     open func becomeKey() { delegate?.windowDidBecomeKey(Notification(name: .init("key"), object: self)); NotificationCenter.default.post(name: Self.didBecomeKeyNotification, object: self) }
-    open func resignKey() { delegate?.windowDidResignKey(Notification(name: .init("key"), object: self)); NotificationCenter.default.post(name: Self.didResignKeyNotification, object: self) }
+    open func resignKey() {
+        // Given up by Nook itself, as the notch does when it closes: whoever had the keyboard before gets it back.
+        if isKeyWindow { isKeyWindow = false; back.letGo(); (firstResponder as? FieldEditor)?.field?.focus(false); firstResponder = nil }
+        delegate?.windowDidResignKey(Notification(name: .init("key"), object: self)); NotificationCenter.default.post(name: Self.didResignKeyNotification, object: self)
+    }
     open func close() { guard delegate?.windowShouldClose(self) != false else { return }; delegate?.windowWillClose(Notification(name: .init("close"), object: self)); NotificationCenter.default.post(name: Self.willCloseNotification, object: self); orderOut(nil); if isReleasedWhenClosed { back.close(); Self.all.removeAll { $0 === self } } }
     open func performClose(_ s: Any?) { close() }
     open func miniaturize(_ s: Any?) { back.size("min") }

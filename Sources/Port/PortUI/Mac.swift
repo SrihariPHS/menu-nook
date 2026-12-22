@@ -127,7 +127,7 @@ nonisolated final class MacPicture: Picture, @unchecked Sendable { let cg: CGIma
 /// A window nobody sees.
 final class Unseen: Backing {
     var scale: CGFloat { NSScreen.screens.first?.backingScaleFactor ?? 2 }
-    func frame(_ r: NSRect) {}; func show(_ o: NSWindow.OrderingMode, key: Bool) {}; func style(_ w: NSWindow) {}; func dirty() {}; func close() {}; func drag() {}; func title(_ s: String) {}; func size(_ how: String) {}
+    func frame(_ r: NSRect) {}; func show(_ o: NSWindow.OrderingMode, key: Bool) {}; func style(_ w: NSWindow) {}; func dirty() {}; func close() {}; func drag() {}; func letGo() {}; func title(_ s: String) {}; func size(_ how: String) {}
 }
 extension View {
     public func onReceive<P: Publisher>(_ p: P, perform: @escaping (P.Output) -> Void) -> some View where P.Failure == Never {

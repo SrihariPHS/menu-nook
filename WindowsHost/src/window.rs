@@ -291,6 +291,11 @@ pub fn call(what: &str, v: &Value) -> Option<Value> {
                 w.scale.set(num(v, "scale").max(0.5) as f32);
                 w.dirty();
             }
+            "letgo" => {
+                if GetForegroundWindow() == w.hwnd {
+                    give_back();
+                }
+            }
             "show" => show(&w, text(v, "how"), yes(v, "key")),
             "style" => style(&w, v),
             "dirty" => w.dirty(),
@@ -393,6 +398,13 @@ fn style(w: &Rc<Win>, v: &Value) {
     w.let_through(w.through.get() || !w.plain.get() && !w.open.get());
     input::follow();
 }
+/// The keyboard goes back to whoever had it.
+unsafe fn give_back() {
+    let to = BEFORE.replace(HWND::default());
+    if IsWindow(Some(to)).as_bool() && IsWindowVisible(to).as_bool() && !ours(to) {
+        let _ = SetForegroundWindow(to);
+    }
+}
 fn show(w: &Rc<Win>, how: &str, key: bool) {
     unsafe {
         if how == "out" {
@@ -400,10 +412,8 @@ fn show(w: &Rc<Win>, how: &str, key: bool) {
             w.visible.set(false);
             w.inside.set(false);
             let _ = ShowWindow(w.hwnd, SW_HIDE);
-            // The keyboard goes back to whoever had it.
-            let to = BEFORE.replace(HWND::default());
-            if mine && IsWindow(Some(to)).as_bool() && !ours(to) {
-                let _ = SetForegroundWindow(to);
+            if mine {
+                give_back();
             }
             input::follow();
             return;
@@ -455,6 +465,9 @@ pub fn focus(h: HWND) {
             }
         }
         let _ = SetFocus(Some(h));
+        if GetForegroundWindow() != h {
+            util::log("Windows kept the keyboard");
+        }
     }
 }
 /// Another app's window: where it is and whose.

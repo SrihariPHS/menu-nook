@@ -27,6 +27,20 @@ public static class Hand {
   public static void RightClick() { Mouse(0, 0, 0, 8); System.Threading.Thread.Sleep(40); Mouse(0, 0, 0, 16); }
   public static void Wheel(int by) { Mouse(0, 0, unchecked((uint)by), 0x800); }
   public static void Key(ushort vk, bool down) { var i = new I { type = 1 }; i.u.k = new K { vk = vk, flags = down ? 0u : 2u }; Go(i); }
+  [DllImport("user32.dll")] static extern short VkKeyScanW(char c);
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowExW(IntPtr p, IntPtr a, string c, string t);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [StructLayout(LayoutKind.Sequential)] struct G { public int size, flags; public IntPtr active, focus, capture, menu, move, caret; public int a, b, c, d; }
+  [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint t, ref G g);
+  static string Name(IntPtr h) { var c = new StringBuilder(200); var t = new StringBuilder(200); GetClassNameW(h, c, 200); GetWindowTextW(h, t, 200); return h + " " + c + " '" + t + "'"; }
+  public static string Front() { var h = GetForegroundWindow(); uint p; var g = new G(); g.size = Marshal.SizeOf(typeof(G)); GetGUIThreadInfo(GetWindowThreadProcessId(h, out p), ref g); return "in front " + Name(h) + " of " + p + ", keys go to " + Name(g.focus); }
+  public static void Leave(int pid) { var h = IntPtr.Zero; while ((h = FindWindowExW(IntPtr.Zero, h, "NookDesk", null)) != IntPtr.Zero) { uint p; GetWindowThreadProcessId(h, out p); if (p == pid) PostMessageW(h, 16, IntPtr.Zero, IntPtr.Zero); } }
+  public static void Keys(string s) { foreach (var c in s) { var v = VkKeyScanW(c); if ((v & 256) != 0) Key(16, true); Key((ushort)(v & 255), true); System.Threading.Thread.Sleep(15); Key((ushort)(v & 255), false); if ((v & 256) != 0) Key(16, false); System.Threading.Thread.Sleep(25); } }
+  /// As the emoji panel, a pen or dictation writes.
   public static void Type(string s) { foreach (var c in s) { foreach (var up in new[] { 0u, 2u }) { var i = new I { type = 1 }; i.u.k = new K { scan = c, flags = 4 | up }; Go(i); } System.Threading.Thread.Sleep(25); } }
 }
 '@
@@ -66,7 +80,7 @@ try {
     See 'welcome'; Go ($mid + 287) 417; Click; Wait 1.5; See 'welcome-next'
     Check 'nook help' ((Ask help) -match 'nook timer') $script:code
     [void](Ask nonsense); Check 'A wrong command says so' ($script:code -eq 2) $script:code
-    & taskkill /pid $it.Id 2>&1 | Out-Null; $left = $it.WaitForExit(6000); Check 'It leaves when asked' $left; if (-not $left) { $it.Kill(); Wait 1 }
+    [Hand]::Leave($it.Id); $left = $it.WaitForExit(6000); Check 'It leaves when asked' $left; if (-not $left) { $it.Kill(); Wait 1 }
     Check 'It leaves cleanly' ($it.ExitCode -eq 0) $it.ExitCode
     $v = Settings; $v = if ($v) { $v | ConvertFrom-Json -AsHashtable } else { @{} }
     $v['general.onboarded'] = $true; $v['notch.open'] = 'hover'; $v | ConvertTo-Json -Depth 9 | Set-Content "$data\settings.json" -Encoding utf8NoBOM
@@ -77,15 +91,19 @@ try {
     Go $mid 900; Wait 2.2; See 'left'
     # By keys, then straight into typing.
     Keys 0x11, 0x12, 0x4E; Wait 1.4; See 'opened-by-keys'
-    [Hand]::Type('25m tea'); Wait 0.8; See 'typed'; Keys 0x0D
+    Write-Host ([Hand]::Front()); [Hand]::Keys('25m tea'); Wait 0.8; See 'typed'; Keys 0x0D
     Until 'Typing 25m tea starts a timer' { (Ask timer list --json) -match 'tea' } { Ask timer list --json }; See 'timer-started'
-    Keys 0x1B; Wait 0.9; Keys 0x1B; Wait 0.9; See 'beside-the-camera'
+    Keys 0x1B; Wait 0.9; Keys 0x1B; Wait 0.9; See 'beside-the-camera'; Write-Host ('Closed: ' + [Hand]::Front())
+
+    # Written without keys, straight after opening.
+    [void](Ask notch open); Wait 1.4; Write-Host ([Hand]::Front()); [Hand]::Type('10m egg'); Wait 0.8; See 'written'; Keys 0x0D
+    Until 'Words from no keyboard are taken too' { (Ask timer list --json) -match 'egg' } { Ask timer list --json }; [void](Ask timer stop egg)
 
     # Home's own buttons, and the strip under it.
     [void](Ask notch home); Wait 1.6; See 'home'; Go ($mid - 27) 88; Click
-    Until 'Home''s pause button pauses' { (Timers)[0].state -eq 'paused' } { Ask timer list --json }; See 'paused'
+    Until 'Home''s pause button pauses' { (Timers | Select-Object -First 1).state -eq 'paused' } { Ask timer list --json }; See 'paused'
     Go ($mid - 114) 286; Wait 0.4; See 'over-the-strip'; Click; Wait 1.6; See 'plan'
-    Go ($mid - 150) 60; Click; Wait 0.4; [Hand]::Type('buy milk tomorrow 4pm'); Wait 0.4; Keys 0x0D
+    Go ($mid - 150) 60; Click; Wait 0.4; Write-Host ([Hand]::Front()); [Hand]::Keys('buy milk tomorrow 4pm'); Wait 0.4; Keys 0x0D
     Until 'A to-do typed on Plan' { (Ask plan list --json) -match 'buy milk' } { Ask plan list --json }; See 'to-do-added'
     [void](Ask timer 45m stretch); Until 'Two timers' { (Timers).Count -ge 2 } { Ask timer list --json }
 
@@ -120,7 +138,7 @@ try {
     Check 'Only one Nook runs' ((Start-Process "$Nook\Nook.exe" -PassThru).WaitForExit(8000))
 
     # Again after quitting: everything is still there.
-    & taskkill /pid $it.Id 2>&1 | Out-Null; if (-not $it.WaitForExit(6000)) { Check 'It leaves again' $false; $it.Kill(); Wait 1 }
+    [Hand]::Leave($it.Id); if (-not $it.WaitForExit(6000)) { Check 'It leaves again' $false; $it.Kill(); Wait 1 }
     $it = Begin; Check 'It starts again' (-not $it.HasExited)
     Check 'Timers survive' ((Ask timer list --json) -match 'stretch') (Ask timer list --json)
     Check 'To-dos survive' ((Ask plan list --json) -match 'milk')

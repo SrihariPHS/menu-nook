@@ -136,6 +136,7 @@ final class WinBacking: Backing {
         px = p; told["scale"] = Int(k * 1000)
         Windows.call("window.frame", ["id": Int(id), "x": Int(p.minX), "y": Int(p.minY), "w": Int(p.width), "h": Int(p.height), "scale": Double(k)])
     }
+    func letGo() { Windows.call("window.letgo", ["id": Int(id)]) }
     func show(_ o: NSWindow.OrderingMode, key: Bool) {
         if let window { style(window) }
         Windows.call("window.show", ["id": Int(id), "how": o == .out ? "out" : o == .below ? "below" : "above", "key": key])
@@ -424,7 +425,17 @@ enum WinEvents {
         case "global": elsewhere(v)
         case "window": window(id, v)
         case "compose": (WinBacking[id]?.firstResponder as? FieldEditor)?.field?.compose(v.text("text") ?? ""); _Platform.caret()
-        case "commit": (WinBacking[id]?.firstResponder as? FieldEditor)?.field?.insert(v.text("text") ?? ""); _Platform.caret()
+        case "commit":
+            let words = v.text("text") ?? ""
+            if let f = (WinBacking[id]?.firstResponder as? FieldEditor)?.field { f.insert(words) }
+            else if let w = WinBacking[id] ?? NSApp.keyWindow {
+                // Written by something other than keys (a pen, the emoji panel, dictation) with no field yet: as good as typed.
+                let e = NSEvent(.keyDown)
+                e.window = w; e.windowNumber = w.windowNumber; e.keyCode = 0xFFFF; e.characters = words; e.charactersIgnoringModifiers = words
+                NSEvent.modifierFlags = []; e.modifierFlags = []
+                send(e, to: w)
+            }
+            _Platform.caret()
         case "drop": return Dropping.heard(id, v)
         case "screens":
             Desk.look(); WinBacking.restyle()
