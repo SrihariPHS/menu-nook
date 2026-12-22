@@ -261,11 +261,14 @@ pub fn call(kind: &str, rest: &str, v: &Value) -> Option<Value> {
             ("front", _) => page(),
             ("process", "find") => named(text(v, "name")).map(|p| json!({"id": p})),
             ("process", _) => {
-                if let Ok(h) = OpenProcess(PROCESS_TERMINATE, false, int(v, "id") as u32) {
-                    let _ = TerminateProcess(h, 0);
+                let h = OpenProcess(PROCESS_TERMINATE, false, int(v, "id") as u32).ok();
+                if let Some(h) = h {
+                    if !yes(v, "ask") {
+                        let _ = TerminateProcess(h, 0);
+                    }
                     let _ = CloseHandle(h);
                 }
-                None
+                Some(json!({"ok": h.is_some()}))
             }
             (_, "first") => {
                 // Started again by an update or a restart: the last one has to be gone first.
