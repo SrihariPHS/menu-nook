@@ -87,7 +87,7 @@ function WeatherTile({ now }: { now: Date }) {
   const w = useWeather()
   const part = w ? (w.day ? (daypart(now) === "night" ? "dusk" : daypart(now)) : "night") : daypart(now)
   return (
-    <div className="relative flex min-h-[150px] flex-col justify-between overflow-hidden rounded-[20px] p-3.5" title={w ? `${w.city}, from Open-Meteo` : undefined}>
+    <div className="relative flex min-h-[164px] flex-col justify-between overflow-hidden rounded-[20px] p-3.5" title={w ? `${w.city}, from Open-Meteo` : undefined}>
       <Sky part={part} className="absolute inset-0 scale-[1.15]" drift={1.7} />
       <div aria-hidden className="absolute inset-0 bg-gradient-to-b from-black/5 via-transparent to-black/25" />
       <div className="relative">

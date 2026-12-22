@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react"
 import { useReducedMotion, type MotionValue } from "motion/react"
+import { isCalm } from "@/nook/calm"
 import { cn } from "@/lib/utils"
 
 /** The sky follows the visitor's own clock, as Nook's Home does. */
@@ -103,9 +104,14 @@ export function Sky({ part, to, blend, className, drift = 0, still = false }: { 
       gl.viewport(0, 0, canvas.width, canvas.height)
       gl.uniform2f(u("r"), canvas.width, canvas.height)
     }
-    const t0 = performance.now() - 40_000
+    // Its own clock, so it picks up where it was after a wait.
+    let clock = 40
+    let drawn = performance.now()
+    const time = u("t")
     const draw = (now: number) => {
-      gl.uniform1f(u("t"), (now - t0) / 1000)
+      clock += Math.min(0.1, Math.max(0, now - drawn) / 1000)
+      drawn = now
+      gl.uniform1f(time, clock)
       gl.drawArrays(gl.TRIANGLES, 0, 3)
     }
     size()
@@ -114,12 +120,20 @@ export function Sky({ part, to, blend, className, drift = 0, still = false }: { 
     let raf = 0
     let visible = false
     let last = 0
+    let looked = 0
+    let shown = true
     let scrolled = -1000
     const onScroll = () => (scrolled = performance.now())
     if (touch) window.addEventListener("scroll", onScroll, { passive: true })
     const loop = (now: number) => {
       raf = requestAnimationFrame(loop)
-      if (now - last < (now - scrolled < 200 ? 200 : 33)) return // thirty frames a second is plenty for clouds
+      if (now - last < (touch && (now - scrolled < 200 || isCalm(now)) ? 700 : 33)) return // thirty frames a second is plenty for clouds
+      // A closed notch still counts as on screen: don't draw the sky inside it.
+      if (now - looked > 300) {
+        looked = now
+        shown = canvas.checkVisibility?.({ visibilityProperty: true }) ?? true
+      }
+      if (!shown) return
       last = now
       draw(now)
     }

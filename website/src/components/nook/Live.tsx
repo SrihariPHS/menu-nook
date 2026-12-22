@@ -24,8 +24,8 @@ export function Bars({ on = true, className }: { on?: boolean; className?: strin
 
 /** What Nook would show beside the camera right now, from what is going on in this page. */
 export function useLiveItems(demo = false, only?: Record<LiveKind, boolean>): LiveItem[] {
-  useSecond()
   const timers = useNook((s) => s.timers)
+  useSecond(timers.some((t) => t.pausedLeft == null))
   const playing = useNook((s) => s.playing)
   const track = useNook((s) => s.track)
   const said = useNook((s) => s.said)

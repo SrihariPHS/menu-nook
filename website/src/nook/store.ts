@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react"
+import { isCalm } from "./calm"
 
 export type Timer = { id: string; name: string; total: number; endAt: number; pausedLeft: number | null; every?: boolean }
 export type Todo = { id: string; title: string; when?: string; done: boolean }
@@ -151,36 +152,37 @@ export const mmss = (secs: number) => {
   return h ? `${h}:${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}` : `${m}:${String(r).padStart(2, "0")}`
 }
 
-/** Ticks once a second, only while something that needs it is mounted and a timer runs. */
+/** Ticks once a second, only while something that needs it is mounted and, when `on` says so, a timer runs. */
 let ticker: number | null = null
 let second = Math.floor(Date.now() / 1000)
 const tickers = new Set<() => void>()
-export function useSecond() {
-  return useSyncExternalStore(
-    (l) => {
-      tickers.add(l)
-      if (ticker == null)
-        ticker = window.setInterval(() => {
-          second = Math.floor(Date.now() / 1000)
-          if (state.timers.some((t) => t.pausedLeft == null)) {
-            const now = Date.now()
-            const done = state.timers.filter((t) => t.pausedLeft == null && t.endAt <= now)
-            if (done.length) {
-              // One that repeats starts again; the rest end.
-              nook.set((s) => ({ timers: s.timers.flatMap((t) => (!done.includes(t) ? [t] : t.every ? [{ ...t, endAt: now + t.total * 1000 }] : [])) }))
-              say(`${done[0].name} is done`)
-            }
-          }
-          tickers.forEach((t) => t())
-        }, 1000)
-      return () => {
-        tickers.delete(l)
-        if (!tickers.size && ticker != null) {
-          clearInterval(ticker)
-          ticker = null
+const still = () => () => {}
+export function useSecond(on = true) {
+  return useSyncExternalStore(on ? everySecond : still, on ? thisSecond : never)
+}
+const thisSecond = () => second
+const never = () => 0
+function everySecond(l: () => void) {
+  tickers.add(l)
+  if (ticker == null)
+    ticker = window.setInterval(() => {
+      second = Math.floor(Date.now() / 1000)
+      if (state.timers.some((t) => t.pausedLeft == null)) {
+        const now = Date.now()
+        const done = state.timers.filter((t) => t.pausedLeft == null && t.endAt <= now)
+        if (done.length) {
+          // One that repeats starts again; the rest end.
+          nook.set((s) => ({ timers: s.timers.flatMap((t) => (!done.includes(t) ? [t] : t.every ? [{ ...t, endAt: now + t.total * 1000 }] : [])) }))
+          say(`${done[0].name} is done`)
         }
       }
-    },
-    () => second,
-  )
+      if (!isCalm()) tickers.forEach((t) => t())
+    }, 1000)
+  return () => {
+    tickers.delete(l)
+    if (!tickers.size && ticker != null) {
+      clearInterval(ticker)
+      ticker = null
+    }
+  }
 }

@@ -1,3 +1,4 @@
+import { still } from "./calm"
 import { useEffect, useState } from "react"
 
 /** Nook's weather comes from Open-Meteo. The page guesses the city from your time zone, so it never asks where you are. */
@@ -37,7 +38,10 @@ export function useWeather() {
   const [w, set] = useState<Weather | null>(null)
   useEffect(() => {
     let live = true
-    void load().then((v) => live && set(v))
+    void load().then(async (v) => {
+      await still()
+      if (live) set(v)
+    })
     return () => {
       live = false
     }

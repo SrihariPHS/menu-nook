@@ -36,7 +36,7 @@ type Props = {
 const DESIGN = 1040
 
 /** The screen inside the frame: its size in design points and how much it's scaled, for things dragged across it. */
-export const Screen = createContext({ width: DESIGN, height: 470, scale: 1, compact: false })
+export const Screen = createContext({ width: DESIGN, height: 470, scale: 1, compact: false, visible: true })
 export const useScreen = () => useContext(Screen)
 
 /**
@@ -63,6 +63,7 @@ export function MiniNook({ page, onPage, query, onQuery, onGo, shape = "notch", 
 
   const reduce = useReducedMotion()
   const inView = useInView(outer, { once: true, amount: 0.4 })
+  const visible = useInView(outer)
   const [reading, setReading] = useState(false)
   const closed = reading || !!away
   const progress = useMotionValue(0)
@@ -114,7 +115,7 @@ export function MiniNook({ page, onPage, query, onQuery, onGo, shape = "notch", 
       <div className="w-full rounded-[26px] bg-[#0d0e12] p-[7px] shadow-[0_50px_90px_-40px_rgb(15_25_50/0.65),inset_0_0_0_1px_rgb(255_255_255/0.08)]">
         <div className="relative overflow-hidden rounded-[19px] transition-[height] duration-500 ease-[cubic-bezier(.2,.8,.2,1)]" style={{ height: screenH * scale, background: wallpaper }}>
           <div className="absolute left-0 top-0 origin-top-left" style={{ width: design, height: screenH, transform: `scale(${scale})` }}>
-            <Screen.Provider value={{ width: design, height: screenH, scale, compact }}>
+            <Screen.Provider value={{ width: design, height: screenH, scale, compact, visible }}>
             <ReaderHost contained onReading={setReading}>
               <div className="ui flex h-[30px] items-center justify-between px-4 text-[12px] font-semibold text-white/90">
                 <span className="flex gap-4">

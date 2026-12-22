@@ -19,7 +19,7 @@ export function Strip({ page, onPick, compact, id = "strip", className }: { page
       role="tablist"
       aria-label="Nook's tools"
       className={cn("ui flex items-center gap-1 rounded-[26px] p-2 text-white", className)}
-      style={{ ...(compact ? { background: "rgb(16 16 18 / 0.88)" } : { background: "rgb(16 16 18 / 0.72)", backdropFilter: "blur(24px) saturate(1.6)", WebkitBackdropFilter: "blur(24px) saturate(1.6)" }), boxShadow: "0 18px 40px -22px rgb(0 0 0 / 0.6)" }}
+      style={{ ...(compact ? { background: "rgb(16 16 18 / 0.96)" } : { background: "rgb(16 16 18 / 0.72)", backdropFilter: "blur(24px) saturate(1.6)", WebkitBackdropFilter: "blur(24px) saturate(1.6)" }), boxShadow: "0 18px 40px -22px rgb(0 0 0 / 0.6)" }}
     >
       {stripTools.map((t) => {
         const G = glyphs[t.id]

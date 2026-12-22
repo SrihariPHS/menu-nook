@@ -17,7 +17,7 @@ export function Hero() {
         className="mx-auto flex max-w-[1180px] flex-col items-center px-6 pb-24 text-center"
       >
         <h1 className="display text-[clamp(46px,7.4vw,112px)]">
-          <TextReveal text={["Your Mac's notch,", "put to work."]} split="word" stagger={0.05} delay={0.9} blur={8} />
+          <TextReveal text={["Your Mac's notch,", "put to work."]} split="word" stagger={0.05} delay={compact ? 1.2 : 0.9} blur={compact ? 5 : 8} />
         </h1>
         <motion.p
           initial={{ opacity: 0, y: 10 }}

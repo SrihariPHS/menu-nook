@@ -7,15 +7,18 @@ import {
 import { HoodButton, LensPicker, LevelLines, Press, TitleRow, Well, blurSwap, usePageBox } from "./kit"
 import { useScreen } from "@/components/site/MiniNook"
 import { nook, say } from "@/nook/store"
+import { isCalm } from "@/nook/calm"
 import { cn } from "@/lib/utils"
 
 /** Counts up once a second while the page is on screen, like a page in the notch that ticks only while it's open. */
 function useTick(ms = 1000) {
   const [t, setT] = useState(0)
+  const { visible } = useScreen()
   useEffect(() => {
-    const i = window.setInterval(() => setT((x) => x + 1), ms)
+    if (!visible) return
+    const i = window.setInterval(() => isCalm() || setT((x) => x + 1), ms)
     return () => clearInterval(i)
-  }, [ms])
+  }, [ms, visible])
   return t
 }
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v))

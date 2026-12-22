@@ -3,13 +3,14 @@ import { AnimatePresence, animate, motion, useMotionValue, useReducedMotion, use
 import { ArrowDownToLine } from "lucide-react"
 import { contentOpacity, hoodAt, springs } from "@/nook/hood"
 import { nook, useNook, type Page } from "@/nook/store"
-import { Appear, HoodView, type Shape } from "./HoodView"
+import { Appear, HoodView, drawnAt, type Shape } from "./HoodView"
 import { HomePage } from "./HomePage"
 import { BookPage, ClipboardPage, MusicPage, PlanPage, TimerPage } from "./ToolPages"
 import { TypePage } from "./TypePage"
 import { Strip, stripTools } from "./Strip"
 import { LiveChip, chipWidth, useLiveItems } from "./Live"
 import { PageBox } from "./kit"
+import { calm } from "@/nook/calm"
 import { cn } from "@/lib/utils"
 
 export const pageWidth: Record<Page, number> = { home: 1010, timer: 670, plan: 708, clipboard: 680, book: 534, music: 520, type: 700 }
@@ -114,25 +115,47 @@ export function NotchNav() {
   const userP = useMotionValue(0)
   const { scrollY } = useScroll()
   useEffect(() => {
-    const t = window.setTimeout(() => animate(intro, 1, reduce ? { duration: 0.2 } : { type: "spring", visualDuration: 0.64, bounce: 0.04 }), 420)
-    return () => clearTimeout(t)
+    // Once the lettering has arrived and the page has settled, so nothing else wants the same frames.
+    let t = 0
+    let gone = false
+    const ready = Promise.race([document.fonts?.ready, new Promise((r) => setTimeout(r, 900))])
+    void ready.then(() => {
+      if (gone) return
+      intro.set(0.002) // the tiles are drawn now, while it still looks closed
+      t = window.setTimeout(() => {
+        calm(1100)
+        animate(intro, 1, reduce ? { duration: 0.2 } : { type: "spring", visualDuration: 0.64, bounce: 0.04 })
+      }, 380)
+    })
+    return () => {
+      gone = true
+      clearTimeout(t)
+    }
   }, [intro, reduce])
   // On a phone the finger is too coarse to scrub it by: past the first bit of scrolling it closes by itself,
   // in the time the app takes, and it opens again back at the top.
   useEffect(() => {
     if (!compact) return
     let open: boolean | null = null
+    let told = 0
     const on = (y: number) => {
       const next = y < (open ? 72 : 36)
       if (next === open) return
       const first = open === null
       open = next
-      setHeroOpen(next)
+      // Only told once it has finished moving: telling React costs a frame, and this is the frame that shows.
+      window.clearTimeout(told)
+      told = window.setTimeout(() => setHeroOpen(next), first ? 0 : 750)
+      calm(900)
       if (first) scrollOpen.set(next ? 1 : 0)
-      else animate(scrollOpen, next ? 1 : 0, reduce ? { duration: 0.15 } : { type: "spring", visualDuration: next ? 0.56 : 0.42, bounce: 0 })
+      else animate(scrollOpen, next ? 1 : 0, reduce ? { duration: 0.15 } : { type: "spring", visualDuration: next ? 0.62 : 0.56, bounce: 0 })
     }
     on(scrollY.get())
-    return scrollY.on("change", on)
+    const off = scrollY.on("change", on)
+    return () => {
+      off()
+      window.clearTimeout(told)
+    }
   }, [compact, reduce, scrollY, scrollOpen])
   useEffect(() => {
     if (compact) return
@@ -151,6 +174,7 @@ export function NotchNav() {
   const reading = useNook((s) => s.reading)
   const want = !reading && (hover || tapped || pinned || stage != null || typing)
   useEffect(() => {
+    calm(900)
     // Motion.notchOpen with Pour, and Motion.notchClose: slow and damped to look at, and every value retargets.
     animate(userP, want ? 1 : 0, reduce ? { duration: 0.14 } : want ? { type: "spring", visualDuration: 0.64, bounce: 0.04 } : { type: "spring", visualDuration: 0.34, bounce: 0 })
   }, [want, userP, reduce])
@@ -234,8 +258,9 @@ export function NotchNav() {
 
   // The strip and what beside the camera follow the hood.
   const stripTop = useTransform(() => inset + hoodAt(progress.get(), { width: restW.get(), height: restH.get() }, { width: openW.get(), height: openH.get() }, floating ? "bloom" : "pour").height + 12)
-  const stripO = useTransform(progress, (p) => contentOpacity(p, 3))
+  const stripO = useTransform(progress, (p) => (compact ? drawnAt(p, contentOpacity(p, 3)) : contentOpacity(p, 3)))
   const stripY = useTransform(stripO, (o) => (1 - o) * -14)
+  const stripAt = useTransform(() => stripTop.get() + stripY.get())
   const closedO = useTransform(progress, (p) => Math.max(0, 1 - p * 3.2))
   const camera = useTransform(progress, (p) => (p < 0.5 ? "auto" : "none"))
 
@@ -263,7 +288,7 @@ export function NotchNav() {
         >
           <motion.button
             type="button"
-            aria-label={progress.get() > 0.5 ? "Nook is open" : "Open Nook"}
+            aria-label={want || heroOpen ? "Nook is open" : "Open Nook"}
             aria-expanded={want || heroOpen}
             onClick={() => (pointer() ? setHover(true) : setTapped((v) => !v))}
             className="absolute left-1/2 z-10 -translate-x-1/2 rounded-b-[14px] outline-none focus-visible:ring-2 focus-visible:ring-white/70"
@@ -316,7 +341,7 @@ export function NotchNav() {
           </AnimatePresence>
         </motion.div>
 
-        <motion.div className="pointer-events-none absolute left-1/2 -translate-x-1/2" style={{ top: stripTop, opacity: stripO, y: stripY, visibility: useTransform(stripO, (o) => (o < 0.01 ? "hidden" : "visible")) }}>
+        <motion.div className="pointer-events-none absolute left-1/2 -translate-x-1/2" style={{ top: 0, opacity: stripO, y: stripAt, willChange: compact ? "transform, opacity" : undefined, visibility: useTransform(stripO, (o) => (o < (compact ? 0.001 : 0.01) ? "hidden" : "visible")) }}>
           <motion.div style={{ pointerEvents: useTransform(stripO, (o) => (o > 0.6 ? "auto" : "none")) }} onPointerEnter={enter} onPointerLeave={leave}>
             <Strip page={page} compact={compact} id="nav-strip" onPick={(p) => nook.set({ page: p, query: p === "type" ? nook.get().query : "" })} />
           </motion.div>
