@@ -25,6 +25,7 @@ pub mod launcher;
 pub mod layout;
 pub mod lens;
 pub mod link;
+pub mod marks;
 pub mod meeting;
 pub mod on_demand;
 pub mod people;

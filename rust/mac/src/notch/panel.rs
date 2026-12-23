@@ -116,31 +116,43 @@ impl Panel {
         }
     }
 
-    /// Nook has no Edit menu, so cutting, copying, pasting, selecting all and undoing are sent to the field from here.
     fn command(&self, e: &NSEvent) -> bool {
-        let mods = held(e.modifierFlags());
-        let Some(k) = e.charactersIgnoringModifiers().map(|c| c.to_string().to_lowercase()) else { return false };
-        let command = NSEventModifierFlags::Command;
-        let edit: Option<Sel> = match k.as_str() {
-            "x" if mods == command => Some(sel!(cut:)),
-            "c" if mods == command => Some(sel!(copy:)),
-            "v" if mods == command => Some(sel!(paste:)),
-            "a" if mods == command => Some(sel!(selectAll:)),
-            "z" if mods == command => Some(sel!(undo:)),
-            "z" if mods == command | NSEventModifierFlags::Shift => Some(sel!(redo:)),
-            _ => None,
-        };
-        if let Some(what) = edit {
-            let app = NSApplication::sharedApplication(self.mtm());
-            // SAFETY: each is an ordinary action taking its sender.
-            return unsafe { app.sendAction_to_from(what, None, Some(self)) };
-        }
-        if mods == command && k == "w" {
-            notch().hide(true);
+        if edits(e, self) {
             return true;
         }
-        false
+        let closes = is_close(e);
+        if closes {
+            notch().hide(true);
+        }
+        closes
     }
+}
+
+/// Whether it is ⌘W.
+pub fn is_close(e: &NSEvent) -> bool {
+    held(e.modifierFlags()) == NSEventModifierFlags::Command
+        && e.charactersIgnoringModifiers().is_some_and(|c| c.to_string().eq_ignore_ascii_case("w"))
+}
+/// Nook has no Edit menu, so cutting, copying, pasting, selecting all and undoing are sent to the field from here.
+pub fn edits(e: &NSEvent, from: &NSWindow) -> bool {
+    let mods = held(e.modifierFlags());
+    let Some(k) = e.charactersIgnoringModifiers().map(|c| c.to_string().to_lowercase()) else { return false };
+    let command = NSEventModifierFlags::Command;
+    let edit: Option<Sel> = match k.as_str() {
+        "x" if mods == command => Some(sel!(cut:)),
+        "c" if mods == command => Some(sel!(copy:)),
+        "v" if mods == command => Some(sel!(paste:)),
+        "a" if mods == command => Some(sel!(selectAll:)),
+        "z" if mods == command => Some(sel!(undo:)),
+        "z" if mods == command | NSEventModifierFlags::Shift => Some(sel!(redo:)),
+        _ => None,
+    };
+    if let Some(what) = edit {
+        let app = NSApplication::sharedApplication(from.mtm());
+        // SAFETY: each is an ordinary action taking its sender.
+        return unsafe { app.sendAction_to_from(what, None, Some(from)) };
+    }
+    false
 }
 
 pub fn held(f: NSEventModifierFlags) -> NSEventModifierFlags {

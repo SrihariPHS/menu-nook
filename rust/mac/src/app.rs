@@ -67,6 +67,8 @@ pub fn aside<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static, then:
 
 #[cfg(feature = "check")]
 thread_local! {
+    /// Whether the key being pressed has ⇧ with it.
+    pub static SHIFT: Cell<bool> = const { Cell::new(false) };
     /// Where the checks say the pointer is, so nobody's real one matters.
     pub static POINTER: Cell<Option<Point>> = const { Cell::new(None) };
 }
@@ -84,6 +86,13 @@ pub fn buttons() -> usize {
 }
 pub fn option_held() -> bool {
     !cfg!(feature = "check") && NSEvent::modifierFlags_class().contains(NSEventModifierFlags::Option)
+}
+pub fn shift_held() -> bool {
+    #[cfg(feature = "check")]
+    if SHIFT.get() {
+        return true;
+    }
+    !cfg!(feature = "check") && NSEvent::modifierFlags_class().contains(NSEventModifierFlags::Shift)
 }
 /// Whether ⌘ is down, for choosing several things.
 pub fn command_held() -> bool {
@@ -150,6 +159,21 @@ pub fn windows_at(level: i64) -> bool {
             && number("kCGWindowOwnerPID") != Some(mine as f64)
             && number("kCGWindowAlpha").unwrap_or(1.0) > 0.0
     })
+}
+
+/// Where another app's window is, counted down from the top of the first screen. Nothing if it isn't that app's.
+pub fn window_of(id: isize, pid: i32) -> Option<nook_core::Rect> {
+    let id = u32::try_from(id).ok().filter(|i| *i > 0)?;
+    let all = objc2_core_graphics::CGWindowListCopyWindowInfo(CGWindowListOption::OptionIncludingWindow, id)?;
+    // SAFETY: documented as a list of dictionaries with these keys.
+    let all: &CFArray<CFDictionary<CFString, objc2_core_foundation::CFType>> = unsafe { all.cast_unchecked() };
+    let w = all.iter().next()?;
+    let owner = w.get(&CFString::from_static_str("kCGWindowOwnerPID"))?.downcast::<CFNumber>().ok()?.as_i32()?;
+    let b = w.get(&CFString::from_static_str("kCGWindowBounds"))?.downcast::<CFDictionary>().ok()?;
+    let mut r = objc2_core_foundation::CGRect::ZERO;
+    // SAFETY: a dictionary of the kind this makes, and room for the answer.
+    let read = unsafe { objc2_core_graphics::CGRectMakeWithDictionaryRepresentation(Some(&b), &raw mut r) };
+    (read && owner == pid).then(|| rect(r))
 }
 
 /// A tap from the trackpad, for things moving under the fingers. A click already taps back, so it gets none.
@@ -240,6 +264,10 @@ pub fn open_file(path: &str) {
 pub fn come_forward() {
     NSApplication::sharedApplication(mtm()).activate();
 }
+/// Calls off what `soon` was going to do.
+pub fn never(name: &'static str) {
+    soon(name, 0.0, || {});
+}
 /// How many times in a row the pointer has been pressed.
 pub fn clicks() -> isize {
     let e = NSApplication::sharedApplication(mtm()).currentEvent();
@@ -327,6 +355,24 @@ pub fn on_workspace(name: &NSString, act: fn()) {
     std::mem::forget(kept);
 }
 
+/// Tells of apps opening or closing, by their bundle ids, for as long as Nook runs.
+pub fn on_apps(name: &NSString, act: fn(&str)) {
+    let block = RcBlock::new(move |n: NonNull<NSNotification>| {
+        // SAFETY: the notification is alive for as long as it is being handled.
+        let info = unsafe { n.as_ref() }.userInfo();
+        // SAFETY: a constant that lives as long as AppKit.
+        let app = info.and_then(|i| i.objectForKey(unsafe { objc2_app_kit::NSWorkspaceApplicationKey }));
+        let app = app.and_then(|a| a.downcast::<objc2_app_kit::NSRunningApplication>().ok());
+        if let Some(id) = app.and_then(|a| a.bundleIdentifier()) {
+            act(&id.to_string());
+        }
+    });
+    let centre = NSWorkspace::sharedWorkspace().notificationCenter();
+    // SAFETY: as above.
+    let kept = unsafe { centre.addObserverForName_object_queue_usingBlock(Some(name), None, None, &block) };
+    std::mem::forget(kept);
+}
+
 // Starting and stopping.
 
 define_class!(
@@ -389,6 +435,7 @@ fn started() {
 fn settings_changed() {
     crate::notch::hotkeys::reload();
     crate::tools::clipboard::rearm();
+    crate::tools::flick::settings_changed();
     notch().restyle();
 }
 

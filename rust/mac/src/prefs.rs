@@ -97,6 +97,7 @@ const USUAL: &[(&str, &str)] = &[
     ("clipboard.syncUnused", "240"),
     ("clipboard.watch", "often"),
     ("float.edgeDrop", "true"),
+    ("flick.place", "below"),
     ("live.kinds", "timer,video,charging,reminder,word,event,sound,sharing,flick"),
     ("live.lead", "30"),
     ("live.shape", "dot"),

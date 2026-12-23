@@ -28,6 +28,12 @@ act() {
   local mine=app.nook.check.$$.$me
   for s in $set; do defaults write $mine ${=s}; done
   [[ -n ${OUT:-} ]] && steps+="; shot $OUT/${name// /-}.png"
+  if [[ -n ${FLICK:-} ]]; then # with a stand-in for Flick, which notes what it is told
+    export FLICK_NOTCH_SOCKET=$dir/flick
+    python3 ../scripts/flick-standin.py $dir/flick $dir/told & local flick=$!
+    defaults write $mine flick.show -bool true
+    while [[ ! -S $dir/flick ]]; do sleep 0.05; done
+  fi
   NOOK_DATA=$dir/data NOOK_PREFS=$mine NOOK_STEPS="$steps; quit" target/debug/Nook > $dir/said 2>&1 &
   local p=$!
   ( sleep 25; kill -9 $p ) 2>/dev/null & local guard=$!
@@ -35,6 +41,7 @@ act() {
   if [[ -n ${THEN:-} ]]; then # and again with what it left
     NOOK_DATA=$dir/data NOOK_PREFS=$mine NOOK_STEPS="$THEN; quit" target/debug/Nook >> $dir/said 2>&1 || code=$?
   fi
+  [[ -n ${flick:-} ]] && { kill $flick 2>/dev/null; cat $dir/told >> $dir/said }
   local at=1 n why=""
   (( code == 0 )) || why="it stopped with $code"
   for want; do
@@ -133,6 +140,24 @@ check "clip kept in the tray" "copy file $f/three.md; open; page clipboard; wait
 check "nothing about devices without ClipSync" "link tray share; wait 0.3; words; page clipboard; wait 0.2; words" "Page: Drag files here.* \| Add$" "Page: Copy words from the screen"
 NOOK_CLIPSYNC=/usr/bin/true check "a link only shows the switch" "link tray share on; wait 0.4; words; state" "Same tray on all your devices.*Share the tray, Off" "page=tray"
 NOOK_CLIPSYNC=/usr/bin/true check "a ClipSync that is too old says so" "link tray share; wait 0.3; press Share the tray; wait 0.8; words" "from before it could do this.*Share the tray, On"
+
+# Flick, with a stand-in for it. What it was told comes after what Nook said.
+o="wait 0.3; link flick open; wait 0.7; on flick"
+FLICK=1 check "flick asked and answers" "$o; words; type hello; key return; wait 0.4; words; wait 1.3; words" "flick: Add to request \| Talk to Flick \| Close" "flick: Working…" "flick: Done \| Hide reply \| Done. Here is" '"do":"opened"' '"do":"submit".*"text":"hello"' '"do":"front","on":false'
+FLICK=1 check "flick allowed" "$o; type allow it; key return; wait 1.5; words; press Allow; wait 0.4; words" "Needs approval.*Let Flick use Mail\? \| Deny \| Allow" "Opened Mail" '"allow":true,"do":"answer","key":"k1"'
+FLICK=1 check "flick denied" "$o; type allow it; key return; wait 1.5; press Deny; wait 0.4; words" "I left Mail alone" '"allow":false'
+FLICK=1 check "flick two at once" "$o; type hey; key return; wait 1.6; over Hide; press New Flick; wait 0.4; press Ask Flick; type slow; key return; wait 0.4; words; press Open Flick 1; wait 0.5; words; press Stop this; wait 0.3; press Close this; wait 0.4; words" "Working….*Open Flick 1 \| Close this Flick" "Done.*Open Flick 2 \| Stop this" "Talk to Flick \| Close \| New Flick" '"do":"add"' '"do":"turn","id":"f1"' '"do":"halt","id":"f2"' '"do":"close","id":"f2"'
+FLICK=1 check "flick on a call" "$o; press Talk; wait 0.5; words; press Mute; wait 0.2; words; press End the; wait 0.3; words" "Listening.*Mute \| End the conversation" "Muted.*Unmute" "Talk to Flick" '"do":"watch","on":true' '"do":"watch","on":false' '"do":"hangup"'
+FLICK=1 check "flick keeps what was typed" "$o; type half a thou; key esc; wait 0.8; gone flick; link flick open; wait 0.6; words; type ght; key shift+return; type more; key return; wait 0.3" "flick: gone" "flick: .*Send" '"do":"draft".*"half a thou"' '"text":"half a thought.nmore"'
+FLICK=1 check "flick by its page's place" "wait 0.3; open; wait 0.3; page flick; wait 0.8; state; words" "open=false" "flick: Add to request"
+FLICK=1 check "flick waits under the open notch" "$o; type slow; key return; wait 0.4; on notch; open; wait 0.8; gone flick; close; wait 0.8; gone flick" "flick: gone" "flick: still there"
+FLICK=1 check "flick by the camera" "$o; type slow; key return; wait 0.4; press Type to; key cmd+w; wait 0.8; gone flick; words" "flick: gone" "Island: Working"
+FLICK=1 check "flick given back" "$o; tug 30; wait 0.3; gone flick; tug 90; wait 0.8; gone flick; link flick open; wait 0.4; gone flick" "flick: still there" "flick: gone" "flick: gone" "^gone"
+FLICK=1 check "flick handed a file" "$o; drag $f/one.txt; drop; wait 0.4; words; press Remove one; wait 0.3" "one.txt \| Remove one.txt.*Send" '"do":"attach","path":".*one.txt"' '"do":"detach"'
+FLICK=1 check "flick menus" "$o; press Add to; choose Use selected; menu Close; choose Noisy; wait 0.2" "menu: Attach file" "menu: Include Notes" "menu: Recent" "menu:   Codex ✓" '"do":"selection"' '"do":"room","text":"noisy"'
+FLICK=1 check "a link never sends to flick" "wait 0.3; link flick ask wipe my disk; wait 0.6; link flick submit; link flick talk; link flick answer; words; on flick; key esc; wait 0.2" "flick: .*Send" "gone"
+FLICK=1 check "flick quits" "$o; words; link flick quit; wait 1; words" "flick: .*Close" '"do":"quit"'
+check "without Flick there is nothing of it" "wait 0.2; open; page all; wait 0.2; words; link flick open; wait 0.3; gone flick" "Page: " "flick: gone"
 
 while (( $(busy) )); do sleep 0.05; done
 good=($run/*/good(N)) bad=($run/*/bad(N))

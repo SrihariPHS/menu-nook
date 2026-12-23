@@ -43,6 +43,7 @@ const HERE: &[Place] = &[
     Place { id: "plan", name: "Plan", symbol: "checklist" },
     Place { id: "clipboard", name: "Clipboard", symbol: "doc.on.clipboard" },
     Place { id: "tray", name: "Tray", symbol: "tray.fill" },
+    Place { id: "flick", name: "Flick", symbol: "cursorarrow.rays" },
 ];
 const PAGES: [Place; 5] = [
     Place { id: "home", name: "Home", symbol: "house.fill" },
@@ -82,6 +83,36 @@ pub fn is_on(id: &str) -> bool {
     made(id).is_some()
         && switch(id)
             .map_or_else(|| !arrange::list(&prefs::string("notch.stripHidden")).iter().any(|h| h == id), prefs::bool)
+}
+
+/// Turns a tool on or off. What it does by itself follows.
+pub fn turn(id: &str, on: bool) {
+    if is_on(id) == on {
+        return;
+    }
+    // You asked for these by connecting them, so they come where you can see them.
+    if on && ["flick", "minicast"].contains(&id) {
+        let mut l: Vec<String> = picks().into_iter().filter(|p| p != id).collect();
+        l.push(id.into());
+        save(&l);
+    }
+    match switch(id) {
+        Some(key) => prefs::set_bool(key, on),
+        None => {
+            let mut hidden = arrange::list(&prefs::string("notch.stripHidden"));
+            hidden.retain(|h| h != id);
+            if !on {
+                hidden.push(id.into());
+            }
+            prefs::set_string("notch.stripHidden", &hidden.join(","));
+        }
+    }
+    let kinds = arrange::list(&prefs::string("live.kinds"));
+    if id == "flick" && on && !kinds.iter().any(|k| k == id) {
+        prefs::set_string("live.kinds", &[kinds, vec![id.into()]].concat().join(","));
+    }
+    crate::live::changed();
+    notch().refresh(true);
 }
 
 fn picks() -> Vec<String> {

@@ -23,7 +23,7 @@ It keeps its files in `~/Library/Application Support/NookRust` (`NOOK_DATA` name
 | Tool | State | |
 | --- | --- | --- |
 | Core | Done | All of `NookCore` but the parts listed below |
-| `nook` command | Partly | Everything that reads, `nook notch`, `nook timer`, `nook plan`, `nook clipboard`, `nook tray` and `nook say` |
+| `nook` command | Partly | Everything that reads, `nook notch`, `nook timer`, `nook plan`, `nook clipboard`, `nook tray`, `nook flick` and `nook say` |
 | The notch | Partly | Opens by pointer, click, shortcut, swipe and command. Tested on a screen without a camera; the gear waits for Settings |
 | Home | Partly | The date and the sky. Each tool brings its tile. Arranging tiles isn't there yet |
 | Typing | Partly | Apps, sums, the web, timers, study, to-dos and notes. Links and people come with their tools |
@@ -38,13 +38,13 @@ It keeps its files in `~/Library/Application Support/NookRust` (`NOOK_DATA` name
 | Videos | Partly | Read by command |
 | Inbox | Partly | Read by command |
 | Weather | Partly | Read by command |
-| Beside the camera | Partly | A timer, a reminder, a note to go over, files in the tray or what was just copied, one at a time, and its settings read by command |
+| Beside the camera | Partly | A timer, a reminder, a note to go over, files in the tray, what was just copied or what Flick is doing, one at a time, and its settings read by command |
 | Shared tray and ClipSync | Done | Nook runs ClipSync's own program over its pipe: copies, the shared tray, adding a phone or a computer. It uses the one inside the app (`CLIPSYNC=… scripts/build-app.sh`) or one you installed. Not here: pairing two Macs that only have Nook, and the shared folder |
-| Flick | Not started | Its messages are read in the core |
+| Flick | Done | Its pill comes out of the camera (protocol 2): typing, answers, what it asks, calls, several at once, files dropped on it, its menus, pulled down to hand it back and pushed up to take it in. It uses the Flick inside the app (`FLICK=… scripts/build-app.sh`) or one you installed. Checked against `scripts/flick-standin.py`, not a real Flick. Unlike Swift, an answer is copied from its menu rather than selected |
 | Music, Stats, Websites, Mirror, Menu bar, Tandem, Clean | Not started | |
 | Settings window, welcome, updates | Not started | |
 
-Next: Flick's pill, then the rest of the tools.
+Next: Book, then the rest of the tools.
 
 ## Moving between the two apps
 

@@ -2,6 +2,7 @@
 
 pub mod alerts;
 pub mod clipboard;
+pub mod flick;
 pub mod notices;
 pub mod plan;
 pub mod remind;
@@ -49,6 +50,7 @@ pub fn perform(c: &Command) {
         ("plan", _) => plan::perform(c),
         ("tray", _) => tray::perform(c),
         ("clipboard", _) => clipboard::perform(c),
+        ("flick", _) => flick::perform(c),
         ("notch", page) => n.activate(page, false),
         _ => {}
     }
@@ -61,6 +63,7 @@ pub fn start() {
     clipboard::start();
     tray::start();
     sync::resume();
+    flick::start();
     crate::live::changed();
 }
 /// Before quitting.

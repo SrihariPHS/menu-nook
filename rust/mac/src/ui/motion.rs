@@ -42,6 +42,34 @@ impl Spring {
     }
 }
 
+/// One number on a spring, readable at any moment. Asked to go elsewhere on the way, it keeps its place and its speed.
+#[derive(Clone, Copy)]
+pub struct Flow {
+    from: f64,
+    pub to: f64,
+    push: f64,
+    spring: Spring,
+    began: f64,
+}
+
+impl Flow {
+    pub fn new(v: f64) -> Self {
+        Self { from: v, to: v, push: 0.0, spring: Spring { duration: 0.1, bounce: 0.0 }, began: 0.0 }
+    }
+    fn still(&self) -> bool {
+        self.from == self.to && self.push == 0.0
+    }
+    pub fn value(&self, now: f64) -> f64 {
+        let t = (now - self.began).max(0.0);
+        if self.still() { self.to } else { self.from + self.spring.value(self.to - self.from, self.push, t) }
+    }
+    pub fn go(&mut self, to: f64, spring: Spring, now: f64) {
+        let t = (now - self.began).max(0.0);
+        let push = if self.still() { 0.0 } else { self.spring.velocity(self.to - self.from, self.push, t) };
+        *self = Self { from: self.value(now), to, push, spring, began: now };
+    }
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Mode {
     Bouncy,
@@ -159,6 +187,48 @@ pub fn pulse(layer: &CALayer, values: &[f64], at: &[f64]) {
     a.setKeyTimes(Some(&objc2_foundation::NSArray::from_retained_slice(&at)));
     a.setDuration(length);
     add(layer, &a, "pulse");
+}
+
+/// From this solid to that, after a wait.
+pub fn fade(layer: &CALayer, from: f64, to: f64, wait: f64, length: f64) {
+    let a = CABasicAnimation::animationWithKeyPath(Some(&NSString::from_str("opacity")));
+    // SAFETY: opacity is a number, and the mode and curve are constants.
+    unsafe {
+        a.setFromValue(Some(&number(from)));
+        a.setToValue(Some(&number(to)));
+        a.setFillMode(kCAFillModeBackwards);
+        let ease = objc2_quartz_core::kCAMediaTimingFunctionEaseOut;
+        a.setTimingFunction(Some(&CAMediaTimingFunction::functionWithName(ease)));
+    }
+    a.setBeginTime(layer.convertTime_fromLayer(now(), None) + wait);
+    a.setDuration(length);
+    add(layer, &a, "fade");
+}
+
+/// Brighter and a little up, then back, for as long as it is on screen.
+pub fn beat(layer: &CALayer, after: f64) {
+    let one = |path: &str, values: [f64; 4]| -> Retained<CAAnimation> {
+        let a = objc2_quartz_core::CAKeyframeAnimation::animationWithKeyPath(Some(&NSString::from_str(path)));
+        let values: Vec<_> = values.iter().map(|v| number(*v)).collect();
+        let at: Vec<_> = [0.0, 0.28, 0.62, 1.0].map(NSNumber::new_f64).into();
+        // SAFETY: both key paths hold numbers.
+        unsafe { a.setValues(Some(&objc2_foundation::NSArray::from_retained_slice(&values))) };
+        a.setKeyTimes(Some(&objc2_foundation::NSArray::from_retained_slice(&at)));
+        let ease = CAMediaTimingFunction::functionWithControlPoints(0.42, 0.0, 0.58, 1.0);
+        a.setTimingFunctions(Some(&objc2_foundation::NSArray::from_retained_slice(&[
+            ease.clone(),
+            ease.clone(),
+            ease,
+        ])));
+        Retained::into_super(Retained::into_super(a))
+    };
+    let group = objc2_quartz_core::CAAnimationGroup::new();
+    let parts = [one("opacity", [0.3, 1.0, 0.3, 0.3]), one("transform.translation.y", [0.0, -2.5, 0.0, 0.0])];
+    group.setAnimations(Some(&objc2_foundation::NSArray::from_retained_slice(&parts)));
+    group.setDuration(1.35);
+    group.setRepeatCount(f32::INFINITY);
+    group.setBeginTime(now() - 1.35 + after);
+    add(layer, &group, "beat");
 }
 
 /// Draws something by hand for a moment, with the display: `draw` is told how long it has been. It is for what Core

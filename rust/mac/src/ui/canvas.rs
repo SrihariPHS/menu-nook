@@ -132,7 +132,7 @@ impl Flipped {
 // Fields.
 
 /// Told what is typed: which field, the words so far, and whether Return was pressed.
-pub type Typed = fn(&'static str, String, bool);
+pub type Typed = Rc<dyn Fn(&'static str, String, bool)>;
 
 pub struct TypingIvars {
     id: &'static str,
@@ -157,9 +157,15 @@ define_class!(
             }
         }
         #[unsafe(method(control:textView:doCommandBySelector:))]
-        fn command(&self, _c: &NSControl, view: &NSTextView, what: Sel) -> bool {
+        fn command(&self, c: &NSControl, view: &NSTextView, what: Sel) -> bool {
             let enter = what == sel!(insertNewline:);
-            if enter {
+            // Another line, where there is room for one.
+            let lines = c.cell().is_some_and(|c| c.wraps());
+            let another = enter && lines && crate::app::shift_held();
+            if another {
+                // SAFETY: the same action ⌥Return sends, with nothing passed.
+                let _: () = unsafe { msg_send![view, insertNewlineIgnoringFieldEditor: None::<&NSObject>] };
+            } else if enter {
                 let v = self.ivars();
                 (v.typed)(v.id, view.string().to_string(), true);
             }
@@ -266,6 +272,8 @@ pub struct Canvas {
     scale: f64,
     dots: f64,
     pub size: Size,
+    /// How things move to new places, when not like a page.
+    pub spring: Option<Spring>,
 }
 
 type Told = Vec<(Rc<dyn Fn(bool)>, bool)>;
@@ -289,6 +297,7 @@ impl Canvas {
             scale: 1.0,
             dots,
             size: Size::default(),
+            spring: None,
         }
     }
 
@@ -304,7 +313,7 @@ impl Canvas {
             self.base.setPosition(CGPoint::new(origin.x, origin.y));
             self.base.setTransform(CATransform3D::new_scale(scale, scale, 1.0));
             let old = std::mem::take(&mut self.live);
-            let spring = animated.then(motion::page);
+            let spring = animated.then(|| self.spring.unwrap_or_else(motion::page));
             let base = self.base.clone();
             let mut seen = Vec::new();
             self.live = self.put(&base, Point::default(), flat, old, spring, redrawn, None, &mut seen);
@@ -430,13 +439,23 @@ impl Canvas {
             Kind::Text { words, font, ink, lines, middle } => {
                 // The words as they are cut to fit, which a new width can change as well.
                 let shown = text::fit(words, font, *lines, Size::new(l.rect.width, l.rect.height));
-                let sign = shown.bytes().fold(5381, |h: u64, b| h.wrapping_mul(33) ^ u64::from(b));
+                // Drawn again when it is wrapped another way.
+                let wide = if font.gap > 0.0 { l.rect.width.to_bits() } else { 5381 };
+                let sign = shown.bytes().fold(wide, |h: u64, b| h.wrapping_mul(33) ^ u64::from(b));
                 let same = !fresh
                     && !redrawn
                     && sign == l.sign
                     && matches!(&l.node.kind, Kind::Text { font: f, ink: i, lines: n, middle: m, .. }
                         if (f, i, n, m) == (font, ink, lines, middle));
                 l.sign = sign;
+                if font.gap > 0.0 {
+                    let size = Size::new(l.rect.width.ceil(), l.rect.height.ceil());
+                    if !same && let Some(p) = text::drawn(&shown, font, *ink, *middle, size, dots) {
+                        contents(layer, &p);
+                        layer.setContentsScale(dots);
+                    }
+                    return;
+                }
                 let Some(t) = l.layer.downcast_ref::<CATextLayer>().filter(|_| !same) else { return };
                 if fades && !fresh {
                     fade(t);
@@ -507,6 +526,7 @@ impl Canvas {
                     contents(layer, &image);
                 }
             }
+            Kind::Beats(ink) => beats(layer, *ink, l.rect),
             Kind::Dashes(round, ink) => dashes(layer, *round, *ink, l.rect),
             Kind::Ring(part, ink, wide) => ring(layer, *part, *ink, *wide, l.rect),
             _ => {}
@@ -532,7 +552,12 @@ impl Canvas {
                 cell.setWraps(true);
             }
             f.view.setFont(Some(&text::font(&font)));
-            f.view.setPlaceholderAttributedString(Some(&text::attributed(prompt, &font, white(0.5), false)));
+            f.view.setPlaceholderAttributedString(Some(&text::attributed(
+                prompt,
+                &font,
+                Ink(ink.0, ink.1, ink.2, 0.5 * ink.3),
+                false,
+            )));
         }
         if f.view.stringValue().to_string() != *words {
             f.view.setStringValue(&NSString::from_str(words));
@@ -551,7 +576,7 @@ impl Canvas {
             cell.setScrollable(true);
             cell.setWraps(false);
         }
-        let t = Typing::alloc(mtm).set_ivars(TypingIvars { id, typed: self.typed });
+        let t = Typing::alloc(mtm).set_ivars(TypingIvars { id, typed: self.typed.clone() });
         // SAFETY: NSObject's own initialiser.
         let t: Retained<Typing> = unsafe { msg_send![super(t), init] };
         // SAFETY: the field keeps no hold on its delegate, and `Field` keeps both together.
@@ -756,10 +781,10 @@ impl Canvas {
                     words(&l.kids, &mut label);
                 }
                 out.push(Spoken { label, rect: here, act: n.press.clone(), chosen: n.chosen });
-            } else if let Kind::Text { words, .. } = &n.kind
+            } else if let Kind::Text { words, font, .. } = &n.kind
                 && !words.is_empty()
             {
-                out.push(Spoken { label: words.clone(), rect: here, act: None, chosen: false });
+                out.push(Spoken { label: spoken(words, font), rect: here, act: None, chosen: false });
             }
             // What is inside a button is its name, unless it can be pressed itself.
             let up = n.scroll.and_then(|id| self.offsets.get(id)).copied().unwrap_or(0.0);
@@ -796,13 +821,17 @@ impl Canvas {
     }
 }
 
+/// As it is read out: what it says, not how that is written.
+fn spoken(words: &str, f: &text::Font) -> String {
+    if f.marks { nook_core::marks::plain(words) } else { words.into() }
+}
 fn words(all: &[Live], out: &mut String) {
     for l in all {
-        if let Kind::Text { words, .. } = &l.node.kind {
+        if let Kind::Text { words, font, .. } = &l.node.kind {
             if !out.is_empty() {
                 out.push_str(", ");
             }
-            out.push_str(words);
+            out.push_str(&spoken(words, font));
         }
         self::words(&l.kids, out);
     }
@@ -810,7 +839,7 @@ fn words(all: &[Live], out: &mut String) {
 
 fn make(k: &Kind) -> Retained<CALayer> {
     match k {
-        Kind::Text { .. } => Retained::into_super(CATextLayer::new()),
+        Kind::Text { font, .. } if font.gap == 0.0 => Retained::into_super(CATextLayer::new()),
         _ => CALayer::new(),
     }
 }
@@ -861,6 +890,24 @@ fn goodbye(layer: Retained<CALayer>) {
     crate::app::after(0.13, move || layer.removeFromSuperlayer());
 }
 
+/// Three soft beats while something works. Core Animation runs them, so nothing in Nook does.
+fn beats(layer: &CALayer, ink: Ink, r: Rect) {
+    let had = motion::inside(layer);
+    for i in 0..3 {
+        let dot = had.get(i).cloned().unwrap_or_else(|| {
+            let dot = CALayer::new();
+            dot.setCornerRadius(2.5);
+            layer.addSublayer(&dot);
+            if motion::moves() {
+                motion::beat(&dot, i as f64 * 0.17);
+            }
+            dot
+        });
+        let x = r.width / 2.0 - 2.5 + (i as f64 - 1.0) * 7.0;
+        dot.setFrame(cgr(Rect::new(x, r.height / 2.0 - 2.5, 5.0, 5.0)));
+        dot.setBackgroundColor(Some(&cg(ink)));
+    }
+}
 fn dashes(layer: &CALayer, round: f64, ink: Ink, r: Rect) {
     let had = motion::inside(layer).first().cloned().and_then(|l| l.downcast::<CAShapeLayer>().ok());
     let s = had.unwrap_or_else(|| {

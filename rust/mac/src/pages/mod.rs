@@ -5,6 +5,7 @@ pub mod carry;
 pub mod clipboard;
 pub mod drop;
 pub mod find;
+pub mod flick;
 pub mod home;
 pub mod line;
 pub mod parts;

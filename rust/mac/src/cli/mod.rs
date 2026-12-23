@@ -26,7 +26,7 @@ fn wrong(message: impl Into<String>) -> Reply {
 }
 
 /// Tools the app itself can be told to do things with. The rest can only be read so far, and say so.
-const APP: &[&str] = &["notch", "say", "timer", "plan", "clipboard", "tray"];
+const APP: &[&str] = &["notch", "say", "timer", "plan", "clipboard", "tray", "flick"];
 
 pub fn run(args: &[String]) -> u8 {
     let Some(cmd) = Command::from_args(args).filter(|c| !["help", "-h", "--help"].contains(&c.tool.as_str())) else {
@@ -206,6 +206,17 @@ const TOOLS: &[Tool] = &[
         id: "float",
         cli: tools::float,
         usage: &["nook float list [--json]                 floating windows, numbered"],
+    },
+    Tool {
+        id: "flick",
+        cli: tools::flick,
+        usage: &[
+            "nook flick [status] [--json]              Is Flick there, open, and shown in the notch",
+            "nook flick on|off                        Show Flick in the notch, or leave it in its own window",
+            "nook flick ask open my downloads         Put words in Flick’s box. You press Return to send them",
+            "nook flick open|stop|quit                Type to it, stop the task, or quit it",
+            "nook flick unused 1h                     Quit after this long without use: 1h, never",
+        ],
     },
     Tool { id: "inbox", cli: tools::inbox, usage: &["nook inbox people [--json]                people you write to"] },
 ];

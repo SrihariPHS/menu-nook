@@ -18,6 +18,25 @@ pub const fn white(a: f64) -> Ink {
 pub const fn black(a: f64) -> Ink {
     Ink(0.0, 0.0, 0.0, a)
 }
+/// Whether windows are dark now. The notch always is; what floats by itself goes with the rest of the Mac.
+pub fn dark() -> bool {
+    use objc2_app_kit::{NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication};
+    let now = NSApplication::sharedApplication(crate::app::mtm()).effectiveAppearance();
+    // SAFETY: constants that live as long as AppKit.
+    let (light, dark) = unsafe { (NSAppearanceNameAqua, NSAppearanceNameDarkAqua) };
+    let near = now.bestMatchFromAppearancesWithNames(&objc2_foundation::NSArray::from_slice(&[light, dark]));
+    near.is_some_and(|n| &*n == dark)
+}
+/// What words are written in there: white on dark, black on light.
+pub fn primary(a: f64) -> Ink {
+    if dark() { white(a) } else { black(a) }
+}
+/// The colour chosen in System Settings.
+pub fn accent() -> Ink {
+    let c = objc2_app_kit::NSColor::controlAccentColor();
+    let c = c.colorUsingColorSpace(&objc2_app_kit::NSColorSpace::sRGBColorSpace());
+    c.map_or(Ink(0.0, 0.48, 1.0, 1.0), |c| Ink(c.redComponent(), c.greenComponent(), c.blueComponent(), 1.0))
+}
 pub const ORANGE: Ink = Ink(1.0, 0.62, 0.04, 1.0);
 /// Second lines.
 pub const QUIET: Ink = white(0.78);
@@ -84,6 +103,8 @@ pub enum Kind {
     Bars(Vec<(Rect, Ink)>),
     /// How much of a circle, its colour, and how thick.
     Ring(f64, Ink, f64),
+    /// Something is going on.
+    Beats(Ink),
     /// A broken line around the edge, this round at the corners.
     Dashes(f64, Ink),
     /// A place to type, by name.
@@ -355,7 +376,9 @@ impl Node {
                 };
                 Size::new(0.0, tall.max(one))
             }
-            Kind::Picture(_) | Kind::Paint(_) | Kind::Bars(_) | Kind::Sky(_) | Kind::App(_) => Size::default(),
+            Kind::Picture(_) | Kind::Beats(_) | Kind::Paint(_) | Kind::Bars(_) | Kind::Sky(_) | Kind::App(_) => {
+                Size::default()
+            }
         };
         s = Size::new(s.width + self.across(), s.height + self.down());
         if let Some(most) = self.max_h {

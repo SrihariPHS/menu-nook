@@ -363,7 +363,12 @@ impl IslandView {
         };
         let canvas = words.get_or_insert_with(|| {
             let dots = self.ivars().screen.backingScaleFactor();
-            let c = Canvas::new(self.mtm(), Rect::new(0.0, 0.0, size.width, size.height), dots, |_, _, _| {});
+            let c = Canvas::new(
+                self.mtm(),
+                Rect::new(0.0, 0.0, size.width, size.height),
+                dots,
+                std::rc::Rc::new(|_, _, _| {}),
+            );
             self.addSubview(&c.view);
             c
         });

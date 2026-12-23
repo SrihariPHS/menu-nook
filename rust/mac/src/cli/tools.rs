@@ -842,3 +842,41 @@ pub fn weather(cmd: &Command) -> Reply {
         _ => wrong("Usage: nook weather [open|list|off|set <city>]"),
     }
 }
+
+/// Flick, coming out of the notch.
+pub fn flick(cmd: &Command) -> Reply {
+    use crate::tools::flick as it;
+    let words = cmd.args.join(" ");
+    let (there, on) = (it::path().is_some(), it::running().is_some());
+    let action = cmd.action.to_lowercase();
+    match action.as_str() {
+        "" | "status" if cmd.json => Output(format!(
+            "{{\"installed\":{there},\"running\":{on},\"comesWithNook\":{},\"inNotch\":{},\"unusedMinutes\":{}}}",
+            it::comes_with_nook(),
+            it::wanted(),
+            prefs::int("flick.unused")
+        )),
+        "" | "status" if !there => Output("Flick isn’t on this Mac.".into()),
+        "" | "status" => {
+            let open = if on { "Flick is open" } else { "Flick is closed" };
+            let place = if it::wanted() { ", and shows in the notch" } else { ", in its own window" };
+            Output(format!("{open}{place}"))
+        }
+        "unused" => match nook_core::on_demand::minutes(&words) {
+            None => wrong("Say how long: nook flick unused 1h, or never"),
+            Some(0) => done("Flick stays open until you quit it."),
+            Some(m) => done(format!("Flick quits after {} without use.", fmt::short(m as f64 * 60.0))),
+        },
+        "ask" if words.is_empty() => wrong("Say what to ask: nook flick ask open my downloads"),
+        "on" | "ask" | "open" if !there => wrong(format!("Flick isn’t on this Mac. Get it at {}", it::GUIDE)),
+        "on" => done("Opening Flick in the notch."),
+        "ask" => done("It’s in Flick’s box. Press Return there to send it."),
+        "open" => done("Opening Flick."),
+        "off" => done("Flick goes back to its own window."),
+        "quit" => done("Quitting Flick."),
+        "stop" => done("Stopping what Flick is doing."),
+        _ => wrong(
+            "Usage: nook flick [status] [--json] | on | off | open | ask <words> | stop | quit | unused <1h|never>",
+        ),
+    }
+}

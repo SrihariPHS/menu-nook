@@ -6,7 +6,7 @@ use super::{notch, shape};
 use crate::ui::{
     Canvas,
     canvas::{cg, cgr, still},
-    motion::{self, Spring},
+    motion::{self, Flow, Spring},
     node::black,
 };
 use nook_core::{
@@ -44,34 +44,6 @@ pub enum Part {
 }
 impl Part {
     pub const ALL: [Part; 4] = [Self::Lead, Self::Tail, Self::Dock, Self::Page];
-}
-
-/// One number on a spring, readable at any moment. Asked to go elsewhere on the way, it keeps its place and its speed.
-#[derive(Clone, Copy)]
-struct Flow {
-    from: f64,
-    to: f64,
-    push: f64,
-    spring: Spring,
-    began: f64,
-}
-
-impl Flow {
-    fn new(v: f64) -> Self {
-        Self { from: v, to: v, push: 0.0, spring: Spring { duration: 0.1, bounce: 0.0 }, began: 0.0 }
-    }
-    fn still(&self) -> bool {
-        self.from == self.to && self.push == 0.0
-    }
-    fn value(&self, now: f64) -> f64 {
-        let t = (now - self.began).max(0.0);
-        if self.still() { self.to } else { self.from + self.spring.value(self.to - self.from, self.push, t) }
-    }
-    fn go(&mut self, to: f64, spring: Spring, now: f64) {
-        let t = (now - self.began).max(0.0);
-        let push = if self.still() { 0.0 } else { self.spring.velocity(self.to - self.from, self.push, t) };
-        *self = Self { from: self.value(now), to, push, spring, began: now };
-    }
 }
 
 /// What the notch grows out of, and what it grows to.
@@ -173,8 +145,8 @@ impl Stage {
         let glass = backdrop(mtm);
         let (mask, rim, floor) = (CAShapeLayer::new(), CAShapeLayer::new(), CAShapeLayer::new());
         let (shade, cover) = (CAGradientLayer::new(), CALayer::new());
-        let typed = super::typed;
-        let canvas = |r: Rect| Canvas::new(mtm, r, dots, typed);
+        let typed: crate::ui::canvas::Typed = std::rc::Rc::new(super::typed);
+        let canvas = |r: Rect| Canvas::new(mtm, r, dots, typed.clone());
         let lead = canvas(Rect::default());
         let tail = canvas(Rect::default());
         let dock = canvas(Rect::default());
@@ -294,7 +266,7 @@ impl Stage {
                 }
                 stays
             });
-            self.made.push((id.to_owned(), Canvas::new(mtm, bounds, dots, super::typed)));
+            self.made.push((id.to_owned(), Canvas::new(mtm, bounds, dots, std::rc::Rc::new(super::typed))));
         }
         let view = |id: &str| self.made.iter().find(|(i, _)| i == id).map(|(_, c)| c.view.clone());
         let Some(new) = view(id) else { return };

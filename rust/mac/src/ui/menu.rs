@@ -11,8 +11,21 @@ pub enum Line {
     Do(String, &'static str, Act),
     /// Ticked, or not.
     Tick(String, bool, Act),
+    /// Can't be used now.
+    Off(String, &'static str),
     More(String, &'static str, Vec<Line>),
     Rule,
+}
+impl Line {
+    /// Grey when it can't be used now.
+    pub fn when(self, on: bool) -> Self {
+        match self {
+            _ if on => self,
+            Self::Do(w, s, _) | Self::More(w, s, _) => Self::Off(w, s),
+            Self::Tick(w, ..) => Self::Off(w, ""),
+            other => other,
+        }
+    }
 }
 /// `symbol` may be empty.
 pub fn line(words: impl Into<String>, symbol: &'static str, act: impl Fn() + 'static) -> Line {
@@ -69,6 +82,11 @@ pub fn menu(lines: Vec<Line>) -> Retained<NSMenu> {
     for l in lines {
         let new = match l {
             Line::Do(words, symbol, act) => item(&words, symbol, Some(act)),
+            Line::Off(words, symbol) => {
+                let i = item(&words, symbol, None);
+                i.setEnabled(false);
+                i
+            }
             Line::Tick(words, on, act) => {
                 let i = item(&words, "", Some(act));
                 if on {
@@ -96,6 +114,7 @@ pub fn pop(lines: Vec<Line>) {
             for l in lines {
                 match l {
                     Line::Do(w, ..) => println!("menu: {edge}{w}"),
+                    Line::Off(w, _) => println!("menu: {edge}({w})"),
                     Line::Tick(w, on, _) => println!("menu: {edge}{w}{}", if *on { " ✓" } else { "" }),
                     Line::More(w, _, all) => {
                         println!("menu: {edge}{w}");

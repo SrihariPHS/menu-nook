@@ -4,6 +4,7 @@
 pub mod hotkeys;
 pub mod island;
 pub mod panel;
+pub mod pill;
 mod shape;
 pub mod stage;
 pub mod strip;
@@ -552,6 +553,10 @@ impl Notch {
     // Pages.
 
     pub fn select(&self, id: &str, keyboard: bool) {
+        // Flick comes out of the camera as its own pill instead of opening a page.
+        if id == "flick" {
+            return pill::open(false);
+        }
         if strip::place(id).is_none() {
             return;
         }
@@ -570,6 +575,9 @@ impl Notch {
         }
     }
     pub fn flip(&self, id: &str) {
+        if id == "flick" {
+            return pill::open(true);
+        }
         if self.is_open() && self.on(id) { self.hide(true) } else { self.reveal(id, true) }
     }
     pub fn activate(&self, id: &str, keyboard: bool) {
@@ -961,7 +969,7 @@ impl Notch {
     }
     fn neighbour(&self, by: i32) -> Option<&'static str> {
         let page = self.page();
-        let all = strip::places(&page);
+        let all: Vec<_> = strip::places(&page).into_iter().filter(|p| p.id != "flick").collect();
         let at = all.iter().position(|p| p.id == page).unwrap_or(0) as i32 + by;
         usize::try_from(at).ok().and_then(|i| all.get(i)).map(|p| p.id)
     }
@@ -1562,6 +1570,7 @@ impl Notch {
 
     /// The island on the notch's own screen is out of the way while the notch is open.
     fn cover(&self) {
+        pill::covered(self.is_open());
         let on = self.home.borrow().clone().filter(|_| self.panel().is_some_and(|p| p.isVisible()));
         for i in self.islands.borrow().iter() {
             i.cover(on.as_deref().is_some_and(|s| i.is_on(s)));

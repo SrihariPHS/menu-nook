@@ -5,17 +5,18 @@ use nook_core::Size;
 use objc2::{AnyThread, rc::Retained, runtime::AnyObject};
 use objc2_app_kit::{
     NSAttributedStringNSExtendedStringDrawing, NSAttributedStringNSStringDrawing, NSColor, NSFont, NSFontAttributeName,
-    NSFontDescriptorSystemDesign, NSFontDescriptorSystemDesignRounded, NSFontDescriptorSystemDesignSerif, NSFontWeight,
-    NSFontWeightBold, NSFontWeightLight, NSFontWeightMedium, NSFontWeightRegular, NSFontWeightSemibold,
-    NSForegroundColorAttributeName, NSGraphicsContext, NSImage, NSImageSymbolConfiguration, NSKernAttributeName,
-    NSLineBreakMode, NSMutableParagraphStyle, NSParagraphStyleAttributeName, NSStringDrawingOptions, NSTextAlignment,
+    NSFontDescriptorSymbolicTraits, NSFontDescriptorSystemDesign, NSFontDescriptorSystemDesignRounded,
+    NSFontDescriptorSystemDesignSerif, NSFontWeight, NSFontWeightBold, NSFontWeightLight, NSFontWeightMedium,
+    NSFontWeightRegular, NSFontWeightSemibold, NSForegroundColorAttributeName, NSGraphicsContext, NSImage,
+    NSImageSymbolConfiguration, NSKernAttributeName, NSLineBreakMode, NSMutableParagraphStyle,
+    NSParagraphStyleAttributeName, NSStringDrawingOptions, NSTextAlignment,
 };
 use objc2_core_foundation::{CFRetained, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{
     CGBitmapContextCreate, CGBitmapContextCreateImage, CGBlendMode, CGColorSpace, CGContext, CGImage, CGImageAlphaInfo,
     CGImageByteOrderInfo,
 };
-use objc2_foundation::{NSAttributedString, NSDictionary, NSNumber, NSString};
+use objc2_foundation::{NSAttributedString, NSDictionary, NSMutableAttributedString, NSNumber, NSString};
 use std::{cell::RefCell, collections::HashMap};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -46,6 +47,10 @@ pub struct Font {
     pub digits: bool,
     /// Space added between letters.
     pub track: f64,
+    /// Added between lines.
+    pub gap: f64,
+    /// Reads **bold**, *italic*, `code` and links.
+    pub marks: bool,
 }
 
 impl Font {
@@ -138,6 +143,10 @@ pub fn attributed(words: &str, f: &Font, ink: Ink, middle: bool) -> Retained<NSA
         style.setAlignment(NSTextAlignment::Center);
     }
     style.setLineBreakMode(NSLineBreakMode::ByWordWrapping);
+    style.setLineSpacing(f.gap);
+    if f.marks {
+        return marked(words, f, ink, &style);
+    }
     let (font, ink, kern) = (font(f), color(ink), NSNumber::new_f64(f.track));
     // SAFETY: each key is AppKit's own, with a value of the kind it documents.
     unsafe {
@@ -153,12 +162,40 @@ pub fn attributed(words: &str, f: &Font, ink: Ink, middle: bool) -> Retained<NSA
     }
 }
 
+fn marked(words: &str, f: &Font, ink: Ink, style: &NSMutableParagraphStyle) -> Retained<NSAttributedString> {
+    let out = NSMutableAttributedString::new();
+    for (words, m) in nook_core::marks::read(words) {
+        let weight = if m.bold { Weight::Bold } else { f.weight };
+        let (design, size) = if m.code { (Design::Mono, f.size - 1.0) } else { (f.design, f.size) };
+        let mut face = font(&Font { size, weight, design, ..f.clone() });
+        if m.italic {
+            let tall = face.fontDescriptor().symbolicTraits() | NSFontDescriptorSymbolicTraits::TraitItalic;
+            let slanted = face.fontDescriptor().fontDescriptorWithSymbolicTraits(tall);
+            face = NSFont::fontWithDescriptor_size(&slanted, size).unwrap_or(face);
+        }
+        let ink = color(if m.link { super::accent() } else { ink });
+        // SAFETY: as in `attributed`.
+        unsafe {
+            let keys = [NSFontAttributeName, NSForegroundColorAttributeName, NSParagraphStyleAttributeName];
+            let values: [&AnyObject; 3] = [&face, &ink, style];
+            let all = NSDictionary::from_slices(&keys, &values);
+            let new = NSAttributedString::initWithString_attributes(
+                NSAttributedString::alloc(),
+                &NSString::from_str(&words),
+                Some(&all),
+            );
+            out.appendAttributedString(&new);
+        }
+    }
+    Retained::into_super(out)
+}
+
 /// `lines` 0 is as many as it takes.
 pub fn measure(words: &str, f: &Font, lines: usize, room: f64) -> Size {
     if words.is_empty() {
         return Size::new(0.0, line(f));
     }
-    let key = (f.key() ^ (f.track.to_bits()).rotate_left(17), words.to_owned());
+    let key = (f.key() ^ (f.track.to_bits()).rotate_left(17) ^ u64::from(f.marks) << 3, words.to_owned());
     let known = KEPT.with(|k| k.borrow().sizes.get(&key).copied());
     let wide = known.unwrap_or_else(|| {
         let w = attributed(words, f, super::white(1.0), false).size().width.ceil();
@@ -174,7 +211,7 @@ pub fn measure(words: &str, f: &Font, lines: usize, room: f64) -> Size {
     if lines == 1 || wide <= room {
         return Size::new(wide.min(room), line(f));
     }
-    let most = if lines == 0 { 10_000.0 } else { line(f) * lines as f64 + 1.0 };
+    let most = if lines == 0 { 10_000.0 } else { (line(f) + f.gap) * lines as f64 + 1.0 };
     let r = attributed(words, f, super::white(1.0), false).boundingRectWithSize_options_context(
         CGSize::new(room, most),
         NSStringDrawingOptions::UsesLineFragmentOrigin,
@@ -208,6 +245,17 @@ pub fn fit(words: &str, f: &Font, lines: usize, room: Size) -> String {
         if fits(&cut(mid)) { low = mid } else { high = mid }
     }
     cut(low)
+}
+
+/// Words as a picture, for what a text layer takes no notice of, such as space between lines.
+pub fn drawn(words: &str, f: &Font, ink: Ink, middle: bool, size: Size, scale: f64) -> Option<CFRetained<CGImage>> {
+    let a = attributed(words, f, ink, middle);
+    picture(size, scale, |cx| {
+        drawing(cx, || {
+            let r = CGRect::new(CGPoint::ZERO, CGSize::new(size.width, size.height));
+            a.drawWithRect_options_context(r, NSStringDrawingOptions::UsesLineFragmentOrigin, None);
+        });
+    })
 }
 
 /// Cut in the middle, so both what a file is called and what kind it is can still be read.

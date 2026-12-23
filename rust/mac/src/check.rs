@@ -4,6 +4,7 @@
 use crate::{
     app::{self, POINTER, after},
     notch::{notch, rect, stage::Part},
+    ui::board::shown,
 };
 use nook_core::Point;
 use objc2::rc::Retained;
@@ -13,11 +14,21 @@ use objc2_foundation::{NSData, NSProcessInfo, NSString};
 use std::{env, process::Command};
 
 thread_local! {
+    /// The window of Nook's own that keys, presses and pictures are for, when it isn't the notch.
+    static ON: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
     /// The menu that would be down, for `choose`.
     pub static MENU: std::cell::RefCell<Vec<crate::ui::menu::Line>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 pub fn start() {
+    if env::var_os("NOOK_LIGHT").is_some() {
+        // SAFETY: a constant that lives as long as AppKit.
+        let light = objc2_app_kit::NSAppearance::appearanceNamed(unsafe { objc2_app_kit::NSAppearanceNameAqua });
+        objc2_app_kit::NSAppearanceCustomization::setAppearance(
+            &*NSApplication::sharedApplication(app::mtm()),
+            light.as_deref(),
+        );
+    }
     let steps = env::var("NOOK_STEPS").unwrap_or_default();
     let steps: Vec<String> = steps.split(';').map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()).collect();
     after(0.4, move || run(steps.into_iter()));
@@ -33,6 +44,32 @@ fn step(s: &str) -> f64 {
     let (what, rest) = s.split_once(' ').unwrap_or((s, ""));
     let n = notch();
     match what {
+        // `on flick`: what follows is for that window. `on notch`: back again.
+        "on" => ON.set(if rest == "notch" { String::new() } else { rest.into() }),
+        // The pointer rests on something by name.
+        "over" => {
+            if let (Some(p), Some((w, b))) = (find(rest), board())
+                && let Some(e) = event(NSEventType::MouseMoved, p, Some(&w))
+            {
+                b.mouseMoved(&e);
+            }
+        }
+        // Takes hold of a window's own page and pulls it down this far.
+        "tug" => {
+            if let Some((_, b)) = board() {
+                let f = rect(b.frame());
+                let (x, y) = (f.width / 2.0, f.height - 40.0);
+                let by: f64 = rest.parse().unwrap_or(0.0);
+                mouse(NSEventType::LeftMouseDown, Point::new(x, y));
+                for i in 1..=4 {
+                    mouse(NSEventType::LeftMouseDragged, Point::new(x, y - by * f64::from(i) / 4.0));
+                }
+                mouse(NSEventType::LeftMouseUp, Point::new(x, y - by));
+            }
+        }
+        "gone" => println!("{rest}: {}", if shown::all().iter().any(|w| w.0 == rest) { "still there" } else { "gone" }),
+        // Has Flick's stand-in do something of its own accord.
+        "flick" => crate::tools::flick::send(serde_json::from_str(rest).unwrap_or_default()),
         "wait" => return rest.parse().unwrap_or(0.5),
         "open" => {
             // Under the pointer it is given, so where the real one happens to be changes nothing.
@@ -69,8 +106,10 @@ fn step(s: &str) -> f64 {
         "key" => {
             let mut mods = NSEventModifierFlags::empty();
             let mut name = rest;
-            if let Some(r) = rest.strip_prefix("cmd+") {
-                (mods, name) = (NSEventModifierFlags::Command, r);
+            for (word, flag) in [("cmd+", NSEventModifierFlags::Command), ("shift+", NSEventModifierFlags::Shift)] {
+                if let Some(r) = name.strip_prefix(word) {
+                    (mods, name) = (mods | flag, r);
+                }
             }
             let codes = [
                 ("esc", 53, "\u{1b}"),
@@ -149,6 +188,9 @@ fn step(s: &str) -> f64 {
             if let Some(w) = n.islands.borrow().first().and_then(|i| i.words()) {
                 println!("Island: {}", w.join(" | "));
             }
+            for (name, _, b) in shown::all() {
+                println!("{name}: {}", b.words().join(" | "));
+            }
         }
         "focus" => n.focus(rest),
         // Right-clicks a thing by name, then picks from its menu.
@@ -188,29 +230,46 @@ fn event(kind: NSEventType, at: Point, w: Option<&NSWindow>) -> Option<Retained<
 }
 
 fn key(code: u16, c: &str, mods: NSEventModifierFlags) {
-    let Some(w) = notch().window() else { return println!("no window for a key") };
+    let Some(w) = window() else { return println!("no window for a key") };
     let c = NSString::from_str(c);
     let e = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
         NSEventType::KeyDown, CGPoint::ZERO, mods, NSProcessInfo::processInfo().systemUptime(), w.windowNumber(), None, &c, &c, false, code,
     );
     if let Some(e) = e {
+        app::SHIFT.set(mods.contains(NSEventModifierFlags::Shift));
         w.sendEvent(&e);
+        app::SHIFT.set(false);
     }
+}
+
+fn board() -> Option<(Retained<NSWindow>, Retained<crate::ui::board::Board>)> {
+    let name = ON.with_borrow(Clone::clone);
+    shown::all().into_iter().find(|w| w.0 == name).map(|(_, w, b)| (w, b))
+}
+fn window() -> Option<Retained<NSWindow>> {
+    if !ON.with_borrow(String::is_empty) {
+        return board().map(|b| b.0);
+    }
+    notch().window().map(|w| Retained::into_super(Retained::into_super(w)))
 }
 
 /// The first button whose name starts with this, by where it is in the window. The pointer is said to be there.
 fn find(name: &str) -> Option<Point> {
     let n = notch();
-    let w = n.window()?;
-    let found = Part::ALL.into_iter().find_map(|part| {
-        n.with(part, |c| {
-            let all = c.buttons();
-            let (_, p) = all.iter().find(|(l, _)| l.starts_with(name))?;
-            let q = c.view.convertPoint_toView(CGPoint::new(p.x, p.y), None);
-            Some(Point::new(q.x, q.y))
+    let w = window()?;
+    let own = board().map(|(_, b)| b.buttons().into_iter().find(|(l, _)| l.starts_with(name)).map(|b| b.1));
+    let in_notch = || {
+        Part::ALL.into_iter().find_map(|part| {
+            n.with(part, |c| {
+                let all = c.buttons();
+                let (_, p) = all.iter().find(|(l, _)| l.starts_with(name))?;
+                let q = c.view.convertPoint_toView(CGPoint::new(p.x, p.y), None);
+                Some(Point::new(q.x, q.y))
+            })
+            .flatten()
         })
-        .flatten()
-    });
+    };
+    let found = own.unwrap_or_else(in_notch);
     match found {
         Some(p) => {
             let f = w.frame().origin;
@@ -221,7 +280,7 @@ fn find(name: &str) -> Option<Point> {
     found
 }
 fn mouse(kind: NSEventType, p: Point) {
-    if let Some(w) = notch().window()
+    if let Some(w) = window()
         && let Some(e) = event(kind, p, Some(&w))
     {
         w.sendEvent(&e);
@@ -230,8 +289,11 @@ fn mouse(kind: NSEventType, p: Point) {
 fn press(name: &str, right: bool) {
     let Some(p) = find(name) else { return };
     if right {
-        if let Some(e) = event(NSEventType::RightMouseDown, p, notch().window().as_deref().map(|w| &***w)) {
-            notch().menu_at(&e);
+        let e = event(NSEventType::RightMouseDown, p, window().as_deref());
+        match (e, board()) {
+            (Some(e), Some((_, b))) => b.rightMouseDown(&e),
+            (Some(e), None) => notch().menu_at(&e),
+            _ => {}
         }
         return;
     }
@@ -249,8 +311,7 @@ fn pull(name: &str) {
 /// A picture of the notch's own window as it is on screen, or of the island.
 fn shot(path: &str) {
     let n = notch();
-    let number = n
-        .window()
+    let number = window()
         .filter(|w| w.isVisible())
         .map(|w| w.windowNumber())
         .or_else(|| n.islands.borrow().first().and_then(|i| i.view().window()).map(|w| w.windowNumber()));
@@ -316,6 +377,9 @@ mod dragged {
     }
     /// The open notch, or the island.
     fn hears() -> Option<Retained<NSView>> {
+        if let Some((_, b)) = board() {
+            return Some(Retained::into_super(b));
+        }
         let n = notch();
         let open = n.window().filter(|_| n.is_open()).and_then(|w| w.contentView());
         open.or_else(|| n.islands.borrow().first().map(|i| Retained::from(i.view())))

@@ -2,9 +2,9 @@
 
 use crate::{
     app,
-    notch::notch,
+    notch::{notch, pill},
     prefs,
-    tools::{plan, sync, timer, tray},
+    tools::{flick, plan, sync, timer, tray},
     ui::{Kind, Node, ORANGE, Weight, icon, over, row, text},
 };
 use nook_core::{
@@ -98,6 +98,7 @@ fn look() -> (Option<Live>, Option<Date>) {
                 ring: None,
             }),
             "files" => files(),
+            "flick" => flicking(),
             "copied" => copied(&mut next),
             _ => None,
         };
@@ -198,6 +199,36 @@ pub fn just_copied(title: String) {
         COPIED.set(Some((Date::now() + 3.0, title)));
         changed();
     }
+}
+/// What Flick is doing, while its pill is in the camera.
+fn flicking() -> Option<Live> {
+    let s = flick::state();
+    if flick::stage() != flick::Stage::On || !s.active() || pill::is_out() {
+        return None;
+    }
+    let waits = !s.access.is_empty();
+    let going = s.working() || s.call;
+    let label = if waits {
+        s.access.clone()
+    } else if going {
+        format!("Flick: {}", s.phase)
+    } else if s.paused {
+        "Flick is paused".into()
+    } else if s.failed {
+        "Flick couldn’t finish".into()
+    } else {
+        "Flick has finished".into()
+    };
+    let (words, symbol) = match () {
+        () if waits => ("Allow?", "hand.raised.fill"),
+        () if s.working() => ("Working", "cursorarrow.rays"),
+        () if s.call && s.muted => ("Muted", "mic.slash.fill"),
+        () if s.call => ("Listening", "mic.fill"),
+        () if s.paused => ("Paused", "pause.fill"),
+        () if s.failed => ("Done", "exclamationmark.triangle.fill"),
+        () => ("Done", "checkmark"),
+    };
+    Some(Live { label, symbol, words: words.into(), widest: words.into(), ring: None })
 }
 fn files() -> Option<Live> {
     let n = tray::files().len();

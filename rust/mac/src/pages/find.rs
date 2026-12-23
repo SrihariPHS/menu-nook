@@ -229,6 +229,7 @@ fn blurb(id: &str) -> &'static str {
         "plan" => "To-dos and notes",
         "clipboard" => "What you copied",
         "tray" => "Files kept for later",
+        "flick" => "Control this Mac by talking or typing",
         _ => "",
     }
 }

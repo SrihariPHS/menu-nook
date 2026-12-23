@@ -63,7 +63,7 @@ pub fn begin(from: Point) -> bool {
         l.addSublayer(&line);
         l.addSublayer(&dots);
     }
-    let pill = Canvas::new(mtm, Rect::default(), s.backingScaleFactor(), |_, _, _| {});
+    let pill = Canvas::new(mtm, Rect::default(), s.backingScaleFactor(), std::rc::Rc::new(|_, _, _| {}));
     view.addSubview(&pill.view);
     window.setContentView(Some(&view));
     window.orderFrontRegardless();
