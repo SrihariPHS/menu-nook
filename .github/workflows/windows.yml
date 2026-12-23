@@ -2,7 +2,9 @@ name: Nook for Windows
 on:
   push:
     branches: [windows-native]
-    paths: ['Sources/**', 'Tests/**', 'Package.swift', 'VERSION', 'WindowsHost/**', 'scripts/windows/**', '.github/workflows/windows.yml']
+    paths: ['Sources/**', 'Tests/**', 'Package.swift', 'VERSION', 'WindowsHost/**', 'scripts/windows/**', 'scripts/parts.txt', '.github/workflows/windows.yml']
+  pull_request:
+    paths: ['Sources/**', 'Tests/**', 'Package.swift', 'VERSION', 'WindowsHost/**', 'scripts/windows/**', 'scripts/parts.txt', '.github/workflows/windows.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -32,6 +34,10 @@ jobs:
             WindowsHost/target
           key: host-${{ matrix.arch }}-${{ hashFiles('WindowsHost/Cargo.lock') }}
           restore-keys: host-${{ matrix.arch }}-
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
       - name: Build
         shell: pwsh
         run: ./scripts/windows/build.ps1 -Arch ${{ matrix.arch }}

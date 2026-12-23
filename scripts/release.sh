@@ -16,11 +16,20 @@ notes=${2:-"Nook $version"}
 echo $version > VERSION
 # Newest first, under the changelog's two header lines.
 mkdir -p build
-{ head -3 CHANGELOG.md; print "\n## $version · $(date +%F)\n\n$notes"; tail -n +4 CHANGELOG.md; } > build/changelog
+# What was already written down under "Next" is this version's notes.
+if grep -qx '## Next' CHANGELOG.md; then
+  sed "s/^## Next\$/## $version · $(date +%F)/" CHANGELOG.md > build/changelog
+else
+  { head -3 CHANGELOG.md; print "\n## $version · $(date +%F)\n\n$notes"; tail -n +4 CHANGELOG.md; } > build/changelog
+fi
 mv build/changelog CHANGELOG.md
 git commit -qm "Nook $version" VERSION CHANGELOG.md
 scripts/build-app.sh --no-install --universal
-[[ -x build/Nook.app/Contents/Helpers/clipsync ]] || { echo "This build has no ClipSync inside. Put its source beside this folder (or set CLIPSYNC_SOURCE) and install Go."; exit 1; }
+[[ -x build/Nook.app/Contents/Helpers/clipsync ]] || { echo "This build has no ClipSync inside. Install Go (brew install go) and try again."; exit 1; }
+[[ -d build/Nook.app/Contents/Helpers/Flick.app ]] || { echo "This build has no Flick inside. Release from a Mac with Apple silicon."; exit 1; }
+# Everyone would be asked to allow Flick all over again.
+codesign -dv build/Nook.app/Contents/Helpers/Flick.app 2>&1 | grep -q "Signature=adhoc" && { echo "Flick isn't signed. Run scripts/make-signing-cert.sh, or release from the Mac that has the certificates."; exit 1; }
+codesign --verify --deep --strict build/Nook.app
 ditto -c -k --keepParent build/Nook.app build/Nook.zip
 # Notarize when signed with a Developer ID and a notary profile was saved once with:
 #   xcrun notarytool store-credentials nook --apple-id <id> --team-id <team>
@@ -29,6 +38,8 @@ if codesign -dv build/Nook.app 2>&1 | grep -q "Authority=Developer ID Applicatio
   xcrun stapler staple build/Nook.app
   ditto -c -k --keepParent build/Nook.app build/Nook.zip # again, with the ticket stapled
 fi
+# GitHub turns away files of 100 MB.
+(( $(stat -f %z build/Nook.zip) < 95000000 )) || { echo "Nook.zip is too big for GitHub: $(du -h build/Nook.zip | cut -f1)"; exit 1; }
 
 # dist: replaced wholesale each release, so the repository never piles up old builds.
 dist=build/dist

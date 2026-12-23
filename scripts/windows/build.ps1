@@ -30,6 +30,19 @@ Copy-Item "$bin\Nook.exe" $Out
 Copy-Item "$made\nookhost.dll" $Out
 Copy-Item "$made\nook-cli.exe" "$Out\nook.com"
 Copy-Item VERSION $Out
+# ClipSync comes inside and is updated with Nook: the version in parts.txt. Without a window of its own, or one would flash up.
+if (Get-Command go -ErrorAction Ignore) {
+    $null, $url, $commit = (Select-String '^clipsync ' scripts\parts.txt).Line.Split(' ')
+    $part = 'build\parts\clipsync'
+    New-Item $part -ItemType Directory -Force | Out-Null
+    git -C $part init -q; git -C $part fetch -q --depth 1 $url $commit; Check 'Fetching ClipSync'
+    git -C $part checkout -q --force --detach FETCH_HEAD; Check 'Fetching ClipSync'
+    Push-Location "$part\daemon"
+    $env:GOOS = 'windows'; $env:GOARCH = if ($Arch -eq 'arm64') { 'arm64' } else { 'amd64' }; $env:CGO_ENABLED = '0'
+    go build -trimpath -ldflags '-s -w -H=windowsgui' -o clipsync.exe .; Check 'ClipSync'
+    Pop-Location
+    Copy-Item "$part\daemon\clipsync.exe" $Out
+} else { Write-Host 'Go isn''t here, so this Nook comes without ClipSync.' }
 Get-ChildItem "$bin\*.resources" -ErrorAction Ignore | Copy-Item -Destination $Out -Recurse
 
 # Swift's own libraries, and Microsoft's: only the ones something here asks for.
