@@ -777,11 +777,27 @@ pub mod pictures {
     static ALL: Mutex<Option<HashMap<i64, Arc<Picture>>>> = Mutex::new(None);
     static LAST: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
     static GONE: Mutex<Vec<i64>> = Mutex::new(vec![]);
+    static COMING: Mutex<Vec<i64>> = Mutex::new(vec![]);
 
     pub fn keep(p: Picture) -> i64 {
         let id = LAST.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
         ALL.lock().unwrap().get_or_insert_default().insert(id, Arc::new(p));
         id
+    }
+    /// A number for a picture that is still on its way. Nothing is drawn for it until it is here.
+    pub fn promise() -> i64 {
+        let id = LAST.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+        COMING.lock().unwrap().push(id);
+        id
+    }
+    /// It is here, or never will be. Nothing is kept if it has been let go of meanwhile.
+    pub fn arrived(id: i64, p: Option<Picture>) {
+        let mut coming = COMING.lock().unwrap();
+        let Some(i) = coming.iter().position(|c| *c == id) else { return };
+        coming.swap_remove(i);
+        if let Some(p) = p {
+            ALL.lock().unwrap().get_or_insert_default().insert(id, Arc::new(p));
+        }
     }
     /// From a file's bytes, or from plain pixels when it says how big they are.
     pub fn add(b: &[u8], w: i32, h: i32) -> Option<(i64, i32, i32)> {
@@ -797,6 +813,7 @@ pub mod pictures {
         Some(f(&p))
     }
     pub fn drop(id: i64) {
+        COMING.lock().unwrap().retain(|c| *c != id);
         if let Some(a) = ALL.lock().unwrap().as_mut() {
             a.remove(&id);
         }
@@ -832,6 +849,10 @@ pub mod pictures {
             }
             w.clone()
         })
+    }
+    /// Before a thread that made pictures says goodbye to COM.
+    pub fn done() {
+        WIC.with(|w| w.take());
     }
     /// Any kind of picture Windows can read. Very large ones are brought down to what a screen can show.
     pub fn decode(b: &[u8]) -> Option<Picture> {
