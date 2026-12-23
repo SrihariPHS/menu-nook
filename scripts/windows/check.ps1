@@ -109,6 +109,10 @@ try {
     [void](Ask notch home); Wait 1.6; Write-Host ([Hand]::Front()); [Hand]::Type('10m egg'); Wait 0.8; See 'written'; Keys 0x0D
     Until 'Words from no keyboard are taken too' { (Ask timer list --json) -match 'egg' } { Ask timer list --json }; [void](Ask timer stop egg)
 
+    # Each one asks Windows for a notification and takes it back. Nook once stopped for good here, now and then.
+    foreach ($i in 1..15) { [void](Ask timer '5m' "quick$i"); [void](Ask timer stop "quick$i") }
+    Until 'Timers started and stopped quickly' { $t = Ask timer list --json; $t -match 'tea' -and $t -notmatch 'quick' } { Ask timer list --json }
+
     # Home's own buttons, and the strip under it.
     [void](Ask notch home); Wait 1.6; See 'home'; Go ($mid - 27) 88; Click
     Until 'Home''s pause button pauses' { (Timers | Select-Object -First 1).state -eq 'paused' } { Ask timer list --json }; See 'paused'
