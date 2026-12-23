@@ -14,6 +14,7 @@ struct FlickPillContent: View {
     @State private var folded = false
     @State private var more = false
     @State private var tall: CGFloat = 0
+    @State private var listed: CGFloat = 0
     @State private var dropping = false
     private static let quiet = Color.primary.opacity(0.7)
 
@@ -118,6 +119,18 @@ struct FlickPillContent: View {
         let key = s.accessKey
         return VStack(alignment: .leading, spacing: 12) {
             Text(s.access).font(.system(size: 15, weight: .medium)).lineSpacing(2).lineLimit(6).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading).help(s.access)
+            if !s.accessLines.isEmpty {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 5) {
+                        ForEach(Array(s.accessLines.enumerated()), id: \.offset) { Text($0.element).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading) }
+                    }
+                    .font(.system(size: 13)).foregroundStyle(Self.quiet)
+                    .onGeometryChange(for: CGFloat.self, of: \.size.height) { listed = $0 }
+                }
+                // What you are allowing is never cut off without saying there is more.
+                .scrollBounceBehavior(.basedOnSize).scrollIndicators(listed > 240 ? .visible : .never)
+                .frame(height: min(240, max(18, listed)))
+            }
             HStack(spacing: 8) {
                 Spacer()
                 choice("Deny") { link.answer(false, key: key) }

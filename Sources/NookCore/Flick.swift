@@ -39,6 +39,8 @@ public struct FlickState: Equatable, Sendable {
     public var started: Date?, callStarted: Date?
     /// A permission Flick is waiting for, and which one it is. An answer has to name it, so it can't land on a later one.
     public var access = "", accessKey = ""
+    /// What it would touch, such as the files it would move, under the question.
+    public var accessLines: [String] = []
     /// What Flick has in its box, and the number Nook gave the words it last had from here.
     public var draft = "", draftNumber = 0
     public var models: [Model] = []
@@ -71,6 +73,7 @@ public struct FlickState: Equatable, Sendable {
             return Model(id: id, name: name)
         }
         if accessKey.isEmpty { access = "" }
+        accessLines = access.isEmpty ? [] : d["accessLines"] as? [String] ?? []
         guard let said = d["title"] as? String else {
             title = !access.isEmpty ? "Needs approval" : paused ? "Paused" : working ? "Working…" : call ? (muted ? "Muted" : "Listening") : failed ? "Needs attention" : answer.isEmpty ? "Ready" : "Done"
             note = !caption.isEmpty ? caption : working ? "" : question

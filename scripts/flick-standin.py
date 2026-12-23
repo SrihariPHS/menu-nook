@@ -39,7 +39,7 @@ def serve(c):
         put(phase="Opening Mail", mark="macwindow")
         if "allow" in words:
             time.sleep(0.6)
-            if still(): put(access="Let Flick use Mail?", accessKey="k1", phase="Waiting for you")
+            if still(): put(access="Let Flick use Mail?", accessKey="k1", phase="Waiting for you", accessLines=["Holiday photo %d copy.jpg" % n for n in range(1, 31)] if "all" in words else [])
             return
         if "slow" in words: return
         time.sleep(0.8)

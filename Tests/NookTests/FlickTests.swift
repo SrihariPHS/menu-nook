@@ -41,6 +41,9 @@ import Testing
     @Test func permissionNeedsItsKey() throws {
         #expect(try state(#"{"access":"Allow Flick to use Mail?"}"#).access.isEmpty)
         #expect(try state(#"{"access":"Allow Flick to use Mail?","accessKey":"7"}"#).active)
+        #expect(try state(#"{"access":"Allow Flick to use Mail?","accessKey":"7"}"#).accessLines.isEmpty)
+        #expect(try state(#"{"access":"Move 2 copies?","accessKey":"7","accessLines":["a.jpg","b.jpg"]}"#).accessLines == ["a.jpg", "b.jpg"])
+        #expect(try state(#"{"accessLines":["a.jpg"]}"#).accessLines.isEmpty)
     }
 
     @Test func wordsTypedSinceAreKept() throws {

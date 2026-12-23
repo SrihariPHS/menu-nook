@@ -1130,6 +1130,9 @@ app.run()
     link.text = "allow mail"; link.submit(); check("it asks in the pill", await until(4) { !link.state.access.isEmpty && pill.out }); await wait(0.6); await photo("ask"); enter(); await wait(0.3); check("Return doesn't answer it", last("answer") == nil)
     check("Allow does", await press("Allow")); check("and names the question", await until(1) { last("answer")?["key"] as? String == "k1" && last("answer")?["allow"] as? Bool == true })
     link.text = "allow mail"; link.submit(); _ = await until(4) { !link.state.access.isEmpty }; await wait(0.5); check("deny", await press("Deny")); check("is passed on", await until(1) { last("answer")?["allow"] as? Bool == false })
+    // What it would touch is under the question, and a long list leaves the buttons where they can be pressed.
+    link.text = "allow all"; link.submit(); _ = await until(4) { !link.state.access.isEmpty }; await wait(0.6); await photo("ask-lines"); check("what it would touch comes too", link.state.accessLines.count == 30)
+    check("Deny is in reach under a long list", await press("Deny")); check("and the list goes with the question", await until(1) { link.state.access.isEmpty && link.state.accessLines.isEmpty })
     // Several Flicks in a row. The words in the box stay with the one they were for.
     pill.open(); await wait(0.5); await type("for the first"); _ = await until(1) { link.text == "for the first" }
     check("+ adds another", await press("New Flick")); check("and opens it, empty", await until(2) { link.state.several && link.state.hue == 1 && link.text.isEmpty && pill.typing }, "\(link.state.row.map(\.id)) “\(link.text)”"); await wait(0.7); await photo("row")
