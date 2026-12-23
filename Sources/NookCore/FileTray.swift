@@ -58,6 +58,13 @@ public struct FileTray: Equatable, Sendable, Codable {
         if wasSelected { selected = next ?? files.last }
     }
 
+    /// Gone because it was taken off on another device. Nothing you did, so there is nothing here to undo.
+    public mutating func lose(_ file: URL) {
+        let was = removal
+        remove(file)
+        removal = was
+    }
+
     public mutating func clear() {
         guard !files.isEmpty else { return }
         removal = Removal(files: files, next: nil, selection: selected)

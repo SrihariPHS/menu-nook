@@ -510,7 +510,9 @@ struct SettingsIndex: Identifiable {
         .init(title: "Spotify and Music", words: "player play pause quit silent hidden window volume", section: "media"),
         .init(title: "Apple Reminders and Calendar", words: "sync agenda events to-do plan card", section: "plan"),
         .init(title: "Clipboard history", words: "copy paste maccy keep number clips nine", section: "clipboard"),
-        .init(title: "Copy between this Mac, your phone and other computers", words: "clipsync share phone iphone android windows linux hub pair qr code clipboard universal", section: "clipsync"),
+        .init(title: "Copy between this Mac, your phone and other computers", words: "clipsync share phone iphone android windows linux hub pair qr code clipboard universal tailscale", section: "clipsync"),
+        .init(title: "The same tray on all your devices", words: "clipsync share files shelf send phone iphone android computer sync airdrop tailscale", section: "tray"),
+        .init(title: "Versions of Flick and ClipSync", words: "update updates included inside", section: "general"),
         .init(title: "Floating videos and subtitles", words: "player captions ads corner picture in picture pip", section: "float"),
         .init(title: "X filters and sign-in", words: "twitter instagram whatsapp sites feeds reposts", section: "feeds"),
         .init(title: "Awake rules and closed lid", words: "sleep caffeine amphetamine battery charging display downloading", section: "awake"),
@@ -639,7 +641,8 @@ private struct UpdatesSection: View {
         } header: {
             Text("Updates")
         } footer: {
-            Note("Nook checks GitHub once a day, downloads the new version and restarts itself. Nothing runs in between.")
+            Note((Updater.parts.isEmpty ? "" : "\(Updater.parts.map(\.name).formatted(.list(type: .and))) \(Updater.parts.count == 1 ? "comes" : "come") with it and \(Updater.parts.count == 1 ? "is" : "are") updated at the same time. ")
+                + "Nook checks GitHub once a day, downloads the new version and restarts itself. Nothing runs in between.")
         }
     }
 }

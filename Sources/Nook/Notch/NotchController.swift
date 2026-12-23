@@ -103,11 +103,16 @@ final class NotchController: NSObject {
     @Observable final class Tray {
         private let store: JSONStore<FileTray>
         private(set) var saveFailed = false
+        /// Who it is shared with is showing, in its place under the files.
+        var asksToShare = false
+        @ObservationIgnored private var changed: Task<Void, Never>?
         var items: FileTray {
             didSet {
                 guard items.files != oldValue.files || items.selected != oldValue.selected else { return }
                 do { try store.save(items); saveFailed = false }
                 catch { saveFailed = true }
+                // After this change is done with, and once for several in a row.
+                if items.files != oldValue.files { changed?.cancel(); changed = Task { @MainActor in if !Task.isCancelled { SyncHost.shared.trayChanged() } } }
             }
         }
 

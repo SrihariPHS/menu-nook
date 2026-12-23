@@ -1,11 +1,12 @@
 import AppKit
 #if !PORT
 import CoreImage.CIFilterBuiltins
+import Network
 #endif
 import NookCore
 import SwiftUI
 
-/// ClipSync, run by Nook: copies pass between this Mac, your phone and your other computers. Nook
+/// ClipSync, run by Nook: copies and the files in the tray pass between this Mac, your phone and your other computers. Nook
 /// starts ClipSync's own program while it is wanted and they talk over a pipe, so nothing else
 /// listens and ClipSync's pairings stay its own. Nook watches the clipboard already, so ClipSync doesn't.
 @Observable
@@ -16,14 +17,23 @@ final class SyncHost {
     enum Stage { case missing, off, starting, on, busy, old }
     struct Device: Identifiable, Equatable {
         let id: String, name: String, phone: Bool, here: Bool, on: Bool
+        /// Files may go to it, and it takes them now: its tray is shared too.
+        var files = true, shares = false
         var symbol: String { phone ? "iphone" : name.localizedCaseInsensitiveContains("book") ? "laptopcomputer" : "desktopcomputer" }
     }
-    struct Invite: Equatable { var url = "", other = "", code = "", address = ""; var until = Date.distantFuture }
+    /// `away` is the same thing over Tailscale, which works from anywhere.
+    struct Invite: Equatable { var url = "", away = "", code = "", address = ""; var until = Date.distantFuture }
+    /// A computer that is showing a code now, on this network or your Tailscale.
+    struct Found: Equatable, Identifiable { let name: String, address: String, away: Bool; var id: String { address } }
 
     private(set) var stage = Stage.off
     private(set) var devices: [Device] = []
-    private(set) var filesOn: Bool?
-    private(set) var folder = ""
+    /// The tray is shared: the same files here, on your phone and on your other computers.
+    private(set) var filesOn = false
+    /// What is on the shared shelf, newest first.
+    private(set) var shelf: [ShelfFile] = []
+    private(set) var found: [Found] = []
+    private(set) var looking = false
     private(set) var phoneOn = false
     /// This Mac joined another computer's ClipSync rather than passing copies on itself.
     private(set) var joined = false
@@ -41,6 +51,15 @@ final class SyncHost {
     @ObservationIgnored private var rest: DispatchSourceTimer?
     @ObservationIgnored private var configured = false
     @ObservationIgnored private var wantsPhone = false
+    @ObservationIgnored private var share = JSONStore<TrayShare>.appSupport("tray-share").load().value ?? TrayShare()
+    @ObservationIgnored private var me = ""
+    /// Files seen on the shelf since it started, so only ones that arrive after that are announced.
+    @ObservationIgnored private var known: Set<String>?
+    /// The list has been read once. Before that, an empty one would look like everything was taken off.
+    @ObservationIgnored private var heardShelf = false
+    #if !PORT
+    @ObservationIgnored private var road: NWPathMonitor?
+    #endif
     @ObservationIgnored private var round = 0
 
     static var wanted: Bool { Pref.bool(Pref.syncOn) }
@@ -89,15 +108,35 @@ final class SyncHost {
         #endif
         do { try p.run() } catch { stage = .off; problem = "ClipSync couldn’t start. \(error.localizedDescription)"; return }
         (process, input) = (p, to.fileHandleForWriting)
+        followNetwork()
+    }
+
+    /// At home, out, and back: ClipSync tries again as soon as there is a new way through, and rarely otherwise.
+    private func followNetwork() {
+        #if !PORT
+        road?.cancel()
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { path in if path.status == .satisfied { Task { @MainActor in SyncHost.shared.send(["do": "wake"]) } } }
+        monitor.start(queue: .global(qos: .utility))
+        road = monitor
+        #endif
+    }
+    private func leaveNetwork() {
+        #if !PORT
+        road?.cancel(); road = nil
+        #endif
     }
 
     func stop() {
         rest?.cancel(); rest = nil
         // Closing its input is how it is told to go; it saves and leaves by itself.
         try? input?.close()
+        leaveNetwork()
         round += 1
         (process, input, ends, phone, computer, welcomed) = (nil, nil, nil, nil, nil, nil)
-        devices = devices.map { .init(id: $0.id, name: $0.name, phone: $0.phone, here: false, on: $0.on) }
+        devices = devices.map { .init(id: $0.id, name: $0.name, phone: $0.phone, here: false, on: $0.on, files: $0.files) }
+        (shelf, known, heardShelf, found, looking) = ([], nil, false, [], false)
+        share.rest()
         stage = Self.binary == nil ? .missing : .off
     }
 
@@ -105,15 +144,18 @@ final class SyncHost {
         UserDefaults.standard.set(on, forKey: Pref.syncOn)
         // The clipboard history is what notices a copy.
         if on, !Strip.isOn("clipboard") { Strip.set("clipboard", true) }
-        if on { start() } else { stop() }
+        if on { start() } else { UserDefaults.standard.set(false, forKey: Pref.trayShare); stop() }
     }
 
     private func ended(_ code: Int32, _ mine: Int) {
         guard mine == round else { return }
         let before = stage
         (process, input) = (nil, nil)
+        leaveNetwork()
         rest?.cancel(); rest = nil
         (phone, computer, ends) = (nil, nil, nil)
+        (shelf, known, heardShelf, found, looking) = ([], nil, false, [], false)
+        share.rest()
         if code == 3 || before == .busy { stage = .busy; return }
         // It left without a word: one that doesn't know how to be hosted.
         if before == .starting { stage = .old; return }
@@ -144,28 +186,46 @@ final class SyncHost {
         switch text("event") {
         case "status":
             configured = d["configured"] as? Bool ?? false
-            guard configured else { return send(["do": "setup", "name": Self.name]) }
+            guard configured else { me = ""; return send(["do": "setup", "name": Self.name]) }
+            me = text("id")
             withAnimation(Motion.page) {
                 stage = .on
                 joined = text("role") == "client"
-                filesOn = d["files"] as? Bool
-                folder = text("folder")
+                filesOn = d["shelf"] as? Bool ?? false
                 phoneOn = d["phoneOn"] as? Bool ?? false
                 devices = (d["devices"] as? [[String: Any]] ?? []).compactMap { v in
                     guard let id = v["id"] as? String else { return nil }
-                    return Device(id: id, name: v["name"] as? String ?? "A device", phone: v["kind"] as? String == "phone", here: v["online"] as? Bool ?? false, on: v["on"] as? Bool ?? true)
+                    return Device(id: id, name: v["name"] as? String ?? "A device", phone: v["kind"] as? String == "phone", here: v["online"] as? Bool ?? false, on: v["on"] as? Bool ?? true, files: v["files"] as? Bool ?? true, shares: v["shelf"] as? Bool ?? false)
                 }
             }
+            // Changed while ClipSync was away, or before it was up.
+            if Pref.bool(Pref.trayShare) != filesOn { send(["do": "set", "id": "local", "what": "files", "on": !filesOn]) }
             if phoneOn, wantsPhone { wantsPhone = false; send(["do": "phone-invite"]) }
             used()
-        case "phone-invite": withAnimation(Motion.page) { (welcomed, phone) = (nil, Invite(url: text("url"), other: text("otherURL"), until: until())) }
-        case "invite": withAnimation(Motion.page) { (welcomed, computer) = (nil, Invite(code: text("code"), address: text("address"), until: until())) }
+        case "phone-invite": withAnimation(Motion.page) { (welcomed, phone) = (nil, Invite(url: text("url").isEmpty ? text("awayURL") : text("url"), away: text("url").isEmpty ? "" : text("awayURL"), until: until())) }
+        case "invite": withAnimation(Motion.page) { (welcomed, computer) = (nil, Invite(away: text("awayAddress"), code: text("code"), address: text("address"), until: until())) }
         case "paired":
             withAnimation(Motion.page) { (phone, computer, welcomed) = (nil, nil, text("name")) }
             Haptic.tick(major: true)
         case "clip":
             used()
             if text("kind") == "text" { receive?(text("text"), nil) } else { receive?(nil, Data(base64Encoded: text("png"))) }
+        case "joined": withAnimation(Motion.page) { (welcomed, problem) = (text("name"), nil) }; Haptic.tick(major: true)
+        case "nearby":
+            let list = (d["computers"] as? [[String: Any]] ?? []).compactMap { v -> Found? in
+                guard let name = v["name"] as? String, let address = v["address"] as? String else { return nil }
+                return Found(name: name, address: address, away: v["via"] as? String == "tailscale")
+            }
+            withAnimation(Motion.page) { (found, looking) = (list, false) }
+        case "shelf":
+            guard d["on"] as? Bool == true else { (shelf, known, heardShelf) = ([], nil, false); return }
+            heardShelf = true
+            let list = (d["items"] as? [[String: Any]] ?? []).compactMap(ShelfFile.init)
+            withAnimation(Motion.layout) { shelf = list }
+            reconcile()
+            announce()
+            used()
+        case "shelf-problem": share.refuse(text("path"), text("message")); trayShare += 1
         case "error": wantsPhone = false; withAnimation(Motion.page) { problem = text("message") }
         case "busy": stage = .busy
         default: break
@@ -188,15 +248,101 @@ final class SyncHost {
         problem = nil
         if phoneOn { send(["do": "phone-invite"]) } else { wantsPhone = true; send(["do": "phone", "on": true]) }
     }
+    // MARK: The shared tray
+
+    /// Bumped when what can't be shared changes, so the tray says so.
+    private(set) var trayShare = 0
+    private var tray: NotchController.Tray { AppModel.shared.notch.tray }
+    var sharing: Bool { filesOn && stage == .on && Pref.bool(Pref.trayShare) }
+
+    /// Turns sharing on or off. On brings ClipSync up too, since nothing can be shared without it.
+    func shareTray(_ on: Bool) {
+        UserDefaults.standard.set(on, forKey: Pref.trayShare)
+        problem = nil
+        share.rest()
+        if on, !active { turn(true) } else { send(["do": "set", "id": "local", "what": "files", "on": on]) }
+        if !on { (shelf, known, heardShelf) = ([], nil, false) }
+    }
+    /// The tray changed here.
+    func trayChanged() {
+        guard Pref.bool(Pref.trayShare) else { return }
+        // Resting, or another ClipSync has it: what changed is caught up when it is back.
+        if stage == .off, Self.wanted { return start() }
+        reconcile()
+    }
+    private func reconcile() {
+        guard sharing, heardShelf, !me.isEmpty, !settling else { return }
+        settling = true
+        defer { settling = false }
+        let before = share
+        let steps = share.sync(files: tray.items.files, shelf: shelf, me: me, folder: Self.copies)
+        if !steps.drop.isEmpty || !steps.show.isEmpty {
+            withAnimation(Motion.layout) {
+                steps.drop.forEach { tray.items.lose($0) }
+                if !steps.show.isEmpty { tray.items.add(steps.show) }
+            }
+        }
+        if !steps.put.isEmpty { send(["do": "shelf-add", "paths": steps.put]) }
+        steps.takeOff.forEach { send(["do": "shelf-remove", "id": $0]) }
+        steps.bringBack.forEach { send(["do": "shelf-restore", "id": $0]) }
+        if share != before { try? JSONStore<TrayShare>.appSupport("tray-share").save(share) }
+    }
+    @ObservationIgnored private var settling = false
+    @ObservationIgnored private var told: DispatchWorkItem?
+    /// Where ClipSync keeps the files it was sent.
+    private static var copies: String {
+        if let test = ProcessInfo.processInfo.environment["CLIPSYNC_DIR"] { return test + "/shelf" }
+        #if PORT
+        return URL(fileURLWithPath: ProcessInfo.processInfo.environment["APPDATA"] ?? "").appendingPathComponent("ClipSync-v2/shelf").path
+        #else
+        return URL.applicationSupportDirectory.appending(path: "ClipSync-v2/shelf").path
+        #endif
+    }
+    /// Says when a file has come from another device, once it is all here. Not for what was there already.
+    private func announce() {
+        let here = shelf.filter(\.here), ids = Set(here.map(\.id))
+        defer { known = ids }
+        guard let known, UserDefaults.standard.object(forKey: Pref.trayTell) as? Bool ?? true else { return }
+        let new = here.filter { !$0.mine && !known.contains($0.id) }
+        guard let first = new.first else { return }
+        let notch = AppModel.shared.notch, title = new.count == 1 ? first.name : "\(new.count) files"
+        if notch.isOpen { if notch.state.page != "tray" { notch.confirm("\(title) from \(first.from)", symbol: "tray.and.arrow.down.fill") }; return }
+        // One card, about the newest, and it goes by itself: the file is in the tray either way.
+        Alerts.clear("tray")
+        told?.cancel()
+        let leave = DispatchWorkItem { Alerts.clear("tray") }
+        told = leave
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8, execute: leave)
+        Alerts.card(.init(symbol: "tray.and.arrow.down.fill", tint: .white, title: title, subtitle: "From \(first.from), in your tray.",
+                          actions: [.init(id: "no", title: "OK"), .init(id: "show", title: "Show", prominent: true)], tag: "tray")) { if $0 == "show" { notch.select("tray") } }
+    }
+    /// Why a file is only on this computer, or nil if it is shared or on its way.
+    func alone(_ file: URL) -> String? { _ = trayShare; return sharing ? share.refused[file.standardizedFileURL.path] : nil }
+    /// Who a file came from, or nil if it was put in here.
+    func sender(_ file: URL) -> String? {
+        guard sharing, let id = share.item(for: file), let item = shelf.first(where: { $0.id == id }), !item.mine else { return nil }
+        return item.from
+    }
+    var coming: [ShelfFile] { sharing ? shelf.filter { !$0.here } : [] }
+    /// Devices that have the tray now.
+    var trayDevices: [Device] { devices.filter { $0.on && $0.files && ($0.phone || $0.shares) } }
+
+    /// Looks for a computer that is showing a code, for a second or two.
+    func look() {
+        looking = true
+        problem = nil
+        send(["do": "nearby"])
+    }
+
     func addComputer() { problem = nil; send(["do": "invite"]) }
     /// This Mac stops passing copies on and uses another computer's ClipSync instead.
     func join(_ address: String, code: String) {
         problem = nil
-        if configured { send(["do": "reset"]) }
-        send(["do": "join", "name": Self.name, "address": address.trimmingCharacters(in: .whitespaces), "code": code])
+        // What it is paired with now stays until the other computer has said yes.
+        send(["do": "join", "replace": true, "name": Self.name, "address": address.trimmingCharacters(in: .whitespaces), "code": code])
     }
-    func shareFiles(_ on: Bool) { send(["do": "set", "id": "local", "what": "files", "on": on]) }
     func set(_ d: Device, on: Bool) { send(["do": "set", "id": d.id, "what": "sync", "on": on]) }
+    func setFiles(_ d: Device, on: Bool) { send(["do": "set", "id": d.id, "what": "files", "on": on]) }
     func forget(_ d: Device) {
         send(["do": "forget", "id": d.id])
         // The last phone gone, so there's no page to keep open for one.
@@ -208,7 +354,7 @@ final class SyncHost {
 
     func used() {
         rest?.cancel(); rest = nil
-        ends = stage == .on ? OnDemand.ends(after: Pref.int(Pref.clipSyncUnused, 240), inUse: anyoneHere || phone != nil || computer != nil, from: .now) : nil
+        ends = stage == .on ? OnDemand.ends(after: Pref.int(Pref.clipSyncUnused, 240), inUse: filesOn || anyoneHere || phone != nil || computer != nil, from: .now) : nil
         guard let ends else { return }
         let t = DispatchSource.makeTimerSource(queue: .main)
         t.schedule(wallDeadline: .now() + ends.timeIntervalSinceNow, leeway: .seconds(60))
@@ -235,21 +381,6 @@ struct SyncDevices: View {
             else if joining { join.transition(.blurFade) }
             else {
                 if let name = host.welcomed { Label("\(name) is connected. Copy something here to see it there.", systemImage: "checkmark.circle.fill").font(.system(size: 13, weight: .semibold)).transition(.blurFade) }
-                if let sharing = host.filesOn {
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack {
-                            Toggle("Share Nook Shared", isOn: Binding(get: { sharing }, set: { host.shareFiles($0) }))
-                                .toggleStyle(HoodSwitch())
-                            if sharing {
-                                HoodButton(title: "Open folder", symbol: "folder", label: true) {
-                                    NSWorkspace.shared.open(URL(fileURLWithPath: host.folder, isDirectory: true))
-                                }
-                            }
-                        }
-                        Text("Copies existing and new files up to 8 MB to paired computers on this network. Turn on here and on the main computer. Existing names stay unchanged.")
-                            .font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.8)).fixedSize(horizontal: false, vertical: true)
-                    }
-                }
                 ForEach(host.devices) { DeviceRow(device: $0) }
                 if host.devices.isEmpty { Text("Nothing to share with yet. Add your phone or another computer.").font(.system(size: 13, weight: .medium)).foregroundStyle(.white.opacity(0.78)) }
                 HStack(spacing: 8) {
@@ -257,7 +388,9 @@ struct SyncDevices: View {
                         HoodButton(title: "Add a phone", symbol: "qrcode", filled: true, label: true) { host.addPhone() }
                         HoodButton(title: "Add a computer", symbol: "plus", label: true) { host.addComputer() }
                     }
-                    if host.devices.isEmpty || host.joined { HoodButton(title: host.joined ? "Join a different one" : "Join one that has ClipSync", symbol: "arrow.right.circle", label: true) { withAnimation(Motion.page) { joining = true } } }
+                    if host.devices.isEmpty || host.joined { HoodButton(title: host.joined ? "Join a different one" : "Join another computer", symbol: "arrow.right.circle", label: true) { withAnimation(Motion.page) { joining = true } } }
+                    // Phones pair with the computer that passes things on.
+                    if host.joined, let hub = host.devices.first(where: { !$0.phone }) { Text("Add phones on \(hub.name)").font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.74)) }
                 }
             }
             if let problem = host.problem { Label(problem, systemImage: "exclamationmark.triangle.fill").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true).transition(.blurFade) }
@@ -270,8 +403,9 @@ struct SyncDevices: View {
     private func computer(_ invite: SyncHost.Invite) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("On the other computer").font(.system(size: 15, weight: .semibold))
-            Text("In Nook: Settings, ClipSync, “Join one that has ClipSync”. On Windows or Linux: run “clipsync setup” and choose to join. Then enter these.").font(.system(size: 12.5, weight: .medium)).foregroundStyle(.white.opacity(0.8)).fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 10) { fact("Address", invite.address); fact("Code", invite.code) }
+            Text("In Nook, open Settings, ClipSync and choose “Join another computer”. This computer shows up there by itself; type in the code. Without Nook, run “clipsync join NAME ADDRESS”.").font(.system(size: 12.5, weight: .medium)).foregroundStyle(.white.opacity(0.8)).fixedSize(horizontal: false, vertical: true)
+            fact("Code", invite.code)
+            HStack(spacing: 10) { fact(invite.away.isEmpty ? "Address" : "On this network", invite.address); if !invite.away.isEmpty { fact("With Tailscale", invite.away) } }
             HStack {
                 Text("Works once, until \(invite.until.formatted(date: .omitted, time: .shortened)).").font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.72))
                 Spacer()
@@ -290,34 +424,77 @@ struct SyncDevices: View {
 
     private var join: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Join the computer that has ClipSync").font(.system(size: 15, weight: .semibold))
-            Text("There, choose Add a computer (or run “clipsync invite”). It shows an address and a code.").font(.system(size: 12.5, weight: .medium)).foregroundStyle(.white.opacity(0.8)).fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 8) {
-                WellField(prompt: "Address", symbol: "desktopcomputer", text: $address, focus: $typing)
-                TextField("Code", text: $code).textFieldStyle(.plain).font(.system(size: 14, weight: .medium)).padding(.horizontal, 13).frame(height: 36).well(radius: 18).privacySensitive()
+            Text("Join another computer").font(.system(size: 15, weight: .semibold))
+            Text("On that one, open Nook’s Settings, ClipSync and choose “Add a computer”. It shows a code.").font(.system(size: 12.5, weight: .medium)).foregroundStyle(.white.opacity(0.8)).fixedSize(horizontal: false, vertical: true)
+            ForEach(host.found) { one in
+                Press { withAnimation(Motion.page) { address = one.address } } label: {
+                    HStack(spacing: 10) {
+                        Glyph("desktopcomputer").font(.system(size: 15, weight: .medium)).frame(width: 24)
+                        Text(one.name).font(.system(size: 13.5, weight: .semibold)).lineLimit(1)
+                        Text(one.away ? "Tailscale" : "On this network").font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.74))
+                        Spacer()
+                        if address == one.address { Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)) }
+                    }
+                    .padding(.horizontal, 12).frame(height: 44).background(.white.opacity(address == one.address ? 0.16 : 0.07), in: .rect(cornerRadius: 14, style: .continuous))
+                }
+                .buttonStyle(SoftPress(scale: 0.98)).accessibilityAddTraits(address == one.address ? .isSelected : [])
             }
+            if host.found.isEmpty {
+                HStack(spacing: 8) {
+                    if host.looking { ProgressView().controlSize(.small); Text("Looking for it…").font(.system(size: 12.5, weight: .medium)) }
+                    else {
+                        Text("It isn’t showing a code yet, or this network keeps devices apart.").font(.system(size: 12.5, weight: .medium)).foregroundStyle(.white.opacity(0.78))
+                        Spacer(minLength: 4)
+                        HoodButton(title: "Look again", symbol: "arrow.clockwise", label: true) { host.look() }
+                    }
+                }
+                .frame(height: 30)
+                WellField(prompt: "Or type its address", symbol: "desktopcomputer", text: $address, focus: $typing)
+            }
+            TextField("Code", text: $code).textFieldStyle(.plain).font(.system(size: 14, weight: .medium, design: .monospaced)).padding(.horizontal, 13).frame(height: 36).well(radius: 18).privacySensitive()
+                .onSubmit(joinNow)
             HStack(spacing: 8) {
-                HoodButton(title: "Join", symbol: "checkmark", filled: true, label: true) { host.join(address, code: code); code = ""; withAnimation(Motion.page) { joining = false } }.disabled(address.isEmpty || code.isEmpty).opacity(address.isEmpty || code.isEmpty ? 0.5 : 1)
+                HoodButton(title: "Join", symbol: "checkmark", filled: true, label: true, action: joinNow).disabled(address.isEmpty || code.isEmpty).opacity(address.isEmpty || code.isEmpty ? 0.5 : 1)
                 HoodButton(title: "Cancel", symbol: "xmark", label: true) { withAnimation(Motion.page) { joining = false } }
             }
         }
+        // Only one there: it is the one you mean.
+        .onChange(of: host.found) { _, now in if address.isEmpty, now.count == 1 { address = now[0].address } }
+        .onAppear { host.look() }
+    }
+    private func joinNow() {
+        guard !address.isEmpty, !code.isEmpty else { return }
+        host.join(address, code: code)
+        (code, address) = ("", "")
+        withAnimation(Motion.page) { joining = false }
     }
 }
 
 private struct DeviceRow: View {
     let device: SyncHost.Device
+    private var host: SyncHost { .shared }
+    private var words: String {
+        if !device.on { return "Paused" }
+        if !device.here { return device.phone ? "Open the page on your phone to connect" : "Not connected right now" }
+        guard host.sharing, device.files else { return "Connected" }
+        return device.phone || device.shares ? "Connected, with the same tray" : "Connected. Turn on sharing in its tray too"
+    }
     var body: some View {
         HStack(spacing: 12) {
             Glyph(device.symbol).font(.system(size: 17, weight: .medium)).frame(width: 26)
             VStack(alignment: .leading, spacing: 1) {
                 Text(device.name).font(.system(size: 13.5, weight: .semibold)).lineLimit(1)
-                Text(!device.on ? "Paused" : device.here ? "Connected" : device.phone ? "Open the page on your phone to connect" : "Not connected right now").font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.74))
+                Text(words).font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.74))
             }
             Spacer(minLength: 8)
             HoodButton(title: "Forget \(device.name)", symbol: "xmark") { SyncHost.shared.forget(device) }
             Toggle(isOn: Binding(get: { device.on }, set: { SyncHost.shared.set(device, on: $0) })) { EmptyView() }.toggleStyle(HoodSwitch()).accessibilityLabel("Share with \(device.name)")
         }
         .padding(.horizontal, 12).frame(height: 50).background(.white.opacity(0.07), in: .rect(cornerRadius: 15, style: .continuous))
+        .contextMenu {
+            if host.sharing { Toggle("Share the tray with \(device.name)", isOn: Binding(get: { device.files }, set: { host.setFiles(device, on: $0) })) }
+            Button("Forget \(device.name)") { host.forget(device) }
+        }
         .privacySensitive()
     }
 }
@@ -325,15 +502,19 @@ private struct DeviceRow: View {
 /// The square to point a phone's camera at.
 private struct PhoneInvite: View {
     let invite: SyncHost.Invite
-    var body: some View {
+    /// Over Tailscale rather than this Wi-Fi.
+    @State private var away = false
+        var body: some View {
         HStack(alignment: .center, spacing: 18) {
-            if let code = Self.square(invite.url) {
+            if let code = Self.square(away ? invite.away : invite.url) {
                 Image(nsImage: code).interpolation(.none).resizable().frame(width: 148, height: 148).padding(11).background(.white, in: .rect(cornerRadius: 20, style: .continuous))
                     .accessibilityLabel("Code to scan with your phone")
             }
             VStack(alignment: .leading, spacing: 8) {
                 Text("Point your phone’s camera at this").font(.system(size: 16, weight: .semibold))
-                Text("Open the link it finds. Your phone has to be on the same Wi-Fi as this Mac. Then add the page to your home screen to keep it.").font(.system(size: 12.5, weight: .medium)).foregroundStyle(.white.opacity(0.8)).fixedSize(horizontal: false, vertical: true)
+                if !invite.away.isEmpty { LensPicker(options: [(false, "On this Wi-Fi"), (true, "Anywhere")], selection: Binding(get: { away }, set: { away = $0 ?? false })) }
+                Text(away ? "Your phone needs Tailscale, signed in as you are here. This works at home and away. Open the link, then add the page to your home screen to keep it."
+                    : "Open the link it finds. Your phone has to be on the same Wi-Fi as this Mac. Then add the page to your home screen to keep it.").font(.system(size: 12.5, weight: .medium)).foregroundStyle(.white.opacity(0.8)).fixedSize(horizontal: false, vertical: true)
                 Text("Works once, until \(invite.until.formatted(date: .omitted, time: .shortened)).").font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.72))
                 HStack(spacing: 8) {
                     HoodButton(title: "Done", symbol: "checkmark", label: true) { SyncHost.shared.closeInvite() }

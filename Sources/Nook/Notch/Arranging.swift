@@ -265,7 +265,7 @@ enum Strip {
         case "book": "Reads PDFs and keeps your page."
         case "plan": "To-dos, notes and reminders."
         case "clipboard": "Everything you copy, to search and copy again. Off, it stops keeping copies."
-        case "tray": "Holds files you drop on the notch until you need them."
+        case "tray": "Holds files you drop on the notch, and can keep the same ones on your phone and other computers."
         case "float": "Plays videos and links in a small window that stays on top."
         case "media": "Play, pause and skip in Music or Spotify."
         case "feeds": "Instagram, WhatsApp, YouTube and any other site in a quick window."

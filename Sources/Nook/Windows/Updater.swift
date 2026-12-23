@@ -13,6 +13,10 @@ final class Updater {
     @ObservationIgnored private var timer: DispatchSourceTimer?
     @ObservationIgnored private static let lastCheck = "updates.lastCheck"
 
+    /// What comes inside this Nook and is updated along with it. Flick for Windows is its own app.
+    static let parts: [(name: String, version: String)] = SyncHost.inside == nil ? [] : [("ClipSync", "")]
+    func flickFinished() {}
+
     func start() { schedule() }
 
     private func schedule() {

@@ -29,7 +29,7 @@ final class FlickTool: NookTool {
         let words = cmd.args.joined(separator: " "), there = FlickLink.url != nil, on = FlickLink.running != nil
         switch cmd.action.lowercased() {
         case "", "status":
-            if cmd.json { return .output("{\"installed\":\(there),\"running\":\(on),\"inNotch\":\(Pref.bool(Pref.flickShow)),\"unusedMinutes\":\(Pref.int(Pref.flickUnused, 0))}") }
+            if cmd.json { return .output("{\"installed\":\(there),\"running\":\(on),\"comesWithNook\":\(FlickLink.inside != nil),\"inNotch\":\(Pref.bool(Pref.flickShow)),\"unusedMinutes\":\(Pref.int(Pref.flickUnused, 0))}") }
             return .output(!there ? "Flick isn’t on this Mac." : (on ? "Flick is open" : "Flick is closed") + (Pref.bool(Pref.flickShow) ? ", and shows in the notch" : ", in its own window"))
         case "unused":
             guard let m = OnDemand.minutes(words) else { return .failure("Say how long: nook flick unused 1h, or never") }
@@ -82,7 +82,10 @@ private struct FlickSettings: View {
                     default: if shown { Button(FlickLink.running == nil ? "Open Flick" : "Try again") { link.turnOn() } }
                     }
                 } label: { Text(shown ? FlickLink.title : "Flick uses its own window") }
-                Note("Flick controls this Mac by talking or typing. Turn this on to use it from the notch, or push Flick’s own pill up into the notch. Pull it down out of the notch and Flick looks the way it always has.")
+                if FlickLink.inside != nil, FlickLink.running != nil, !FlickLink.usingInside {
+                    LabeledContent { Button("Use the one in Nook") { link.useInside() } } label: { Text("This is the Flick you installed yourself"); Text("It updates by itself. The one in Nook is updated with Nook.").font(.system(size: 11.5)).foregroundStyle(.secondary) }
+                }
+                Note((FlickLink.usingInside ? "Flick comes with Nook and is updated with it. " : "") + "It works in your apps when you talk or type to it. Pull its pill down out of the notch and it has a window of its own; push it back up and it is here again.")
             }
             Section {
                 ChoicePicker("Comes out", key: Pref.flickPlace, FlickPlace.self)
@@ -94,8 +97,8 @@ private struct FlickSettings: View {
             }
             if link.stage == .on {
                 Section {
-                    LabeledContent { Button("Open") { link.act("library") } } label: { Text("Memory, calls and controls") }
-                    Note("What Flick remembers and which apps it may use are kept in Flick.")
+                    LabeledContent { Button("Open") { link.act("library") } } label: { Text("Flick’s own settings") }
+                    Note("Its voice, its model, what it remembers and which apps it may use.")
                 }
             }
         }
