@@ -382,12 +382,16 @@ extension _Platform {
     static func icon(_ p: String) -> NSImage? {
         if let i = icons[p] { return i }
         let v = Windows.values("file.icon", ["file": p, "side": 128])
-        guard let h = v.whole("picture"), let q = taken(h) else { return nil }
+        guard let h = v.whole("picture") else { return nil }
+        // A slow one is drawn once it is here.
+        let q = taken(h) ?? WinPicture(Int64(h), CGSize(width: 128, height: 128))
         if icons.count > 200 { icons = [:] }
         let i = NSImage(picture: q, size: .init(width: 32, height: 32))
         icons[p] = i
         return i
     }
+    /// One that took Windows a while is here, or there is none after all.
+    static func iconCame(_ p: String, _ ok: Bool) { if !ok { icons[p] = nil }; NSWindow.all.forEach { $0._dirty() } }
     private static func kinds(_ l: [UTType]) -> [[String: Any]] { l.map { ["name": $0._name, "files": $0._files] } }
     static func openFiles(title: String, many: Bool, folders: Bool, kinds k: [UTType], at: URL?) -> [URL] { (Windows.call("pick.open", ["title": title, "many": many, "folders": folders, "kinds": kinds(k), "at": at?.path ?? ""]) as? [String] ?? []).map { URL(fileURLWithPath: $0) } }
     static func saveFile(title: String, name: String, kinds k: [UTType]) -> URL? { (Windows.call("pick.save", ["title": title, "name": name, "kinds": kinds(k)]) as? String).map { URL(fileURLWithPath: $0) } }
@@ -447,6 +451,7 @@ enum WinEvents {
             Opened.seen(a)
             note(NSWorkspace.didActivateApplicationNotification, [NSWorkspace.applicationUserInfoKey: a])
         case "app.gone": Opened.gone(id)
+        case "icon": _Platform.iconCame(v.text("file") ?? "", v.yes("ok"))
         case "sleep": note(NSWorkspace.willSleepNotification)
         case "wake": note(NSWorkspace.didWakeNotification)
         case "screen.off": note(NSWorkspace.screensDidSleepNotification)
