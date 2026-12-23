@@ -100,6 +100,9 @@ impl FileTray {
     pub fn selected(&self) -> Option<&str> {
         self.selected.as_deref()
     }
+    pub fn is_folder(&self, file: &str) -> bool {
+        self.folders.contains(file)
+    }
     pub fn can_undo(&self) -> bool {
         self.removal.is_some()
     }

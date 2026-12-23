@@ -84,6 +84,8 @@ pub enum Kind {
     Bars(Vec<(Rect, Ink)>),
     /// How much of a circle, its colour, and how thick.
     Ring(f64, Ink, f64),
+    /// A broken line around the edge, this round at the corners.
+    Dashes(f64, Ink),
     /// A place to type, by name.
     Field {
         id: &'static str,
@@ -122,6 +124,8 @@ pub struct Node {
     pub round: f64,
     pub edge: Option<(Ink, f64)>,
     pub opacity: f64,
+    /// Degrees, clockwise, about its middle.
+    pub turn: f64,
     pub clip: bool,
     /// Up and down, when there is more of it than fits.
     pub scroll: Option<&'static str>,
@@ -156,6 +160,7 @@ impl Node {
             round: 0.0,
             edge: None,
             opacity: 1.0,
+            turn: 0.0,
             clip: false,
             scroll: None,
             press: None,
@@ -213,6 +218,10 @@ impl Node {
     }
     pub fn shift(mut self, x: f64, y: f64) -> Self {
         self.shift = (x, y);
+        self
+    }
+    pub fn turn(mut self, degrees: f64) -> Self {
+        self.turn = degrees;
         self
     }
     pub fn fill(mut self, i: Ink) -> Self {
@@ -335,6 +344,7 @@ impl Node {
             Kind::Text { words, font, lines, .. } => text::measure(words, font, *lines, inner),
             Kind::Icon { name, size, weight, ink } => text::icon(name, *size, *weight, *ink).1,
             Kind::Ring(..) => Size::new(12.0, 12.0),
+            Kind::Dashes(..) => Size::default(),
             Kind::Field { size, lines, text: words, .. } => {
                 let one = (size * 1.32).ceil();
                 let font = Font { size: *size, weight: Weight::Medium, ..Font::default() };

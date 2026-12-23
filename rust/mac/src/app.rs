@@ -230,6 +230,26 @@ pub fn show_in_finder(paths: &[String]) {
     }
 }
 
+pub fn open_file(path: &str) {
+    if cfg!(feature = "check") {
+        println!("opening {path}");
+    }
+    open(&NSURL::fileURLWithPath(&NSString::from_str(path)));
+}
+/// For a window of the system's own, which has to be in front to be typed in.
+pub fn come_forward() {
+    NSApplication::sharedApplication(mtm()).activate();
+}
+/// How many times in a row the pointer has been pressed.
+pub fn clicks() -> isize {
+    let e = NSApplication::sharedApplication(mtm()).currentEvent();
+    e.filter(|e| e.r#type() == NSEventType::LeftMouseUp).map_or(1, |e| e.clickCount())
+}
+/// From any thread, on to the main one.
+pub fn on_main(work: impl FnOnce() + Send + 'static) {
+    DispatchQueue::main().exec_async(work);
+}
+
 // Notifications.
 
 /// For as long as Nook runs.

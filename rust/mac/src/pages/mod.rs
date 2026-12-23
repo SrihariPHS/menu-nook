@@ -1,7 +1,9 @@
 //! What is on each page of the notch, and what typing, keys and fingers do there.
 
 pub mod alert;
+pub mod carry;
 pub mod clipboard;
+pub mod drop;
 pub mod find;
 pub mod home;
 pub mod line;
@@ -10,6 +12,7 @@ pub mod plan;
 pub mod pull;
 pub mod remind;
 pub mod timer;
+pub mod tray;
 
 use crate::ui::{Grab, Node, over};
 use nook_core::{Point, gesture::Phase};
@@ -24,6 +27,8 @@ pub fn page(id: &str) -> Node {
         "timer" => timer::page(),
         "plan" => plan::page(),
         "clipboard" => clipboard::page(),
+        "tray" => tray::page(),
+        "drop" => drop::page(),
         "remind" => remind::page(),
         _ => over(vec![]).size(300.0, 100.0),
     }
@@ -66,6 +71,7 @@ pub fn step(page: &str, by: i32) -> bool {
         "clipboard" => clipboard::step(by),
         "home" if clipboard::under() => clipboard::roll_by(by),
         "home" if home::has("timer") => timer::step(false, by),
+        "tray" => tray::step(by),
         "alert" | "remind" => {}
         _ => return false,
     }
@@ -79,6 +85,7 @@ pub fn enter(page: &str) -> bool {
         "clipboard" => clipboard::enter(),
         "home" if clipboard::under() => clipboard::wheel_copy(),
         "home" if home::has("timer") => timer::enter(false),
+        "tray" => tray::enter(),
         "alert" => alert::enter(),
         _ => false,
     }
@@ -99,8 +106,8 @@ pub fn command(page: &str, letter: &str, empty: bool) -> bool {
     true
 }
 /// Any other key, with nothing being typed.
-pub fn key(_page: &str, _code: u16, _again: bool) -> bool {
-    false
+pub fn key(page: &str, code: u16, again: bool) -> bool {
+    page == "tray" && tray::key(code, again)
 }
 /// Esc, on something that asks or tells.
 pub fn escaped() {
@@ -112,6 +119,7 @@ pub fn escaped() {
 pub fn scrolled(g: &Grab, dx: f64, dy: f64, phase: Phase) {
     match g {
         Grab::Dial => timer::scrolled(dx, dy, phase),
+        Grab::Swipe("tray") => tray::scrolled(if dx == 0.0 { dy } else { dx }, phase),
         Grab::Swipe("clip wheel") => clipboard::scrolled(dy, phase),
         _ => {}
     }
@@ -124,7 +132,12 @@ pub fn grabbed(g: &Grab, by: Point) -> bool {
             let p = crate::app::pointer();
             return pull::begin(Point::new(p.x - by.x, p.y - by.y));
         }
-        _ => return false,
+        // From here on it is macOS that carries it.
+        Grab::File(_) | Grab::Clip(_) => {
+            carry::begin(g);
+            return false;
+        }
+        Grab::Swipe(_) => return false,
     }
     true
 }
@@ -162,13 +175,17 @@ pub fn turned(page: &str) {
 
 // Files from other apps.
 
-pub fn accept_drops(_v: &NSView) {}
-pub fn drag_over(_s: &ProtocolObject<dyn NSDraggingInfo>) -> NSDragOperation {
-    NSDragOperation::empty()
+pub fn accept_drops(v: &NSView) {
+    drop::accept(v);
 }
-pub fn drag_left() {}
-pub fn dropped(_s: &ProtocolObject<dyn NSDraggingInfo>) -> bool {
-    false
+pub fn drag_over(s: &ProtocolObject<dyn NSDraggingInfo>) -> NSDragOperation {
+    drop::over_nook(s)
+}
+pub fn drag_left() {
+    drop::left();
+}
+pub fn dropped(s: &ProtocolObject<dyn NSDraggingInfo>) -> bool {
+    drop::dropped(s)
 }
 
 // The notch around them.
@@ -181,6 +198,8 @@ pub fn closing() {
     timer::rest();
     plan::rest();
     clipboard::rest();
+    tray::rest();
+    drop::rest();
     pull::cancel();
 }
 pub fn shut() {

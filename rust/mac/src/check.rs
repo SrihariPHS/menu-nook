@@ -7,7 +7,7 @@ use crate::{
 };
 use nook_core::Point;
 use objc2::rc::Retained;
-use objc2_app_kit::{NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSWindow};
+use objc2_app_kit::{NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSPasteboard, NSWindow};
 use objc2_core_foundation::CGPoint;
 use objc2_foundation::{NSData, NSProcessInfo, NSString};
 use std::{env, process::Command};
@@ -114,6 +114,19 @@ fn step(s: &str) -> f64 {
             }
             crate::tools::clipboard::check();
         }
+        // Files dragged in from another app: `drag /a/file|/b/file`, then `drag to 200` across, and `drag away` or `drop`.
+        "drag" if rest == "away" => dragged::tell(dragged::Step::Left),
+        "drag" => match rest.strip_prefix("to ") {
+            Some(x) => dragged::tell(dragged::Step::To(x.parse().unwrap_or(0.0))),
+            None => {
+                let b = NSPasteboard::pasteboardWithUniqueName();
+                crate::clip::put_files(&b, &rest.split('|').map(str::to_owned).collect::<Vec<_>>());
+                dragged::begin(b);
+            }
+        },
+        "drop" => dragged::tell(dragged::Step::Dropped),
+        // Takes hold of something by name and pulls it away.
+        "pull" => pull(rest),
         "copied" => {
             // SAFETY: a constant that lives as long as AppKit.
             let words = crate::clip::board().stringForType(unsafe { objc2_app_kit::NSPasteboardTypeString });
@@ -185,35 +198,52 @@ fn key(code: u16, c: &str, mods: NSEventModifierFlags) {
     }
 }
 
-/// Presses the first button whose name starts with this, by where it is.
-fn press(name: &str, right: bool) {
+/// The first button whose name starts with this, by where it is in the window. The pointer is said to be there.
+fn find(name: &str) -> Option<Point> {
     let n = notch();
-    let Some(w) = n.window() else { return println!("no window to press in") };
-    for part in Part::ALL {
-        let found = n.with(part, |c| {
+    let w = n.window()?;
+    let found = Part::ALL.into_iter().find_map(|part| {
+        n.with(part, |c| {
             let all = c.buttons();
             let (_, p) = all.iter().find(|(l, _)| l.starts_with(name))?;
             let q = c.view.convertPoint_toView(CGPoint::new(p.x, p.y), None);
             Some(Point::new(q.x, q.y))
-        });
-        if let Some(p) = found.flatten() {
+        })
+        .flatten()
+    });
+    match found {
+        Some(p) => {
             let f = w.frame().origin;
             POINTER.with(|q| q.set(Some(Point::new(f.x + p.x, f.y + p.y))));
-            if right {
-                if let Some(e) = event(NSEventType::RightMouseDown, p, Some(&w)) {
-                    n.menu_at(&e);
-                }
-                return;
-            }
-            for kind in [NSEventType::LeftMouseDown, NSEventType::LeftMouseUp] {
-                if let Some(e) = event(kind, p, Some(&w)) {
-                    w.sendEvent(&e);
-                }
-            }
-            return;
         }
+        None => println!("nothing called {name:?} to press"),
     }
-    println!("nothing called {name:?} to press");
+    found
+}
+fn mouse(kind: NSEventType, p: Point) {
+    if let Some(w) = notch().window()
+        && let Some(e) = event(kind, p, Some(&w))
+    {
+        w.sendEvent(&e);
+    }
+}
+fn press(name: &str, right: bool) {
+    let Some(p) = find(name) else { return };
+    if right {
+        if let Some(e) = event(NSEventType::RightMouseDown, p, notch().window().as_deref().map(|w| &***w)) {
+            notch().menu_at(&e);
+        }
+        return;
+    }
+    mouse(NSEventType::LeftMouseDown, p);
+    mouse(NSEventType::LeftMouseUp, p);
+}
+/// Takes hold of something and pulls it away.
+fn pull(name: &str) {
+    let Some(p) = find(name) else { return };
+    mouse(NSEventType::LeftMouseDown, p);
+    mouse(NSEventType::LeftMouseDragged, Point::new(p.x + 9.0, p.y - 9.0));
+    mouse(NSEventType::LeftMouseUp, Point::new(p.x + 9.0, p.y - 9.0));
 }
 
 /// A picture of the notch's own window as it is on screen, or of the island.
@@ -228,5 +258,113 @@ fn shot(path: &str) {
     let done = Command::new("/usr/sbin/screencapture").args(["-x", "-o", &format!("-l{number}"), path]).status();
     if !done.is_ok_and(|s| s.success()) {
         println!("no picture");
+    }
+}
+
+/// A drag from another app as AppKit would tell of it, to whichever of Nook's views is there to hear.
+mod dragged {
+    use super::*;
+    use objc2::{AnyThread, DefinedClass, define_class, msg_send};
+    use objc2_app_kit::{NSDragOperation, NSView};
+    use objc2_core_foundation::CGPoint;
+    use objc2_foundation::NSInteger;
+    use std::cell::{Cell, RefCell};
+
+    pub enum Step {
+        To(f64),
+        Left,
+        Dropped,
+    }
+    pub struct Info {
+        board: Retained<NSPasteboard>,
+        window: RefCell<Option<Retained<NSWindow>>>,
+        at: Cell<CGPoint>,
+        number: NSInteger,
+    }
+    define_class!(
+        // SAFETY: a plain object that answers what is asked of a drag.
+        #[unsafe(super(objc2_foundation::NSObject))]
+        #[name = "NookCheckDrag"]
+        #[ivars = Info]
+        pub struct Drag;
+        impl Drag {
+            #[unsafe(method_id(draggingPasteboard))]
+            fn board(&self) -> Retained<NSPasteboard> {
+                self.ivars().board.clone()
+            }
+            #[unsafe(method(draggingSequenceNumber))]
+            fn number(&self) -> NSInteger {
+                self.ivars().number
+            }
+            #[unsafe(method(draggingSourceOperationMask))]
+            fn mask(&self) -> NSDragOperation {
+                NSDragOperation::Every
+            }
+            #[unsafe(method(draggingLocation))]
+            fn at(&self) -> CGPoint {
+                self.ivars().at.get()
+            }
+            #[unsafe(method_id(draggingDestinationWindow))]
+            fn window(&self) -> Option<Retained<NSWindow>> {
+                self.ivars().window.borrow().clone()
+            }
+        }
+    );
+    thread_local! {
+        static NOW: RefCell<Option<Retained<Drag>>> = RefCell::default();
+        static COUNT: Cell<NSInteger> = const { Cell::new(0) };
+    }
+    /// The open notch, or the island.
+    fn hears() -> Option<Retained<NSView>> {
+        let n = notch();
+        let open = n.window().filter(|_| n.is_open()).and_then(|w| w.contentView());
+        open.or_else(|| n.islands.borrow().first().map(|i| Retained::from(i.view())))
+    }
+    pub fn begin(board: Retained<NSPasteboard>) {
+        COUNT.set(COUNT.get() + 1);
+        let at = Cell::new(CGPoint::ZERO);
+        let info = Info { board, window: RefCell::default(), at, number: COUNT.get() };
+        let this = Drag::alloc().set_ivars(info);
+        // SAFETY: the superclass's own way of being made.
+        let drag: Retained<Drag> = unsafe { msg_send![super(this), init] };
+        NOW.set(Some(drag));
+        ask(true);
+    }
+    fn ask(arrives: bool) {
+        let (Some(d), Some(v)) = (NOW.with_borrow(Clone::clone), hears()) else {
+            return println!("nothing hears drags");
+        };
+        *d.ivars().window.borrow_mut() = v.window();
+        if v.registeredDraggedTypes().is_empty() {
+            return println!("it takes no drags");
+        }
+        // SAFETY: what the view asks of a drag, the object above answers.
+        let op: NSDragOperation =
+            unsafe { if arrives { msg_send![&v, draggingEntered: &*d] } else { msg_send![&v, draggingUpdated: &*d] } };
+        if op.is_empty() {
+            println!("it can't go there");
+        }
+    }
+    pub fn tell(s: Step) {
+        let (Some(d), Some(v)) = (NOW.with_borrow(Clone::clone), hears()) else {
+            return println!("nothing is dragged");
+        };
+        match s {
+            Step::To(x) => {
+                let wide = v.window().map_or(0.0, |w| w.frame().size.width);
+                d.ivars().at.set(CGPoint::new(wide / 2.0 + x, v.frame().size.height - 90.0));
+                ask(false);
+            }
+            // SAFETY: as above.
+            Step::Left => unsafe { msg_send![&v, draggingExited: &*d] },
+            Step::Dropped => {
+                *d.ivars().window.borrow_mut() = v.window();
+                // SAFETY: as above.
+                if !unsafe { msg_send![&v, performDragOperation: &*d] } {
+                    println!("it didn't take it");
+                }
+                NOW.take();
+            }
+        }
     }
 }

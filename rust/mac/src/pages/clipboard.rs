@@ -5,7 +5,7 @@ use crate::{
     app, apps,
     notch::{notch, stage::Part},
     prefs,
-    tools::{clipboard, remind, words},
+    tools::{clipboard, remind, tray, words},
     ui::{
         Align, Design, Grab, Kind, Node, QUIET, Weight, col, icon,
         menu::{self, Line, line},
@@ -374,6 +374,11 @@ fn detail(c: &Clip) -> Node {
     if let Some(w) = c.words.clone().filter(|w| !w.is_empty()) {
         buttons.push(HoodButton::new("Copy the words in it", "text.viewfinder").node(move || copy_words(&w)));
     }
+    let files = clipboard::paths(c);
+    if !files.is_empty() {
+        let keep = HoodButton::new("Keep in the tray", "tray.and.arrow.down.fill");
+        buttons.push(keep.node(move || tray::receive(files.clone())));
+    }
     let (name, symbol) = if c.pinned { ("Unpin", "pin.fill") } else { ("Pin", "pin") };
     buttons.push(HoodButton::new(name, symbol).node(move || clipboard::toggle_pin(id)));
     buttons.push(HoodButton::new("Delete", "trash").node(move || clipboard::delete(id)));
@@ -438,6 +443,11 @@ pub fn options(c: &Clip) -> Vec<Line> {
     }
     if let Some(t) = c.text.clone() {
         out.push(line("Add to Plan as a note", "note.text.badge.plus", move || clipboard::keep_as_note(&t)));
+    }
+    let files = clipboard::paths(c);
+    if let Some(first) = files.first().cloned() {
+        out.push(line("Quick Look", "eye", move || super::tray::look::toggle(&first)));
+        out.push(line("Keep in the tray", "tray.and.arrow.down", move || tray::receive(files.clone())));
     }
     out.push(line("Remind me about this…", "bell.badge", with_clip(|c| remind::about(remind::clip(c), ""))));
     out.push(Line::Rule);

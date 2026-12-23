@@ -4,7 +4,7 @@ use crate::{
     app,
     notch::notch,
     prefs,
-    tools::{plan, timer},
+    tools::{plan, timer, tray},
     ui::{Kind, Node, ORANGE, Weight, icon, over, row, text},
 };
 use nook_core::{
@@ -90,6 +90,8 @@ fn look() -> (Option<Live>, Option<Date>) {
             "timer" => timer_shown().map(|t| counting(&t, &mut next)),
             "reminder" => reminder(&mut next),
             "word" => word(&mut next),
+            "files" => files(),
+            "copied" => copied(&mut next),
             _ => None,
         };
         shown = shown.or(made);
@@ -175,7 +177,35 @@ fn word(next: &mut Vec<Date>) -> Option<Live> {
     })
 }
 
+/// What was just copied, for a moment.
+fn copied(next: &mut Vec<Date>) -> Option<Live> {
+    let (until, title) = COPIED.with_borrow(Clone::clone)?;
+    if Date::now() >= until {
+        return None;
+    }
+    next.push(until);
+    Some(Live { label: title, symbol: "doc.on.clipboard", words: "Copied".into(), widest: "Copied".into(), ring: None })
+}
+pub fn just_copied(title: String) {
+    if kinds().iter().any(|k| k == "copied") {
+        COPIED.set(Some((Date::now() + 3.0, title)));
+        changed();
+    }
+}
+fn files() -> Option<Live> {
+    let n = tray::files().len();
+    let words = if n == 1 { "1 file".into() } else { format!("{n} files") };
+    (n > 0).then(|| Live {
+        label: format!("{words} in the tray"),
+        symbol: "tray.fill",
+        widest: words.clone(),
+        words,
+        ring: None,
+    })
+}
+
 thread_local! {
+    static COPIED: RefCell<Option<(Date, String)>> = RefCell::default();
     static NEXT: RefCell<Option<app::Alarm>> = RefCell::default();
 }
 /// Something it shows may be different. It is looked at again when the next minute (or second) turns, and never between.

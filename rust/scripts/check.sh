@@ -14,12 +14,12 @@ caffeinate -u -t 5 & caffeinate -d -w $$ &
 # Settings for the next check, as "key type value".
 typeset -a set=()
 typeset -i n=0 at=0
-busy() { local all=($run/*(N/)) over=($run/*/{good,bad}(N)); print $(( $#all - $#over )) }
+busy() { local all=($run/<->(N/)) over=($run/*/{good,bad}(N)); print $(( $#all - $#over )) }
 check() { # name, steps, then what must be said, in order. $FROM names an earlier check whose files it starts with.
   local name=$1 me=$((n++))
   [[ $name == *${ONLY:-}* ]] || { set=(); return }
   # A few at a time, each with settings, files and a pasteboard of its own.
-  while (( $(busy) >= ${AT_ONCE:-4} )); do sleep 0.05; done
+  while (( $(busy) >= ${AT_ONCE:-6} )); do sleep 0.05; done
   mkdir -p $run/$me; act $me "$@" &
   set=()
 }
@@ -108,6 +108,26 @@ set=("clipboard.after -string stay")
 check "clipboard stays open" "copy words red; open; page clipboard; wait 0.3; press red; wait 0.2; state; words" "open=true" "Copied"
 check "clipboard turned off and on" "link clipboard off; copy words red; link clipboard on; copy words blue; open; page clipboard; wait 0.3; words" "last 200 \| blue \| blue \| "
 THEN="open; page clipboard; wait 0.3; words" check "clipboard kept over a quit" "copy words red; wait 0.1" "last 200 \| red"
+
+# Tray. $run/files holds what is dragged in.
+mkdir -p $run/files/folder; print hi > $run/files/one.txt; print "a,b" > $run/files/two.csv; print hi > $run/files/three.md
+f=$run/files
+check "tray keeps what is dropped" "drag $f/one.txt|$f/two.csv; wait 0.5; state; words; drag to 0; drop; wait 0.3; state; words" "open=true page=drop" "Keep it \| AirDrop" "page=tray" "2 files added" "Page: one.txt \| two.csv \| Add .* AirDrop all"
+check "tray drop let go of elsewhere" "open; page timer; drag $f/one.txt; wait 0.3; state; drag away; wait 0.5; state" "page=drop" "open=true page=timer"
+check "tray drag away again" "drag $f/one.txt; wait 0.5; drag away; wait 0.8; state" "open=false"
+check "tray to AirDrop" "drag $f/one.txt; wait 0.5; drag to 250; drop; wait 0.5; state" "AirDrop: one.txt" "open=false"
+set=("float.edgeDrop -bool false")
+check "tray takes no drops when that is off" "drag $f/one.txt; wait 0.3; state" "it can't go there" "open=false"
+check "tray AirDrop with one gone" "drag $f/one.txt|$f/gone.txt; wait 0.4; drag to 250; drop; wait 0.6; words; press Send the other; wait 0.4" "One file couldn’t be found \| “gone.txt” has been moved.*Cancel \| Send the other one" "AirDrop: one.txt"
+check "tray taken out and put back" "open; link tray add $f/one.txt $f/two.csv; wait 0.2; key delete; wait 0.2; words; key cmd+z; wait 0.2; words; press Empty; wait 0.2; words; press Undo; wait 0.2; words" "Page: two.csv \| Add \| Undo" "Page: one.txt \| two.csv" "Drag files here" "Page: one.txt \| two.csv"
+check "tray by the arrows" "open; link tray add $f/one.txt $f/two.csv; wait 0.2; key down; key space; key return; wait 0.3" "Quick Look: two.csv" "Quick Look: two.csv"
+check "tray dragged out" "open; link tray add $f/one.txt; wait 0.2; pull one.txt; page home; wait 0.5; pull Tray, 1 kept" "carrying 1 out" "carrying 1 out"
+check "tray copied" "open; link tray add $f/one.txt; wait 0.2; press Copy; wait 0.3; words; page clipboard; wait 0.3" "Copied"
+check "tray file gone" "open; link tray add $f/folder; wait 0.2; menu folder; choose Show in Finder; wait 0.3; state" "open=false"
+set=("live.kinds -string files")
+check "tray by the camera" "link tray add $f/one.txt; close; wait 0.6; words" "Island: 1 file"
+THEN="open; page tray; wait 0.3; words" check "tray kept over a quit" "link tray add $f/one.txt" "Page: one.txt \| Add .* AirDrop"
+check "clip kept in the tray" "copy file $f/three.md; open; page clipboard; wait 0.3; pull three.md; menu three.md; choose Keep in the tray; wait 0.3; words" "carrying 1 out" "Page: three.md \| Add"
 
 while (( $(busy) )); do sleep 0.05; done
 good=($run/*/good(N)) bad=($run/*/bad(N))

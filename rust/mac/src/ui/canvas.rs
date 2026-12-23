@@ -18,7 +18,7 @@ use objc2_app_kit::{
 };
 use objc2_core_foundation::{CFRetained, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{CGColor, CGImage, CGPath};
-use objc2_foundation::{NSArray, NSNotification, NSObject, NSString, NSValue};
+use objc2_foundation::{NSArray, NSNotification, NSNumber, NSObject, NSString, NSValue};
 use objc2_quartz_core::{
     CALayer, CAShapeLayer, CATextLayer, CATransaction, CATransform3D, CATransform3DIdentity, CATransition,
     kCACornerCurveContinuous, kCATransitionFade,
@@ -246,6 +246,8 @@ fn flatten(mut n: Node, path: &str, out: &mut Vec<Flat>) {
 pub struct Hit {
     pub press: Option<Act>,
     pub grab: Option<Grab>,
+    /// What two fingers move there, whatever a drag would take hold of.
+    pub swipe: Option<Grab>,
     pub menu: Option<Rc<dyn Fn() -> Vec<super::menu::Line>>>,
     /// The list it is in, if that has anywhere to scroll.
     pub list: Option<&'static str>,
@@ -407,6 +409,9 @@ impl Canvas {
         if fresh || n.opacity != l.node.opacity {
             layer.setOpacity(n.opacity as f32);
         }
+        if n.turn != l.node.turn || fresh && n.turn != 0.0 {
+            layer.setTransform(CATransform3D::new_rotation(n.turn.to_radians(), 0.0, 0.0, 1.0));
+        }
         if fresh || (n.fill, n.hot) != (l.node.fill, l.node.hot) {
             tint(layer, n, l.hovered);
         }
@@ -502,6 +507,7 @@ impl Canvas {
                     contents(layer, &image);
                 }
             }
+            Kind::Dashes(round, ink) => dashes(layer, *round, *ink, l.rect),
             Kind::Ring(part, ink, wide) => ring(layer, *part, *ink, *wide, l.rect),
             _ => {}
         }
@@ -587,7 +593,7 @@ impl Canvas {
 
     /// The topmost thing at `p` (in the view's own points) that does anything.
     pub fn hit(&self, p: Point) -> Option<Hit> {
-        let mut best = Hit { press: None, grab: None, menu: None, list: None, path: Vec::new() };
+        let mut best = Hit { press: None, grab: None, swipe: None, menu: None, list: None, path: Vec::new() };
         self.dig(&self.live, self.local(p), &mut Vec::new(), &mut best);
         (best.press.is_some() || best.grab.is_some() || best.menu.is_some() || best.list.is_some()).then_some(best)
     }
@@ -603,6 +609,9 @@ impl Canvas {
             }
             if n.grab.is_some() {
                 best.grab.clone_from(&n.grab);
+                if matches!(n.grab, Some(Grab::Dial | Grab::Swipe(_))) {
+                    best.swipe.clone_from(&n.grab);
+                }
             }
             if n.press.is_some() {
                 best.press.clone_from(&n.press);
@@ -852,6 +861,22 @@ fn goodbye(layer: Retained<CALayer>) {
     crate::app::after(0.13, move || layer.removeFromSuperlayer());
 }
 
+fn dashes(layer: &CALayer, round: f64, ink: Ink, r: Rect) {
+    let had = motion::inside(layer).first().cloned().and_then(|l| l.downcast::<CAShapeLayer>().ok());
+    let s = had.unwrap_or_else(|| {
+        let s = CAShapeLayer::new();
+        s.setFillColor(None);
+        s.setLineWidth(1.5);
+        s.setLineDashPattern(Some(&NSArray::from_retained_slice(&[NSNumber::new_f64(6.0), NSNumber::new_f64(5.0)])));
+        layer.addSublayer(&s);
+        s
+    });
+    let inside = CGRect::new(CGPoint::new(0.75, 0.75), CGSize::new(r.width - 1.5, r.height - 1.5));
+    // SAFETY: the corners are smaller than the box, and no transform is given, which means none.
+    let path = unsafe { CGPath::with_rounded_rect(inside, round, round, std::ptr::null()) };
+    s.setPath(Some(&path));
+    s.setStrokeColor(Some(&cg(ink)));
+}
 fn ring(layer: &CALayer, part: f64, ink: Ink, wide: f64, r: Rect) {
     let had = motion::inside(layer);
     let shape = |i: usize| -> Retained<CAShapeLayer> {

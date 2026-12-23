@@ -49,6 +49,9 @@ pub struct Font {
 }
 
 impl Font {
+    pub fn new(size: f64, weight: Weight) -> Self {
+        Self { size, weight, ..Self::default() }
+    }
     fn key(&self) -> u64 {
         let k = (self.size * 100.0) as u64;
         k << 16 | (self.weight as u64) << 8 | (self.design as u64) << 4 | u64::from(self.digits)
@@ -202,6 +205,26 @@ pub fn fit(words: &str, f: &Font, lines: usize, room: Size) -> String {
     let (mut low, mut high) = (0, ends.len());
     while low + 1 < high {
         let mid = usize::midpoint(low, high);
+        if fits(&cut(mid)) { low = mid } else { high = mid }
+    }
+    cut(low)
+}
+
+/// Cut in the middle, so both what a file is called and what kind it is can still be read.
+pub fn middle(words: &str, size: f64, weight: Weight, room: f64) -> String {
+    let f = Font::new(size, weight);
+    let fits = |w: &str| measure(w, &f, 1, f64::INFINITY).width <= room;
+    let all: Vec<char> = words.chars().collect();
+    let cut = |keep: usize| {
+        let (head, tail) = (keep.div_ceil(2), keep / 2);
+        all[..head].iter().chain(['…'].iter()).chain(&all[all.len() - tail..]).collect::<String>()
+    };
+    if fits(words) {
+        return words.into();
+    }
+    let (mut low, mut high) = (1, all.len());
+    while high - low > 1 {
+        let mid = (low + high) / 2;
         if fits(&cut(mid)) { low = mid } else { high = mid }
     }
     cut(low)

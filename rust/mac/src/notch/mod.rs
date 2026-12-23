@@ -29,8 +29,8 @@ use objc2::{
     runtime::{AnyObject, ProtocolObject},
 };
 use objc2_app_kit::{
-    NSDragOperation, NSDraggingInfo, NSEvent, NSEventMask, NSEventModifierFlags, NSEventPhase, NSScreen, NSTextView,
-    NSView,
+    NSDragOperation, NSDraggingInfo, NSDraggingItem, NSEvent, NSEventMask, NSEventModifierFlags, NSEventPhase, NSImage,
+    NSScreen, NSTextView, NSView, NSWindow,
 };
 use panel::{Panel, held};
 use stage::{Form, Part, Stage};
@@ -133,7 +133,7 @@ pub fn rect(r: objc2_core_foundation::CGRect) -> Rect {
 }
 
 /// These say one thing and go; they take no typing and no page beside them.
-const QUIET: [&str; 2] = ["alert", "remind"];
+const QUIET: [&str; 3] = ["alert", "remind", "drop"];
 
 pub fn cutout(s: &NSScreen) -> Option<Rect> {
     let (f, v) = (rect(s.frame()), rect(s.visibleFrame()));
@@ -492,7 +492,11 @@ impl Notch {
         self.field().is_some_and(|f| f.string().length() > 0)
     }
     pub fn hide_if_outside(&self, click: bool) {
-        if !self.is_open() || self.on("alert") || self.down.borrow().as_ref().is_some_and(|d| d.grabbed) {
+        if !self.is_open()
+            || self.on("alert")
+            || pages::drop::going()
+            || self.down.borrow().as_ref().is_some_and(|d| d.grabbed)
+        {
             return;
         }
         let stays = {
@@ -683,6 +687,43 @@ impl Notch {
         self.confirm(words, symbol);
     }
 
+    /// Something arrived: its page, open for `seconds` unless you come to it.
+    pub fn show_page(&self, page: &str, seconds: f64) {
+        if self.is_open() {
+            self.go(page, false);
+        } else {
+            self.show(None, false, false, Some(page));
+        }
+        self.later(seconds, || notch().hide_if_outside(false));
+    }
+    /// Files are being held over it.
+    pub fn show_drop(&self, screen: Option<Retained<NSScreen>>) {
+        if self.is_open() {
+            self.go("drop", false);
+        } else {
+            self.show(screen, false, false, Some("drop"));
+        }
+        self.cancel_hover();
+    }
+    /// They went away again.
+    pub fn back_to(&self, page: &str) {
+        self.go(page, false);
+        self.later(patience(), || notch().hide_if_outside(false));
+    }
+    /// How far right of the notch's middle a place on the screen is, in the page's own points.
+    pub fn across(&self, w: &NSWindow, x: f64) -> Option<f64> {
+        let mine = self.panel().is_some_and(|p| std::ptr::eq::<NSWindow>(&***p, w));
+        let r = self.hood_rect().filter(|_| mine)?;
+        Some((x - r.mid_x()) / self.state.borrow().scale)
+    }
+    /// Lets macOS carry something from here to another app.
+    pub fn carry(&self, items: Vec<(Retained<NSDraggingItem>, Retained<NSImage>, Size)>) {
+        let e = objc2_app_kit::NSApplication::sharedApplication(self.mtm).currentEvent();
+        if let (Some(e), Some(s)) = (e, self.stage.borrow().as_ref()) {
+            s.host.carry(items, &e);
+        }
+    }
+
     /// Says what just happened, beside the page's name.
     pub fn confirm(&self, words: impl Into<String>, symbol: &'static str) {
         self.say(words.into(), symbol, 1.9);
@@ -836,6 +877,9 @@ impl Notch {
             if letters == "f" {
                 self.activate("all", true);
                 return true;
+            }
+            if letters == "z" && empty && self.state.borrow().restore.is_none() && page == "tray" {
+                return e.isARepeat() || pages::tray::undo();
             }
             if letters == "z" && empty && self.state.borrow().restore.is_some() {
                 if !e.isARepeat() {
@@ -1128,7 +1172,7 @@ impl Notch {
         let (dx, dy) = (e.scrollingDeltaX(), e.scrollingDeltaY());
         let find = || {
             let (part, q) = self.part_at(self.place_of(e))?;
-            self.with(part, |c| c.hit(q)).flatten().map(|h| (h.list, h.grab))
+            self.with(part, |c| c.hit(q)).flatten().map(|h| (h.list, h.swipe))
         };
         // A wheel with notches in it scrolls what it is over, a few lines at a time.
         if !e.hasPreciseScrollingDeltas() {
@@ -1164,7 +1208,6 @@ impl Notch {
                 self.turned.set(None);
             }
             let (list, grab) = if again { (None, None) } else { find().unwrap_or((None, None)) };
-            let grab = grab.filter(|g| matches!(g, Grab::Dial | Grab::Swipe(_)));
             let turns = grab.is_none() && free && self.can_swipe();
             let mut f = self.fingers.borrow_mut();
             (f.momentum, f.list, f.grab) = (false, list, grab);

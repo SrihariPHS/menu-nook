@@ -13,7 +13,7 @@ use nook_core::{
 };
 
 /// What there is a tile for so far.
-const HERE: &[&str] = &["sky", "timer", "next", "clipboard"];
+const HERE: &[&str] = &["sky", "timer", "next", "clipboard", "tray"];
 
 pub fn usual(id: &str) -> Option<Tile> {
     let (wide, tall) = match id {
@@ -78,7 +78,13 @@ fn tile(id: &str, size: Size) -> Node {
             over(vec![super::timer::zone(inner, false)]).well(22.0, false)
         }
         "timer" => super::timer::small(size),
+        // Kept files wait beside the to-do when the tray has no tile of its own.
+        "next" if size.width > 200.0 && !has("tray") && !crate::tools::tray::files().is_empty() => {
+            let (tray, rest) = (Size::new(60.0, size.height), Size::new(size.width - 70.0, size.height));
+            row(10.0, vec![super::plan::tile(rest).size(rest.width, rest.height), super::tray::zone(tray)])
+        }
         "next" => super::plan::tile(size),
+        "tray" => super::tray::zone(size),
         "clipboard" => super::clipboard::tile(size),
         _ => over(vec![]),
     }

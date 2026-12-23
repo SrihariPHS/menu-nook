@@ -26,7 +26,7 @@ fn wrong(message: impl Into<String>) -> Reply {
 }
 
 /// Tools the app itself can be told to do things with. The rest can only be read so far, and say so.
-const APP: &[&str] = &["notch", "say", "timer", "plan", "clipboard"];
+const APP: &[&str] = &["notch", "say", "timer", "plan", "clipboard", "tray"];
 
 pub fn run(args: &[String]) -> u8 {
     let Some(cmd) = Command::from_args(args).filter(|c| !["help", "-h", "--help"].contains(&c.tool.as_str())) else {
@@ -54,7 +54,8 @@ pub fn run(args: &[String]) -> u8 {
             eprintln!("{text}");
             2
         }
-        Forward(..) if !APP.contains(&cmd.tool.as_str()) => {
+        // Sharing it comes with ClipSync.
+        Forward(..) if !APP.contains(&cmd.tool.as_str()) || cmd.tool == "tray" && cmd.action == "share" => {
             eprintln!("The Rust Nook can’t do that yet. It can show it: see nook help.");
             2
         }
@@ -222,7 +223,7 @@ Usage:
 {tools}
   nook notch [show|toggle|close|home|all|<tool>]   open the notch, or a page of it
   nook say <anything>                       like typing in the notch: 25m tea, a to-do
-  nook tray [list] [--json]                 files in the tray, and whether it is shared
+  nook tray [list|add <file…>|remove <name>|clear]  files kept in the tray
   nook live [list] [--json]                 what shows by the camera while the notch is closed
   nook weather list [--json]                weather for the week
   nook version [--json]                     Nook's version

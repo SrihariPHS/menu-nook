@@ -257,6 +257,7 @@ fn png_of(raw: &[u8]) -> Option<Vec<u8>> {
 }
 
 fn keep(clip: Clip) {
+    crate::live::just_copied(clip.title());
     let gone = with(|c| c.history.add(clip, keeps()));
     forget_pictures(&gone);
     pages::clipboard::arrived();

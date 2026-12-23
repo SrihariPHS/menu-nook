@@ -42,12 +42,14 @@ const HERE: &[Place] = &[
     Place { id: "timer", name: "Timer", symbol: "timer" },
     Place { id: "plan", name: "Plan", symbol: "checklist" },
     Place { id: "clipboard", name: "Clipboard", symbol: "doc.on.clipboard" },
+    Place { id: "tray", name: "Tray", symbol: "tray.fill" },
 ];
-const PAGES: [Place; 4] = [
+const PAGES: [Place; 5] = [
     Place { id: "home", name: "Home", symbol: "house.fill" },
     Place { id: "all", name: "All tools", symbol: "magnifyingglass" },
     Place { id: "remind", name: "Remind me", symbol: "bell.fill" },
     Place { id: "alert", name: "Nook", symbol: "bell.fill" },
+    Place { id: "drop", name: "Drop it here", symbol: "arrow.down.circle.fill" },
 ];
 
 pub fn made(id: &str) -> Option<&'static Place> {

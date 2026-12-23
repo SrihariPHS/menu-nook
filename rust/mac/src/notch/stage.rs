@@ -15,8 +15,9 @@ use nook_core::{
 };
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained, runtime::AnyObject};
 use objc2_app_kit::{
-    NSAppearance, NSAppearanceCustomization, NSAppearanceNameDarkAqua, NSDragOperation, NSDraggingDestination,
-    NSDraggingInfo, NSEvent, NSGlassEffectView, NSGlassEffectViewStyle, NSTrackingArea, NSTrackingAreaOptions, NSView,
+    NSAppearance, NSAppearanceCustomization, NSAppearanceNameDarkAqua, NSDragOperation, NSDraggingContext,
+    NSDraggingDestination, NSDraggingInfo, NSDraggingItem, NSDraggingSession, NSDraggingSource, NSEvent,
+    NSGlassEffectView, NSGlassEffectViewStyle, NSImage, NSTrackingArea, NSTrackingAreaOptions, NSView,
     NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView, NSWorkspace,
 };
 use objc2_core_foundation::{CFRetained, CGPoint, CGRect, CGSize};
@@ -661,6 +662,21 @@ define_class!(
     }
 
     // SAFETY: the signatures are the protocol's.
+    unsafe impl NSDraggingSource for Host {
+        #[unsafe(method(draggingSession:sourceOperationMaskForDraggingContext:))]
+        fn may(&self, _s: &NSDraggingSession, _c: NSDraggingContext) -> NSDragOperation {
+            // Never moved: what is dragged out of Nook stays where it is.
+            NSDragOperation::Copy | NSDragOperation::Link | NSDragOperation::Generic
+        }
+        #[unsafe(method(draggingSession:endedAtPoint:operation:))]
+        fn ended(&self, _s: &NSDraggingSession, _p: CGPoint, _o: NSDragOperation) {
+            if !notch().pointer_in() {
+                notch().left();
+            }
+        }
+    }
+
+    // SAFETY: the signatures are the protocol's.
     unsafe impl NSDraggingDestination for Host {
         #[unsafe(method(wantsPeriodicDraggingUpdates))]
         fn periodic(&self) -> bool {
@@ -686,6 +702,26 @@ define_class!(
 );
 
 impl Host {
+    /// Each under the pointer, fanned a little.
+    pub fn carry(&self, items: Vec<(Retained<NSDraggingItem>, Retained<NSImage>, Size)>, e: &NSEvent) {
+        let p = self.convertPoint_fromView(e.locationInWindow(), None);
+        let items: Vec<_> = items
+            .into_iter()
+            .enumerate()
+            .map(|(i, (item, image, s))| {
+                let by = 4.0 * i.min(4) as f64;
+                let r = Rect::new(p.x - s.width / 2.0 + by, p.y - s.height / 2.0 - by, s.width, s.height);
+                // SAFETY: a picture is one of the things it is documented to show.
+                unsafe { item.setDraggingFrame_contents(cgr(r), Some(&image)) };
+                item
+            })
+            .collect();
+        self.beginDraggingSessionWithItems_event_source(
+            &NSArray::from_retained_slice(&items),
+            e,
+            objc2::runtime::ProtocolObject::from_ref(self),
+        );
+    }
     fn new(mtm: MainThreadMarker, r: Rect) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(HostIvars::default());
         // SAFETY: NSView's own initialiser, with the frame it takes.

@@ -6,6 +6,7 @@ pub mod notices;
 pub mod plan;
 pub mod remind;
 pub mod timer;
+pub mod tray;
 pub mod words;
 
 use nook_core::Command;
@@ -45,6 +46,7 @@ pub fn perform(c: &Command) {
         }
         ("timer", _) => timer::perform(c),
         ("plan", _) => plan::perform(c),
+        ("tray", _) => tray::perform(c),
         ("clipboard", _) => clipboard::perform(c),
         ("notch", page) => n.activate(page, false),
         _ => {}
@@ -56,6 +58,7 @@ pub fn start() {
     timer::start();
     plan::start();
     clipboard::start();
+    tray::start();
     crate::live::changed();
 }
 /// Before quitting.
