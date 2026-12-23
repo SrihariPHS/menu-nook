@@ -14,18 +14,18 @@ caffeinate -u -t 5 & caffeinate -d -w $$ &
 # Settings for the next check, as "key type value".
 typeset -a set=()
 typeset -i n=0 at=0
+busy() { local all=($run/*(N/)) over=($run/*/{good,bad}(N)); print $(( $#all - $#over )) }
 check() { # name, steps, then what must be said, in order. $FROM names an earlier check whose files it starts with.
   local name=$1 me=$((n++))
   [[ $name == *${ONLY:-}* ]] || { set=(); return }
   # A few at a time, each with settings, files and a pasteboard of its own.
-  while (( $(jobs -r | grep -c act) >= ${AT_ONCE:-4} )); do sleep 0.05; done
-  act $me "$@" &
+  while (( $(busy) >= ${AT_ONCE:-4} )); do sleep 0.05; done
+  mkdir -p $run/$me; act $me "$@" &
   set=()
 }
 act() {
   local me=$1 name=$2 steps=$3 dir=$run/$1; shift 3
   local mine=app.nook.check.$$.$me
-  mkdir -p $dir
   for s in $set; do defaults write $mine ${=s}; done
   [[ -n ${OUT:-} ]] && steps+="; shot $OUT/${name// /-}.png"
   NOOK_DATA=$dir/data NOOK_PREFS=$mine NOOK_STEPS="$steps; quit" target/debug/Nook > $dir/said 2>&1 &
@@ -75,7 +75,7 @@ check "timer studying" "link say line study maths 25/5x4; wait 0.5; words; page 
 check "timer by the camera" "link timer 25m tea; wait 0.4; words" "Island: .*25m"
 THEN="open; page timer; wait 0.3; words" check "timer kept over a quit" "link timer 25m tea; wait 0.3" "Ends"
 
-while (( $(jobs -r | grep -c act) )); do sleep 0.05; done
+while (( $(busy) )); do sleep 0.05; done
 good=($run/*/good(N)) bad=($run/*/bad(N))
 print "\n$#good right, $#bad wrong"
-(( $#bad == 0 ))
+(( $#bad == 0 && $#good > 0 ))
