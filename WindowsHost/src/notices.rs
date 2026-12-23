@@ -3,6 +3,9 @@ use crate::util::{list, num, text, wide, Noted};
 use crate::{tell, window};
 use serde_json::{json, Value};
 use std::cell::RefCell;
+use std::sync::mpsc::{channel, Sender};
+use std::sync::Mutex;
+use std::time::Duration;
 use windows::core::{w, HSTRING, PCWSTR};
 use windows::Data::Xml::Dom::XmlDocument;
 use windows::Foundation::DateTime;
@@ -22,33 +25,54 @@ pub fn call(kind: &str, rest: &str, v: &Value) -> Option<Value> {
             None
         }
         ("notice", "add") => {
-            let _ = add(v).noted("notification");
+            let v = v.clone();
+            later(move || {
+                let _ = add(&v).noted("notification");
+            });
             None
         }
         ("notice", "remove") => {
             let keys = list(v, "ids");
-            let id = HSTRING::from(APP);
-            if let Ok(n) = ToastNotificationManager::CreateToastNotifierWithId(&id) {
-                if let Ok(l) = n.GetScheduledToastNotifications() {
-                    for t in l {
-                        if t.Tag().is_ok_and(|t| keys.iter().any(|k| tag(k) == t.to_string())) {
-                            let _ = n.RemoveFromSchedule(&t);
-                        }
-                    }
-                }
-            }
-            if let Ok(h) = ToastNotificationManager::History() {
-                for k in &keys {
-                    let _ = h.RemoveGroupedTagWithId(&HSTRING::from(tag(k)), &HSTRING::from("nook"), &id);
-                }
-            }
+            later(move || remove(&keys));
             None
         }
         ("notice", "allowed") => {
-            let s = ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(APP)).and_then(|n| n.Setting());
-            Some(json!({"ok": s.map(|s| s == NotificationSetting::Enabled).unwrap_or(true)}))
+            let (tx, rx) = channel();
+            later(move || {
+                let s = ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(APP)).and_then(|n| n.Setting());
+                let _ = tx.send(s.map(|s| s == NotificationSetting::Enabled).unwrap_or(true));
+            });
+            Some(json!({"ok": rx.recv_timeout(Duration::from_millis(900)).unwrap_or(true)}))
         }
         _ => None,
+    }
+}
+
+type Job = Box<dyn FnOnce() + Send>;
+static WORK: Mutex<Option<Sender<Job>>> = Mutex::new(None);
+/// Notifications belong to another part of Windows, which can take seconds to answer or not answer at all. They are asked for
+/// one after another on a thread of their own, so Nook never stands still for them.
+fn later(job: impl FnOnce() + Send + 'static) {
+    let mut w = WORK.lock().unwrap();
+    let w = w.get_or_insert_with(|| {
+        let (tx, rx) = channel::<Job>();
+        std::thread::spawn(move || {
+            while let Ok(job) = rx.recv() {
+                job();
+            }
+        });
+        tx
+    });
+    let _ = w.send(Box::new(job));
+}
+/// Before leaving: a timer started a moment ago still has to ring.
+pub fn finish() {
+    if WORK.lock().unwrap().is_some() {
+        let (tx, rx) = channel();
+        later(move || {
+            let _ = tx.send(());
+        });
+        let _ = rx.recv_timeout(Duration::from_secs(1));
     }
 }
 
@@ -124,6 +148,23 @@ fn uncode(s: &str) -> String {
     }
     String::from_utf8_lossy(&out).into_owned()
 }
+fn remove(keys: &[String]) {
+    let id = HSTRING::from(APP);
+    if let Ok(n) = ToastNotificationManager::CreateToastNotifierWithId(&id) {
+        if let Ok(l) = n.GetScheduledToastNotifications() {
+            for t in l {
+                if t.Tag().is_ok_and(|t| keys.iter().any(|k| tag(k) == t.to_string())) {
+                    let _ = n.RemoveFromSchedule(&t);
+                }
+            }
+        }
+    }
+    if let Ok(h) = ToastNotificationManager::History() {
+        for k in keys {
+            let _ = h.RemoveGroupedTagWithId(&HSTRING::from(tag(k)), &HSTRING::from("nook"), &id);
+        }
+    }
+}
 fn add(v: &Value) -> windows::core::Result<()> {
     let link = |action: &str| safe(&format!("nook://notice?action={}&tool={}&id={}", code(action), code(text(v, "tool")), code(text(v, "id"))));
     let buttons: String = v["actions"].as_array().into_iter().flatten().take(5).map(|a| format!("<action content=\"{}\" activationType=\"protocol\" arguments=\"{}\"/>", safe(text(a, "title")), link(text(a, "id")))).collect();
@@ -163,6 +204,25 @@ pub fn pressed(link: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn one_after_another_and_never_in_the_way() {
+        let (tx, rx) = channel();
+        let began = std::time::Instant::now();
+        for i in 0..3 {
+            let tx = tx.clone();
+            later(move || {
+                std::thread::sleep(Duration::from_millis(120));
+                let _ = tx.send(i);
+            });
+        }
+        assert!(began.elapsed() < Duration::from_millis(100));
+        finish();
+        assert_eq!(rx.try_iter().collect::<Vec<_>>(), [0, 1, 2]);
+        later(|| std::thread::sleep(Duration::from_secs(5)));
+        let began = std::time::Instant::now();
+        finish();
+        assert!(began.elapsed() < Duration::from_secs(2));
+    }
     #[test]
     fn links_survive() {
         for s in ["snooze", "a b&c=d", "é–/?"] {

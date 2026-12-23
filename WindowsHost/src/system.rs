@@ -40,6 +40,7 @@ pub fn listen() {
     }
     tell("look", look());
     std::thread::spawn(crate::update::tidy);
+    util::watch();
 }
 unsafe extern "system" fn front(_: HWINEVENTHOOK, _: u32, _: HWND, _: i32, _: i32, _: u32, _: u32) {
     tell("front", Value::Null);

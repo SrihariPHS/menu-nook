@@ -92,7 +92,10 @@ pub extern "C" fn nook_start(heard: Heard, paint: Paint, solid: Solid) -> i32 {
 pub unsafe extern "C" fn nook_call(name: *const u8, n: isize, data: *const u8, m: isize, size: *mut isize) -> *mut u8 {
     let name = std::str::from_utf8(bytes(name, n)).unwrap_or("");
     let v: Value = serde_json::from_slice(bytes(data, m)).unwrap_or(Value::Null);
-    let Some(Some(out)) = safely(name, || call(name, &v)) else { return std::ptr::null_mut() };
+    util::doing(name);
+    let done = safely(name, || call(name, &v));
+    util::doing("");
+    let Some(Some(out)) = done else { return std::ptr::null_mut() };
     let b = out.to_string().into_bytes().into_boxed_slice();
     *size = b.len() as isize;
     Box::into_raw(b) as *mut u8

@@ -410,6 +410,7 @@ pub fn call(kind: &str, rest: &str, v: &Value) -> Option<Value> {
             }
             (_, "shoot") => Some(json!({"ok": shoot(v).is_some()})),
             (_, "quit") => {
+                notices::finish();
                 notices::gone();
                 crate::web::gone();
                 None
