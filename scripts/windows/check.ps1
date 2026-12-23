@@ -39,6 +39,12 @@ public static class Hand {
   static string Name(IntPtr h) { var c = new StringBuilder(200); var t = new StringBuilder(200); GetClassNameW(h, c, 200); GetWindowTextW(h, t, 200); return h + " " + c + " '" + t + "'"; }
   public static string Front() { var h = GetForegroundWindow(); uint p; var g = new G(); g.size = Marshal.SizeOf(typeof(G)); GetGUIThreadInfo(GetWindowThreadProcessId(h, out p), ref g); return "in front " + Name(h) + " of " + p + ", keys go to " + Name(g.focus); }
   public static void Leave(int pid) { var h = IntPtr.Zero; while ((h = FindWindowExW(IntPtr.Zero, h, "NookDesk", null)) != IntPtr.Zero) { uint p; GetWindowThreadProcessId(h, out p); if (p == pid) PostMessageW(h, 16, IntPtr.Zero, IntPtr.Zero); } }
+  /// What GitHub's ARM machines open by themselves, now and then, over whatever is there: a WSL terminal and System Properties.
+  /// Only those windows: the runner can be living in another terminal.
+  public static int Unwanted() {
+    int n = 0; foreach (var k in new[] { new[] { "CASCADIA_HOSTING_WINDOW_CLASS", "wsl.exe" }, new[] { "#32770", "System Properties" } }) { var h = IntPtr.Zero;
+      while ((h = FindWindowExW(IntPtr.Zero, h, k[0], null)) != IntPtr.Zero) { var t = new StringBuilder(200); GetWindowTextW(h, t, 200); if (t.ToString().EndsWith(k[1])) { PostMessageW(h, 16, IntPtr.Zero, IntPtr.Zero); n++; } } }
+    return n; }
   public static void Keys(string s) { foreach (var c in s) { var v = VkKeyScanW(c); if ((v & 256) != 0) Key(16, true); Key((ushort)(v & 255), true); System.Threading.Thread.Sleep(15); Key((ushort)(v & 255), false); if ((v & 256) != 0) Key(16, false); System.Threading.Thread.Sleep(25); } }
   /// As the emoji panel, a pen or dictation writes.
   public static void Type(string s) { foreach (var c in s) { foreach (var up in new[] { 0u, 2u }) { var i = new I { type = 1 }; i.u.k = new K { scan = c, flags = 4 | up }; Go(i); } System.Threading.Thread.Sleep(25); } }
@@ -55,6 +61,15 @@ function See($name) {
 }
 function Keys([uint16[]]$k) { foreach ($v in $k) { [Hand]::Key($v, $true); Wait 0.03 }; [array]::Reverse($k); foreach ($v in $k) { [Hand]::Key($v, $false); Wait 0.02 } }
 function Go($x, $y) { [Hand]::Move($x, $y); Wait 0.06; [Hand]::Move($x + 1, $y); Wait 0.06 }
+# Opens the notch. If one of the machine's own windows is in the way, that is closed and it is opened again; anything else is a finding.
+function Open([scriptblock]$how) {
+    foreach ($k in 1..4) {
+        if ($env:CI) { Get-Process wsl -ErrorAction Ignore | Stop-Process -Force -ErrorAction Ignore; if ([Hand]::Unwanted()) { Write-Host 'Closed a window of the machine''s own'; Wait 1 } }
+        & $how; $f = [Hand]::Front(); Write-Host $f
+        if (-not $env:CI -or $f -match 'NookWindow' -or -not [Hand]::Unwanted()) { return }
+        Write-Host 'That was in the way'; Wait 1; [void](Ask notch close); Wait 0.9
+    }
+}
 function Click { [Hand]::Down(); Wait 0.06; [Hand]::Up() }
 function Ask {
     # Never waits for ever: an answer that doesn't come is a finding too.
@@ -98,20 +113,22 @@ try {
     Go $mid 2; Wait 1.6; See 'pointed-at'
     Go $mid 900; Wait 2.2; See 'left'
     # By keys, then straight into typing.
-    # GitHub's ARM machines open a WSL terminal by themselves, sometimes just now, and it holds on to the keyboard.
-    if ($env:CI) { Get-Process wsl -ErrorAction Ignore | Stop-Process -Force -ErrorAction Ignore; Wait 0.6 }
-    Keys 0x11, 0x12, 0x4E; Wait 1.4; See 'opened-by-keys'
-    Write-Host ([Hand]::Front()); [Hand]::Keys('25m tea'); Wait 0.8; See 'typed'; Keys 0x0D
+    Open { Keys 0x11, 0x12, 0x4E; Wait 1.4 }; See 'opened-by-keys'
+    [Hand]::Keys('25m tea'); Wait 0.8; See 'typed'; Keys 0x0D
     Until 'Typing 25m tea starts a timer' { (Ask timer list --json) -match 'tea' } { Ask timer list --json }; See 'timer-started'
     Keys 0x1B; Wait 0.9; Keys 0x1B; Wait 0.9; See 'beside-the-camera'; Write-Host ('Closed: ' + [Hand]::Front())
 
     # Written without keys, straight after opening.
-    [void](Ask notch home); Wait 1.6; Write-Host ([Hand]::Front()); [Hand]::Type('10m egg'); Wait 0.8; See 'written'; Keys 0x0D
-    Until 'Words from no keyboard are taken too' { (Ask timer list --json) -match 'egg' } { Ask timer list --json }; [void](Ask timer stop egg)
+    Open { [void](Ask notch home); Wait 1.6 }; [Hand]::Type('10m egg'); Wait 0.8; See 'written'; Keys 0x0D
+    Until 'Words from no keyboard are taken too' { (Ask timer list --json) -match 'egg' } { Ask timer list --json }; [void](Ask timer stop egg); $lost = [int]($script:code -ne 0)
 
     # Each one asks Windows for a notification and takes it back. Nook once stopped for good here, now and then.
-    foreach ($i in 1..15) { [void](Ask timer '5m' "quick$i"); [void](Ask timer stop "quick$i") }
-    Until 'Timers started and stopped quickly' { $t = Ask timer list --json; $t -match 'tea' -and $t -notmatch 'quick' } { Ask timer list --json }
+    foreach ($i in 1..15) {
+        [void](Ask timer '5m' "quick$i"); $lost += [int]($script:code -ne 0)
+        # A command is answered before the timer is saved, so the next one can be too early to find it.
+        foreach ($k in 1..20) { [void](Ask timer stop "quick$i"); if ($script:code -ne 2) { break }; Wait 0.05 }; $lost += [int]($script:code -ne 0)
+    }
+    Until 'Timers started and stopped quickly' { $lost -eq 0 -and (Ask timer list --json) -notmatch 'quick|egg' } { "$lost commands got no answer: $(Ask timer list --json)" }
 
     # Home's own buttons, and the strip under it.
     [void](Ask notch home); Wait 1.6; See 'home'; Go ($mid - 27) 88; Click
