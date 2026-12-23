@@ -1,7 +1,20 @@
 //! Nook for macOS. Run with arguments it is the `nook` command; run by itself it is the app.
 
+mod app;
+mod apps;
+#[cfg(feature = "check")]
+mod check;
 mod cli;
+mod clip;
+mod live;
+#[allow(dead_code)] // As above.
+mod notch;
+#[allow(dead_code)] // Parts for the tools that come next.
+mod pages;
 mod prefs;
+mod tools;
+#[allow(dead_code)] // As above.
+mod ui;
 mod when;
 
 use std::{env, path::PathBuf, process::ExitCode};
@@ -20,5 +33,10 @@ pub fn home() -> PathBuf {
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
+    // Opened by itself, or by macOS with something of its own to say.
+    if args.is_empty() || args[0].starts_with("-NS") || args[0].starts_with("-psn") {
+        app::run();
+        return ExitCode::SUCCESS;
+    }
     ExitCode::from(cli::run(&args))
 }

@@ -1,0 +1,237 @@
+//! Letters and symbols: how big they are, and as pictures.
+
+use super::node::Ink;
+use nook_core::Size;
+use objc2::{AnyThread, rc::Retained, runtime::AnyObject};
+use objc2_app_kit::{
+    NSAttributedStringNSExtendedStringDrawing, NSAttributedStringNSStringDrawing, NSColor, NSFont, NSFontAttributeName,
+    NSFontDescriptorSystemDesign, NSFontDescriptorSystemDesignRounded, NSFontDescriptorSystemDesignSerif, NSFontWeight,
+    NSFontWeightBold, NSFontWeightLight, NSFontWeightMedium, NSFontWeightRegular, NSFontWeightSemibold,
+    NSForegroundColorAttributeName, NSGraphicsContext, NSImage, NSImageSymbolConfiguration, NSKernAttributeName,
+    NSLineBreakMode, NSMutableParagraphStyle, NSParagraphStyleAttributeName, NSStringDrawingOptions, NSTextAlignment,
+};
+use objc2_core_foundation::{CFRetained, CGPoint, CGRect, CGSize};
+use objc2_core_graphics::{
+    CGBitmapContextCreate, CGBitmapContextCreateImage, CGColorSpace, CGContext, CGImage, CGImageAlphaInfo,
+    CGImageByteOrderInfo,
+};
+use objc2_foundation::{NSArray, NSAttributedString, NSDictionary, NSNumber, NSString};
+use std::{cell::RefCell, collections::HashMap};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Weight {
+    Light,
+    #[default]
+    Regular,
+    Medium,
+    Semibold,
+    Bold,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Design {
+    #[default]
+    Plain,
+    Rounded,
+    Wide,
+    Serif,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Font {
+    pub size: f64,
+    pub weight: Weight,
+    pub design: Design,
+    /// Every figure as wide as the next, for numbers that change.
+    pub digits: bool,
+    /// Space added between letters.
+    pub track: f64,
+}
+
+impl Font {
+    fn key(&self) -> u64 {
+        let k = (self.size * 100.0) as u64;
+        k << 16 | (self.weight as u64) << 8 | (self.design as u64) << 4 | u64::from(self.digits)
+    }
+}
+
+impl Weight {
+    fn value(self) -> NSFontWeight {
+        // SAFETY: constants that live as long as AppKit.
+        unsafe {
+            match self {
+                Self::Light => NSFontWeightLight,
+                Self::Regular => NSFontWeightRegular,
+                Self::Medium => NSFontWeightMedium,
+                Self::Semibold => NSFontWeightSemibold,
+                Self::Bold => NSFontWeightBold,
+            }
+        }
+    }
+}
+
+type Icon = (CFRetained<CGImage>, Size);
+#[derive(Default)]
+struct Kept {
+    fonts: HashMap<u64, Retained<NSFont>>,
+    sizes: HashMap<(u64, String), f64>,
+    icons: HashMap<(String, u64, [u8; 4]), Icon>,
+}
+thread_local! {
+    static KEPT: RefCell<Kept> = RefCell::default();
+}
+
+/// Lets go of what was only worth having while the notch was open.
+pub fn rest() {
+    KEPT.with(|k| *k.borrow_mut() = Kept::default());
+}
+
+pub fn font(f: &Font) -> Retained<NSFont> {
+    if let Some(hit) = KEPT.with(|k| k.borrow().fonts.get(&f.key()).cloned()) {
+        return hit;
+    }
+    let made = if f.design == Design::Wide {
+        // SAFETY: a constant that lives as long as AppKit.
+        let width = unsafe { objc2_app_kit::NSFontWidthExpanded };
+        NSFont::systemFontOfSize_weight_width(f.size, f.weight.value(), width)
+    } else if f.digits {
+        NSFont::monospacedDigitSystemFontOfSize_weight(f.size, f.weight.value())
+    } else {
+        NSFont::systemFontOfSize_weight(f.size, f.weight.value())
+    };
+    // SAFETY: constants that live as long as AppKit.
+    let design: Option<&NSFontDescriptorSystemDesign> = unsafe {
+        match f.design {
+            Design::Rounded => Some(NSFontDescriptorSystemDesignRounded),
+            Design::Serif => Some(NSFontDescriptorSystemDesignSerif),
+            _ => None,
+        }
+    };
+    let made = design
+        .and_then(|d| made.fontDescriptor().fontDescriptorWithDesign(d))
+        .and_then(|d| NSFont::fontWithDescriptor_size(&d, f.size))
+        .unwrap_or(made);
+    KEPT.with(|k| k.borrow_mut().fonts.insert(f.key(), made.clone()));
+    made
+}
+
+pub fn color(i: Ink) -> Retained<NSColor> {
+    NSColor::colorWithSRGBRed_green_blue_alpha(i.0, i.1, i.2, i.3)
+}
+
+pub fn ascent(f: &Font) -> f64 {
+    font(f).ascender().ceil()
+}
+fn line(f: &Font) -> f64 {
+    let n = font(f);
+    n.ascender().ceil() + (-n.descender()).ceil()
+}
+
+pub fn attributed(words: &str, f: &Font, ink: Ink, lines: usize, middle: bool) -> Retained<NSAttributedString> {
+    let style = NSMutableParagraphStyle::new();
+    if middle {
+        style.setAlignment(NSTextAlignment::Center);
+    }
+    style.setLineBreakMode(if lines == 1 {
+        NSLineBreakMode::ByTruncatingTail
+    } else {
+        NSLineBreakMode::ByWordWrapping
+    });
+    let (font, ink, kern) = (font(f), color(ink), NSNumber::new_f64(f.track));
+    // SAFETY: each key is AppKit's own, with a value of the kind it documents.
+    unsafe {
+        let keys =
+            [NSFontAttributeName, NSForegroundColorAttributeName, NSParagraphStyleAttributeName, NSKernAttributeName];
+        let values: [&AnyObject; 4] = [&font, &ink, &style, &kern];
+        let all = NSDictionary::from_slices(&keys, &values);
+        NSAttributedString::initWithString_attributes(
+            NSAttributedString::alloc(),
+            &NSString::from_str(words),
+            Some(&all),
+        )
+    }
+}
+
+/// `lines` 0 is as many as it takes.
+pub fn measure(words: &str, f: &Font, lines: usize, room: f64) -> Size {
+    if words.is_empty() {
+        return Size::new(0.0, line(f));
+    }
+    let key = (f.key() ^ (f.track.to_bits()).rotate_left(17), words.to_owned());
+    let known = KEPT.with(|k| k.borrow().sizes.get(&key).copied());
+    let wide = known.unwrap_or_else(|| {
+        let w = attributed(words, f, super::white(1.0), 1, false).size().width.ceil();
+        KEPT.with(|k| {
+            let sizes = &mut k.borrow_mut().sizes;
+            if sizes.len() > 600 {
+                sizes.clear();
+            }
+            sizes.insert(key, w);
+        });
+        w
+    });
+    if lines == 1 || wide <= room {
+        return Size::new(wide.min(room), line(f));
+    }
+    let most = if lines == 0 { 10_000.0 } else { line(f) * lines as f64 + 1.0 };
+    let r = attributed(words, f, super::white(1.0), 0, false).boundingRectWithSize_options_context(
+        CGSize::new(room, most),
+        NSStringDrawingOptions::UsesLineFragmentOrigin,
+        None,
+    );
+    Size::new(r.size.width.ceil().min(room), r.size.height.ceil().min(most))
+}
+
+/// A picture of this many points, drawn by `draw` with the usual upward y.
+pub fn picture(size: Size, scale: f64, draw: impl FnOnce(&CGContext)) -> Option<CFRetained<CGImage>> {
+    let (w, h) = ((size.width * scale).ceil().max(1.0) as usize, (size.height * scale).ceil().max(1.0) as usize);
+    let space = CGColorSpace::new_device_rgb()?;
+    let info = CGImageAlphaInfo::PremultipliedFirst.0 | CGImageByteOrderInfo::Order32Little.0;
+    // SAFETY: no memory is handed over (it makes its own), and the row length is worked out by it.
+    let cx = unsafe { CGBitmapContextCreate(std::ptr::null_mut(), w, h, 8, 0, Some(&space), info) }?;
+    CGContext::scale_ctm(Some(&cx), scale, scale);
+    draw(&cx);
+    CGBitmapContextCreateImage(Some(&cx))
+}
+
+/// Draws with AppKit into a picture's context.
+pub fn drawing(cx: &CGContext, draw: impl FnOnce()) {
+    let old = NSGraphicsContext::currentContext();
+    NSGraphicsContext::setCurrentContext(Some(&NSGraphicsContext::graphicsContextWithCGContext_flipped(cx, false)));
+    draw();
+    NSGraphicsContext::setCurrentContext(old.as_deref());
+}
+
+pub fn image(from: &NSImage, size: Size, scale: f64) -> Option<CFRetained<CGImage>> {
+    picture(size, scale, |cx| {
+        drawing(cx, || from.drawInRect(CGRect::new(CGPoint::ZERO, CGSize::new(size.width, size.height))));
+    })
+}
+
+/// A symbol in one colour, and how big it is.
+pub fn icon(name: &str, size: f64, weight: Weight, ink: Ink) -> Icon {
+    let c = [ink.0, ink.1, ink.2, ink.3].map(|v| (v * 255.0).round() as u8);
+    let key = (name.to_owned(), (size * 100.0) as u64 * 8 + weight as u64, c);
+    if let Some(hit) = KEPT.with(|k| k.borrow().icons.get(&key).cloned()) {
+        return hit;
+    }
+    let found =
+        NSImage::imageWithSystemSymbolName_accessibilityDescription(&NSString::from_str(name), None).or_else(|| {
+            debug_assert!(false, "no symbol called {name}");
+            NSImage::imageWithSystemSymbolName_accessibilityDescription(&NSString::from_str("circle"), None)
+        });
+    let look = NSImageSymbolConfiguration::configurationWithPointSize_weight(size, weight.value())
+        .configurationByApplyingConfiguration(&NSImageSymbolConfiguration::configurationWithPaletteColors(
+            &NSArray::from_retained_slice(&[color(ink)]),
+        ));
+    // SAFETY: applying one symbol configuration to another gives a symbol configuration.
+    let look = unsafe { Retained::cast_unchecked::<NSImageSymbolConfiguration>(look) };
+    let made = found.and_then(|i| i.imageWithSymbolConfiguration(&look));
+    let points = made.as_ref().map_or(Size::new(size, size), |i| {
+        let s = i.size();
+        Size::new(s.width.ceil(), s.height.ceil())
+    });
+    let drawn = made.and_then(|i| image(&i, points, 2.0));
+    let drawn = drawn.or_else(|| picture(points, 1.0, |_| {})).expect("a small bitmap");
+    KEPT.with(|k| k.borrow_mut().icons.insert(key, (drawn.clone(), points)));
+    (drawn, points)
+}

@@ -10,6 +10,9 @@ still the one to use. Everything about how it should behave, look and read comes
 cargo test                        # the Swift tests, ported, and files written by Swift
 scripts/compare-core.sh           # asks the Swift core and this one the same 100,000 things
 scripts/compare-commands.sh       # runs the same commands with both apps and compares what they say
+scripts/build-app.sh              # the app, in target/app; it installs nothing
+scripts/check.sh                  # opens, types in, presses and closes the real notch, in a copy (OUT=folder keeps pictures)
+scripts/measure.sh <Swift app>    # both apps side by side: size, launch, memory, idle
 ```
 
 It keeps its files in `~/Library/Application Support/NookRust` (`NOOK_DATA` names another folder) and its settings under
@@ -20,8 +23,10 @@ It keeps its files in `~/Library/Application Support/NookRust` (`NOOK_DATA` name
 | Tool | State | |
 | --- | --- | --- |
 | Core | Done | All of `NookCore` but the parts listed below |
-| `nook` command | Partly | Everything that reads. What changes something waits for the app |
-| The notch, Home, typing | Not started | |
+| `nook` command | Partly | Everything that reads, and `nook notch`. What changes something comes with each tool |
+| The notch | Partly | Opens by pointer, click, shortcut, swipe and command. Tested on a screen without a camera; the gear waits for Settings |
+| Home | Partly | The date and the sky. Each tool brings its tile. Arranging tiles isn't there yet |
+| Typing | Partly | Apps, sums and the web. Timers, to-dos and tools come with each tool |
 | Timer | Partly | Read by command |
 | Plan | Partly | Read by command |
 | Clipboard | Partly | Read by command |
@@ -39,7 +44,7 @@ It keeps its files in `~/Library/Application Support/NookRust` (`NOOK_DATA` name
 | Music, Stats, Websites, Mirror, Menu bar, Tandem, Clean | Not started | |
 | Settings window, welcome, updates | Not started | |
 
-Next: the notch itself.
+Next: the timer (`Tools/Timer`, `Notch/Dial.swift`), then Plan, Clipboard and Tray.
 
 ## Moving between the two apps
 

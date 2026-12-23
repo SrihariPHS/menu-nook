@@ -1,0 +1,19 @@
+//! What is copied. Checks use a pasteboard of their own, so nobody's real one is ever read or changed by them.
+
+use objc2::rc::Retained;
+use objc2_app_kit::{NSPasteboard, NSPasteboardTypeString};
+use objc2_foundation::NSString;
+
+pub fn board() -> Retained<NSPasteboard> {
+    if cfg!(feature = "check") {
+        return NSPasteboard::pasteboardWithName(&NSString::from_str("app.nook.check"));
+    }
+    NSPasteboard::generalPasteboard()
+}
+
+pub fn put(words: &str) {
+    let b = board();
+    b.clearContents();
+    // SAFETY: a constant that lives as long as AppKit.
+    b.setString_forType(&NSString::from_str(words), unsafe { NSPasteboardTypeString });
+}

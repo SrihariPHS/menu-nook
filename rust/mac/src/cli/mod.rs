@@ -26,7 +26,7 @@ fn wrong(message: impl Into<String>) -> Reply {
 }
 
 /// Tools the app itself can be told to do things with. The rest can only be read so far, and say so.
-const APP: &[&str] = &[];
+const APP: &[&str] = &["notch"];
 
 pub fn run(args: &[String]) -> u8 {
     let Some(cmd) = Command::from_args(args).filter(|c| !["help", "-h", "--help"].contains(&c.tool.as_str())) else {
@@ -35,6 +35,7 @@ pub fn run(args: &[String]) -> u8 {
     };
     let reply = match cmd.tool.as_str() {
         "version" | "--version" => version(&cmd),
+        "notch" => open_notch(&cmd),
         "live" => tools::live(&cmd),
         "weather" => tools::weather(&cmd),
         "tray" => tools::tray(&cmd),
@@ -77,6 +78,20 @@ fn forward(cmd: &Command, message: &str) -> u8 {
         Err(e) => {
             eprintln!("Couldn't reach Nook: {e}");
             1
+        }
+    }
+}
+
+/// Opens it, on a page if you name one that is here.
+fn open_notch(cmd: &Command) -> Reply {
+    use crate::notch::strip;
+    let known = |a: &str| ["", "show", "open", "toggle", "home", "all"].contains(&a) || strip::made(a).is_some();
+    match cmd.action.as_str() {
+        "close" => done("Closed."),
+        a if known(a) => done("Opened in the notch."),
+        _ => {
+            let tools = strip::ALL.iter().filter(|t| strip::made(t).is_some()).map(|t| format!("|{t}"));
+            wrong(format!("Usage: nook notch [show|toggle|close|home|all{}]", tools.collect::<String>()))
         }
     }
 }
@@ -164,6 +179,7 @@ nook — control Nook
 
 Usage:
 {tools}
+  nook notch [show|toggle|close|home|all|<tool>]   open the notch, or a page of it
   nook tray [list] [--json]                 files in the tray, and whether it is shared
   nook live [list] [--json]                 what shows by the camera while the notch is closed
   nook weather list [--json]                weather for the week

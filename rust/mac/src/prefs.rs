@@ -1,7 +1,9 @@
 //! Settings, kept where macOS keeps every app's: `defaults read app.nook.NookRust`. The keys and what they mean are the
 //! Swift app's (`Sources/Nook/App/Prefs.swift`), so they can be copied across as they are.
 
-use objc2_core_foundation::{CFBoolean, CFNumber, CFPreferencesCopyAppValue, CFPropertyList, CFRetained, CFString};
+use objc2_core_foundation::{
+    CFBoolean, CFNumber, CFPreferencesCopyAppValue, CFPreferencesSetAppValue, CFPropertyList, CFRetained, CFString,
+};
 use std::{cell::OnceCell, env};
 
 thread_local! {
@@ -65,16 +67,85 @@ pub fn int(key: &str) -> i64 {
     double(key) as i64
 }
 
-/// Every setting something reads, and what it is in a new Nook.
+fn save(key: &str, v: Option<&CFPropertyList>) {
+    // SAFETY: the value is one of the kinds settings hold, made just above.
+    unsafe { CFPreferencesSetAppValue(&CFString::from_str(key), v, &domain()) };
+}
+pub fn set_string(key: &str, v: &str) {
+    save(key, Some(&CFString::from_str(v)));
+}
+pub fn set_double(key: &str, v: f64) {
+    save(key, Some(&CFNumber::new_f64(v)));
+}
+#[allow(dead_code)]
+pub fn set_bool(key: &str, v: bool) {
+    save(key, Some(CFBoolean::new(v)));
+}
+/// Back to what it is in a new Nook.
+#[allow(dead_code)]
+pub fn forget(key: &str) {
+    save(key, None);
+}
+
+/// Every setting something reads, and what it is in a new Nook. The same as the Swift app's.
 const USUAL: &[(&str, &str)] = &[
+    ("appearance.motion", "bouncy"),
+    ("clipboard.after", "close"),
+    ("clipboard.keep", "medium"),
+    ("clipboard.show", "true"),
+    ("clipboard.watch", "often"),
+    ("float.edgeDrop", "true"),
     ("live.kinds", "timer,video,charging,reminder,word,event,sound,sharing,flick"),
     ("live.shape", "dot"),
     ("live.side", "right"),
     ("live.timers", "next"),
     ("notch.activity", "true"),
+    ("notch.calendar", "wide"),
+    ("notch.closeSpeed", "1"),
+    ("notch.corners", "1"),
+    ("notch.glass", "0.7"),
+    ("notch.homeHeight", "184"),
+    ("notch.homeTiles", "sky,timer,book,next,clipboard"),
+    ("notch.hoverDelay", "0.08"),
+    ("notch.island", "always"),
+    ("notch.islandMotion", "standard"),
+    ("notch.islandShape", "dip"),
+    ("notch.leaveDelay", "0.12"),
+    ("notch.leaveDistance", "20"),
+    ("notch.numbers", "plain"),
+    ("notch.open", "hover"),
+    ("notch.openSpeed", "1"),
+    ("notch.opening", "pour"),
+    ("notch.scale", "1"),
+    ("notch.start", "home"),
+    ("notch.stripNames", "true"),
+    ("notch.stripSize", "34"),
+    ("notch.swipeClose", "true"),
+    ("notch.tiles", "0.1"),
+    ("notch.type", "true"),
+    ("notch.weight", "medium"),
+    ("plan.alert.card", "true"),
+    ("plan.alert.sound", "true"),
+    ("plan.finished", "nextDay"),
+    ("plan.snoozeMinutes", "10"),
+    ("plan.startMinutes", "25"),
+    ("shortcut.notch", "45:1572864:N"),
+    ("shortcut.plan", "35:1572864:P"),
+    ("shortcut.timer", "17:1572864:T"),
     ("speak.everyMinutes", "60"),
     ("speak.fromMinutes", "540"),
     ("speak.toMinutes", "1260"),
+    ("timer.alert.glow", "true"),
+    ("timer.alert.sound", "true"),
+    ("timer.hapticEveryStep", "true"),
+    ("timer.haptics", "subtle"),
+    ("timer.menuBar", "ring"),
+    ("timer.multiple", "true"),
+    ("timer.snoozeMinutes", "5"),
+    ("timer.soundName", "Glass"),
+    ("timer.studyFocus", "1500"),
+    ("timer.studyRest", "300"),
+    ("timer.studyRounds", "4"),
     ("wisdom.books", "true"),
     ("wisdom.classics", "true"),
     ("wisdom.everyMinutes", "120"),

@@ -1,21 +1,24 @@
 name: Rust
+# Pull requests, and what lands on main: once for each change, not once for the push and again for the request.
 on:
-  push:
-    paths: ["rust/**", ".github/workflows/rust.yml"]
   pull_request:
+    paths: ["rust/**", ".github/workflows/rust.yml"]
+  push:
+    branches: [main]
     paths: ["rust/**", ".github/workflows/rust.yml"]
 permissions:
   contents: read
 concurrency:
-  group: rust-${{ github.ref }}
+  group: rust-${{ github.head_ref || github.ref }}
   cancel-in-progress: true
+defaults:
+  run:
+    working-directory: rust
 jobs:
-  mac:
-    runs-on: macos-26
-    timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: rust
+  # What needs no Mac: how it is written, and everything Nook works out. There is always a Linux machine for it.
+  core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
@@ -24,8 +27,24 @@ jobs:
           path: |
             ~/.cargo/registry
             rust/target
-          key: rust-${{ hashFiles('rust/Cargo.lock') }}
+          key: rust-core-${{ hashFiles('rust/Cargo.lock') }}
       - run: cargo fmt --check
-      - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo test
+      - run: cargo clippy -p nook-core --all-targets -- -D warnings
+      - run: cargo test -p nook-core
+  mac:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            rust/target
+          key: rust-mac-${{ hashFiles('rust/Cargo.lock') }}
+      # The Swift core only builds with a recent compiler.
+      - run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)" && swift --version
+      - run: cargo clippy -p nook --all-targets -- -D warnings
+      - run: cargo test -p nook
       - run: scripts/compare-core.sh

@@ -1,0 +1,334 @@
+//! The app itself, and the few things everything asks of macOS.
+
+use crate::{
+    notch::{notch, rect},
+    prefs,
+};
+use block2::RcBlock;
+use dispatch2::{DispatchQueue, DispatchTime};
+use nook_core::{Command, Point};
+use objc2::{
+    MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained, runtime::AnyObject, runtime::ProtocolObject,
+};
+use objc2_app_kit::{
+    NSAccessibilityAnnouncementKey, NSAccessibilityAnnouncementRequestedNotification,
+    NSAccessibilityPostNotificationWithUserInfo, NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate,
+    NSApplicationDidChangeScreenParametersNotification, NSEvent, NSEventMask, NSEventModifierFlags, NSEventType,
+    NSHapticFeedbackManager, NSHapticFeedbackPattern, NSHapticFeedbackPerformanceTime, NSHapticFeedbackPerformer,
+    NSScreen, NSWorkspace, NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification,
+};
+use objc2_core_foundation::{CFArray, CFDictionary, CFNumber, CFString};
+use objc2_core_graphics::{CGEventSource, CGEventSourceStateID, CGEventType, CGWindowListOption};
+use objc2_foundation::{
+    NSArray, NSDictionary, NSDistributedNotificationCenter, NSNotification, NSNotificationCenter, NSObject,
+    NSObjectProtocol, NSString, NSURL, NSUserDefaultsDidChangeNotification,
+};
+use objc2_quartz_core::CATransaction;
+use std::{cell::Cell, ptr::NonNull, time::Duration};
+
+pub fn mtm() -> MainThreadMarker {
+    MainThreadMarker::new().expect("Nook's interface only runs on the main thread")
+}
+
+/// Something carried to another thread and back without being touched there.
+struct Carried<T>(T);
+// SAFETY: only ever made on the main thread and opened on the main queue, which is that thread.
+unsafe impl<T> Send for Carried<T> {}
+impl<T> Carried<T> {
+    fn open(self) -> T {
+        self.0
+    }
+}
+
+/// Later, on the main thread.
+pub fn after(seconds: f64, work: impl FnOnce() + 'static) {
+    let work = Carried(work);
+    let run = move || work.open()();
+    if seconds <= 0.0 {
+        return DispatchQueue::main().exec_async(run);
+    }
+    let when = DispatchTime::try_from(Duration::from_secs_f64(seconds)).unwrap_or(DispatchTime::NOW);
+    let _ = DispatchQueue::main().after(when, run);
+}
+
+/// Work away from the main thread, and its answer back on it.
+pub fn aside<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static, then: impl FnOnce(T) + 'static) {
+    let then = Carried(then);
+    let queue = DispatchQueue::global_queue(dispatch2::GlobalQueueIdentifier::QualityOfService(
+        dispatch2::DispatchQoS::UserInitiated,
+    ));
+    queue.exec_async(move || {
+        let made = work();
+        DispatchQueue::main().exec_async(move || then.open()(made));
+    });
+}
+
+// The pointer, the keyboard and the screens.
+
+#[cfg(feature = "check")]
+thread_local! {
+    /// Where the checks say the pointer is, so nobody's real one matters.
+    pub static POINTER: Cell<Option<Point>> = const { Cell::new(None) };
+}
+
+pub fn pointer() -> Point {
+    #[cfg(feature = "check")]
+    if let Some(p) = POINTER.with(Cell::get) {
+        return p;
+    }
+    let p = NSEvent::mouseLocation();
+    Point::new(p.x, p.y)
+}
+pub fn buttons() -> usize {
+    if cfg!(feature = "check") { 0 } else { NSEvent::pressedMouseButtons() }
+}
+pub fn option_held() -> bool {
+    !cfg!(feature = "check") && NSEvent::modifierFlags_class().contains(NSEventModifierFlags::Option)
+}
+/// Seconds since a key was pressed, in any app.
+pub fn since_key() -> f64 {
+    if cfg!(feature = "check") {
+        return 60.0;
+    }
+    CGEventSource::seconds_since_last_event_type(CGEventSourceStateID::CombinedSessionState, CGEventType::KeyDown)
+}
+pub fn screen_at(p: Point) -> Option<Retained<NSScreen>> {
+    NSScreen::screens(mtm()).iter().find(|s| rect(s.frame()).contains(p))
+}
+
+/// Watches for events wherever they go: those of other apps, and Nook's own (`true`).
+pub fn watch(what: NSEventMask, act: fn(&NSEvent, bool)) -> Vec<Retained<AnyObject>> {
+    let others = RcBlock::new(move |e: NonNull<NSEvent>| {
+        // SAFETY: the event is alive for as long as it is being handled.
+        act(unsafe { e.as_ref() }, false);
+    });
+    let ours = RcBlock::new(move |e: NonNull<NSEvent>| {
+        // SAFETY: as above.
+        act(unsafe { e.as_ref() }, true);
+        e.as_ptr()
+    });
+    let mut out: Vec<_> = Vec::new();
+    if !cfg!(feature = "check") {
+        out.extend(NSEvent::addGlobalMonitorForEventsMatchingMask_handler(what, &others));
+    }
+    // SAFETY: the block gives back the event it was given.
+    out.extend(unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(what, &ours) });
+    out
+}
+pub fn unwatch(all: Vec<Retained<AnyObject>>) {
+    for m in all {
+        // SAFETY: each came from adding one, and is taken away once.
+        unsafe { NSEvent::removeMonitor(&m) };
+    }
+}
+
+/// Whether another app has a window at this height, such as an open menu.
+pub fn windows_at(level: i64) -> bool {
+    let options = CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements;
+    let Some(all) = objc2_core_graphics::CGWindowListCopyWindowInfo(options, 0) else { return false };
+    // SAFETY: documented as a list of dictionaries with these keys.
+    let all: &CFArray<CFDictionary<CFString, objc2_core_foundation::CFType>> = unsafe { all.cast_unchecked() };
+    let mine = i64::from(std::process::id());
+    all.iter().any(|w| {
+        let number = |key: &str| {
+            w.get(&CFString::from_str(key)).and_then(|v| v.downcast::<CFNumber>().ok()).and_then(|n| n.as_f64())
+        };
+        number("kCGWindowLayer") == Some(level as f64)
+            && number("kCGWindowOwnerPID") != Some(mine as f64)
+            && number("kCGWindowAlpha").unwrap_or(1.0) > 0.0
+    })
+}
+
+/// A tap from the trackpad, for things moving under the fingers. A click already taps back, so it gets none.
+pub fn tick(major: bool) {
+    thread_local!(static LAST: Cell<f64> = const { Cell::new(0.0) });
+    let kind = NSApplication::sharedApplication(mtm()).currentEvent().map(|e| e.r#type());
+    let click = [
+        NSEventType::LeftMouseDown,
+        NSEventType::LeftMouseUp,
+        NSEventType::RightMouseDown,
+        NSEventType::RightMouseUp,
+        NSEventType::KeyDown,
+        NSEventType::KeyUp,
+    ];
+    let now = crate::ui::motion::now();
+    if kind.is_some_and(|k| click.contains(&k)) || now - LAST.with(Cell::get) <= 0.04 {
+        return;
+    }
+    LAST.with(|l| l.set(now));
+    let strength = prefs::string("timer.haptics");
+    if strength == "off" || !major && !prefs::bool("timer.hapticEveryStep") {
+        return;
+    }
+    let strong = major || strength == "strong";
+    NSHapticFeedbackManager::defaultPerformer().performFeedbackPattern_performanceTime(
+        if strong { NSHapticFeedbackPattern::LevelChange } else { NSHapticFeedbackPattern::Alignment },
+        NSHapticFeedbackPerformanceTime::Now,
+    );
+}
+
+/// Has VoiceOver say something.
+pub fn announce(words: &str) {
+    let app = NSApplication::sharedApplication(mtm());
+    // SAFETY: the keys and values are the kinds this notification documents.
+    unsafe {
+        let info = NSDictionary::from_slices::<NSString>(
+            &[NSAccessibilityAnnouncementKey],
+            &[NSString::from_str(words).as_ref()],
+        );
+        NSAccessibilityPostNotificationWithUserInfo(
+            &app,
+            NSAccessibilityAnnouncementRequestedNotification,
+            Some(&info),
+        );
+    }
+}
+
+/// Puts what has been drawn so far on screen before anything after it.
+pub fn flush() {
+    CATransaction::flush();
+}
+
+/// Hands memory nobody is using back to macOS.
+pub fn give_back() {
+    unsafe extern "C" {
+        fn malloc_zone_pressure_relief(zone: *mut std::ffi::c_void, goal: usize) -> usize;
+    }
+    // SAFETY: no zone means all of them, and no goal means as much as there is.
+    unsafe { malloc_zone_pressure_relief(std::ptr::null_mut(), 0) };
+}
+
+/// Opens something in the app that opens such things.
+pub fn open(url: &NSURL) {
+    if !cfg!(feature = "check") {
+        NSWorkspace::sharedWorkspace().openURL(url);
+    }
+}
+
+// Notifications.
+
+/// For as long as Nook runs.
+pub fn on(name: &NSString, act: fn()) {
+    let block = RcBlock::new(move |_: NonNull<NSNotification>| act());
+    let centre = NSNotificationCenter::defaultCenter();
+    // SAFETY: the block takes what such a block is given, and holds nothing.
+    let kept = unsafe { centre.addObserverForName_object_queue_usingBlock(Some(name), None, None, &block) };
+    std::mem::forget(kept);
+}
+/// The same for what the workspace says: apps coming forward, the Mac waking.
+pub fn on_workspace(name: &NSString, act: fn()) {
+    let block = RcBlock::new(move |_: NonNull<NSNotification>| act());
+    let centre = NSWorkspace::sharedWorkspace().notificationCenter();
+    // SAFETY: as above.
+    let kept = unsafe { centre.addObserverForName_object_queue_usingBlock(Some(name), None, None, &block) };
+    std::mem::forget(kept);
+}
+
+// Starting and stopping.
+
+define_class!(
+    // SAFETY: a delegate with only the methods below.
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "NookDelegate"]
+    struct Delegate;
+    // SAFETY: NSObjectProtocol has no requirements of its own.
+    unsafe impl NSObjectProtocol for Delegate {}
+    // SAFETY: the signatures are the protocol's.
+    unsafe impl NSApplicationDelegate for Delegate {
+        #[unsafe(method(applicationDidFinishLaunching:))]
+        fn launched(&self, _n: &NSNotification) {
+            started();
+        }
+        #[unsafe(method(application:openURLs:))]
+        fn open(&self, _app: &NSApplication, urls: &NSArray<NSURL>) {
+            for u in urls {
+                let text = u.absoluteString().map(|s| s.to_string()).unwrap_or_default();
+                if let Some(c) = Command::from_scheme(&text, "nook").or_else(|| Command::from_scheme(&text, "nook-rust")) {
+                    crate::tools::perform(&c);
+                }
+            }
+        }
+        #[unsafe(method(applicationShouldHandleReopen:hasVisibleWindows:))]
+        fn reopen(&self, _app: &NSApplication, _any: bool) -> bool {
+            notch().show(None, false, true, None);
+            false
+        }
+        #[unsafe(method(applicationWillTerminate:))]
+        fn ending(&self, _n: &NSNotification) {
+            crate::tools::save();
+        }
+    }
+    impl Delegate {
+        #[unsafe(method(menuOpened:))]
+        fn menu_opened(&self, _n: &NSNotification) {
+            notch().menu_opened();
+        }
+    }
+);
+
+fn started() {
+    crate::tools::start();
+    // SAFETY: constants that live as long as AppKit.
+    unsafe {
+        on(NSApplicationDidChangeScreenParametersNotification, || notch().place_islands());
+        on(NSUserDefaultsDidChangeNotification, || after(0.0, settings_changed));
+    }
+    // SAFETY: as above.
+    on_workspace(unsafe { NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification }, || notch().restyle());
+    notch().place_islands();
+    crate::notch::hotkeys::reload();
+    quit_politely();
+    #[cfg(feature = "check")]
+    crate::check::start();
+}
+
+fn settings_changed() {
+    crate::notch::hotkeys::reload();
+    notch().restyle();
+}
+
+/// Being told to stop is quitting: everything is saved first.
+fn quit_politely() {
+    unsafe extern "C" {
+        fn signal(what: i32, how: usize) -> usize;
+    }
+    const TERM: i32 = 15;
+    // SAFETY: ignoring it is one of the two answers the system defines, and lets the source below hear it instead.
+    unsafe { signal(TERM, 1) };
+    // SAFETY: the kind of source and its handle are a pair the headers document.
+    let source = unsafe {
+        dispatch2::DispatchSource::new(
+            &raw const dispatch2::_dispatch_source_type_signal as *mut _,
+            TERM as usize,
+            0,
+            Some(DispatchQueue::main()),
+        )
+    };
+    extern "C" fn stop(_: *mut std::ffi::c_void) {
+        NSApplication::sharedApplication(mtm()).terminate(None);
+    }
+    source.set_event_handler_f(stop);
+    dispatch2::DispatchObject::resume(&*source);
+    std::mem::forget(source);
+}
+
+pub fn run() {
+    let mtm = mtm();
+    let app = NSApplication::sharedApplication(mtm);
+    app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
+    // SAFETY: NSObject's own initialiser.
+    let delegate: Retained<Delegate> = unsafe { msg_send![Delegate::alloc(mtm), init] };
+    app.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+    let centre = NSDistributedNotificationCenter::defaultCenter();
+    // SAFETY: the method takes the notification it is sent, and the delegate lives as long as the app.
+    unsafe {
+        centre.addObserver_selector_name_object(
+            &delegate,
+            objc2::sel!(menuOpened:),
+            Some(&NSString::from_str("com.apple.HIToolbox.beginMenuTrackingNotification")),
+            None,
+        );
+    }
+    app.run();
+}
