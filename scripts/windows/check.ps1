@@ -98,6 +98,8 @@ try {
     Go $mid 2; Wait 1.6; See 'pointed-at'
     Go $mid 900; Wait 2.2; See 'left'
     # By keys, then straight into typing.
+    # GitHub's ARM machines open a WSL terminal by themselves, sometimes just now, and it holds on to the keyboard.
+    if ($env:CI) { Get-Process wsl -ErrorAction Ignore | Stop-Process -Force -ErrorAction Ignore; Wait 0.6 }
     Keys 0x11, 0x12, 0x4E; Wait 1.4; See 'opened-by-keys'
     Write-Host ([Hand]::Front()); [Hand]::Keys('25m tea'); Wait 0.8; See 'typed'; Keys 0x0D
     Until 'Typing 25m tea starts a timer' { (Ask timer list --json) -match 'tea' } { Ask timer list --json }; See 'timer-started'
