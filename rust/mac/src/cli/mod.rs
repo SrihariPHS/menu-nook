@@ -1,0 +1,176 @@
+//! `nook …`: the same binary run with arguments. It never starts the app itself: what you ask to see comes from the state
+//! files, and what you ask to do is checked here, then handed to the running app as a `nook://` link.
+//! It answers 0 when all is well, 1 when the app couldn't be reached and 2 when it couldn't make sense of the words.
+
+mod tools;
+
+use nook_core::Command;
+use std::process;
+
+pub enum Reply {
+    Output(String),
+    /// What to say once the app has it, and the command put right when it needs to be.
+    Forward(String, Option<Command>),
+    Failure(String),
+}
+use Reply::*;
+
+fn done(message: impl Into<String>) -> Reply {
+    Forward(message.into(), None)
+}
+fn fixed<S: Into<String>>(message: String, cmd: &Command, action: &str, args: impl IntoIterator<Item = S>) -> Reply {
+    Forward(message, Some(Command::new(&cmd.tool, action, args)))
+}
+fn wrong(message: impl Into<String>) -> Reply {
+    Failure(message.into())
+}
+
+/// Tools the app itself can be told to do things with. The rest can only be read so far, and say so.
+const APP: &[&str] = &[];
+
+pub fn run(args: &[String]) -> u8 {
+    let Some(cmd) = Command::from_args(args).filter(|c| !["help", "-h", "--help"].contains(&c.tool.as_str())) else {
+        println!("{}", usage());
+        return 0;
+    };
+    let reply = match cmd.tool.as_str() {
+        "version" | "--version" => version(&cmd),
+        "live" => tools::live(&cmd),
+        "weather" => tools::weather(&cmd),
+        "tray" => tools::tray(&cmd),
+        t => match TOOLS.iter().find(|x| x.id == t) {
+            Some(t) => (t.cli)(&cmd),
+            None => wrong(format!("Unknown command '{t}'. Run `nook help`.")),
+        },
+    };
+    match reply {
+        Output(text) => {
+            println!("{text}");
+            0
+        }
+        Failure(text) => {
+            eprintln!("{text}");
+            2
+        }
+        Forward(..) if !APP.contains(&cmd.tool.as_str()) => {
+            eprintln!("The Rust Nook can’t do that yet. It can show it: see nook help.");
+            2
+        }
+        Forward(text, corrected) => forward(&corrected.unwrap_or(cmd), &text),
+    }
+}
+
+/// By way of macOS, which starts Nook if it isn't open. Named by its identifier, so the link never lands in the Swift app.
+fn forward(cmd: &Command, message: &str) -> u8 {
+    let sent = process::Command::new("/usr/bin/open").args(["-g", "-b", "app.nook.NookRust", &cmd.url()]).status();
+    match sent {
+        Ok(s) if s.success() => {
+            if !message.is_empty() {
+                println!("{message}");
+            }
+            0
+        }
+        Ok(_) => {
+            eprintln!("Couldn't reach Nook. Is it in Applications?");
+            1
+        }
+        Err(e) => {
+            eprintln!("Couldn't reach Nook: {e}");
+            1
+        }
+    }
+}
+
+fn version(cmd: &Command) -> Reply {
+    let v = env!("CARGO_PKG_VERSION");
+    Output(if cmd.json { nook_core::json::text(&serde_json::json!({ "nook": v })) } else { v.into() })
+}
+
+struct Tool {
+    id: &'static str,
+    cli: fn(&Command) -> Reply,
+    usage: &'static [&'static str],
+}
+
+/// In the order `nook help` has them.
+const TOOLS: &[Tool] = &[
+    Tool {
+        id: "timer",
+        cli: tools::timer,
+        usage: &[
+            "nook timer list [--json]                  running timers",
+            "nook timer studied [--json]               what you studied today",
+        ],
+    },
+    Tool {
+        id: "book",
+        cli: tools::book,
+        usage: &[
+            "nook book [status] [--json]               current book and page",
+            "nook book list [--json]                   recent books",
+            "nook book shelf [list] [--json]           the up-to-6 books a swipe moves between",
+        ],
+    },
+    Tool {
+        id: "plan",
+        cli: tools::plan,
+        usage: &[
+            "nook plan [todos|notes] [--json]          list",
+            "nook plan today [--json]                  what is late or due today",
+        ],
+    },
+    Tool {
+        id: "speak",
+        cli: tools::speak,
+        usage: &[
+            "nook speak [status] [--json]              schedule and answer count",
+            "nook speak history [--json]               your answers and their polished versions",
+        ],
+    },
+    Tool {
+        id: "wisdom",
+        cli: tools::wisdom,
+        usage: &[
+            "nook wisdom [status] [--json]             schedule and line counts",
+            "nook wisdom today                         the line of the day",
+            "nook wisdom list [books] [--json]         lines you kept (or found in your books)",
+        ],
+    },
+    Tool {
+        id: "clipboard",
+        cli: tools::clipboard,
+        usage: &["nook clipboard list|search <words>        clipboard history"],
+    },
+    Tool {
+        id: "awake",
+        cli: tools::awake,
+        usage: &["nook awake status [--json]                see whether you are keeping it awake"],
+    },
+    Tool {
+        id: "float",
+        cli: tools::float,
+        usage: &["nook float list [--json]                 floating windows, numbered"],
+    },
+    Tool { id: "inbox", cli: tools::inbox, usage: &["nook inbox people [--json]                people you write to"] },
+];
+
+fn usage() -> String {
+    let tools: Vec<String> = TOOLS.iter().flat_map(|t| t.usage).map(|l| format!("  {l}")).collect();
+    let tools = tools.join("\n");
+    let kept = crate::folder().to_string_lossy().replace(&*crate::home().to_string_lossy(), "~");
+    format!(
+        "\
+nook — control Nook
+
+Usage:
+{tools}
+  nook tray [list] [--json]                 files in the tray, and whether it is shared
+  nook live [list] [--json]                 what shows by the camera while the notch is closed
+  nook weather list [--json]                weather for the week
+  nook version [--json]                     Nook's version
+  nook help
+
+Add --json to any read for machine-readable output.
+State files: {kept}/<tool>.json"
+    )
+}

@@ -1,0 +1,23 @@
+[package]
+name = "nook"
+description = "Nook for macOS: the notch and the nook command, in one binary"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "Nook"
+path = "src/main.rs"
+
+[dependencies]
+nook-core = { path = "../core" }
+serde = "1"
+serde_json = "1"
+# Apple's own headers as Rust, checked by the compiler. Only what is called ends up in the app.
+objc2 = "0.6"
+objc2-foundation = "0.3"
+objc2-core-foundation = "0.3"
+
+[lints]
+workspace = true

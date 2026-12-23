@@ -170,7 +170,7 @@ impl Calendar {
     /// Days since the start of the era: the same all day, one more tomorrow.
     pub fn day_number(&self, d: Date) -> i64 {
         let day = self.day_of(d);
-        i64::from((day - civil::date(1, 1, 1)).get_days())
+        i64::from((day - civil::date(1, 1, 1)).get_days()) + 1
     }
 
     /// The next `hour:minute` strictly after `now`.

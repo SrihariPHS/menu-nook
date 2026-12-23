@@ -2,7 +2,7 @@
   {
     "duration" : 1500,
     "endDate" : "2026-12-03T14:25:00.125Z",
-    "id" : "7CE0C60D-10F7-4F27-BF12-B3235A5DCC0E",
+    "id" : "6B26C5A5-33D2-4B4A-817B-1DC5E20768F8",
     "name" : "Chemistry",
     "study" : {
       "focus" : 1500,
@@ -14,15 +14,15 @@
   },
   {
     "duration" : 90.5,
-    "id" : "D37F636B-707B-43FA-99B4-2AC07C935469",
+    "id" : "70B25428-070F-4E46-A8A1-7246CF56B24B",
     "name" : "Tea \/ “hot”\n\tnow",
     "pausedRemaining" : 79.8125
   },
   {
     "duration" : 3600,
     "endDate" : "2026-12-03T15:00:00.125Z",
-    "id" : "9F77FF5D-717A-45FE-91FD-F51E33DA02F2",
-    "link" : "9DCA1142-6C97-4D1C-A951-0DBD26066BF5",
+    "id" : "CF6DF965-5021-40C9-8B0E-0B15211BC80E",
+    "link" : "10D57FB0-2CA7-4EA5-848D-B9FD3DC72511",
     "name" : "",
     "owner" : "speak",
     "repeatEvery" : 3600
@@ -34,7 +34,7 @@
     },
     "duration" : 5000,
     "endDate" : "2026-12-03T15:23:20.125Z",
-    "id" : "703A46E8-7BB8-4671-8674-82D87C7ADD74",
+    "id" : "6C92B7C6-AC5F-4715-98B6-884E560371C9",
     "name" : "stand-up 👋"
   }
 ]

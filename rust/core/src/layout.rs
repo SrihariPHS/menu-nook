@@ -66,6 +66,10 @@ pub enum IslandForm {
 }
 
 impl IslandForm {
+    pub const ALL: [IslandForm; 5] = [Self::Dip, Self::Pill, Self::Dot, Self::Dynamic, Self::Notch];
+    pub fn id(self) -> &'static str {
+        ["dip", "pill", "dot", "dynamic", "notch"][self as usize]
+    }
     pub fn attached(self) -> bool {
         matches!(self, Self::Dip | Self::Notch)
     }

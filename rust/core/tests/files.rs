@@ -31,5 +31,5 @@ fn swift_files_come_back_byte_for_byte() {
     same::<nook_core::people::PeopleState>("people");
     same::<nook_core::tray::FileTray>("tray");
     same::<nook_core::share::TrayShare>("share");
-    same::<nook_core::sky::Report>("weather");
+    same::<nook_core::sky::Saved>("weather");
 }

@@ -3,7 +3,7 @@
     {
       "count" : 1,
       "first" : "2026-12-03T14:00:00.125Z",
-      "id" : "8C443073-7487-493B-9233-E8396BBB92C0",
+      "id" : "0C0EC1C1-8F48-4569-BC51-234975B55594",
       "image" : "ABC.png",
       "last" : "2026-12-03T14:00:00.125Z",
       "pinned" : true,
@@ -17,7 +17,7 @@
         "\/tmp\/é"
       ],
       "first" : "2026-12-03T14:00:00.125Z",
-      "id" : "A1FD1C8F-43FA-4270-89A9-9A51BA4576E1",
+      "id" : "3D50F735-74BC-4337-BCE8-A54321144143",
       "last" : "2026-12-03T14:00:00.125Z",
       "pinned" : false
     },
@@ -26,7 +26,7 @@
       "bundle" : "com.apple.Safari",
       "count" : 1,
       "first" : "2026-12-03T14:00:00.125Z",
-      "id" : "D38ECDA6-A496-45F7-A422-19B09F941013",
+      "id" : "1AD52B30-88CA-416E-A617-1F82FDBEF1C4",
       "last" : "2026-12-03T14:00:00.125Z",
       "pinned" : false,
       "text" : "https:\/\/x.com\/a?b=c\\d \"quoted\""

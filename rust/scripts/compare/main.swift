@@ -5,7 +5,8 @@ import Foundation
 import NookCore
 
 let words = CommandLine.arguments
-let now = Date(timeIntervalSince1970: 1_796_306_400.125)
+// A moment to write the files at can be given; the questions always have the same one.
+let now = Date(timeIntervalSince1970: words.count > 3 ? Double(words[3])! : 1_796_306_400.125)
 let cal: Calendar = { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "Australia/Sydney")!; return c }()
 
 func save<T: Codable>(_ name: String, _ value: T) {
@@ -63,8 +64,12 @@ func fixtures() {
     save("tray", tray)
     var share = TrayShare(); _ = share.sync(files: [], shelf: [ShelfFile(["id": "1", "name": "x", "here": true, "path": "/s/1/x"])!], me: "a", folder: "/s")
     save("share", share)
-    let reply = #"{"utc_offset_seconds":36000,"current":{"temperature_2m":24.3,"weather_code":2,"relative_humidity_2m":80},"hourly":{"time":[1796306400,1796310000],"temperature_2m":[20,24.1],"weather_code":[0,2],"precipitation_probability":[0,null]},"daily":{"time":[1796270400],"weather_code":[61],"sunrise":[1796290000],"sunset":[1796340000],"temperature_2m_max":[27.1],"temperature_2m_min":[18],"precipitation_sum":[0.3]}}"#
-    save("weather", WeatherReport.parse(Data(reply.utf8), now: now)!)
+    let hour = Int(now.timeIntervalSince1970) / 3600 * 3600, day = Int(now.timeIntervalSince1970 + 36000) / 86400 * 86400 - 36000
+    let reply = """
+    {"utc_offset_seconds":36000,"current":{"temperature_2m":24.3,"weather_code":2,"relative_humidity_2m":80},"hourly":{"time":[\(hour),\(hour + 3600)],"temperature_2m":[20,24.1],"weather_code":[0,2],"precipitation_probability":[0,null]},"daily":{"time":[\(day),\(day + 86400)],"weather_code":[61,3],"sunrise":[\(day + 20000),\(day + 106400)],"sunset":[\(day + 70000),\(day + 156400)],"temperature_2m_max":[27.1,-0.4],"temperature_2m_min":[18,-3.5],"precipitation_sum":[0.3,0]}}
+    """
+    struct Saved: Codable { var place: WeatherPlace?, report: WeatherReport?, hidden: Bool? } // as in Weather.swift
+    save("weather", Saved(place: WeatherPlace(name: "Sydney", region: "New South Wales, Australia", latitude: -33.86785, longitude: 151.20732), report: WeatherReport.parse(Data(reply.utf8), now: now)!))
 }
 
 func show(_ d: Date?) -> String { d.map { String(Int(($0.timeIntervalSince1970 * 1000).rounded())) } ?? "-" }
@@ -114,7 +119,8 @@ case "answers": while let line = readLine() { print(answer(line)) }
 case "tables":
     for p in Speak.prompts { print(p.id, p.topic.rawValue, p.topic.label, p.topic.symbol, p.text, p.phrases.joined(separator: "|"), separator: "\t") }
     for l in Wisdom.classics { print(l.id, l.text, l.source, separator: "\t") }
-    for d in 0..<400 { print(Wisdom.ofTheDay(Wisdom.classics, on: now + Double(d) * 86_400, calendar: cal)!.id) }
+    // At one in the afternoon: Swift counts days from midnight in Greenwich, so before 11 in Sydney it still has yesterday's.
+    for d in 0..<400 { print(Wisdom.ofTheDay(Wisdom.classics, on: now + Double(d) * 86_400 + 43_200, calendar: cal)!.id) }
     for h in 0..<900 {
         let at = now + Double(h) * 40_000
         print(show(cal.startOfDay(for: at)), show(Plan.reviseDate(afterDays: 3, from: at, calendar: cal)), show(TimeInput.clock(hour: 2, minute: 30, ambiguous: false).endDate(after: at, calendar: cal)),

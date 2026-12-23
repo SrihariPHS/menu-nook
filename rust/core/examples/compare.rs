@@ -112,7 +112,7 @@ fn files(folder: &str) -> bool {
             "people" => same::<people::PeopleState>(p),
             "tray" => same::<nook_core::tray::FileTray>(p),
             "share" => same::<nook_core::share::TrayShare>(p),
-            "weather" => same::<sky::Saved>(p).or_else(|_| same::<sky::Report>(p)),
+            "weather" => same::<sky::Saved>(p),
             _ => {
                 println!("{name}: not read");
                 continue;
@@ -134,7 +134,7 @@ fn tables(cal: &Calendar) {
         println!("{}\t{}\t{}", l.id, l.text, l.source);
     }
     for d in 0..400 {
-        let l = wisdom::of_the_day(&all, &BTreeSet::new(), NOW + f64::from(d) * 86_400.0, cal);
+        let l = wisdom::of_the_day(&all, &BTreeSet::new(), NOW + f64::from(d) * 86_400.0 + 43_200.0, cal);
         println!("{}", l.map_or("-", |l| &l.id));
     }
     let hours = Schedule { on: true, days: [1, 3, 7].into(), from: 120, to: 150 };

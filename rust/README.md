@@ -1,0 +1,67 @@
+# Nook in Rust
+
+The same Nook, rebuilt in Rust to be smaller and lighter. It is a work in progress, and the Swift app in `Sources/` is
+still the one to use. Everything about how it should behave, look and read comes from there.
+
+- `core/`: what Nook does, with no interface: times, to-dos, sums, books, clips and the state files. A port of `Sources/NookCore`.
+- `mac/`: the app and the `nook` command, one binary, calling AppKit and Core Animation directly.
+
+```bash
+cargo test                        # the Swift tests, ported, and files written by Swift
+scripts/compare-core.sh           # asks the Swift core and this one the same 100,000 things
+scripts/compare-commands.sh       # runs the same commands with both apps and compares what they say
+```
+
+It keeps its files in `~/Library/Application Support/NookRust` (`NOOK_DATA` names another folder) and its settings under
+`app.nook.NookRust` (`NOOK_PREFS`), so it never touches the Nook you have.
+
+## What works
+
+| Tool | State | |
+| --- | --- | --- |
+| Core | Done | All of `NookCore` but the parts listed below |
+| `nook` command | Partly | Everything that reads. What changes something waits for the app |
+| The notch, Home, typing | Not started | |
+| Timer | Partly | Read by command |
+| Plan | Partly | Read by command |
+| Clipboard | Partly | Read by command |
+| Tray | Partly | Read by command |
+| Book | Partly | Read by command |
+| Quotes | Partly | Read by command |
+| Speak | Partly | Read by command |
+| Awake | Partly | Read by command |
+| Videos | Partly | Read by command |
+| Inbox | Partly | Read by command |
+| Weather | Partly | Read by command |
+| Beside the camera | Partly | Its settings, read by command |
+| Shared tray and ClipSync | Not started | The sums are in the core |
+| Flick | Not started | Its messages are read in the core |
+| Music, Stats, Websites, Mirror, Menu bar, Tandem, Clean | Not started | |
+| Settings window, welcome, updates | Not started | |
+
+Next: the notch itself.
+
+## Moving between the two apps
+
+State files are the same bytes: a file the Swift app wrote, read and written again here, comes back identical
+(`core/tests/files.rs`). So copying the folder either way loses nothing.
+
+## Where it differs on purpose
+
+- “4 a.m.” and “4 p.m.” are times. Swift trips over the full stops.
+- “+61 412…”, “1e3” and “0x10” are not lengths of time.
+- The quote of the day changes at midnight where you are. In Swift it changes at midnight in Greenwich.
+
+## Not ported yet from the core
+
+`MenuBarLayout`, `MessagesFile`, `MailHeader` and `CastStream` belong to tools that aren't here yet. `QRCode` is for Windows and
+`LauncherState` is no longer used.
+
+## Rules
+
+No polling and no wakeups at idle, under 40 MB with a page open, no web view or GPU canvas for Nook's own interface. `unsafe` only
+where the system is called, in small wrappers that say why they are sound. `cargo fmt`, `cargo clippy -- -D warnings` and
+the tests stay clean.
+
+Dependencies: `serde` and `serde_json` for the state files, `jiff` for time zones and daylight saving, and the `objc2` crates, which are
+Apple's own headers.
