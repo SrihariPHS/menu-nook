@@ -91,6 +91,24 @@ check "plan note remembered" "open; link plan note verbs; link plan remember ver
 THEN="open; page plan; wait 0.3; words" check "plan kept over a quit" "link plan add milk; wait 0.2" "Page: milk"
 check "plan shortcuts" "open; page timer; key cmd+t; state; page home; key cmd+n; type hi; key return; wait 0.3; words" "page=plan" "hi"
 
+# Clipboard
+check "clipboard keeps what is copied" "copy words hello there; copy words https://example.com; copy file $PWD/README.md; open; page clipboard; wait 0.3; words; press hello there; copied; state" "Page: .*README.md \| https://example.com \| hello there" "on the clipboard: hello there" "open=false"
+check "clipboard never keeps a password" "copy words fine; copy secret hunter2; open; page clipboard; wait 0.3; words" "Page: .*last 200 \| fine \| fine \| "
+check "clipboard search" "copy words red apple; copy words green pear; open; page clipboard; wait 0.3; type apple; wait 0.2; words; key return; copied" "Page: .*last 200 \| red apple \| red apple \| " "on the clipboard: red apple"
+check "clipboard nothing found" "copy words red; open; page clipboard; wait 0.3; type zebra; wait 0.2; words" "Nothing matches “zebra”"
+check "clipboard by the arrows" "copy words one; copy words two; copy words three; open; page clipboard; wait 0.3; key down; key down; key return; copied" "on the clipboard: one"
+check "clipboard by kind" "copy words red; copy words https://example.com; open; page clipboard; wait 0.3; press Show, Links; wait 0.2; words" "last 200 \| https://example.com \| https://example.com \| "
+check "clipboard deleted and put back" "copy words red; copy words blue; open; page clipboard; wait 0.3; menu red; choose Delete; wait 0.3; words; press Undo; wait 0.3; words" "last 200 \| blue \| blue \| " "last 200 \| blue \| red"
+check "clipboard cleared but pinned" "copy words red; copy words blue; open; page clipboard; wait 0.3; menu red; choose Pin; wait 0.2; press Clear all; wait 0.3; words; press Undo; wait 0.3; words" "last 200 \| red \| red \| " "last 200 \| red \| blue"
+check "clipboard several together" "copy words red; copy words blue; open; page clipboard; wait 0.3; menu red; choose Select; wait 0.1; menu blue; choose Select; wait 0.2; press Copy 2 together; copied" "on the clipboard: red|on the clipboard: blue"
+check "clipboard copied another way" "copy words red apple; open; page clipboard; wait 0.3; menu red; choose UPPER; copied" "on the clipboard: RED APPLE"
+check "clipboard on Home" "copy words red; copy words blue; open; wait 0.3; words; press Copy blue; copied; wait 0.2; words" "Copy blue" "on the clipboard: blue" "Open Clipboard, Copied"
+check "clipboard finds a picture by its words" "open; page clipboard; wait 0.6; shot $run/seen.png; copy picture $run/seen.png; wait 3; type pinned; wait 0.3; words" "last 200 \| Image \| .*Copy the words in it"
+set=("clipboard.after -string stay")
+check "clipboard stays open" "copy words red; open; page clipboard; wait 0.3; press red; wait 0.2; state; words" "open=true" "Copied"
+check "clipboard turned off and on" "link clipboard off; copy words red; link clipboard on; copy words blue; open; page clipboard; wait 0.3; words" "last 200 \| blue \| blue \| "
+THEN="open; page clipboard; wait 0.3; words" check "clipboard kept over a quit" "copy words red; wait 0.1" "last 200 \| red"
+
 while (( $(busy) )); do sleep 0.05; done
 good=($run/*/good(N)) bad=($run/*/bad(N))
 print "\n$#good right, $#bad wrong"

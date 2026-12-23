@@ -29,7 +29,7 @@ It keeps its files in `~/Library/Application Support/NookRust` (`NOOK_DATA` name
 | Typing | Partly | Apps, sums, the web, timers, study, to-dos and notes. Links and people come with their tools |
 | Timer | Done | The dial, typed, pulled down from the notch, repeating, daily, study rounds, alerts, notifications, beside the camera, commands. With a camera, pulling draws a line instead of the Swift app's drop; that is untested on such a Mac. Its settings are read but have no page yet |
 | Plan | Mostly | To-dos, notes, steps, reminders, alerts, “remind me about this”, notes that come back, the Home tile, typed and by command. Not yet: Apple Reminders and Calendar, and a note in a window of its own (its title can be changed in place instead) |
-| Clipboard | Partly | Read by command |
+| Clipboard | Done | “Send to”, floating a link and ClipSync’s button come with those tools |
 | Tray | Partly | Read by command |
 | Book | Partly | Read by command |
 | Quotes | Partly | Read by command |
@@ -44,7 +44,7 @@ It keeps its files in `~/Library/Application Support/NookRust` (`NOOK_DATA` name
 | Music, Stats, Websites, Mirror, Menu bar, Tandem, Clean | Not started | |
 | Settings window, welcome, updates | Not started | |
 
-Next: Clipboard (`Tools/Clipboard`), then Tray, then measuring again.
+Next: Tray, then measuring again.
 
 ## Moving between the two apps
 

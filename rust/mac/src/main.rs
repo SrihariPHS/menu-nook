@@ -39,5 +39,12 @@ fn main() -> ExitCode {
         app::run();
         return ExitCode::SUCCESS;
     }
+    if args[0] == tools::words::HELPER {
+        let words = args.get(1).and_then(|p| tools::words::helper(p));
+        return words.map_or(ExitCode::FAILURE, |w| {
+            println!("{w}");
+            ExitCode::SUCCESS
+        });
+    }
     ExitCode::from(cli::run(&args))
 }

@@ -608,11 +608,19 @@ impl Notch {
             s.notice = None;
             s.page = id.into();
         }
+        pages::turned(id);
         self.notice.set(self.notice.get() + 1);
         if let Some(st) = self.stage.borrow().as_ref() {
             st.pull(0.0, !keyboard);
         }
         self.draw(!keyboard);
+        self.ready_to_type();
+    }
+    /// Some pages are for searching, so what you type there searches them.
+    fn ready_to_type(&self) {
+        if self.page() == "clipboard" {
+            self.focus("clipboard");
+        }
     }
 
     /// Something that can't wait: it takes the page, and stays until it is answered.
@@ -658,6 +666,19 @@ impl Notch {
                 (s.pinned, s.held) = (false, false);
                 after(1.6, || notch().hide_if_outside(false));
             }
+        }
+        self.confirm(words, symbol);
+    }
+
+    /// Says something when the notch may be closed: it opens for as long as it takes to read.
+    pub fn tell(&self, words: &str, symbol: &'static str) {
+        if !self.is_open() {
+            self.show(None, false, false, Some("home"));
+            after(3.2, || {
+                if !notch().state.borrow().held {
+                    notch().hide_if_outside(false);
+                }
+            });
         }
         self.confirm(words, symbol);
     }
@@ -841,7 +862,7 @@ impl Notch {
             }
         }
         // What you typed there has results to move through.
-        if flags.is_empty() && page == "all" && (code == 125 || code == 126 || enter) {
+        if flags.is_empty() && matches!(page.as_str(), "all" | "clipboard") && (code == 125 || code == 126 || enter) {
             if !enter {
                 self.arrow(code);
             } else if !e.isARepeat() {
@@ -1112,9 +1133,8 @@ impl Notch {
         // A wheel with notches in it scrolls what it is over, a few lines at a time.
         if !e.hasPreciseScrollingDeltas() {
             match find() {
-                Some((_, Some(g @ (Grab::Dial | Grab::Swipe(_))))) => {
-                    pages::scrolled(&g, dx * 12.0, dy * 12.0, Phase::Changed)
-                }
+                Some((_, Some(g @ Grab::Dial))) => pages::scrolled(&g, dx * 12.0, dy * 12.0, Phase::Changed),
+                Some((_, Some(g @ Grab::Swipe(_)))) => pages::scrolled(&g, dx, dy, Phase::Other),
                 Some((Some(l), _)) => self.move_list(l, -dy * 24.0),
                 _ => {}
             }
@@ -1204,7 +1224,9 @@ impl Notch {
         true
     }
     fn move_list(&self, id: &'static str, by: f64) {
-        self.with(Part::Page, |c| c.scroll(id, by, false));
+        if self.with(Part::Page, |c| c.scroll(id, by, false)) == Some(true) {
+            pages::list_moved(id);
+        }
     }
     fn end_swipe(&self, cancelled: bool) {
         let Some(m) = self.fingers.borrow_mut().swipe.take().filter(|m| m.horizontal) else { return };
@@ -1293,6 +1315,7 @@ impl Notch {
             self.later(5.0, || notch().hide_if_outside(false));
         }
         pages::opened();
+        self.ready_to_type();
         self.listen(0.3);
     }
     /// Typing goes to the notch once the pointer has rested in it, but never in the middle of a word somewhere else.
@@ -1425,6 +1448,7 @@ impl Notch {
         self.unfollow();
         hotkeys::arrows(None);
         pages::closing();
+        pages::turned("");
         if let Some(p) = self.panel().filter(|p| p.isKeyWindow()) {
             p.makeFirstResponder(None);
             p.resignKeyWindow();

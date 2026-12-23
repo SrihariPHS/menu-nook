@@ -1,6 +1,7 @@
 //! What is on each page of the notch, and what typing, keys and fingers do there.
 
 pub mod alert;
+pub mod clipboard;
 pub mod find;
 pub mod home;
 pub mod line;
@@ -22,6 +23,7 @@ pub fn page(id: &str) -> Node {
         "alert" => alert::page(),
         "timer" => timer::page(),
         "plan" => plan::page(),
+        "clipboard" => clipboard::page(),
         "remind" => remind::page(),
         _ => over(vec![]).size(300.0, 100.0),
     }
@@ -33,6 +35,7 @@ pub fn first_field(id: &str) -> Option<&'static str> {
         "all" => Some("find"),
         "timer" => Some("timer"),
         "plan" => Some(plan::first_field()),
+        "clipboard" => Some("clipboard"),
         "remind" => Some("remind when"),
         _ => None,
     }
@@ -41,6 +44,7 @@ pub fn typed(id: &str, words: String, enter: bool) {
     match id {
         "find" if !enter => find::typed(words),
         "timer" => timer::typed(words, enter),
+        "clipboard" => clipboard::typed(words, enter),
         _ if id.starts_with("plan ") => plan::typed(id, words, enter),
         _ if id.starts_with("remind ") => remind::typed(id, words, enter),
         _ => {
@@ -59,6 +63,8 @@ pub fn step(page: &str, by: i32) -> bool {
         "all" => find::step(by),
         "timer" => timer::step(true, by),
         "plan" => plan::step(by),
+        "clipboard" => clipboard::step(by),
+        "home" if clipboard::under() => clipboard::roll_by(by),
         "home" if home::has("timer") => timer::step(false, by),
         "alert" | "remind" => {}
         _ => return false,
@@ -70,6 +76,8 @@ pub fn enter(page: &str) -> bool {
         "all" => find::enter(),
         "timer" => timer::enter(true),
         "plan" => plan::enter(),
+        "clipboard" => clipboard::enter(),
+        "home" if clipboard::under() => clipboard::wheel_copy(),
         "home" if home::has("timer") => timer::enter(false),
         "alert" => alert::enter(),
         _ => false,
@@ -102,8 +110,10 @@ pub fn escaped() {
 // Fingers.
 
 pub fn scrolled(g: &Grab, dx: f64, dy: f64, phase: Phase) {
-    if *g == Grab::Dial {
-        timer::scrolled(dx, dy, phase);
+    match g {
+        Grab::Dial => timer::scrolled(dx, dy, phase),
+        Grab::Swipe("clip wheel") => clipboard::scrolled(dy, phase),
+        _ => {}
     }
 }
 /// `by`: how far it has already gone, up being more.
@@ -139,6 +149,17 @@ pub fn pull_ended(at: Point) {
     }
 }
 
+/// A list was scrolled.
+pub fn list_moved(id: &str) {
+    if id == "clips" {
+        clipboard::scrolled_list();
+    }
+}
+/// Another page is showing.
+pub fn turned(page: &str) {
+    crate::tools::clipboard::watched(page == "clipboard");
+}
+
 // Files from other apps.
 
 pub fn accept_drops(_v: &NSView) {}
@@ -154,10 +175,12 @@ pub fn dropped(_s: &ProtocolObject<dyn NSDraggingInfo>) -> bool {
 
 pub fn opened() {
     crate::apps::refresh();
+    clipboard::opened();
 }
 pub fn closing() {
     timer::rest();
     plan::rest();
+    clipboard::rest();
     pull::cancel();
 }
 pub fn shut() {

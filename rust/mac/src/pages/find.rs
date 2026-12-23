@@ -7,7 +7,7 @@ use super::{
 use crate::{
     app, apps,
     notch::{notch, strip},
-    tools::{remind, timer},
+    tools::{remind, timer, words},
     ui::{Act, Kind, Node, Weight, col, icon, over, row, space, text, white},
 };
 use nook_core::{
@@ -157,7 +157,7 @@ pub fn find(raw: &str) -> Vec<Finding> {
 /// What can be done without opening its tool first.
 fn actions() -> Vec<Finding> {
     type Do = (&'static str, &'static str, &'static str, &'static [&'static str], &'static str, fn());
-    let all: [Do; 5] = [
+    let all: [Do; 7] = [
         ("New to-do", "⌘T", "plus.circle", &["task", "add", "reminder"], "plan", || notch().activate("task", true)),
         ("New note", "⌘N", "note.text.badge.plus", &["write"], "plan", || notch().activate("note", true)),
         ("Today", "What’s late or due today", "sun.horizon.fill", &["agenda", "due", "calendar"], "plan", || {
@@ -170,6 +170,22 @@ fn actions() -> Vec<Finding> {
             &["later", "reminder"],
             "plan",
             || remind::about(remind::in_front(), ""),
+        ),
+        (
+            "Copy words from the screen",
+            "Drag around them",
+            "text.viewfinder",
+            &["ocr", "text", "picture", "screenshot"],
+            "clipboard",
+            words::from_screen,
+        ),
+        (
+            "Copy a colour from the screen",
+            "Click anywhere",
+            "eyedropper.halffull",
+            &["color", "picker", "hex"],
+            "clipboard",
+            words::colour,
         ),
         (
             "Study",

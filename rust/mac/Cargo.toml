@@ -22,6 +22,7 @@ objc2-app-kit = "0.3.2"
 objc2-quartz-core = "0.3.2"
 objc2-core-graphics = "0.3.2"
 objc2-user-notifications = "0.3.2"
+objc2-vision = { version = "0.3.2", default-features = false, features = ["std", "objc2-core-foundation", "VNRecognizeTextRequest", "VNRequest", "VNRequestHandler", "VNObservation", "VNTypes"] }
 block2 = "0.6.2"
 dispatch2 = "0.3.1"
 

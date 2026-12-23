@@ -9,7 +9,7 @@ use nook_core::Point;
 use objc2::rc::Retained;
 use objc2_app_kit::{NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSWindow};
 use objc2_core_foundation::CGPoint;
-use objc2_foundation::{NSProcessInfo, NSString};
+use objc2_foundation::{NSData, NSProcessInfo, NSString};
 use std::{env, process::Command};
 
 thread_local! {
@@ -91,6 +91,33 @@ fn step(s: &str) -> f64 {
             if let Some(c) = nook_core::Command::from_args(&rest.split(' ').map(str::to_owned).collect::<Vec<_>>()) {
                 crate::tools::perform(&c);
             }
+        }
+        // Another app copies something: `copy words hello`, `copy secret …`, `copy file /path` or `copy picture /path`.
+        "copy" => {
+            let (kind, what) = rest.split_once(' ').unwrap_or((rest, ""));
+            let b = crate::clip::board();
+            match kind {
+                "file" => {
+                    b.clearContents();
+                    crate::clip::put_files(&b, &[what.to_owned()]);
+                }
+                "picture" => {
+                    b.clearContents();
+                    let data = NSData::with_bytes(&std::fs::read(what).unwrap_or_default());
+                    // SAFETY: a constant that lives as long as AppKit.
+                    b.setData_forType(Some(&data), unsafe { objc2_app_kit::NSPasteboardTypePNG });
+                }
+                _ => crate::clip::put(what),
+            }
+            if kind == "secret" {
+                b.setString_forType(&NSString::from_str(""), &NSString::from_str("org.nspasteboard.ConcealedType"));
+            }
+            crate::tools::clipboard::check();
+        }
+        "copied" => {
+            // SAFETY: a constant that lives as long as AppKit.
+            let words = crate::clip::board().stringForType(unsafe { objc2_app_kit::NSPasteboardTypeString });
+            println!("on the clipboard: {}", words.map(|w| w.to_string()).unwrap_or_default());
         }
         "shot" => shot(rest),
         "state" => {

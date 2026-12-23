@@ -4,6 +4,7 @@ use super::plan;
 use crate::{app, ax::Element, notch::notch, when};
 use nook_core::{
     Calendar, Date,
+    clip::Clip,
     plan::{Kind, PlanAbout, parse_line},
 };
 use objc2_app_kit::{NSWorkspace, NSWorkspaceOpenConfiguration};
@@ -48,6 +49,16 @@ fn plain(title: String) -> PlanAbout {
 }
 fn first(words: &str) -> String {
     words.replace('\n', " ").trim().chars().take(120).collect()
+}
+pub fn clip(c: &Clip) -> PlanAbout {
+    let url = |p: &str| NSURL::fileURLWithPath(&NSString::from_str(p)).absoluteString().map(|u| u.to_string());
+    let link = c.text.as_deref().and_then(nook_core::link::pasted).map(|l| l.text);
+    PlanAbout {
+        title: first(&c.text.clone().unwrap_or_else(|| c.title())),
+        url: link.or_else(|| super::clipboard::paths(c).first().and_then(|p| url(p))),
+        bundle: c.bundle.clone(),
+        app: c.app.clone(),
+    }
 }
 #[allow(dead_code)]
 pub fn file(path: &Path) -> PlanAbout {

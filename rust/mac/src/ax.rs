@@ -48,3 +48,34 @@ impl Element {
         (v.retain().downcast::<CFString>().is_err()).then_some(Element(v))
     }
 }
+
+/// Asks to be allowed, in macOS's own window, which leads to the switch in System Settings.
+pub fn ask() {
+    #[link(name = "ApplicationServices", kind = "framework")]
+    unsafe extern "C" {
+        fn AXIsProcessTrustedWithOptions(options: &objc2_core_foundation::CFDictionary) -> bool;
+        static kAXTrustedCheckOptionPrompt: &'static CFString;
+    }
+    if cfg!(feature = "check") {
+        return;
+    }
+    // SAFETY: the one option there is, with the kind of value it documents.
+    unsafe {
+        let yes = objc2_core_foundation::CFBoolean::new(true);
+        let options = objc2_core_foundation::CFDictionary::from_slices(&[kAXTrustedCheckOptionPrompt], &[yes]);
+        AXIsProcessTrustedWithOptions(options.as_opaque());
+    }
+}
+/// Presses ⌘ and a key, by its number, for the app in front.
+pub fn press_command(key: u16) {
+    use objc2_core_graphics::{CGEvent, CGEventFlags, CGEventSource, CGEventSourceStateID, CGEventTapLocation};
+    if !allowed() {
+        return;
+    }
+    let from = CGEventSource::new(CGEventSourceStateID::HIDSystemState);
+    for down in [true, false] {
+        let e = CGEvent::new_keyboard_event(from.as_deref(), key, down);
+        CGEvent::set_flags(e.as_deref(), CGEventFlags::MaskCommand);
+        CGEvent::post(CGEventTapLocation::SessionEventTap, e.as_deref());
+    }
+}

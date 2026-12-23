@@ -101,6 +101,7 @@ struct Keys {
     on: RefCell<HashMap<u32, (Held, Act)>>,
     installed: Cell<bool>,
     last: RefCell<Vec<String>>,
+    nine: Cell<bool>,
 }
 thread_local! {
     static KEYS: Keys = Keys::default();
@@ -189,6 +190,7 @@ fn bindings() -> Vec<Binding> {
 
 /// Takes up what Settings says, if that has changed.
 pub fn reload() {
+    nine(prefs::bool("clipboard.quick") && prefs::bool("clipboard.show"));
     let all = bindings();
     let saved: Vec<String> = all.iter().map(|(k, _)| prefs::string(k)).collect();
     if KEYS.with(|k| std::mem::replace(&mut *k.last.borrow_mut(), saved.clone()) == saved) {
@@ -199,6 +201,24 @@ pub fn reload() {
         remove(id);
         if let Some(s) = Shortcut::parse(&saved) {
             add(id, &s, Rc::new(act));
+        }
+    }
+}
+
+/// ⌃⌘1–9 paste the last nine things you copied, while that is asked for.
+fn nine(on: bool) {
+    const FIRST: u32 = 300;
+    let mods = NSEventModifierFlags::Control | NSEventModifierFlags::Command;
+    if KEYS.with(|k| k.nine.replace(on)) == on {
+        return;
+    }
+    for (i, key) in [18, 19, 20, 21, 23, 22, 26, 28, 25].into_iter().enumerate() {
+        let id = FIRST + i as u32;
+        if on {
+            let s = Shortcut { key, mods: mods.0, name: String::new() };
+            add(id, &s, Rc::new(move || crate::tools::clipboard::quick(i + 1)));
+        } else {
+            remove(id);
         }
     }
 }

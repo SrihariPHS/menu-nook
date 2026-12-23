@@ -564,7 +564,9 @@ pub fn clipboard(cmd: &Command) -> Reply {
         "on" => done("Clipboard history is on."),
         "off" => done("The Clipboard tile is hidden; copies aren't kept."),
         "clear" => done("Cleared (pinned clips stay)."),
-        _ => wrong("Usage: nook clipboard [open|list|search <words>|copy <n>|clear|on|off]"),
+        "text" => done("Drag over the words on your screen. They’ll be on the clipboard."),
+        "colour" | "color" => done("Click a colour on your screen. Its code will be on the clipboard."),
+        _ => wrong("Usage: nook clipboard [open|list|search <words>|copy <n>|text|colour|clear|on|off]"),
     }
 }
 

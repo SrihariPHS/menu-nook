@@ -43,6 +43,8 @@ pub enum Grab {
     Strip(String),
     /// A file to drag out of the tray, by path.
     File(String),
+    /// Something you copied, to drag into another app.
+    Clip(nook_core::Uuid),
 }
 
 pub trait Painter {

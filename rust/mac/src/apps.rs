@@ -26,6 +26,7 @@ struct List {
     seen: Seen,
     reading: bool,
     art: HashMap<String, Retained<NSImage>>,
+    homes: HashMap<String, Option<String>>,
 }
 thread_local! {
     static LIST: RefCell<List> = RefCell::default();
@@ -114,11 +115,16 @@ pub fn icon(path: &str) -> Retained<NSImage> {
 }
 /// Where the app with this bundle id is.
 pub fn path_of(bundle: &str) -> Option<String> {
-    let url = NSWorkspace::sharedWorkspace().URLForApplicationWithBundleIdentifier(&NSString::from_str(bundle))?;
-    url.path().map(|p| p.to_string())
+    if let Some(p) = LIST.with_borrow(|l| l.homes.get(bundle).cloned()) {
+        return p;
+    }
+    let url = NSWorkspace::sharedWorkspace().URLForApplicationWithBundleIdentifier(&NSString::from_str(bundle));
+    let path = url.and_then(|u| u.path()).map(|p| p.to_string());
+    LIST.with_borrow_mut(|l| l.homes.insert(bundle.into(), path.clone()));
+    path
 }
 pub fn rest() {
-    LIST.with_borrow_mut(|l| l.art = HashMap::new());
+    LIST.with_borrow_mut(|l| (l.art, l.homes) = Default::default());
 }
 
 pub fn open(path: &str) {

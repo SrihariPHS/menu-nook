@@ -13,7 +13,7 @@ use nook_core::{
 };
 
 /// What there is a tile for so far.
-const HERE: &[&str] = &["sky", "timer", "next"];
+const HERE: &[&str] = &["sky", "timer", "next", "clipboard"];
 
 pub fn usual(id: &str) -> Option<Tile> {
     let (wide, tall) = match id {
@@ -79,6 +79,7 @@ fn tile(id: &str, size: Size) -> Node {
         }
         "timer" => super::timer::small(size),
         "next" => super::plan::tile(size),
+        "clipboard" => super::clipboard::tile(size),
         _ => over(vec![]),
     }
 }

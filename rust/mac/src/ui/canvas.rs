@@ -704,6 +704,20 @@ impl Canvas {
         self.arrange_fields();
         true
     }
+    /// How far down a list is.
+    pub fn offset(&self, id: &str) -> f64 {
+        self.offsets.get(id).copied().unwrap_or(0.0)
+    }
+    /// Moves a list just far enough to show what is between these, counted from its top.
+    pub fn uncover(&mut self, id: &'static str, top: f64, bottom: f64) -> bool {
+        let Some(tall) = Self::list(&self.live, id).map(|l| l.rect.height) else { return false };
+        let at = self.offset(id);
+        let by = if top < at { top - at } else { (bottom - at - tall).max(0.0) };
+        self.scroll(id, by, true)
+    }
+    pub fn rewind(&mut self, id: &'static str) {
+        self.offsets.insert(id, 0.0);
+    }
     /// The page's first list with somewhere to go.
     pub fn first_list(&self) -> Option<&'static str> {
         fn find(all: &[Live]) -> Option<&'static str> {

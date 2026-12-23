@@ -34,6 +34,7 @@ pub enum Design {
     Rounded,
     Wide,
     Serif,
+    Mono,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -93,6 +94,8 @@ pub fn font(f: &Font) -> Retained<NSFont> {
         // SAFETY: a constant that lives as long as AppKit.
         let width = unsafe { objc2_app_kit::NSFontWidthExpanded };
         NSFont::systemFontOfSize_weight_width(f.size, f.weight.value(), width)
+    } else if f.design == Design::Mono {
+        NSFont::monospacedSystemFontOfSize_weight(f.size, f.weight.value())
     } else if f.digits {
         NSFont::monospacedDigitSystemFontOfSize_weight(f.size, f.weight.value())
     } else {
@@ -228,6 +231,15 @@ pub fn image(from: &NSImage, size: Size, scale: f64) -> Option<CFRetained<CGImag
     picture(size, scale, |cx| {
         drawing(cx, || from.drawInRect(CGRect::new(CGPoint::ZERO, CGSize::new(size.width, size.height))));
     })
+}
+
+/// A picture from a file, made to fit in `room` and never bigger than it is.
+pub fn picture_file(path: &str, room: Size) -> Option<(CFRetained<CGImage>, Size)> {
+    let i = NSImage::initWithContentsOfFile(NSImage::alloc(), &NSString::from_str(path))?;
+    let s = i.size();
+    let by = (room.width / s.width.max(1.0)).min(room.height / s.height.max(1.0)).min(1.0);
+    let size = Size::new((s.width * by).round().max(1.0), (s.height * by).round().max(1.0));
+    Some((image(&i, size, 2.0)?, size))
 }
 
 /// A symbol in one colour, and how big it is.

@@ -26,7 +26,7 @@ fn wrong(message: impl Into<String>) -> Reply {
 }
 
 /// Tools the app itself can be told to do things with. The rest can only be read so far, and say so.
-const APP: &[&str] = &["notch", "say", "timer", "plan"];
+const APP: &[&str] = &["notch", "say", "timer", "plan", "clipboard"];
 
 pub fn run(args: &[String]) -> u8 {
     let Some(cmd) = Command::from_args(args).filter(|c| !["help", "-h", "--help"].contains(&c.tool.as_str())) else {
@@ -192,7 +192,10 @@ const TOOLS: &[Tool] = &[
     Tool {
         id: "clipboard",
         cli: tools::clipboard,
-        usage: &["nook clipboard list|search <words>        clipboard history"],
+        usage: &[
+            "nook clipboard [open|list|search <words>|copy <n>|clear|on|off]  clipboard history",
+            "nook clipboard text|colour              copy words or a colour from the screen",
+        ],
     },
     Tool {
         id: "awake",

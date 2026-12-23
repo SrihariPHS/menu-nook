@@ -15,6 +15,15 @@ pub fn time(d: Date) -> String {
     with(d, |f| f.setTimeStyle(NSDateFormatterStyle::ShortStyle))
 }
 
+/// "2 minutes ago", "yesterday".
+pub fn ago(d: Date) -> String {
+    use objc2_foundation::{NSRelativeDateTimeFormatter, NSRelativeDateTimeFormatterStyle};
+    let to = NSRelativeDateTimeFormatter::new();
+    to.setDateTimeStyle(NSRelativeDateTimeFormatterStyle::Named);
+    let date = |d: Date| NSDate::dateWithTimeIntervalSince1970(d.0);
+    to.localizedStringForDate_relativeToDate(&date(d), &date(Date::now())).to_string()
+}
+
 /// "4 Dec 2026 at 3:42 pm"
 pub fn full(d: Date) -> String {
     with(d, |f| {

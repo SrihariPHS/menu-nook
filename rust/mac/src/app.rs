@@ -85,6 +85,19 @@ pub fn buttons() -> usize {
 pub fn option_held() -> bool {
     !cfg!(feature = "check") && NSEvent::modifierFlags_class().contains(NSEventModifierFlags::Option)
 }
+/// Whether ⌘ is down, for choosing several things.
+pub fn command_held() -> bool {
+    !cfg!(feature = "check") && NSEvent::modifierFlags_class().contains(NSEventModifierFlags::Command)
+}
+/// Seconds since anyone touched the keyboard or the pointer.
+pub fn since_anything() -> f64 {
+    // SAFETY: "any kind of event" is this number, which has no name of its own.
+    let any = CGEventType(u32::MAX);
+    if cfg!(feature = "check") {
+        return 0.0;
+    }
+    CGEventSource::seconds_since_last_event_type(CGEventSourceStateID::CombinedSessionState, any)
+}
 /// Seconds since a key was pressed, in any app.
 pub fn since_key() -> f64 {
     if cfg!(feature = "check") {
@@ -205,6 +218,18 @@ pub fn open(url: &NSURL) {
     }
 }
 
+pub fn open_link(url: &str) {
+    if let Some(u) = NSURL::URLWithString(&NSString::from_str(url)) {
+        open(&u);
+    }
+}
+pub fn show_in_finder(paths: &[String]) {
+    let all: Vec<_> = paths.iter().map(|p| NSURL::fileURLWithPath(&NSString::from_str(p))).collect();
+    if !cfg!(feature = "check") {
+        NSWorkspace::sharedWorkspace().activateFileViewerSelectingURLs(&NSArray::from_retained_slice(&all));
+    }
+}
+
 // Notifications.
 
 /// For as long as Nook runs.
@@ -313,6 +338,7 @@ fn started() {
 
 fn settings_changed() {
     crate::notch::hotkeys::reload();
+    crate::tools::clipboard::rearm();
     notch().restyle();
 }
 
@@ -368,12 +394,18 @@ pub struct Alarm(dispatch2::DispatchRetained<dispatch2::DispatchSource>);
 impl Alarm {
     /// `leeway`: how many seconds late it may be, so macOS can wake for several things at once.
     pub fn at(when: nook_core::Date, leeway: f64, act: fn()) -> Self {
+        Self::set(when.since(nook_core::Date::now()).clamp(0.0, 3.0e8), None, leeway, act)
+    }
+    /// Again and again. Only for what macOS never tells of, and only while it matters.
+    pub fn every(seconds: f64, leeway: f64, act: fn()) -> Self {
+        Self::set(seconds, Some(seconds), leeway, act)
+    }
+    fn set(wait: f64, every: Option<f64>, leeway: f64, act: fn()) -> Self {
         extern "C" fn ring(act: *mut std::ffi::c_void) {
             // SAFETY: what was put there just below, and a function lives for ever.
             let act: fn() = unsafe { std::mem::transmute(act) };
             act();
         }
-        let wait = when.since(nook_core::Date::now()).clamp(0.0, 3.0e8);
         // SAFETY: the kind of source, its handle and its mask are a set the headers document; no moment given means now.
         unsafe {
             let kind = &raw const dispatch2::_dispatch_source_type_timer as *mut _;
@@ -381,7 +413,7 @@ impl Alarm {
             dispatch2::DispatchObject::set_context(&*s, act as *mut std::ffi::c_void);
             s.set_event_handler_f(ring);
             let start = DispatchTime::walltime(std::ptr::null(), (wait * 1e9) as i64);
-            s.set_timer(start, u64::MAX, (leeway * 1e9) as u64);
+            s.set_timer(start, every.map_or(u64::MAX, |e| (e * 1e9) as u64), (leeway * 1e9) as u64);
             dispatch2::DispatchObject::resume(&*s);
             Self(s)
         }
