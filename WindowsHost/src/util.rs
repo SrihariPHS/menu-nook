@@ -63,6 +63,35 @@ pub fn log(s: &str) {
         eprintln!("{s}");
     }
 }
+static DOING: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+/// What Nook is asking Windows for right now. Only kept while being checked.
+pub fn doing(what: &str) {
+    if watched() {
+        *DOING.lock().unwrap() = what.into();
+    }
+}
+fn watched() -> bool {
+    static W: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *W.get_or_init(|| std::env::var_os("NOOK_LOG").is_some())
+}
+/// Only while being checked: says so when Nook stops answering, and what it was waiting for.
+pub fn watch() {
+    use windows::Win32::UI::WindowsAndMessaging::*;
+    if !watched() {
+        return;
+    }
+    std::thread::spawn(|| loop {
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        let (began, mut r) = (std::time::Instant::now(), 0);
+        while unsafe { SendMessageTimeoutW(crate::window::desk(), WM_NULL, WPARAM(0), LPARAM(0), SMTO_NORMAL, 3000, Some(&mut r)) }.0 == 0 {
+            let at = DOING.lock().unwrap().clone();
+            log(&format!("Nook hasn't answered for {} s, in {}", began.elapsed().as_secs(), if at.is_empty() { "its own code" } else { &at }));
+            if began.elapsed().as_secs() > 60 {
+                return;
+            }
+        }
+    });
+}
 /// Notes a failure, once it matters what it was.
 pub trait Noted<T> {
     fn noted(self, what: &str) -> Option<T>;
