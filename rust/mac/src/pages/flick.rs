@@ -206,7 +206,20 @@ impl Page {
                 self.choice(yes, true, true, answer(true)),
             ],
         );
-        col(12.0, vec![words.grow().help(s.access.clone()), row.grow()]).pads(2.0, 16.0, 14.0, 16.0).grow()
+        let mut all = vec![words.grow().help(s.access.clone())];
+        if !s.access_lines.is_empty() {
+            let one = |w: &String| text(w.clone(), 13.0, Weight::Regular).lines(0).ink(quiet()).grow();
+            let list = col(5.0, s.access_lines.iter().map(one).collect()).grow();
+            let tall = list.measure(WIDE - 32.0).height;
+            all.push(list.max_h(240.0).scroll("flick touches"));
+            // What you are allowing is never cut off without saying there is more.
+            if tall > 240.0 {
+                let more = format!("{} in all. Scroll to see the rest.", s.access_lines.len());
+                all.push(text(more, 12.0, Weight::Semibold).ink(primary(1.0)));
+            }
+        }
+        all.push(row.grow());
+        col(12.0, all).pads(2.0, 16.0, 14.0, 16.0).grow()
     }
     fn collecting(&self) -> Node {
         let held = &self.s.held;

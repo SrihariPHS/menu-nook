@@ -68,6 +68,8 @@ pub struct FlickState {
     /// A permission Flick is waiting for, and which one it is. An answer has to name it, so it can't land on a later one.
     pub access: String,
     pub access_key: String,
+    /// What it would touch, such as the files it would move, under the question.
+    pub access_lines: Vec<String>,
     /// What Flick has in its box, and the number Nook gave the words it last had from here.
     pub draft: String,
     pub draft_number: i64,
@@ -160,6 +162,14 @@ impl FlickState {
         if s.access_key.is_empty() {
             s.access.clear();
         }
+        // All of them or none, as Swift reads a list of words.
+        let words = |k: &str| -> Vec<String> {
+            let all = d[k].as_array().map(|a| a.iter().map(|v| v.as_str().map(Into::into)).collect());
+            all.unwrap_or(Some(vec![])).unwrap_or_default()
+        };
+        if !s.access.is_empty() {
+            s.access_lines = words("accessLines");
+        }
         let Some(said) = d["title"].as_str() else {
             s.work_out();
             return s;
@@ -172,9 +182,7 @@ impl FlickState {
         (s.veiled, s.full, s.shows_steps, s.collecting) = (on("veiled"), on("full"), on("showSteps"), on("collecting"));
         (s.image, s.pinned_text, s.learned, s.watching) =
             (text("image"), text("pinnedText"), text("learned"), text("watching"));
-        // All of them or none, as Swift reads a list of words.
-        let steps = d["steps"].as_array().map(|a| a.iter().map(|v| v.as_str().map(Into::into)).collect());
-        s.steps = steps.unwrap_or(Some(vec![])).unwrap_or_default();
+        s.steps = words("steps");
         s.row = d["row"].as_array().into_iter().flatten().filter_map(One::from_json).collect();
         s.past = pairs("past", "id", "title");
         s

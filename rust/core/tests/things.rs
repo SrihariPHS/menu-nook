@@ -403,6 +403,9 @@ fn what_flick_says() {
     let done = said(json!({"answer": "Opened Mail.", "question": "open mail", "ready": true, "canSubmit": true}));
     assert!(done.title == "Done" && done.words == "Opened Mail." && done.note == "open mail" && done.takes());
     assert_eq!(said(json!({"access": "Use Mail?", "accessKey": "1"})).title, "Needs approval");
+    let two = json!({"access": "Move 2 copies?", "accessKey": "7", "accessLines": ["a.jpg", "b.jpg"]});
+    assert_eq!(said(two).access_lines, ["a.jpg", "b.jpg"]);
+    assert!(said(json!({"accessLines": ["a.jpg"]})).access_lines.is_empty());
     assert!(said(json!({"title": "Working…", "busy": true, "row": [{"id": "a", "open": true}]})).takes());
     // A permission needs its key.
     assert!(
