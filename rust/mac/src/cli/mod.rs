@@ -54,8 +54,7 @@ pub fn run(args: &[String]) -> u8 {
             eprintln!("{text}");
             2
         }
-        // Sharing it comes with ClipSync.
-        Forward(..) if !APP.contains(&cmd.tool.as_str()) || cmd.tool == "tray" && cmd.action == "share" => {
+        Forward(..) if !APP.contains(&cmd.tool.as_str()) => {
             eprintln!("The Rust Nook can’t do that yet. It can show it: see nook help.");
             2
         }
@@ -223,7 +222,7 @@ Usage:
 {tools}
   nook notch [show|toggle|close|home|all|<tool>]   open the notch, or a page of it
   nook say <anything>                       like typing in the notch: 25m tea, a to-do
-  nook tray [list|add <file…>|remove <name>|clear]  files kept in the tray
+  nook tray [list|add <file…>|remove <name>|clear|share [off]]  files kept in the tray
   nook live [list] [--json]                 what shows by the camera while the notch is closed
   nook weather list [--json]                weather for the week
   nook version [--json]                     Nook's version

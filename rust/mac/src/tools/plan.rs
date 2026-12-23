@@ -326,6 +326,7 @@ fn alert(i: &PlanItem, late: bool) {
         ink: alerts::GREEN,
         act: Rc::new(move |a| perform(&Command::new("plan", a, [id.to_string()]))),
         at: crate::ui::motion::now(),
+        tag: "",
     });
 }
 

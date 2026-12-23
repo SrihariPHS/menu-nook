@@ -1,6 +1,6 @@
 //! The tray: files kept handy. Only where they are is kept; the originals never move.
 
-use super::alerts;
+use super::{alerts, sync};
 use crate::{app, live, notch::notch};
 use nook_core::{Command, json::Store, tray::FileTray};
 use objc2_app_kit::{NSSharingService, NSSharingServiceNameSendViaAirDrop};
@@ -15,12 +15,15 @@ struct Tray {
     items: FileTray,
     store: Store<FileTray>,
     failed: bool,
+    /// Who it is shared with is showing, in its place under the files.
+    asks: bool,
 }
 thread_local! {
     static T: RefCell<Tray> = RefCell::new(Tray {
         items: FileTray::default(),
         store: Store::named(&crate::folder(), "tray"),
         failed: false,
+        asks: false,
     });
 }
 
@@ -35,6 +38,13 @@ pub fn files() -> Vec<String> {
 }
 pub fn selected() -> Option<String> {
     look(|t| t.selected().map(str::to_owned))
+}
+pub fn asks_to_share() -> bool {
+    T.with_borrow(|t| t.asks)
+}
+pub fn ask_to_share(on: bool) {
+    T.with_borrow_mut(|t| t.asks = on);
+    notch().refresh(true);
 }
 /// The last change couldn't be written down.
 pub fn failed() -> bool {
@@ -53,6 +63,8 @@ pub fn change(f: impl FnOnce(&mut FileTray)) {
     if !same {
         live::changed();
         notch().refresh(true);
+        // After this change is done with, and once for several in a row.
+        app::soon("tray changed", 0.0, sync::tray_changed);
     }
 }
 
@@ -73,6 +85,12 @@ pub fn perform(c: &Command) {
         "add" => receive(c.args.iter().filter(|p| Path::new(p).exists()).cloned().collect()),
         "remove" => change(|t| c.args.iter().for_each(|f| t.remove(f))),
         "clear" => change(FileTray::clear),
+        "share" if c.first() == Some("off") => sync::share_tray(false),
+        // Web pages can open links, so this only shows the switch. You press it.
+        "share" => {
+            ask_to_share(sync::there());
+            notch().select("tray", false);
+        }
         _ => notch().select("tray", false),
     }
 }

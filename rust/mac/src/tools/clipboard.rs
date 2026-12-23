@@ -4,7 +4,7 @@
 //! often in Low Power Mode, hardly at all while nobody is at the keyboard, and never while the screen sleeps. What was
 //! copied is read only when that number moves. Or, by choice, only when you switch apps, with no timer at all.
 
-use super::{plan, words};
+use super::{plan, sync, words};
 use crate::{app, ax, clip, notch::notch, pages, prefs};
 use nook_core::{
     Command, Date, Uuid,
@@ -215,6 +215,7 @@ pub fn check() {
     }
     if let Some(text) = board.stringForType(words).map(|s| s.to_string()) {
         if !text.is_empty() && text.len() <= LONGEST {
+            sync::share_text(&text);
             keep(from(Clip::text(&text, now)));
         }
         return;
@@ -228,15 +229,58 @@ pub fn check() {
         move || {
             let made = if is_png { Some(raw) } else { png_of(&raw) };
             let _ = fs::create_dir_all(pictures());
-            made.is_some_and(|m| fs::write(&to, m).is_ok())
+            made.filter(|m| fs::write(&to, m).is_ok())
         },
         move |kept| {
-            if kept {
+            if let Some(png) = kept {
+                sync::share_picture(&png);
                 keep(clip);
                 read_pictures();
             }
         },
     );
+}
+/// A copy from another of your devices.
+pub enum Sent {
+    Text(String),
+    Png(Vec<u8>),
+}
+pub fn from_away(what: Sent) {
+    if !on() {
+        return;
+    }
+    let (b, now) = (clip::board(), Date::now());
+    let clip = match what {
+        Sent::Text(t) if !t.is_empty() && t.len() <= LONGEST => {
+            clip::put(&t);
+            Clip::text(&t, now)
+        }
+        Sent::Png(png) if real_picture(&png) => {
+            b.clearContents();
+            // SAFETY: a constant that lives as long as AppKit.
+            b.setData_forType(Some(&NSData::with_bytes(&png)), unsafe { NSPasteboardTypePNG });
+            let name = format!("{}.png", Uuid::new());
+            let to = pictures().join(&name);
+            if fs::create_dir_all(pictures()).and_then(|()| fs::write(to, png)).is_err() {
+                with(|c| c.seen = b.changeCount());
+                return;
+            }
+            Clip::image(&name, now)
+        }
+        _ => return,
+    };
+    with(|c| c.seen = b.changeCount());
+    keep(Clip { app: Some("ClipSync".into()), ..clip });
+}
+/// A picture of a size a screen could have made, that can be read.
+fn real_picture(png: &[u8]) -> bool {
+    let side = |at: usize| png.get(at..at + 4).map_or(0, |b| b.iter().fold(0u64, |a, x| a << 8 | u64::from(*x)));
+    let (w, h) = (side(16), side(20));
+    png.starts_with(&[137, 80, 78, 71, 13, 10, 26, 10])
+        && (1..=12_000).contains(&w)
+        && (1..=12_000).contains(&h)
+        && w * h <= 32_000_000
+        && NSBitmapImageRep::imageRepWithData(&NSData::with_bytes(png)).is_some()
 }
 /// The files on a pasteboard, by path.
 pub fn files_on(board: &NSPasteboard) -> Vec<String> {

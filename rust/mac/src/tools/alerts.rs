@@ -29,6 +29,8 @@ pub struct Card {
     pub act: Answer,
     /// When it arrived, so a Return meant for something else doesn't answer it.
     pub at: f64,
+    /// What to call it by to take it back, for one that goes by itself.
+    pub tag: &'static str,
 }
 
 thread_local! {
@@ -57,6 +59,7 @@ pub fn card(
         ink: crate::ui::ORANGE,
         act: Rc::new(act),
         at: motion::now(),
+        tag: "",
     });
 }
 pub fn show(c: Card) {
@@ -82,6 +85,21 @@ pub fn answer(id: &str) {
         notch().hide(true);
     }
     (c.act)(id);
+}
+/// Takes back the ones called this, answered or not.
+pub fn clear(tag: &str) {
+    let shows = WAITING.with_borrow(|w| w.first().is_some_and(|c| c.tag == tag));
+    WAITING.with_borrow_mut(|w| w.retain(|c| c.tag != tag));
+    if !shows {
+        return;
+    }
+    if WAITING.with_borrow(|w| !w.is_empty()) {
+        notch().refresh(true);
+    } else if let Some(b) = BEFORE.take() {
+        notch().resume(&b);
+    } else {
+        notch().hide(true);
+    }
 }
 /// Put away without an answer.
 pub fn forget() {

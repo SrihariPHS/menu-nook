@@ -4,14 +4,15 @@ use super::parts::{HoodButton, Well, hood_text, well_light};
 use crate::{
     app, apps, clip,
     notch::notch,
-    tools::{remind, tray},
+    prefs,
+    tools::{remind, sync, tray},
     ui::{
         Align, Grab, Kind, Node, ORANGE, QUIET, Weight, black, col, icon,
         menu::{Line, line},
         over, row, space, text, white,
     },
 };
-use nook_core::{Size, gesture::Phase};
+use nook_core::{Size, gesture::Phase, share::ShelfFile};
 use objc2::{AnyThread, rc::Retained};
 use objc2_core_foundation::{CFRetained, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::CGImage;
@@ -214,31 +215,51 @@ fn send(files: Vec<String>) {
 
 pub fn page() -> Node {
     let (files, on) = (tray::files(), tray::selected());
-    let body = if files.is_empty() {
+    let coming = sync::coming();
+    let n = files.len() + coming.len();
+    let body = if n == 0 {
+        let more = if sync::sharing() {
+            "They appear on your other devices too, and theirs appear here."
+        } else {
+            "They stay until you remove them. The originals don’t move."
+        };
         let inside = vec![
             icon("tray.and.arrow.down", 30.0, Weight::Medium),
             text("Drag files here to keep them handy", 15.0, Weight::Semibold),
-            hood_text("They stay until you remove them. The originals don’t move.", 12.0).ink(QUIET),
+            hood_text(more, 12.0).ink(QUIET),
         ];
         over(vec![col(9.0, inside).align(Align::Middle)]).size(WIDE, 132.0).well(22.0, false).key("empty")
     } else {
         let along = with(|p| {
-            p.along = p.along.clamp(0.0, room(files.len()));
+            p.along = p.along.clamp(0.0, room(n));
             p.along
         });
         let first = (along / PITCH).floor() as usize;
-        let seen = files.iter().enumerate().skip(first).take((WIDE / PITCH) as usize + 2);
-        let tiles = seen.map(|(i, f)| {
+        let tiles = (first..n.min(first + (WIDE / PITCH) as usize + 2)).map(|i| {
             let x = EDGE + i as f64 * PITCH - along;
-            tile(f, on.as_ref() == Some(f)).at(Align::Start, Align::Middle).shift(x, 0.0).key(f)
+            // Those on their way come first.
+            let (tile, key) = match i.checked_sub(coming.len()).map(|i| &files[i]) {
+                Some(f) => (tile(f, on.as_ref() == Some(f)), f),
+                None => (on_its_way(&coming[i]), &coming[i].id),
+            };
+            tile.at(Align::Start, Align::Middle).shift(x, 0.0).key(key)
         });
-        let n = over(tiles.collect()).size(WIDE, 138.0).well(22.0, false).clip().key("files");
+        let list = over(tiles.collect()).size(WIDE, 138.0).well(22.0, false).clip().key("files");
         // While they all fit, two fingers sideways still turn the page.
-        if room(files.len()) > 0.0 { n.grab(Grab::Swipe("tray")) } else { n }
+        if room(n) > 0.0 { list.grab(Grab::Swipe("tray")) } else { list }
     };
 
     let mut foot = vec![HoodButton::new("Add", "plus").labelled().node(tray::choose)];
-    if tray::look(nook_core::tray::FileTray::can_undo) {
+    let can_undo = tray::look(nook_core::tray::FileTray::can_undo);
+    let asks = tray::asks_to_share();
+    if sync::there() {
+        let shared = prefs::bool("tray.share");
+        let title = if shared { "Sharing" } else { "Share with your devices" };
+        let b = HoodButton::new(title, "arrow.trianglehead.2.clockwise").filled(asks);
+        let b = if !can_undo || shared { b.labelled() } else { b };
+        foot.push(b.node(move || tray::ask_to_share(!asks)));
+    }
+    if can_undo {
         foot.push(HoodButton::new("Undo", "arrow.uturn.backward").labelled().node(|| {
             undo();
         }));
@@ -268,7 +289,11 @@ pub fn page() -> Node {
         let all = HoodButton::new(title, "dot.radiowaves.left.and.right").filled(true).labelled();
         foot.push(all.node(move || send(files.clone())));
     }
-    col(12.0, vec![body, row(7.0, foot).grow()]).w(WIDE)
+    let mut all = vec![body, row(7.0, foot).grow()];
+    if asks && sync::there() {
+        all.push(super::sync::tray(WIDE));
+    }
+    col(12.0, all).w(WIDE)
 }
 
 fn tile(f: &str, on: bool) -> Node {
@@ -276,7 +301,16 @@ fn tile(f: &str, on: bool) -> Node {
     let name = tray::name(f);
     let cut = crate::ui::text::middle(&name, 11.0, Weight::Semibold, 92.0);
     let label = over(vec![text(cut, 11.0, Weight::Semibold)]).w(92.0);
-    let mut layers = vec![col(7.0, vec![face(f, 68.0), label]).align(Align::Middle)];
+    // Where it came from, or why it isn't going anywhere. Nothing for the usual case.
+    let why = sync::alone(f);
+    let note = sync::sender(f).map(|s| format!("From {s}")).or(why.as_ref().map(|_| "Only on this Mac".into()));
+    let help = why.map_or_else(|| f.to_owned(), |w| format!("Only on this Mac. {w}"));
+    let mut inside = vec![face(f, 68.0), label];
+    let gap = if note.is_some() { 4.0 } else { 7.0 };
+    if let Some(n) = &note {
+        inside.push(quiet(n));
+    }
+    let mut layers = vec![col(gap, inside).align(Align::Middle)];
     if under {
         let gone = f.to_owned();
         let x = over(vec![icon("xmark", 9.0, Weight::Bold)]).size(20.0, 20.0).round(10.0).fill(black(0.75));
@@ -292,7 +326,7 @@ fn tile(f: &str, on: bool) -> Node {
     };
     let (choose, hover, all) = (f.to_owned(), f.to_owned(), f.to_owned());
     over(layers)
-        .size(TILE, 106.0)
+        .size(TILE, if note.is_some() { 116.0 } else { 106.0 })
         .round(16.0)
         .fill(white(light))
         .press(0.97, move || {
@@ -317,9 +351,37 @@ fn tile(f: &str, on: bool) -> Node {
         })
         .menu(move || options(&all))
         .grab(Grab::File(f.into()))
-        .label(name)
-        .help(f)
+        .label(note.map_or(name.clone(), |n| format!("{name}, {n}")))
+        .help(help)
         .chosen(on)
+}
+/// One short line under a name.
+fn quiet(words: &str) -> Node {
+    let cut = crate::ui::text::middle(words, 10.0, Weight::Medium, 92.0);
+    over(vec![hood_text(cut, 10.0).ink(white(0.74))]).w(92.0)
+}
+/// A file coming from another device.
+fn on_its_way(f: &ShelfFile) -> Node {
+    let bad = !f.problem.is_empty();
+    let mark = if bad {
+        icon("exclamationmark.triangle.fill", 20.0, Weight::Medium).ink(ORANGE)
+    } else {
+        Node::new(Kind::Ring(f.part(), white(1.0), 3.0)).size(28.0, 28.0)
+    };
+    let name = crate::ui::text::middle(&f.name, 11.0, Weight::Semibold, 92.0);
+    let words = if bad { f.problem.clone() } else { format!("From {}", f.from) };
+    let (told, help) = if bad {
+        (format!("{}, {}", f.name, f.problem), f.problem.clone())
+    } else {
+        let part = (f.part() * 100.0) as i64;
+        (format!("{}, on its way from {}, {part} percent", f.name, f.from), format!("On its way from {}", f.from))
+    };
+    let inside = vec![
+        over(vec![mark]).size(68.0, 68.0).round(14.0).fill(white(0.1)),
+        over(vec![text(name, 11.0, Weight::Semibold)]).w(92.0),
+        quiet(&words),
+    ];
+    over(vec![col(4.0, inside).align(Align::Middle)]).size(TILE, 116.0).press(1.0, || {}).label(told).help(help)
 }
 fn options(f: &str) -> Vec<Line> {
     let act = |g: fn(&str)| {
@@ -327,6 +389,7 @@ fn options(f: &str) -> Vec<Line> {
         move || checked(&f, g)
     };
     let gone = f.to_owned();
+    let out = if sync::sharing() && sync::alone(f).is_none() { "Remove from every tray" } else { "Remove from tray" };
     vec![
         line(
             "Open",
@@ -342,7 +405,7 @@ fn options(f: &str) -> Vec<Line> {
         line("AirDrop", "dot.radiowaves.left.and.right", act(|f| send(vec![f.to_owned()]))),
         line("Remind me about this…", "bell.badge", act(|f| remind::about(remind::file(Path::new(f)), ""))),
         Line::Rule,
-        line("Remove from tray", "minus.circle", move || remove(&gone)),
+        line(out, "minus.circle", move || remove(&gone)),
     ]
 }
 

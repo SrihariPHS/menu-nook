@@ -5,6 +5,7 @@ pub mod clipboard;
 pub mod notices;
 pub mod plan;
 pub mod remind;
+pub mod sync;
 pub mod timer;
 pub mod tray;
 pub mod words;
@@ -59,6 +60,7 @@ pub fn start() {
     plan::start();
     clipboard::start();
     tray::start();
+    sync::resume();
     crate::live::changed();
 }
 /// Before quitting.
@@ -66,4 +68,5 @@ pub fn save() {
     timer::save();
     plan::save();
     clipboard::save();
+    sync::stop();
 }

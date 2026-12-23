@@ -30,6 +30,7 @@ pub mod on_demand;
 pub mod people;
 pub mod plan;
 pub mod plan_sync;
+pub mod qr;
 pub mod quick;
 pub mod search;
 pub mod share;

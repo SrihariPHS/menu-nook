@@ -5,7 +5,7 @@ use crate::{
     app, apps,
     notch::{notch, stage::Part},
     prefs,
-    tools::{clipboard, remind, tray, words},
+    tools::{clipboard, remind, sync, tray, words},
     ui::{
         Align, Design, Grab, Kind, Node, QUIET, Weight, col, icon,
         menu::{self, Line, line},
@@ -70,6 +70,8 @@ struct Page {
     several: BTreeSet<Uuid>,
     /// The first row that is drawn: the rest of a long list is only room.
     top: usize,
+    /// Your devices are showing.
+    devices: bool,
 }
 thread_local! {
     static PAGE: RefCell<Page> = RefCell::default();
@@ -163,6 +165,17 @@ pub fn page() -> Node {
         HoodButton::new("Copy words from the screen", "text.viewfinder").node(words::from_screen),
         HoodButton::new("Copy a colour from the screen", "eyedropper.halffull").node(words::colour),
     ];
+    let devices = with(|p| p.devices);
+    if sync::there() {
+        let here = sync::anyone_here();
+        let help =
+            if here { "Sharing copies. Click for your devices" } else { "Copy to your phone or another computer" };
+        let button = HoodButton::new(help, "iphone.and.arrow.forward").filled(here).node(|| {
+            with(|p| p.devices = !p.devices);
+            notch().refresh(true);
+        });
+        head.insert(1, button);
+    }
     if clipboard::history(|h| h.clips.iter().any(|c| !c.pinned)) {
         head.push(HoodButton::new("Clear all but pinned", "trash").node(clipboard::clear));
     }
@@ -222,7 +235,11 @@ pub fn page() -> Node {
             row(7.0, vec![copy.node(copy_together), cancel]).pad(7.0, 7.0).round(22.0).fill(crate::ui::black(0.86));
         layers.push(bar.at(Align::Middle, Align::End).shift(0.0, -10.0).key("together"));
     }
-    col(10.0, vec![row(8.0, head).grow(), row(8.0, menus).grow(), over(layers).size(WIDE, TALL)]).w(WIDE)
+    let mut all = vec![row(8.0, head).grow(), row(8.0, menus).grow(), over(layers).size(WIDE, TALL)];
+    if devices {
+        all.insert(1, super::sync::pane(WIDE));
+    }
+    col(10.0, all).w(WIDE)
 }
 
 fn setting(name: &str, value: &str, help: &str, lines: impl Fn() -> Vec<Line> + 'static) -> Node {

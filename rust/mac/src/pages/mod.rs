@@ -11,6 +11,7 @@ pub mod parts;
 pub mod plan;
 pub mod pull;
 pub mod remind;
+pub mod sync;
 pub mod timer;
 pub mod tray;
 
@@ -50,6 +51,7 @@ pub fn typed(id: &str, words: String, enter: bool) {
         "find" if !enter => find::typed(words),
         "timer" => timer::typed(words, enter),
         "clipboard" => clipboard::typed(words, enter),
+        _ if id.starts_with("sync ") => sync::typed(id, words, enter),
         _ if id.starts_with("plan ") => plan::typed(id, words, enter),
         _ if id.starts_with("remind ") => remind::typed(id, words, enter),
         _ => {
@@ -171,6 +173,10 @@ pub fn list_moved(id: &str) {
 /// Another page is showing.
 pub fn turned(page: &str) {
     crate::tools::clipboard::watched(page == "clipboard");
+    // Resting, it is woken by looking.
+    if page == "clipboard" || page == "tray" && crate::prefs::bool("tray.share") {
+        crate::tools::sync::resume();
+    }
 }
 
 // Files from other apps.
@@ -199,6 +205,7 @@ pub fn closing() {
     plan::rest();
     clipboard::rest();
     tray::rest();
+    sync::rest();
     drop::rest();
     pull::cancel();
 }

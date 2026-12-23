@@ -4,7 +4,7 @@ use crate::{
     app,
     notch::notch,
     prefs,
-    tools::{plan, timer, tray},
+    tools::{plan, sync, timer, tray},
     ui::{Kind, Node, ORANGE, Weight, icon, over, row, text},
 };
 use nook_core::{
@@ -90,6 +90,13 @@ fn look() -> (Option<Live>, Option<Date>) {
             "timer" => timer_shown().map(|t| counting(&t, &mut next)),
             "reminder" => reminder(&mut next),
             "word" => word(&mut next),
+            "sharing" => sync::anyone_here().then(|| Live {
+                label: "Sharing the clipboard".into(),
+                symbol: "arrow.triangle.2.circlepath",
+                words: "Sharing".into(),
+                widest: "Sharing".into(),
+                ring: None,
+            }),
             "files" => files(),
             "copied" => copied(&mut next),
             _ => None,

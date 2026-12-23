@@ -250,6 +250,36 @@ pub fn on_main(work: impl FnOnce() + Send + 'static) {
     DispatchQueue::main().exec_async(work);
 }
 
+/// Tells of a change of network, for as long as it is kept.
+pub struct Network(std::ffi::c_int);
+impl Network {
+    pub fn watch(act: fn()) -> Option<Self> {
+        unsafe extern "C" {
+            fn notify_register_dispatch(
+                name: *const std::ffi::c_char,
+                token: *mut std::ffi::c_int,
+                queue: &DispatchQueue,
+                act: &block2::DynBlock<dyn Fn(std::ffi::c_int)>,
+            ) -> u32;
+        }
+        let mut token = 0;
+        let told = block2::RcBlock::new(move |_| act());
+        let name = c"com.apple.system.config.network_change";
+        // SAFETY: a name that lives for ever, room for the token, and a block it copies.
+        let status = unsafe { notify_register_dispatch(name.as_ptr(), &raw mut token, DispatchQueue::main(), &told) };
+        (status == 0).then_some(Self(token))
+    }
+}
+impl Drop for Network {
+    fn drop(&mut self) {
+        unsafe extern "C" {
+            fn notify_cancel(token: std::ffi::c_int) -> u32;
+        }
+        // SAFETY: the token it was given, let go of once.
+        unsafe { notify_cancel(self.0) };
+    }
+}
+
 // Notifications.
 
 /// For as long as Nook runs.

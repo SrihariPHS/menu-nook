@@ -29,8 +29,8 @@ It keeps its files in `~/Library/Application Support/NookRust` (`NOOK_DATA` name
 | Typing | Partly | Apps, sums, the web, timers, study, to-dos and notes. Links and people come with their tools |
 | Timer | Done | The dial, typed, pulled down from the notch, repeating, daily, study rounds, alerts, notifications, beside the camera, commands. With a camera, pulling draws a line instead of the Swift app's drop; that is untested on such a Mac. Its settings are read but have no page yet |
 | Plan | Mostly | To-dos, notes, steps, reminders, alerts, “remind me about this”, notes that come back, the Home tile, typed and by command. Not yet: Apple Reminders and Calendar, and a note in a window of its own (its title can be changed in place instead) |
-| Clipboard | Done | History, search, words in pictures, pins, copying several together, words or a colour from the screen, the wheel on Home, dragging out. “Send to”, floating a link and ClipSync’s button come with those tools |
-| Tray | Done | Files dropped on the notch or the island, kept, looked at, copied, dragged out or sent by AirDrop. Sharing it with your other devices comes with ClipSync |
+| Clipboard | Done | History, search, words in pictures, pins, copying several together, words or a colour from the screen, the wheel on Home, dragging out. “Send to” and floating a link come with those tools |
+| Tray | Done | Files dropped on the notch or the island, kept, looked at, copied, dragged out or sent by AirDrop. The same on your other devices, through ClipSync |
 | Book | Partly | Read by command |
 | Quotes | Partly | Read by command |
 | Speak | Partly | Read by command |
@@ -39,12 +39,12 @@ It keeps its files in `~/Library/Application Support/NookRust` (`NOOK_DATA` name
 | Inbox | Partly | Read by command |
 | Weather | Partly | Read by command |
 | Beside the camera | Partly | A timer, a reminder, a note to go over, files in the tray or what was just copied, one at a time, and its settings read by command |
-| Shared tray and ClipSync | Not started | The sums are in the core |
+| Shared tray and ClipSync | Done | Nook runs ClipSync's own program over its pipe: copies, the shared tray, adding a phone or a computer. It uses the one inside the app (`CLIPSYNC=… scripts/build-app.sh`) or one you installed. Not here: pairing two Macs that only have Nook, and the shared folder |
 | Flick | Not started | Its messages are read in the core |
 | Music, Stats, Websites, Mirror, Menu bar, Tandem, Clean | Not started | |
 | Settings window, welcome, updates | Not started | |
 
-Next: measuring again, then the shared tray and ClipSync, then Flick's pill.
+Next: Flick's pill, then the rest of the tools.
 
 ## Moving between the two apps
 

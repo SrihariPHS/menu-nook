@@ -129,6 +129,11 @@ check "tray by the camera" "link tray add $f/one.txt; close; wait 0.6; words" "I
 THEN="open; page tray; wait 0.3; words" check "tray kept over a quit" "link tray add $f/one.txt" "Page: one.txt \| Add .* AirDrop"
 check "clip kept in the tray" "copy file $f/three.md; open; page clipboard; wait 0.3; pull three.md; menu three.md; choose Keep in the tray; wait 0.3; words" "carrying 1 out" "Page: three.md \| Add"
 
+# Other devices. check-sync.py has the rest, with the real ClipSync.
+check "nothing about devices without ClipSync" "link tray share; wait 0.3; words; page clipboard; wait 0.2; words" "Page: Drag files here.* \| Add$" "Page: Copy words from the screen"
+NOOK_CLIPSYNC=/usr/bin/true check "a link only shows the switch" "link tray share on; wait 0.4; words; state" "Same tray on all your devices.*Share the tray, Off" "page=tray"
+NOOK_CLIPSYNC=/usr/bin/true check "a ClipSync that is too old says so" "link tray share; wait 0.3; press Share the tray; wait 0.8; words" "from before it could do this.*Share the tray, On"
+
 while (( $(busy) )); do sleep 0.05; done
 good=($run/*/good(N)) bad=($run/*/bad(N))
 print "\n$#good right, $#bad wrong"
