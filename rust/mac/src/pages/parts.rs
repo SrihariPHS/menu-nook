@@ -127,39 +127,72 @@ pub fn notice_button(title: &str, help: &str, act: impl Fn() + 'static) -> Node 
 
 /// A place to type, in a well.
 pub fn well_field(id: &'static str, prompt: &str, symbol: &'static str, words: &str, after: Vec<Node>) -> Node {
-    let mut inside = vec![icon(symbol, 13.0, Weight::Semibold).ink(white(0.78)), field(id, prompt, words, 14.0)];
+    let mut inside = vec![icon(symbol, 13.0, Weight::Semibold).ink(white(0.9)), field(id, prompt, words, 14.0)];
     inside.extend(after);
-    row(10.0, inside).pad(14.0, 0.0).h(40.0).grow().well(14.0, false).key(format!("field {id}"))
+    if !words.is_empty() {
+        let clear = over(vec![icon("xmark.circle.fill", 13.0, Weight::Regular).ink(white(0.6))]).size(20.0, 24.0);
+        inside
+            .push(clear.press(0.8, move || super::typed(id, String::new(), false)).label("Clear").firm().key("clear"));
+    }
+    row(8.0, inside).pad(13.0, 0.0).h(36.0).grow().well(18.0, false).key(format!("field {id}"))
 }
 
-/// A row of choices with the chosen one lit.
-#[allow(dead_code)]
-pub fn picker(
+/// A row of choices. The white lens slides to whichever is chosen.
+pub fn lens_picker(
     name: &str,
-    all: &[(&'static str, &str)],
+    width: f64,
+    all: &[(String, String)],
     chosen: &str,
-    act: impl Fn(&'static str) + Clone + 'static,
+    act: impl Fn(&str) + Clone + 'static,
 ) -> Node {
-    let one = |(id, words): &(&'static str, &str)| {
-        let (on, id, act) = (*id == chosen, *id, act.clone());
-        row(0.0, vec![text(*words, 12.0, Weight::Semibold).ink(white(if on { 1.0 } else { 0.78 }))])
-            .pad(11.0, 0.0)
-            .h(26.0)
-            .round(13.0)
-            .press(0.95, move || act(id))
-            .label(*words)
-            .chosen(on)
-            .firm()
-            .key(id)
-    };
-    let mut inside: Vec<Node> = all.iter().map(one).collect();
-    // The light moves to whichever is chosen.
-    for n in &mut inside {
-        if n.chosen {
-            *n = n.clone().fill(white(0.2));
-        }
+    let n = all.len().max(1) as f64;
+    let each = (width - 6.0 - 2.0 * (n - 1.0)) / n;
+    let mut inside = Vec::new();
+    if let Some(i) = all.iter().position(|(id, _)| id == chosen) {
+        let lens = over(vec![]).size(each, 30.0).round(15.0).fill(white(0.92)).at(Align::Start, Align::Middle);
+        inside.push(lens.shift(i as f64 * (each + 2.0), 0.0).key("lens"));
     }
-    row(0.0, inside).pad(2.0, 2.0).round(15.0).fill(white(0.08)).label(name).firm()
+    let options = all.iter().map(|(id, words)| {
+        let (on, act, key) = (id == chosen, act.clone(), id.clone());
+        over(vec![text(words.clone(), 12.5, Weight::Semibold).digits().ink(if on { black(1.0) } else { white(0.82) })])
+            .size(each, 30.0)
+            .press(0.94, move || act(&key))
+            .label(format!("{name}, {words}"))
+            .chosen(on)
+            .key(id)
+    });
+    inside.push(row(2.0, options.collect()));
+    over(inside).pad(3.0, 3.0).size(width, 36.0).well(18.0, false)
+}
+
+/// Lines that fill from the left, tallest where the filling is.
+pub fn level_lines(value: f64, count: usize, width: f64, tall: f64) -> Node {
+    let n = count as f64;
+    let (pitch, at) = (width / n, value * n - 0.5);
+    let wide = pitch * 0.5;
+    let bars = (0..count).map(|i| {
+        let d = i as f64 - at;
+        let crest = if value <= 0.0 { 0.0 } else { (-d * d / 3.2).exp() };
+        let full = (0.5 - d).clamp(0.0, 1.0);
+        let h = tall * (0.30 + 0.10 * full + 0.60 * crest);
+        (
+            nook_core::Rect::new((i as f64 + 0.5) * pitch - wide / 2.0, (tall - h) / 2.0, wide, h),
+            white(0.26 + 0.70 * full),
+        )
+    });
+    crate::ui::bars(bars.collect()).size(width, tall).firm()
+}
+
+/// One of Home's small tiles: a press anywhere on it that isn't a button opens its page.
+pub fn small_tile(inside: Node, page: &'static str, label: &str, size: nook_core::Size) -> Node {
+    let edge = if size.width < 80.0 { 4.0 } else { 12.0 };
+    let across = if size.width < 110.0 { Align::Middle } else { Align::Start };
+    over(vec![inside.grow().at(across, Align::Middle)])
+        .pad(edge, 4.0)
+        .well((size.height * 0.3).min(18.0), false)
+        .hot(white(well_light() + 0.07))
+        .press(0.98, move || crate::notch::notch().select(page, false))
+        .label(label)
 }
 
 pub fn heading(words: &str) -> Node {

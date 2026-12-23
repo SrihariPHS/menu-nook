@@ -467,6 +467,18 @@ impl Node {
 
 // The words a page is written in.
 
+/// A name kept for good, for fields that come and go with what they are about.
+pub fn intern(name: &str) -> &'static str {
+    thread_local!(static NAMES: std::cell::RefCell<std::collections::HashSet<&'static str>> = std::cell::RefCell::default());
+    NAMES.with_borrow_mut(|n| {
+        n.get(name).copied().unwrap_or_else(|| {
+            let kept: &'static str = Box::leak(name.to_owned().into_boxed_str());
+            n.insert(kept);
+            kept
+        })
+    })
+}
+
 pub fn row(gap: f64, children: Vec<Node>) -> Node {
     Node { children, ..Node::new(Kind::Row(gap, Align::Middle)) }
 }

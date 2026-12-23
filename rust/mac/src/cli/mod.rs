@@ -2,7 +2,7 @@
 //! files, and what you ask to do is checked here, then handed to the running app as a `nook://` link.
 //! It answers 0 when all is well, 1 when the app couldn't be reached and 2 when it couldn't make sense of the words.
 
-mod tools;
+pub mod tools;
 
 use nook_core::Command;
 use std::process;
@@ -26,7 +26,7 @@ fn wrong(message: impl Into<String>) -> Reply {
 }
 
 /// Tools the app itself can be told to do things with. The rest can only be read so far, and say so.
-const APP: &[&str] = &["notch"];
+const APP: &[&str] = &["notch", "say", "timer"];
 
 pub fn run(args: &[String]) -> u8 {
     let Some(cmd) = Command::from_args(args).filter(|c| !["help", "-h", "--help"].contains(&c.tool.as_str())) else {
@@ -36,6 +36,7 @@ pub fn run(args: &[String]) -> u8 {
     let reply = match cmd.tool.as_str() {
         "version" | "--version" => version(&cmd),
         "notch" => open_notch(&cmd),
+        "say" => say(&cmd),
         "live" => tools::live(&cmd),
         "weather" => tools::weather(&cmd),
         "tray" => tools::tray(&cmd),
@@ -96,6 +97,19 @@ fn open_notch(cmd: &Command) -> Reply {
     }
 }
 
+/// Like typing in the notch. Kinds of line that need a tool that isn't here yet are turned down.
+fn say(cmd: &Command) -> Reply {
+    use nook_core::{
+        Calendar, Date,
+        quick::{Quick, parse},
+    };
+    let line = [cmd.action.as_str(), &cmd.rest()].join(" ");
+    match parse(&line, &[], &[], Date::now(), &Calendar::here()) {
+        Some(Quick::Timer(..) | Quick::Study(_)) => fixed("Done.".into(), cmd, "line", [line.trim()]),
+        _ => wrong("Usage: nook say <25m tea | study maths 25/5x4>"),
+    }
+}
+
 fn version(cmd: &Command) -> Reply {
     let v = env!("CARGO_PKG_VERSION");
     Output(if cmd.json { nook_core::json::text(&serde_json::json!({ "nook": v })) } else { v.into() })
@@ -113,8 +127,14 @@ const TOOLS: &[Tool] = &[
         id: "timer",
         cli: tools::timer,
         usage: &[
+            "nook timer <25m|1h30|90s|3:30pm> [name]   start a timer",
             "nook timer list [--json]                  running timers",
+            "nook timer pause|resume|restart|stop <id|name|all>",
+            "nook timer repeat <45m> [name]            repeat forever",
+            "nook timer daily <9:00> [name]            every day at a time",
+            "nook timer study [25/5x4] [subject]       rounds of focus with breaks; skip <name> goes on early",
             "nook timer studied [--json]               what you studied today",
+            "nook timer open                           show timers",
         ],
     },
     Tool {
@@ -180,6 +200,7 @@ nook — control Nook
 Usage:
 {tools}
   nook notch [show|toggle|close|home|all|<tool>]   open the notch, or a page of it
+  nook say <anything>                       like typing in the notch: 25m tea, study maths 25/5x4
   nook tray [list] [--json]                 files in the tray, and whether it is shared
   nook live [list] [--json]                 what shows by the camera while the notch is closed
   nook weather list [--json]                weather for the week

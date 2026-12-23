@@ -105,6 +105,11 @@ impl Island {
         self.view.target()
     }
     #[cfg(feature = "check")]
+    /// What it says now, for checks.
+    #[cfg(feature = "check")]
+    pub fn words(&self) -> Option<Vec<String>> {
+        self.view.ivars().words.borrow().as_ref().map(Canvas::words)
+    }
     pub fn view(&self) -> &IslandView {
         &self.view
     }
@@ -192,6 +197,8 @@ define_class!(
                 let (area, f) = (rect(v.screen.visibleFrame()), rect(w.frame()));
                 let to = (from + p.x - x).clamp(area.x, area.max_x() - f.width).round();
                 w.setFrameOrigin(CGPoint::new(to, f.y));
+            } else if crate::pages::pull::going() {
+                crate::pages::pull::moved(p);
             } else if let Some(from) = v.pressed.get()
                 && crate::pages::pulled(from, p)
             {

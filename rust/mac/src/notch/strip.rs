@@ -38,7 +38,7 @@ pub const ALL: [&str; 18] = [
 const USUAL: [&str; 5] = ["timer", "plan", "clipboard", "book", "media"];
 
 /// The ones that are here so far. What isn't is left out everywhere, rather than shown and dead.
-const HERE: &[Place] = &[];
+const HERE: &[Place] = &[Place { id: "timer", name: "Timer", symbol: "timer" }];
 const PAGES: [Place; 3] = [
     Place { id: "home", name: "Home", symbol: "house.fill" },
     Place { id: "all", name: "All tools", symbol: "magnifyingglass" },

@@ -290,6 +290,17 @@ impl Notch {
             act(on);
         }
         self.listen_here();
+        self.count_down();
+    }
+    /// What counts down on this page is drawn again when its next second comes, for as long as it can be seen.
+    fn count_down(&self) {
+        if let Some(wait) = pages::next_tick(&self.page()).filter(|_| self.is_open()) {
+            app::soon("seconds", wait, || {
+                if notch().is_open() {
+                    notch().refresh(false);
+                }
+            });
+        }
     }
 
     pub fn settled(&self, id: u64) {
@@ -592,6 +603,23 @@ impl Notch {
         self.draw(!keyboard);
     }
 
+    /// Something that can't wait: it takes the page, and stays until it is answered.
+    pub fn interrupt(&self, page: &str) {
+        if self.is_open() {
+            self.go(page, false)
+        } else {
+            self.show(None, false, false, Some(page))
+        }
+        self.state.borrow_mut().pinned = true;
+        self.cancel_hover();
+        self.arm_escape();
+    }
+    /// Back to the page something interrupted.
+    pub fn resume(&self, page: &str) {
+        self.state.borrow_mut().pinned = false;
+        self.go(page, false);
+    }
+
     /// Says what just happened, beside the page's name.
     pub fn confirm(&self, words: impl Into<String>, symbol: &'static str) {
         self.say(words.into(), symbol, 1.9);
@@ -888,7 +916,7 @@ impl Notch {
         };
         if let Some((part, path, grab)) = start {
             self.with(part, |c| c.squeeze(&path, false));
-            if !self.grab(grab.as_ref(), e) {
+            if !self.grab(grab.as_ref(), by) {
                 *self.down.borrow_mut() = None;
                 return;
             }
@@ -905,7 +933,7 @@ impl Notch {
             self.with(part, |c| c.squeeze(&path, near));
         }
         match grab {
-            Some(Grab::Strip(_)) => {
+            Some(Grab::Strip(_)) if self.state.borrow().sliding.is_some() => {
                 let moved = self.state.borrow_mut().sliding.as_mut().is_some_and(|s| s.moved(by.x));
                 if moved {
                     app::tick(false);
@@ -923,8 +951,10 @@ impl Notch {
     }
 
     /// Takes hold of something. False when there is nothing to hold after all.
-    fn grab(&self, g: Option<&Grab>, e: &NSEvent) -> bool {
+    fn grab(&self, g: Option<&Grab>, by: Point) -> bool {
         match g {
+            // Pulled down out of the strip, a timer is on its way to being set.
+            Some(g @ Grab::Strip(id)) if id == "timer" && -by.y > by.x.abs() => pages::grabbed(g, by),
             Some(Grab::Strip(id)) => {
                 let slide = strip::Slide::hold(id, self.state.borrow().scale);
                 let any = slide.is_some();
@@ -934,7 +964,7 @@ impl Notch {
                 }
                 any
             }
-            Some(g) => pages::grabbed(g, e),
+            Some(g) => pages::grabbed(g, by),
             None => false,
         }
     }
@@ -1415,6 +1445,25 @@ impl Notch {
         let on = self.home.borrow().clone().filter(|_| self.panel().is_some_and(|p| p.isVisible()));
         for i in self.islands.borrow().iter() {
             i.cover(on.as_deref().is_some_and(|s| i.is_on(s)));
+        }
+    }
+    /// Takes the caret out of whatever is being typed in.
+    pub fn put_down(&self) {
+        if let Some(p) = self.panel() {
+            p.makeFirstResponder(None);
+        }
+    }
+    /// What there is to show while closed has changed.
+    pub fn show_live(&self) {
+        // One may be needed, or no longer, on a screen where it only comes for something.
+        if prefs::string("notch.island") != "always" {
+            let has = !self.islands.borrow().is_empty();
+            if has != crate::live::now().is_some() && !self.is_open() {
+                return self.place_islands();
+            }
+        }
+        for i in self.islands.borrow().iter() {
+            i.show(true);
         }
     }
     /// How things look was changed.

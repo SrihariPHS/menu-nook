@@ -6,7 +6,9 @@ use objc2_foundation::NSString;
 
 pub fn board() -> Retained<NSPasteboard> {
     if cfg!(feature = "check") {
-        return NSPasteboard::pasteboardWithName(&NSString::from_str("app.nook.check"));
+        return NSPasteboard::pasteboardWithName(&NSString::from_str(
+            &std::env::var("NOOK_PREFS").unwrap_or_else(|_| "app.nook.check".into()),
+        ));
     }
     NSPasteboard::generalPasteboard()
 }

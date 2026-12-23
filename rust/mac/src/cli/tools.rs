@@ -66,7 +66,6 @@ pub enum Timing {
     Open,
     Start(TimeInput, String),
     Every(f64, String),
-    #[allow(dead_code, reason = "the name is for the app, once it can be told")]
     Daily(TimeInput, String),
     Study(String),
     Studied,

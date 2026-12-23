@@ -29,7 +29,14 @@ fn step(s: &str) -> f64 {
     let n = notch();
     match what {
         "wait" => return rest.parse().unwrap_or(0.5),
-        "open" => n.show(None, false, false, None),
+        "open" => {
+            // Under the pointer it is given, so where the real one happens to be changes nothing.
+            if let Some(i) = n.islands.borrow().first() {
+                let t = i.target();
+                POINTER.with(|p| p.set(Some(Point::new(t.mid_x(), t.mid_y()))));
+            }
+            n.show(None, false, false, None);
+        }
         "close" => n.hide(true),
         "page" => n.activate(rest, false),
         "hover" => {
@@ -74,6 +81,12 @@ fn step(s: &str) -> f64 {
             key(code, c, mods);
         }
         "press" => press(rest),
+        // A link, as `nook …` would send it.
+        "link" => {
+            if let Some(c) = nook_core::Command::from_args(&rest.split(' ').map(str::to_owned).collect::<Vec<_>>()) {
+                crate::tools::perform(&c);
+            }
+        }
         "shot" => shot(rest),
         "state" => {
             let s = n.state.borrow();
@@ -88,7 +101,11 @@ fn step(s: &str) -> f64 {
                     println!("{part:?}: {}", w.join(" | "));
                 }
             }
+            if let Some(w) = n.islands.borrow().first().and_then(|i| i.words()) {
+                println!("Island: {}", w.join(" | "));
+            }
         }
+        "focus" => n.focus(rest),
         "quit" => NSApplication::sharedApplication(app::mtm()).terminate(None),
         _ => println!("unknown step: {s}"),
     }

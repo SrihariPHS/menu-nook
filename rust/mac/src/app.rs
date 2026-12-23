@@ -332,3 +332,48 @@ pub fn run() {
     }
     app.run();
 }
+
+/// One moment to come, by the clock on the wall, so time asleep counts. Dropping it calls it off.
+pub struct Alarm(dispatch2::DispatchRetained<dispatch2::DispatchSource>);
+impl Alarm {
+    /// `leeway`: how many seconds late it may be, so macOS can wake for several things at once.
+    pub fn at(when: nook_core::Date, leeway: f64, act: fn()) -> Self {
+        extern "C" fn ring(act: *mut std::ffi::c_void) {
+            // SAFETY: what was put there just below, and a function lives for ever.
+            let act: fn() = unsafe { std::mem::transmute(act) };
+            act();
+        }
+        let wait = when.since(nook_core::Date::now()).clamp(0.0, 3.0e8);
+        // SAFETY: the kind of source, its handle and its mask are a set the headers document; no moment given means now.
+        unsafe {
+            let kind = &raw const dispatch2::_dispatch_source_type_timer as *mut _;
+            let s = dispatch2::DispatchSource::new(kind, 0, 0, Some(DispatchQueue::main()));
+            dispatch2::DispatchObject::set_context(&*s, act as *mut std::ffi::c_void);
+            s.set_event_handler_f(ring);
+            let start = DispatchTime::walltime(std::ptr::null(), (wait * 1e9) as i64);
+            s.set_timer(start, u64::MAX, (leeway * 1e9) as u64);
+            dispatch2::DispatchObject::resume(&*s);
+            Self(s)
+        }
+    }
+}
+impl Drop for Alarm {
+    fn drop(&mut self) {
+        self.0.cancel();
+    }
+}
+
+/// After things have been quiet for this long. Asking again under the same name starts the wait again.
+pub fn soon(name: &'static str, wait: f64, act: impl FnOnce() + 'static) {
+    thread_local!(static ASKED: std::cell::RefCell<std::collections::HashMap<&'static str, u64>> = std::cell::RefCell::default());
+    let id = ASKED.with_borrow_mut(|a| {
+        let n = a.entry(name).or_default();
+        *n += 1;
+        *n
+    });
+    after(wait, move || {
+        if ASKED.with_borrow(|a| a.get(name) == Some(&id)) {
+            act();
+        }
+    });
+}

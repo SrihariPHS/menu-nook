@@ -1,6 +1,9 @@
 //! One place to type: an app, a sum, a tool, a timer, a to-do. What you typed decides, never what loaded first.
 
-use super::parts::{heading, well_field};
+use super::{
+    line,
+    parts::{heading, well_field},
+};
 use crate::{
     app, apps,
     notch::{notch, strip},
@@ -98,6 +101,9 @@ pub fn find(raw: &str) -> Vec<Finding> {
             notch().end_line();
             notch().confirm(format!("Copied {copied}"), "checkmark");
         }));
+    }
+    if let Some((symbol, words)) = line::read(&typed).as_ref().and_then(line::meaning) {
+        first.push(Finding::new(Sort::Line, words, "", symbol, line::commit));
     }
     let ask = typed.clone();
     last.push(Finding::new(Sort::Web, "Search the web", typed.clone(), "globe", move || search_web(&ask)));
@@ -249,7 +255,7 @@ pub fn page() -> Node {
     .w(WIDE)
 }
 
-const EXAMPLES: [&str; 3] = ["20% of 85", "Calendar", "3 cm in inches"];
+const EXAMPLES: [&str; 3] = ["25m tea", "20% of 85", "study maths 25/5x4"];
 
 fn browse(picked: Option<&str>) -> Node {
     let groups: [(&str, &[&'static str]); 5] = [
@@ -264,7 +270,7 @@ fn browse(picked: Option<&str>) -> Node {
         let chips: Vec<Node> =
             ids.iter().filter(|i| strip::is_on(i)).filter_map(|i| chip(i, picked == Some(*i))).collect();
         if !chips.is_empty() {
-            out.push(line(name, chips));
+            out.push(titled(name, chips));
         }
     }
     out.push(space(0.0));
@@ -285,21 +291,20 @@ fn browse(picked: Option<&str>) -> Node {
             let act = f.act.clone();
             one(f.title.clone(), vec![mark(&f, 18.0, 12.0), text(f.title.clone(), 12.0, Weight::Semibold)], act)
         });
-        out.push(line("Recents", chips.collect()));
+        out.push(titled("Recents", chips.collect()));
     } else {
-        let tries = EXAMPLES.iter().take(if strip::made("timer").is_some() { 3 } else { 2 });
-        let chips = tries.map(|t| {
+        let chips = EXAMPLES.iter().map(|t| {
             one(
                 t.to_string(),
                 vec![text(*t, 12.0, Weight::Medium).ink(white(0.86))],
                 Rc::new(move || notch().begin_line(t)),
             )
         });
-        out.push(line("Try typing", chips.collect()));
+        out.push(titled("Try typing", chips.collect()));
     }
     col(10.0, out)
 }
-fn line(name: &str, chips: Vec<Node>) -> Node {
+fn titled(name: &str, chips: Vec<Node>) -> Node {
     row(10.0, vec![heading(name).w(96.0), row(6.0, chips)]).pads(0.0, 0.0, 0.0, 4.0)
 }
 fn chip(id: &'static str, lit: bool) -> Option<Node> {

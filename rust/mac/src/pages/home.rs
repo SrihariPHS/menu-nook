@@ -1,6 +1,6 @@
 //! Home: what you want to see each time the notch opens, on a grid of small squares.
 
-use super::parts::lettered;
+use super::parts::{Well, lettered};
 use crate::{
     prefs,
     ui::{Align, Kind, Node, QUIET, Weight, col, over, row, text, white},
@@ -13,7 +13,7 @@ use nook_core::{
 };
 
 /// What there is a tile for so far.
-const HERE: &[&str] = &["sky"];
+const HERE: &[&str] = &["sky", "timer"];
 
 pub fn usual(id: &str) -> Option<Tile> {
     let (wide, tall) = match id {
@@ -35,6 +35,10 @@ pub fn available(id: &str) -> bool {
         }
 }
 
+/// Whether Home has a tile for it.
+pub fn has(id: &str) -> bool {
+    tiles().iter().any(|t| t.id == id)
+}
 pub fn rows() -> i32 {
     let saved = prefs::int("notch.homeRows") as i32;
     let n = if saved > 0 { saved } else { home::steps(prefs::double("notch.homeHeight")) };
@@ -69,6 +73,11 @@ pub fn page() -> Node {
 fn tile(id: &str, size: Size) -> Node {
     match id {
         "sky" => sky(size),
+        "timer" if size.width >= 200.0 && size.height >= 150.0 => {
+            let inner = Size::new(size.width - 28.0, size.height - 24.0);
+            over(vec![super::timer::zone(inner, false)]).well(22.0, false)
+        }
+        "timer" => super::timer::small(size),
         _ => over(vec![]),
     }
 }

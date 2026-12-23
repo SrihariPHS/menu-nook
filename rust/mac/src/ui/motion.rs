@@ -148,6 +148,45 @@ pub fn glide(layer: &CALayer, from: CGPoint, to: CGPoint, length: f64) {
     add(layer, &group, "move");
 }
 
+/// How solid something is, through these values at these moments.
+pub fn pulse(layer: &CALayer, values: &[f64], at: &[f64]) {
+    let length = at.last().copied().unwrap_or(1.0);
+    let a = objc2_quartz_core::CAKeyframeAnimation::animationWithKeyPath(Some(&NSString::from_str("opacity")));
+    let values: Vec<_> = values.iter().map(|v| number(*v)).collect();
+    let at: Vec<_> = at.iter().map(|t| NSNumber::new_f64(t / length)).collect();
+    // SAFETY: opacity is a number, as each of these is.
+    unsafe { a.setValues(Some(&objc2_foundation::NSArray::from_retained_slice(&values))) };
+    a.setKeyTimes(Some(&objc2_foundation::NSArray::from_retained_slice(&at)));
+    a.setDuration(length);
+    add(layer, &a, "pulse");
+}
+
+/// Draws something by hand for a moment, with the display: `draw` is told how long it has been. It is for what Core
+/// Animation can't move by itself, only ever right after something was let go of, and it always ends. `Playing` ends it.
+pub fn play(length: f64, draw: impl Fn(f64) + 'static) -> Playing {
+    let on = std::rc::Rc::new(std::cell::Cell::new(true));
+    let (began, going) = (now(), on.clone());
+    fn frame(began: f64, length: f64, on: std::rc::Rc<std::cell::Cell<bool>>, draw: impl Fn(f64) + 'static) {
+        crate::app::after(1.0 / 60.0, move || {
+            if on.get() {
+                let t = (now() - began).min(length);
+                draw(t);
+                if t < length {
+                    frame(began, length, on, draw);
+                }
+            }
+        });
+    }
+    frame(began, length, going, draw);
+    Playing(on)
+}
+pub struct Playing(std::rc::Rc<std::cell::Cell<bool>>);
+impl Drop for Playing {
+    fn drop(&mut self) {
+        self.0.set(false);
+    }
+}
+
 /// Leaves from wherever it is now, and stays gone until it is taken away.
 pub fn leave(layer: &CALayer, path: &str, to: f64, length: f64) {
     let name = NSString::from_str(path);

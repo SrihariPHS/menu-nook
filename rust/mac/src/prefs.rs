@@ -2,7 +2,8 @@
 //! Swift app's (`Sources/Nook/App/Prefs.swift`), so they can be copied across as they are.
 
 use objc2_core_foundation::{
-    CFBoolean, CFNumber, CFPreferencesCopyAppValue, CFPreferencesSetAppValue, CFPropertyList, CFRetained, CFString,
+    CFArray, CFBoolean, CFNumber, CFPreferencesCopyAppValue, CFPreferencesSetAppValue, CFPropertyList, CFRetained,
+    CFString,
 };
 use std::{cell::OnceCell, env};
 
@@ -124,11 +125,13 @@ const USUAL: &[(&str, &str)] = &[
     ("notch.tiles", "0.1"),
     ("notch.type", "true"),
     ("notch.weight", "medium"),
+    ("plan.alert.banner", "true"),
     ("plan.alert.card", "true"),
     ("plan.alert.sound", "true"),
     ("plan.finished", "nextDay"),
     ("plan.snoozeMinutes", "10"),
     ("plan.startMinutes", "25"),
+    ("plan.upNext", "true"),
     ("shortcut.notch", "45:1572864:N"),
     ("shortcut.plan", "35:1572864:P"),
     ("shortcut.timer", "17:1572864:T"),
@@ -139,8 +142,13 @@ const USUAL: &[(&str, &str)] = &[
     ("timer.alert.sound", "true"),
     ("timer.hapticEveryStep", "true"),
     ("timer.haptics", "subtle"),
+    ("timer.alert.banner", "true"),
+    ("timer.glowColor", "blue"),
+    ("timer.linearMax", "60"),
     ("timer.menuBar", "ring"),
     ("timer.multiple", "true"),
+    ("timer.scale", "progressive"),
+    ("timer.sensitivity", "9"),
     ("timer.snoozeMinutes", "5"),
     ("timer.soundName", "Glass"),
     ("timer.studyFocus", "1500"),
@@ -151,3 +159,15 @@ const USUAL: &[(&str, &str)] = &[
     ("wisdom.everyMinutes", "120"),
     ("wisdom.saved", "true"),
 ];
+
+/// A list of numbers, such as lengths used lately.
+pub fn doubles(key: &str) -> Vec<f64> {
+    let Some(v) = saved(key).and_then(|v| v.downcast::<CFArray>().ok()) else { return Vec::new() };
+    // SAFETY: what settings hold is always one of the kinds a property list can, so each item is an object.
+    let v: &CFArray<CFPropertyList> = unsafe { v.cast_unchecked() };
+    v.iter().filter_map(|n| number_of(&n)).collect()
+}
+pub fn set_doubles(key: &str, all: &[f64]) {
+    let all: Vec<_> = all.iter().map(|v| CFNumber::new_f64(*v)).collect();
+    save(key, Some(CFArray::from_retained_objects(&all).as_opaque()));
+}

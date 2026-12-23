@@ -1,10 +1,26 @@
 //! The tools: what each knows and does. How they look is in `pages`.
 
+pub mod alerts;
+pub mod notices;
+pub mod timer;
+
 use nook_core::Command;
 
 /// What a tool has waiting, for the strip and VoiceOver.
-pub fn badge(_id: &str) -> Option<String> {
-    None
+pub fn badge(id: &str) -> Option<String> {
+    match id {
+        "timer" => timer::badge(),
+        _ => None,
+    }
+}
+
+/// A button on a system notification: whose it is, by its kind, then which button, and what it was about.
+pub fn answered(kind: &str, action: &str, id: &str) {
+    if kind.starts_with("timer")
+        && let Ok(id) = id.parse()
+    {
+        timer::handle(action, id);
+    }
 }
 
 /// Something asked for from outside: a command, or a link. Any web page can open a link, so nothing here may send,
@@ -15,11 +31,23 @@ pub fn perform(c: &Command) {
         ("notch", "close") => n.hide(true),
         ("notch", "toggle") => n.toggle(None, false),
         ("notch", "" | "open" | "show") => n.show(None, false, true, None),
+        ("say", _) => {
+            n.show(None, false, true, None);
+            n.begin_line(&c.rest());
+            crate::pages::line::commit();
+        }
+        ("timer", _) => timer::perform(c),
         ("notch", page) => n.activate(page, false),
         _ => {}
     }
 }
 
-pub fn start() {}
+pub fn start() {
+    notices::start();
+    timer::start();
+    crate::live::changed();
+}
 /// Before quitting.
-pub fn save() {}
+pub fn save() {
+    timer::save();
+}
