@@ -80,7 +80,6 @@ pub fn heard(_: HWND, m: u32, w: WPARAM, l: LPARAM) -> Option<LRESULT> {
         WM_HOTKEY => input::hot(w.0 as i32),
         WM_TIMER => match w.0 {
             input::ROLL_ENDS => input::rolled(),
-            window::KEYS => window::focus_again(),
             SCREENS => {
                 unsafe { let _ = KillTimer(Some(window::desk()), SCREENS); }
                 tell("screens", Value::Null);

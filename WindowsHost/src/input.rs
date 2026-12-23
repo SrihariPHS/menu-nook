@@ -96,10 +96,6 @@ pub fn call(kind: &str, rest: &str, v: &Value) -> Option<Value> {
 thread_local! { static HOT: RefCell<Vec<(i32, i64)>> = const { RefCell::new(vec![]) }; }
 pub fn hot(id: i32) {
     if let Some(n) = HOT.with(|h| h.borrow().iter().find(|x| x.0 == id).map(|x| x.1)) {
-        // Windows lets whoever a shortcut is for take the keyboard, but only just now, and Nook opens a moment later.
-        unsafe {
-            let _ = AllowSetForegroundWindow(std::process::id());
-        }
         tell("hotkey", json!({"id": n}));
     }
 }

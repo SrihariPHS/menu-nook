@@ -26,8 +26,6 @@ use windows::UI::Composition::Desktop::DesktopWindowTarget;
 use windows::UI::Composition::*;
 use windows_numerics::{Matrix3x2, Vector2, Vector3};
 
-/// The timer behind `focus_again`.
-pub const KEYS: usize = 23;
 pub const WM_WAKE: u32 = WM_APP + 1;
 pub const WM_FRAME: u32 = WM_APP + 2;
 pub const WM_MAIN: u32 = WM_APP + 3;
@@ -78,8 +76,6 @@ thread_local! {
     static NESTED: Cell<bool> = const { Cell::new(false) };
     /// Who had the keyboard before Nook took it.
     static BEFORE: Cell<HWND> = const { Cell::new(HWND(std::ptr::null_mut())) };
-    /// A window still waiting for the keyboard, who had it, and how often it has asked.
-    static AGAIN: Cell<(HWND, HWND, u8)> = const { Cell::new((HWND(std::ptr::null_mut()), HWND(std::ptr::null_mut()), 0)) };
     static CARET: Cell<(i32, i32, i32, i32)> = const { Cell::new((0, 0, 0, 0)) };
 }
 static DESK: AtomicIsize = AtomicIsize::new(0);
@@ -470,30 +466,7 @@ pub fn focus(h: HWND) {
         }
         let _ = SetFocus(Some(h));
         if GetForegroundWindow() != h {
-            // Often only for as long as the shortcut is still held down, or a menu is closing.
-            let (who, _, n) = AGAIN.get();
-            let n = if who == h { n } else { 0 };
-            if n < 5 {
-                AGAIN.set((h, front, n + 1));
-                SetTimer(Some(desk()), KEYS, 90, None);
-            } else {
-                AGAIN.set(Default::default());
-                util::log("Windows kept the keyboard");
-            }
-        } else {
-            AGAIN.set(Default::default());
-        }
-    }
-}
-/// Asks for the keyboard once more, unless the window has gone or you have moved on to another one.
-pub fn focus_again() {
-    let (h, front, _) = AGAIN.get();
-    unsafe {
-        let _ = KillTimer(Some(desk()), KEYS);
-        if !h.is_invalid() && IsWindowVisible(h).as_bool() && GetForegroundWindow() == front {
-            focus(h);
-        } else {
-            AGAIN.set(Default::default());
+            util::log("Windows kept the keyboard");
         }
     }
 }
