@@ -29,8 +29,8 @@ use objc2::{
     runtime::{AnyObject, ProtocolObject},
 };
 use objc2_app_kit::{
-    NSDragOperation, NSDraggingInfo, NSEvent, NSEventMask, NSEventModifierFlags, NSEventPhase, NSMenu, NSScreen,
-    NSTextView, NSView,
+    NSDragOperation, NSDraggingInfo, NSEvent, NSEventMask, NSEventModifierFlags, NSEventPhase, NSScreen, NSTextView,
+    NSView,
 };
 use panel::{Panel, held};
 use stage::{Form, Part, Stage};
@@ -90,6 +90,9 @@ pub struct Notch {
     stage: RefCell<Option<Stage>>,
     panel: RefCell<Option<Retained<Panel>>>,
     home: RefCell<Option<Retained<NSScreen>>>,
+    /// Where a question was asked from.
+    asked: RefCell<Option<String>>,
+    screens: RefCell<Vec<(Rect, f64, Option<Rect>)>>,
     pub islands: RefCell<Vec<island::Island>>,
     token: Cell<u64>,
     pending: Cell<u64>,
@@ -130,7 +133,7 @@ pub fn rect(r: objc2_core_foundation::CGRect) -> Rect {
 }
 
 /// These say one thing and go; they take no typing and no page beside them.
-const QUIET: [&str; 1] = ["alert"];
+const QUIET: [&str; 2] = ["alert", "remind"];
 
 pub fn cutout(s: &NSScreen) -> Option<Rect> {
     let (f, v) = (rect(s.frame()), rect(s.visibleFrame()));
@@ -139,9 +142,9 @@ pub fn cutout(s: &NSScreen) -> Option<Rect> {
     layout::cutout(f, side(s.auxiliaryTopLeftArea()), side(s.auxiliaryTopRightArea()), top)
 }
 
-/// Whether another app has a menu down.
+/// Whether another app has a menu down. Whoever is using the Mac during a check has nothing to do with it.
 fn menu_is_open() -> bool {
-    app::windows_at(101)
+    !cfg!(feature = "check") && app::windows_at(101)
 }
 
 impl Notch {
@@ -174,6 +177,8 @@ impl Notch {
             stage: RefCell::default(),
             panel: RefCell::default(),
             home: RefCell::default(),
+            asked: RefCell::default(),
+            screens: RefCell::default(),
             islands: RefCell::default(),
             token: Cell::default(),
             pending: Cell::default(),
@@ -564,6 +569,13 @@ impl Notch {
         if self.is_open() && self.on(id) { self.hide(true) } else { self.reveal(id, true) }
     }
     pub fn activate(&self, id: &str, keyboard: bool) {
+        if let "task" | "note" | "today" = id {
+            if strip::is_on("plan") {
+                pages::plan::turn(if id == "note" { nook_core::plan::Kind::Note } else { nook_core::plan::Kind::Todo });
+                self.reveal("plan", id != "today");
+            }
+            return;
+        }
         self.select(id, keyboard);
         if id == "all" {
             self.draw(!keyboard);
@@ -618,6 +630,36 @@ impl Notch {
     pub fn resume(&self, page: &str) {
         self.state.borrow_mut().pinned = false;
         self.go(page, false);
+    }
+
+    /// A page that asks one thing, over whatever is open.
+    pub fn ask(&self, page: &str) {
+        let before = (self.is_open() && !self.quiet()).then(|| self.page());
+        *self.asked.borrow_mut() = before;
+        if !self.is_open() {
+            self.show(None, false, false, Some(page));
+        }
+        self.pin();
+        self.go(page, false);
+        if let Some(f) = pages::first_field(page) {
+            self.draw(false);
+            self.focus(f);
+        }
+    }
+    /// It was answered: back to where you were, which says so.
+    pub fn answered(&self, words: &str, symbol: &'static str) {
+        if self.is_open() && self.quiet() {
+            let before = self.asked.borrow_mut().take();
+            if let Some(b) = before {
+                self.go(&b, false);
+            } else {
+                self.go("home", false);
+                let mut s = self.state.borrow_mut();
+                (s.pinned, s.held) = (false, false);
+                after(1.6, || notch().hide_if_outside(false));
+            }
+        }
+        self.confirm(words, symbol);
     }
 
     /// Says what just happened, beside the page's name.
@@ -755,6 +797,9 @@ impl Notch {
             };
             if writing {
                 self.end_line();
+            } else if page == "remind" && self.asked.borrow().is_some() {
+                let before = self.asked.borrow_mut().take();
+                self.go(&before.unwrap_or_default(), false);
             } else if QUIET.contains(&page.as_str()) {
                 pages::escaped();
                 self.hide(true);
@@ -1015,10 +1060,13 @@ impl Notch {
         let p = self.place_of(e);
         let Some((part, q)) = self.part_at(p) else { return };
         let Some(make) = self.with(part, |c| c.hit(q)).flatten().and_then(|h| h.menu) else { return };
-        let menu: Retained<NSMenu> = make();
-        let Some(host) = self.stage.borrow().as_ref().map(|s| s.host.clone()) else { return };
+        crate::ui::menu::pop(make());
+    }
+    /// While a menu of its own is down, the notch stays.
+    #[cfg_attr(feature = "check", allow(dead_code))]
+    pub fn with_menu(&self, show: impl FnOnce()) {
         self.own_menu.set(true);
-        NSMenu::popUpContextMenu_withEvent_forView(&menu, e, &host);
+        show();
         self.own_menu.set(false);
         if !self.pointer_in() {
             self.left();
@@ -1350,7 +1398,12 @@ impl Notch {
         }
     }
 
+    #[track_caller]
     pub fn hide(&self, animated: bool) {
+        #[cfg(feature = "check")]
+        if self.is_open() {
+            println!("closing: {}", std::panic::Location::caller());
+        }
         self.token.set(self.token.get() + 1);
         self.cancel_hover();
         app::unwatch(self.clicks.take());
@@ -1476,8 +1529,22 @@ impl Notch {
         }
         self.refresh(true);
     }
+    /// macOS says this for much that changes nothing here, such as the Dock growing as apps open.
+    pub fn screens_changed(&self) {
+        if *self.screens.borrow() != self.screens_now() {
+            self.place_islands();
+        }
+    }
+    fn screens_now(&self) -> Vec<(Rect, f64, Option<Rect>)> {
+        NSScreen::screens(self.mtm)
+            .iter()
+            .map(|s| (rect(s.frame()), rect(s.visibleFrame()).max_y(), cutout(&s)))
+            .collect()
+    }
     /// The screens, or what the island looks like, changed.
+    #[track_caller]
     pub fn place_islands(&self) {
+        *self.screens.borrow_mut() = self.screens_now();
         self.hide(false);
         self.unmount();
         for i in self.islands.take() {

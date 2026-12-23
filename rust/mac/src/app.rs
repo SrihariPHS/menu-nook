@@ -215,6 +215,34 @@ pub fn on(name: &NSString, act: fn()) {
     let kept = unsafe { centre.addObserverForName_object_queue_usingBlock(Some(name), None, None, &block) };
     std::mem::forget(kept);
 }
+/// Tells of each app that comes forward, by its bundle id, until it is dropped.
+pub struct Forward(Retained<ProtocolObject<dyn NSObjectProtocol>>);
+impl Forward {
+    pub fn watch(act: fn(String)) -> Self {
+        let block = RcBlock::new(move |_: NonNull<NSNotification>| {
+            if let Some(id) = front().and_then(|a| a.bundleIdentifier()) {
+                act(id.to_string());
+            }
+        });
+        let centre = NSWorkspace::sharedWorkspace().notificationCenter();
+        // SAFETY: the name is a constant, and the block takes what such a block is given.
+        Self(unsafe {
+            let name = objc2_app_kit::NSWorkspaceDidActivateApplicationNotification;
+            centre.addObserverForName_object_queue_usingBlock(Some(name), None, None, &block)
+        })
+    }
+}
+impl Drop for Forward {
+    fn drop(&mut self) {
+        // SAFETY: what adding it gave back, taken away once.
+        unsafe { NSWorkspace::sharedWorkspace().notificationCenter().removeObserver(self.0.as_ref()) };
+    }
+}
+/// The app in front.
+pub fn front() -> Option<Retained<objc2_app_kit::NSRunningApplication>> {
+    NSWorkspace::sharedWorkspace().frontmostApplication()
+}
+
 /// The same for what the workspace says: apps coming forward, the Mac waking.
 pub fn on_workspace(name: &NSString, act: fn()) {
     let block = RcBlock::new(move |_: NonNull<NSNotification>| act());
@@ -271,7 +299,7 @@ fn started() {
     crate::tools::start();
     // SAFETY: constants that live as long as AppKit.
     unsafe {
-        on(NSApplicationDidChangeScreenParametersNotification, || notch().place_islands());
+        on(NSApplicationDidChangeScreenParametersNotification, || notch().screens_changed());
         on(NSUserDefaultsDidChangeNotification, || after(0.0, settings_changed));
     }
     // SAFETY: as above.
@@ -306,6 +334,8 @@ fn quit_politely() {
         )
     };
     extern "C" fn stop(_: *mut std::ffi::c_void) {
+        #[cfg(feature = "check")]
+        println!("told to stop from outside");
         NSApplication::sharedApplication(mtm()).terminate(None);
     }
     source.set_event_handler_f(stop);

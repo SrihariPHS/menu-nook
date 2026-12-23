@@ -5,7 +5,9 @@ pub mod find;
 pub mod home;
 pub mod line;
 pub mod parts;
+pub mod plan;
 pub mod pull;
+pub mod remind;
 pub mod timer;
 
 use crate::ui::{Grab, Node, over};
@@ -19,6 +21,8 @@ pub fn page(id: &str) -> Node {
         "all" => find::page(),
         "alert" => alert::page(),
         "timer" => timer::page(),
+        "plan" => plan::page(),
+        "remind" => remind::page(),
         _ => over(vec![]).size(300.0, 100.0),
     }
 }
@@ -28,6 +32,8 @@ pub fn first_field(id: &str) -> Option<&'static str> {
     match id {
         "all" => Some("find"),
         "timer" => Some("timer"),
+        "plan" => Some(plan::first_field()),
+        "remind" => Some("remind when"),
         _ => None,
     }
 }
@@ -35,6 +41,8 @@ pub fn typed(id: &str, words: String, enter: bool) {
     match id {
         "find" if !enter => find::typed(words),
         "timer" => timer::typed(words, enter),
+        _ if id.starts_with("plan ") => plan::typed(id, words, enter),
+        _ if id.starts_with("remind ") => remind::typed(id, words, enter),
         _ => {
             if let Some(id) = id.strip_prefix("name ").and_then(|i| i.parse().ok()) {
                 crate::tools::timer::rename(id, words);
@@ -50,8 +58,9 @@ pub fn step(page: &str, by: i32) -> bool {
     match page {
         "all" => find::step(by),
         "timer" => timer::step(true, by),
+        "plan" => plan::step(by),
         "home" if home::has("timer") => timer::step(false, by),
-        "alert" => {}
+        "alert" | "remind" => {}
         _ => return false,
     }
     true
@@ -60,6 +69,7 @@ pub fn enter(page: &str) -> bool {
     match page {
         "all" => find::enter(),
         "timer" => timer::enter(true),
+        "plan" => plan::enter(),
         "home" if home::has("timer") => timer::enter(false),
         "alert" => alert::enter(),
         _ => false,
@@ -67,11 +77,18 @@ pub fn enter(page: &str) -> bool {
 }
 /// Seconds until something on the page reads differently by itself.
 pub fn next_tick(page: &str) -> Option<f64> {
-    (page == "timer" || page == "home" && home::has("timer")).then(timer::next_tick).flatten()
+    let counts = page == "timer" || page == "home" && home::has("timer") || page == "plan" && plan::counts();
+    counts.then(timer::next_tick).flatten()
 }
 /// ⌘ and a letter.
-pub fn command(_page: &str, _letter: &str, _empty: bool) -> bool {
-    false
+pub fn command(page: &str, letter: &str, empty: bool) -> bool {
+    let n = crate::notch::notch();
+    match letter {
+        "t" if empty || page == "all" => n.activate("task", true),
+        "n" if empty || page == "all" => n.activate("note", true),
+        _ => return false,
+    }
+    true
 }
 /// Any other key, with nothing being typed.
 pub fn key(_page: &str, _code: u16, _again: bool) -> bool {
@@ -140,6 +157,7 @@ pub fn opened() {
 }
 pub fn closing() {
     timer::rest();
+    plan::rest();
     pull::cancel();
 }
 pub fn shut() {

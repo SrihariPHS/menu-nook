@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::{
+    collections::BTreeSet,
     fs, io,
     path::{Path, PathBuf},
 };
@@ -22,13 +23,13 @@ pub fn standard(path: &str) -> String {
 }
 
 /// Swift keeps a file as `file:///a%20b.pdf`, and a folder with a slash at its end.
-pub fn file_url(path: &str) -> String {
+pub fn file_url(path: &str, folder: bool) -> String {
     let safe = |b: u8| b.is_ascii_alphanumeric() || b"-._~/!$&'()*+,;=:@".contains(&b);
     let mut out = String::from("file://");
     for b in path.bytes() {
         if safe(b) { out.push(b as char) } else { out.push_str(&format!("%{b:02X}")) }
     }
-    if path != "/" && Path::new(path).is_dir() {
+    if path != "/" && folder {
         out.push('/');
     }
     out
@@ -47,12 +48,22 @@ struct Removal {
     selection: Option<String>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default)]
 pub struct FileTray {
     files: Vec<String>,
     selected: Option<String>,
     removal: Option<Removal>,
+    /// Which of them are folders, known from when each was added or from the file it was saved in. Asked of the disk only
+    /// once, so a folder that has gone, or is on a disk that isn't plugged in, keeps its saved address.
+    folders: BTreeSet<String>,
 }
+/// What is known of the disk doesn't make two trays different.
+impl PartialEq for FileTray {
+    fn eq(&self, o: &Self) -> bool {
+        (&self.files, &self.selected, &self.removal) == (&o.files, &o.selected, &o.removal)
+    }
+}
+impl Eq for FileTray {}
 
 #[derive(Serialize, Deserialize)]
 struct Kept {
@@ -63,8 +74,8 @@ struct Kept {
 
 impl Serialize for FileTray {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        let files = self.files.iter().map(|f| file_url(f)).collect();
-        Kept { files, selected: self.selected.as_deref().map(file_url) }.serialize(s)
+        let url = |f: &String| file_url(f, self.folders.contains(f));
+        Kept { files: self.files.iter().map(url).collect(), selected: self.selected.as_ref().map(url) }.serialize(s)
     }
 }
 
@@ -72,7 +83,9 @@ impl<'de> Deserialize<'de> for FileTray {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let kept = Kept::deserialize(d)?;
         let mut tray = Self::default();
-        tray.add(kept.files.iter().filter_map(|f| from_file_url(f)));
+        let files: Vec<_> = kept.files.iter().filter_map(|f| Some((from_file_url(f)?, f.ends_with('/')))).collect();
+        tray.folders = files.iter().filter(|f| f.1).map(|f| f.0.clone()).collect();
+        tray.put(files.into_iter().map(|f| f.0));
         if let Some(s) = kept.selected.as_deref().and_then(from_file_url) {
             tray.select(&s);
         }
@@ -92,9 +105,14 @@ impl FileTray {
     }
 
     pub fn add(&mut self, incoming: impl IntoIterator<Item = String>) {
+        let new: Vec<String> = incoming.into_iter().map(|f| standard(&f)).collect();
+        self.folders.extend(new.iter().filter(|f| Path::new(f).is_dir()).cloned());
+        self.put(new);
+    }
+    fn put(&mut self, incoming: impl IntoIterator<Item = String>) {
         let mut files: Vec<String> = Vec::new();
         let had = std::mem::take(&mut self.files);
-        for f in incoming.into_iter().map(|f| standard(&f)).chain(had) {
+        for f in incoming.into_iter().chain(had) {
             if !files.contains(&f) {
                 files.push(f);
             }

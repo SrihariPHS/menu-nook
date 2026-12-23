@@ -33,3 +33,24 @@ fn swift_files_come_back_byte_for_byte() {
     same::<nook_core::share::TrayShare>("share");
     same::<nook_core::sky::Saved>("weather");
 }
+
+#[test]
+fn a_folder_keeps_its_saved_address_after_it_has_gone() {
+    let saved =
+        r#"{"files":["file:///nowhere/at/all/","file:///nowhere/a%20file"],"selected":"file:///nowhere/at/all/"}"#;
+    let mut tray: nook_core::tray::FileTray = serde_json::from_str(saved).unwrap();
+    assert_eq!(serde_json::to_string(&tray).unwrap(), saved);
+
+    // Taken out and put back it is still a folder, and so is one that goes while Nook is running.
+    tray.remove("/nowhere/at/all");
+    tray.undo();
+    let gone = std::env::temp_dir().join(format!("nook-{}", nook_core::Uuid::new()));
+    std::fs::create_dir(&gone).unwrap();
+    tray.add([gone.to_string_lossy().into_owned()]);
+    std::fs::remove_dir(&gone).unwrap();
+    let after = serde_json::to_string(&tray).unwrap();
+    assert!(
+        after.contains("file:///nowhere/at/all/\"") && after.contains(&format!("{}/\"", gone.display())),
+        "{after}"
+    );
+}

@@ -12,10 +12,10 @@ use objc2_app_kit::{
 };
 use objc2_core_foundation::{CFRetained, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{
-    CGBitmapContextCreate, CGBitmapContextCreateImage, CGColorSpace, CGContext, CGImage, CGImageAlphaInfo,
+    CGBitmapContextCreate, CGBitmapContextCreateImage, CGBlendMode, CGColorSpace, CGContext, CGImage, CGImageAlphaInfo,
     CGImageByteOrderInfo,
 };
-use objc2_foundation::{NSArray, NSAttributedString, NSDictionary, NSNumber, NSString};
+use objc2_foundation::{NSAttributedString, NSDictionary, NSNumber, NSString};
 use std::{cell::RefCell, collections::HashMap};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -126,16 +126,12 @@ fn line(f: &Font) -> f64 {
     n.ascender().ceil() + (-n.descender()).ceil()
 }
 
-pub fn attributed(words: &str, f: &Font, ink: Ink, lines: usize, middle: bool) -> Retained<NSAttributedString> {
+pub fn attributed(words: &str, f: &Font, ink: Ink, middle: bool) -> Retained<NSAttributedString> {
     let style = NSMutableParagraphStyle::new();
     if middle {
         style.setAlignment(NSTextAlignment::Center);
     }
-    style.setLineBreakMode(if lines == 1 {
-        NSLineBreakMode::ByTruncatingTail
-    } else {
-        NSLineBreakMode::ByWordWrapping
-    });
+    style.setLineBreakMode(NSLineBreakMode::ByWordWrapping);
     let (font, ink, kern) = (font(f), color(ink), NSNumber::new_f64(f.track));
     // SAFETY: each key is AppKit's own, with a value of the kind it documents.
     unsafe {
@@ -159,7 +155,7 @@ pub fn measure(words: &str, f: &Font, lines: usize, room: f64) -> Size {
     let key = (f.key() ^ (f.track.to_bits()).rotate_left(17), words.to_owned());
     let known = KEPT.with(|k| k.borrow().sizes.get(&key).copied());
     let wide = known.unwrap_or_else(|| {
-        let w = attributed(words, f, super::white(1.0), 1, false).size().width.ceil();
+        let w = attributed(words, f, super::white(1.0), false).size().width.ceil();
         KEPT.with(|k| {
             let sizes = &mut k.borrow_mut().sizes;
             if sizes.len() > 600 {
@@ -173,12 +169,39 @@ pub fn measure(words: &str, f: &Font, lines: usize, room: f64) -> Size {
         return Size::new(wide.min(room), line(f));
     }
     let most = if lines == 0 { 10_000.0 } else { line(f) * lines as f64 + 1.0 };
-    let r = attributed(words, f, super::white(1.0), 0, false).boundingRectWithSize_options_context(
+    let r = attributed(words, f, super::white(1.0), false).boundingRectWithSize_options_context(
         CGSize::new(room, most),
         NSStringDrawingOptions::UsesLineFragmentOrigin,
         None,
     );
     Size::new(r.size.width.ceil().min(room), r.size.height.ceil().min(most))
+}
+
+/// As many of the words as fit, with “…” where they were cut. (A text layer can do this itself, but often draws nothing.)
+pub fn fit(words: &str, f: &Font, lines: usize, room: Size) -> String {
+    let tall = room.height + 1.0;
+    let fits = |w: &str| match lines {
+        1 => measure(w, f, 1, f64::INFINITY).width <= room.width + 0.5,
+        _ => {
+            let a = attributed(w, f, super::white(1.0), false);
+            let size = CGSize::new(room.width, 100_000.0);
+            a.boundingRectWithSize_options_context(size, NSStringDrawingOptions::UsesLineFragmentOrigin, None)
+                .size
+                .height
+                <= tall
+        }
+    };
+    if lines == 0 || fits(words) {
+        return words.into();
+    }
+    let ends: Vec<usize> = words.char_indices().map(|c| c.0).take(1200).collect();
+    let cut = |n: usize| format!("{}…", words[..ends.get(n).copied().unwrap_or(0)].trim_end());
+    let (mut low, mut high) = (0, ends.len());
+    while low + 1 < high {
+        let mid = usize::midpoint(low, high);
+        if fits(&cut(mid)) { low = mid } else { high = mid }
+    }
+    cut(low)
 }
 
 /// A picture of this many points, drawn by `draw` with the usual upward y.
@@ -219,18 +242,22 @@ pub fn icon(name: &str, size: f64, weight: Weight, ink: Ink) -> Icon {
             debug_assert!(false, "no symbol called {name}");
             NSImage::imageWithSystemSymbolName_accessibilityDescription(&NSString::from_str("circle"), None)
         });
-    let look = NSImageSymbolConfiguration::configurationWithPointSize_weight(size, weight.value())
-        .configurationByApplyingConfiguration(&NSImageSymbolConfiguration::configurationWithPaletteColors(
-            &NSArray::from_retained_slice(&[color(ink)]),
-        ));
-    // SAFETY: applying one symbol configuration to another gives a symbol configuration.
-    let look = unsafe { Retained::cast_unchecked::<NSImageSymbolConfiguration>(look) };
+    let look = NSImageSymbolConfiguration::configurationWithPointSize_weight(size, weight.value());
     let made = found.and_then(|i| i.imageWithSymbolConfiguration(&look));
     let points = made.as_ref().map_or(Size::new(size, size), |i| {
         let s = i.size();
         Size::new(s.width.ceil(), s.height.ceil())
     });
-    let drawn = made.and_then(|i| image(&i, points, 2.0));
+    // Drawn in black, then every dot of it coloured, so a tick inside a filled circle stays cut out.
+    let drawn = made.and_then(|i| {
+        picture(points, 2.0, |cx| {
+            let all = CGRect::new(CGPoint::ZERO, CGSize::new(points.width, points.height));
+            drawing(cx, || i.drawInRect(all));
+            CGContext::set_blend_mode(Some(cx), CGBlendMode::SourceIn);
+            CGContext::set_rgb_fill_color(Some(cx), ink.0, ink.1, ink.2, ink.3);
+            CGContext::fill_rect(Some(cx), all);
+        })
+    });
     let drawn = drawn.or_else(|| picture(points, 1.0, |_| {})).expect("a small bitmap");
     KEPT.with(|k| k.borrow_mut().icons.insert(key, (drawn.clone(), points)));
     (drawn, points)

@@ -7,10 +7,12 @@ use super::{
 use crate::{
     app, apps,
     notch::{notch, strip},
+    tools::{remind, timer},
     ui::{Act, Kind, Node, Weight, col, icon, over, row, space, text, white},
 };
 use nook_core::{
     json::Store,
+    quick::Quick,
     search::{self, Habits},
     sum,
 };
@@ -102,8 +104,13 @@ pub fn find(raw: &str) -> Vec<Finding> {
             notch().confirm(format!("Copied {copied}"), "checkmark");
         }));
     }
-    if let Some((symbol, words)) = line::read(&typed).as_ref().and_then(line::meaning) {
-        first.push(Finding::new(Sort::Line, words, "", symbol, line::commit));
+    let said = line::read(&typed);
+    if let Some((symbol, words)) = said.as_ref().and_then(line::meaning) {
+        if matches!(said, Some(Quick::Todo(..))) {
+            last.push(Finding::new(Sort::Todo, words, typed.clone(), symbol, line::commit));
+        } else {
+            first.push(Finding::new(Sort::Line, words, "", symbol, line::commit));
+        }
     }
     let ask = typed.clone();
     last.push(Finding::new(Sort::Web, "Search the web", typed.clone(), "globe", move || search_web(&ask)));
@@ -131,6 +138,10 @@ pub fn find(raw: &str) -> Vec<Finding> {
             offer(f);
         }
     }
+    // One or two letters would match half of these.
+    if typed.chars().count() > 2 {
+        actions().into_iter().for_each(&mut offer);
+    }
     // The order things loaded in decides nothing: apps are in order of name, tools in a fixed one.
     named.sort_by(|(a, x), (b, y)| y.cmp(x).then(a.sort.cmp(&b.sort)));
     // A guess (a slip of a key, letters in order) may come first for one word, which is usually a name. After a sentence
@@ -141,6 +152,44 @@ pub fn find(raw: &str) -> Vec<Finding> {
     let lead: Vec<Finding> = lead.into_iter().map(|f| f.0).take(room).collect();
     let more = room - lead.len();
     first.into_iter().chain(lead).chain(last).chain(after.into_iter().map(|f| f.0).take(more)).collect()
+}
+
+/// What can be done without opening its tool first.
+fn actions() -> Vec<Finding> {
+    type Do = (&'static str, &'static str, &'static str, &'static [&'static str], &'static str, fn());
+    let all: [Do; 5] = [
+        ("New to-do", "⌘T", "plus.circle", &["task", "add", "reminder"], "plan", || notch().activate("task", true)),
+        ("New note", "⌘N", "note.text.badge.plus", &["write"], "plan", || notch().activate("note", true)),
+        ("Today", "What’s late or due today", "sun.horizon.fill", &["agenda", "due", "calendar"], "plan", || {
+            notch().activate("today", true);
+        }),
+        (
+            "Remind me about this",
+            "The page, file or words in front of you",
+            "bell.badge",
+            &["later", "reminder"],
+            "plan",
+            || remind::about(remind::in_front(), ""),
+        ),
+        (
+            "Study",
+            "Focus and breaks in rounds",
+            "graduationcap.fill",
+            &["pomodoro", "focus", "session"],
+            "timer",
+            || {
+                timer::set_mode(timer::Mode::Study);
+                notch().reveal("timer", true);
+            },
+        ),
+    ];
+    let on = all.into_iter().filter(|a| strip::is_on(a.4));
+    on.map(|(title, detail, symbol, also, _, act)| {
+        let mut f = Finding::new(Sort::Action, title, detail, symbol, act);
+        f.also = also.to_vec();
+        f
+    })
+    .collect()
 }
 
 fn search_web(words: &str) {
@@ -255,7 +304,7 @@ pub fn page() -> Node {
     .w(WIDE)
 }
 
-const EXAMPLES: [&str; 3] = ["25m tea", "20% of 85", "study maths 25/5x4"];
+const EXAMPLES: [&str; 4] = ["25m tea", "call mum tomorrow 4pm", "20% of 85", "study maths 25/5x4"];
 
 fn browse(picked: Option<&str>) -> Node {
     let groups: [(&str, &[&'static str]); 5] = [

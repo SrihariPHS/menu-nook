@@ -14,14 +14,14 @@ use objc2::{
 };
 use objc2_app_kit::{
     NSAccessibility, NSAccessibilityButtonRole, NSAccessibilityElement, NSAccessibilityStaticTextRole, NSControl,
-    NSControlTextEditingDelegate, NSFocusRingType, NSMenu, NSTextField, NSTextFieldDelegate, NSTextView, NSView,
+    NSControlTextEditingDelegate, NSFocusRingType, NSTextField, NSTextFieldDelegate, NSTextView, NSView,
 };
 use objc2_core_foundation::{CFRetained, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{CGColor, CGImage, CGPath};
 use objc2_foundation::{NSArray, NSNotification, NSObject, NSString, NSValue};
 use objc2_quartz_core::{
     CALayer, CAShapeLayer, CATextLayer, CATransaction, CATransform3D, CATransform3DIdentity, CATransition,
-    kCACornerCurveContinuous, kCATransitionFade, kCATruncationEnd,
+    kCACornerCurveContinuous, kCATransitionFade,
 };
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
@@ -246,7 +246,7 @@ fn flatten(mut n: Node, path: &str, out: &mut Vec<Flat>) {
 pub struct Hit {
     pub press: Option<Act>,
     pub grab: Option<Grab>,
-    pub menu: Option<Rc<dyn Fn() -> Retained<NSMenu>>>,
+    pub menu: Option<Rc<dyn Fn() -> Vec<super::menu::Line>>>,
     /// The list it is in, if that has anywhere to scroll.
     pub list: Option<&'static str>,
     pub path: Vec<String>,
@@ -337,9 +337,9 @@ impl Canvas {
         for (i, f) in flat.into_iter().enumerate() {
             let r = f.node.frame;
             let rect = r.moved(-origin.x, -origin.y);
-            if let Kind::Field { id, prompt, text, size } = &f.node.kind {
+            if let Kind::Field { id, .. } = &f.node.kind {
                 seen.push(id);
-                self.field(id, prompt, text, *size, r, list);
+                self.field(&f.node.kind, r, list);
                 continue;
             }
             let had = old.iter().position(|l| l.key == f.key).map(|at| old.swap_remove(at));
@@ -423,21 +423,23 @@ impl Canvas {
         let dots = self.dots * self.scale;
         match &n.kind {
             Kind::Text { words, font, ink, lines, middle } => {
+                // The words as they are cut to fit, which a new width can change as well.
+                let shown = text::fit(words, font, *lines, Size::new(l.rect.width, l.rect.height));
+                let sign = shown.bytes().fold(5381, |h: u64, b| h.wrapping_mul(33) ^ u64::from(b));
                 let same = !fresh
                     && !redrawn
-                    && matches!(&l.node.kind, Kind::Text { words: w, font: f, ink: i, lines: n, middle: m }
-                        if (w, f, i, n, m) == (words, font, ink, lines, middle));
-                let Some(t) = layer.downcast_ref::<CATextLayer>().filter(|_| !same) else { return };
+                    && sign == l.sign
+                    && matches!(&l.node.kind, Kind::Text { font: f, ink: i, lines: n, middle: m, .. }
+                        if (f, i, n, m) == (font, ink, lines, middle));
+                l.sign = sign;
+                let Some(t) = l.layer.downcast_ref::<CATextLayer>().filter(|_| !same) else { return };
                 if fades && !fresh {
-                    fade(layer);
+                    fade(t);
                 }
                 t.setContentsScale(dots);
                 t.setWrapped(*lines != 1);
-                // SAFETY: an attributed string is one of the two kinds it takes, and the mode is its own constant.
-                unsafe {
-                    t.setString(Some(&text::attributed(words, font, *ink, *lines, *middle)));
-                    t.setTruncationMode(kCATruncationEnd);
-                }
+                // SAFETY: an attributed string is one of the two kinds it takes.
+                unsafe { t.setString(Some(&text::attributed(&shown, font, *ink, *middle))) };
             }
             Kind::Icon { name, size, weight, ink } => {
                 let same = !fresh
@@ -505,15 +507,9 @@ impl Canvas {
         }
     }
 
-    fn field(
-        &mut self,
-        id: &'static str,
-        prompt: &str,
-        words: &str,
-        size: f64,
-        rect: Rect,
-        list: Option<&'static str>,
-    ) {
+    fn field(&mut self, k: &Kind, rect: Rect, list: Option<&'static str>) {
+        let Kind::Field { id, prompt, text: words, size, lines, ink } = k else { return };
+        let id = *id;
         let at = self.fields.iter().position(|f| f.id == id).unwrap_or_else(|| {
             self.fields.push(self.make_field(id));
             self.fields.len() - 1
@@ -522,12 +518,17 @@ impl Canvas {
         let f = &mut self.fields[at];
         (f.rect, f.list) = (rect, list);
         let font = text::Font { size: size * scale, weight: text::Weight::Medium, ..Default::default() };
-        if f.prompt != prompt {
-            f.prompt = prompt.into();
+        if f.prompt != *prompt {
+            f.prompt.clone_from(prompt);
+            f.view.setTextColor(Some(&text::color(*ink)));
+            if let Some(cell) = f.view.cell().filter(|_| *lines > 1) {
+                cell.setScrollable(false);
+                cell.setWraps(true);
+            }
             f.view.setFont(Some(&text::font(&font)));
-            f.view.setPlaceholderAttributedString(Some(&text::attributed(prompt, &font, white(0.5), 1, false)));
+            f.view.setPlaceholderAttributedString(Some(&text::attributed(prompt, &font, white(0.5), false)));
         }
-        if f.view.stringValue().to_string() != words {
+        if f.view.stringValue().to_string() != *words {
             f.view.setStringValue(&NSString::from_str(words));
         }
     }

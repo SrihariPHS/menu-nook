@@ -26,7 +26,7 @@ fn wrong(message: impl Into<String>) -> Reply {
 }
 
 /// Tools the app itself can be told to do things with. The rest can only be read so far, and say so.
-const APP: &[&str] = &["notch", "say", "timer"];
+const APP: &[&str] = &["notch", "say", "timer", "plan"];
 
 pub fn run(args: &[String]) -> u8 {
     let Some(cmd) = Command::from_args(args).filter(|c| !["help", "-h", "--help"].contains(&c.tool.as_str())) else {
@@ -86,13 +86,18 @@ fn forward(cmd: &Command, message: &str) -> u8 {
 /// Opens it, on a page if you name one that is here.
 fn open_notch(cmd: &Command) -> Reply {
     use crate::notch::strip;
-    let known = |a: &str| ["", "show", "open", "toggle", "home", "all"].contains(&a) || strip::made(a).is_some();
+    let known = |a: &str| {
+        ["", "show", "open", "toggle", "home", "all", "task", "note", "today"].contains(&a) || strip::made(a).is_some()
+    };
     match cmd.action.as_str() {
         "close" => done("Closed."),
         a if known(a) => done("Opened in the notch."),
         _ => {
             let tools = strip::ALL.iter().filter(|t| strip::made(t).is_some()).map(|t| format!("|{t}"));
-            wrong(format!("Usage: nook notch [show|toggle|close|home|all{}]", tools.collect::<String>()))
+            wrong(format!(
+                "Usage: nook notch [show|toggle|close|home|all|task|note|today{}]",
+                tools.collect::<String>()
+            ))
         }
     }
 }
@@ -105,8 +110,15 @@ fn say(cmd: &Command) -> Reply {
     };
     let line = [cmd.action.as_str(), &cmd.rest()].join(" ");
     match parse(&line, &[], &[], Date::now(), &Calendar::here()) {
-        Some(Quick::Timer(..) | Quick::Study(_)) => fixed("Done.".into(), cmd, "line", [line.trim()]),
-        _ => wrong("Usage: nook say <25m tea | study maths 25/5x4>"),
+        Some(
+            Quick::Timer(..)
+            | Quick::Study(_)
+            | Quick::Note(_)
+            | Quick::Remember(_)
+            | Quick::Todo(..)
+            | Quick::About(_),
+        ) => fixed("Done.".into(), cmd, "line", [line.trim()]),
+        _ => wrong("Usage: nook say <25m tea | study maths 25/5x4 | call mum tomorrow 4pm>"),
     }
 }
 
@@ -151,7 +163,13 @@ const TOOLS: &[Tool] = &[
         cli: tools::plan,
         usage: &[
             "nook plan [todos|notes] [--json]          list",
+            "nook plan add <text>                      add a to-do; 'tomorrow 4pm', 'in 20m' become a reminder",
+            "nook plan note <text>                     add a note",
+            "nook plan done|start|revised|remove <id or title>",
             "nook plan today [--json]                  what is late or due today",
+            "nook plan about [tomorrow 4pm]            remind me about the page, file or app in front",
+            "nook plan remind <id or title> <when|off> set or clear a reminder",
+            "nook plan remember|pin <id or title>      notes: bring back at 1, 3, 7, 14, 30 days; pin to top",
         ],
     },
     Tool {
@@ -200,7 +218,7 @@ nook — control Nook
 Usage:
 {tools}
   nook notch [show|toggle|close|home|all|<tool>]   open the notch, or a page of it
-  nook say <anything>                       like typing in the notch: 25m tea, study maths 25/5x4
+  nook say <anything>                       like typing in the notch: 25m tea, a to-do
   nook tray [list] [--json]                 files in the tray, and whether it is shared
   nook live [list] [--json]                 what shows by the camera while the notch is closed
   nook weather list [--json]                weather for the week

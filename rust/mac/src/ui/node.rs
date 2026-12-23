@@ -1,9 +1,8 @@
 //! What a page is made of, and how it is laid out.
 
+use super::menu::Line;
 use super::text::{self, Font};
 use nook_core::{Rect, Size};
-use objc2::rc::Retained;
-use objc2_app_kit::NSMenu;
 use objc2_core_foundation::CFRetained;
 use objc2_core_graphics::CGImage;
 use std::rc::Rc;
@@ -89,6 +88,9 @@ pub enum Kind {
         prompt: String,
         text: String,
         size: f64,
+        /// How many lines it may grow to.
+        lines: usize,
+        ink: Ink,
     },
 }
 
@@ -124,7 +126,7 @@ pub struct Node {
     pub press: Option<Act>,
     pub give: f64,
     pub over: Option<Rc<dyn Fn(bool)>>,
-    pub menu: Option<Rc<dyn Fn() -> Retained<NSMenu>>>,
+    pub menu: Option<Rc<dyn Fn() -> Vec<Line>>>,
     pub grab: Option<Grab>,
     pub label: String,
     pub help: String,
@@ -249,7 +251,7 @@ impl Node {
         self.over = Some(Rc::new(act));
         self
     }
-    pub fn menu(mut self, make: impl Fn() -> Retained<NSMenu> + 'static) -> Self {
+    pub fn menu(mut self, make: impl Fn() -> Vec<Line> + 'static) -> Self {
         self.menu = Some(Rc::new(make));
         self
     }
@@ -271,13 +273,13 @@ impl Node {
         self
     }
     pub fn ink(mut self, i: Ink) -> Self {
-        if let Kind::Text { ink, .. } | Kind::Icon { ink, .. } = &mut self.kind {
+        if let Kind::Text { ink, .. } | Kind::Icon { ink, .. } | Kind::Field { ink, .. } = &mut self.kind {
             *ink = i;
         }
         self
     }
     pub fn lines(mut self, n: usize) -> Self {
-        if let Kind::Text { lines, .. } = &mut self.kind {
+        if let Kind::Text { lines, .. } | Kind::Field { lines, .. } = &mut self.kind {
             *lines = n;
         }
         self
@@ -331,7 +333,16 @@ impl Node {
             Kind::Text { words, font, lines, .. } => text::measure(words, font, *lines, inner),
             Kind::Icon { name, size, weight, ink } => text::icon(name, *size, *weight, *ink).1,
             Kind::Ring(..) => Size::new(12.0, 12.0),
-            Kind::Field { size, .. } => Size::new(0.0, (size * 1.32).ceil()),
+            Kind::Field { size, lines, text: words, .. } => {
+                let one = (size * 1.32).ceil();
+                let font = Font { size: *size, weight: Weight::Medium, ..Font::default() };
+                let tall = if *lines > 1 {
+                    text::measure(&format!("{words}\u{200b}"), &font, *lines, inner).height
+                } else {
+                    one
+                };
+                Size::new(0.0, tall.max(one))
+            }
             Kind::Picture(_) | Kind::Paint(_) | Kind::Bars(_) | Kind::Sky(_) | Kind::App(_) => Size::default(),
         };
         s = Size::new(s.width + self.across(), s.height + self.down());
@@ -460,7 +471,8 @@ impl Node {
                     c.place(Rect::new(x, inner.y + along(c.spot.1, inner.height, h) + c.shift.1, w, h));
                 }
             }
-            _ => {}
+            // Nothing goes inside it, so its room is what the padding leaves.
+            _ => self.frame = inner,
         }
     }
 }
@@ -510,7 +522,7 @@ pub fn bars(b: Vec<(Rect, Ink)>) -> Node {
     Node::new(Kind::Bars(b))
 }
 pub fn field(id: &'static str, prompt: impl Into<String>, text: impl Into<String>, size: f64) -> Node {
-    Node::new(Kind::Field { id, prompt: prompt.into(), text: text.into(), size }).grow()
+    Node::new(Kind::Field { id, prompt: prompt.into(), text: text.into(), size, lines: 1, ink: white(1.0) }).grow()
 }
 
 #[cfg(test)]

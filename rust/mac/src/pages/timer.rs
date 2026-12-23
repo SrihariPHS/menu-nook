@@ -493,6 +493,7 @@ pub fn page() -> Node {
         let rows = all.iter().map(|t| line(t, fresh == Some(t.id)));
         out.push(col(8.0, rows.collect()).max_h(250.0).scroll("timers").grow().rounded(18.0).key("timers"));
     }
+    out.extend(super::plan::next_to_start());
     col(10.0, out).w(630.0)
 }
 

@@ -104,7 +104,6 @@ pub fn badge() -> Option<String> {
     let n = with(|t| t.all.iter().filter(|x| x.state() != State::Finished).count());
     (n > 0).then(|| n.to_string())
 }
-#[allow(dead_code)]
 pub fn linked(to: Uuid) -> Option<NookTimer> {
     with(|t| t.all.iter().find(|x| x.link == Some(to) && x.state() != State::Finished).cloned())
 }
@@ -180,6 +179,11 @@ pub fn study(subject: &str, plan: StudyPlan, link: Option<Uuid>) {
     insert(t);
     let said = if subject.is_empty() { "Study session started".into() } else { format!("Studying {subject}") };
     notch().confirm(said, "graduationcap.fill");
+}
+/// With the lengths used last.
+pub fn study_for(subject: &str, link: Uuid) {
+    let (focus, rest) = (prefs::double("timer.studyFocus"), prefs::double("timer.studyRest"));
+    study(subject, StudyPlan::new(focus, rest, prefs::int("timer.studyRounds") as i32), Some(link));
 }
 /// Goes on to the break, or the next round, before it is time.
 pub fn skip(id: Uuid) {

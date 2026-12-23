@@ -86,6 +86,21 @@ impl HoodButton {
     }
 }
 
+/// A second line, or any words that aren't bold.
+pub fn hood_text(words: impl Into<String>, size: f64) -> Node {
+    text(words, size, Weight::Medium)
+}
+
+/// A small capsule to press, for what can be done with one thing in a list.
+pub fn chip(words: &str, symbol: &'static str, act: impl Fn() + 'static) -> Node {
+    let mut inside = vec![text(words, 12.0, Weight::Medium)];
+    if !symbol.is_empty() {
+        inside.insert(0, icon(symbol, 10.5, Weight::Medium));
+    }
+    let n = row(4.0, inside).pad(10.0, 0.0).h(24.0).round(12.0).fill(white(0.12)).hot(white(0.22));
+    n.press(0.94, act).label(words).firm()
+}
+
 /// A small symbol that only lights up with the pointer on it.
 pub struct SoftIcon {
     symbol: &'static str,

@@ -112,6 +112,11 @@ pub fn icon(path: &str) -> Retained<NSImage> {
     LIST.with_borrow_mut(|l| l.art.insert(path.into(), i.clone()));
     i
 }
+/// Where the app with this bundle id is.
+pub fn path_of(bundle: &str) -> Option<String> {
+    let url = NSWorkspace::sharedWorkspace().URLForApplicationWithBundleIdentifier(&NSString::from_str(bundle))?;
+    url.path().map(|p| p.to_string())
+}
 pub fn rest() {
     LIST.with_borrow_mut(|l| l.art = HashMap::new());
 }

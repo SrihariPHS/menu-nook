@@ -2,6 +2,7 @@
 
 mod app;
 mod apps;
+mod ax;
 #[cfg(feature = "check")]
 mod check;
 mod cli;

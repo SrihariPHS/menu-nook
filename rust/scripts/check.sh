@@ -39,7 +39,7 @@ act() {
   (( code == 0 )) || why="it stopped with $code"
   for want; do
     n=$(tail -n +$at $dir/said | grep -nE -m1 -- "$want" | cut -d: -f1)
-    [[ -n $n ]] && at=$((at + n)) || { why="never said: $want"; break }
+    [[ -n $n ]] && at=$((at + n)) || { why+="${why:+, and }never said: $want"; break }
   done
   defaults delete $mine 2>/dev/null
   if [[ -z $why ]]; then print "ok    $name"; touch $dir/good; else print "WRONG $name: $why\n$(sed 's/^/        /' $dir/said)"; touch $dir/bad; fi
@@ -74,6 +74,22 @@ check "timer ends behind a page" "open; link timer 1s tea; wait 2.6; state; key 
 check "timer studying" "link say line study maths 25/5x4; wait 0.5; words; page timer; wait 0.2; words" "Studying maths" "Round 1 of 4"
 check "timer by the camera" "link timer 25m tea; wait 0.4; words" "Island: .*25m"
 THEN="open; page timer; wait 0.3; words" check "timer kept over a quit" "link timer 25m tea; wait 0.3" "Ends"
+
+# Plan
+check "plan typed on its page" "open; page plan; wait 0.3; focus plan todo; type call mum tomorrow 4pm; key return; focus plan note; type wifi is on the fridge; key return; wait 0.3; words" "call mum, tomorrow 4:00.*wifi is on the fridge"
+check "plan from typing anything" "open; wait 0.3; type buy milk tomorrow 4pm; wait 0.2; words; key return; wait 0.3; words; page plan; wait 0.2; words" "Remind me tomorrow 4:00" "Added to Plan" "buy milk, tomorrow"
+check "plan note from typing" "open; wait 0.3; type note hola means hello; wait 0.2; words; key return; wait 0.3; words" "Save as a note" "Note saved"
+check "plan ticked and undone" "open; link plan add milk; page plan; wait 0.3; press Mark milk done; wait 0.8; words; press 1 finished; wait 0.3; press Mark milk not; wait 0.8; words" "Nothing to do.*1 finished" "Page: milk .*Mark milk done"
+check "plan deleted and put back" "open; link plan add milk; link plan delete milk; wait 0.3; words; key cmd+z; page plan; wait 0.3; words" "Deleted “milk”.*Undo" "Page: milk"
+check "plan opened in place" "open; link plan add essay; page plan; wait 0.3; press essay; wait 0.3; focus plan step; type draft; key return; wait 0.2; press draft; wait 0.2; press Remind me; choose Tomorrow; wait 0.2; press Start 25m; wait 0.3; words" "menu: In an hour" "draft, done.*tomorrow 9:00.*Stop timer"
+check "plan by the arrows" "open; link plan add milk; page plan; wait 0.3; key down; key return; wait 0.8; words" "1 finished"
+check "plan reminder comes" "link plan add milk in 1s; wait 2.8; state; words; key return; wait 0.5; state; page plan; wait 0.3; words" "page=alert" "milk \| Reminder.*Snooze 10m.*Start 25m.*Done" "open=false" "Nothing to do"
+check "plan by the camera" "link plan add milk in 12m; wait 0.4; words" "Island: 12 min"
+check "plan about what is in front" "open; link plan about; wait 0.4; state; words; focus remind when; type tomorrow 4pm; key return; wait 0.4; state; words" "page=remind" "Remind me about" "page=home" "Reminder for tomorrow 4:00"
+check "plan about, given up" "open; page timer; link plan about; wait 0.4; key esc; state; key esc; state" "page=timer" "page=home"
+check "plan note remembered" "open; link plan note verbs; link plan remember verbs; page plan; wait 0.3; press verbs; wait 0.3; words; press Stop bringing; wait 0.2; words" "Back tomorrow 9:00.*3, 7, 14 and 30 days" "Help me remember"
+THEN="open; page plan; wait 0.3; words" check "plan kept over a quit" "link plan add milk; wait 0.2" "Page: milk"
+check "plan shortcuts" "open; page timer; key cmd+t; state; page home; key cmd+n; type hi; key return; wait 0.3; words" "page=plan" "hi"
 
 while (( $(busy) )); do sleep 0.05; done
 good=($run/*/good(N)) bad=($run/*/bad(N))

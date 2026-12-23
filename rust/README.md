@@ -23,12 +23,12 @@ It keeps its files in `~/Library/Application Support/NookRust` (`NOOK_DATA` name
 | Tool | State | |
 | --- | --- | --- |
 | Core | Done | All of `NookCore` but the parts listed below |
-| `nook` command | Partly | Everything that reads, `nook notch`, `nook timer` and `nook say`. What changes something comes with each tool |
+| `nook` command | Partly | Everything that reads, `nook notch`, `nook timer`, `nook plan` and `nook say`. What changes something comes with each tool |
 | The notch | Partly | Opens by pointer, click, shortcut, swipe and command. Tested on a screen without a camera; the gear waits for Settings |
 | Home | Partly | The date and the sky. Each tool brings its tile. Arranging tiles isn't there yet |
-| Typing | Partly | Apps, sums, the web, timers and study. To-dos and links come with their tools |
+| Typing | Partly | Apps, sums, the web, timers, study, to-dos and notes. Links and people come with their tools |
 | Timer | Done | The dial, typed, pulled down from the notch, repeating, daily, study rounds, alerts, notifications, beside the camera, commands. With a camera, pulling draws a line instead of the Swift app's drop; that is untested on such a Mac. Its settings are read but have no page yet |
-| Plan | Partly | Read by command |
+| Plan | Mostly | To-dos, notes, steps, reminders, alerts, “remind me about this”, notes that come back, the Home tile, typed and by command. Not yet: Apple Reminders and Calendar, and a note in a window of its own (its title can be changed in place instead) |
 | Clipboard | Partly | Read by command |
 | Tray | Partly | Read by command |
 | Book | Partly | Read by command |
@@ -38,13 +38,13 @@ It keeps its files in `~/Library/Application Support/NookRust` (`NOOK_DATA` name
 | Videos | Partly | Read by command |
 | Inbox | Partly | Read by command |
 | Weather | Partly | Read by command |
-| Beside the camera | Partly | One timer, and its settings read by command |
+| Beside the camera | Partly | A timer, a reminder or a note to go over, one at a time, and its settings read by command |
 | Shared tray and ClipSync | Not started | The sums are in the core |
 | Flick | Not started | Its messages are read in the core |
 | Music, Stats, Websites, Mirror, Menu bar, Tandem, Clean | Not started | |
 | Settings window, welcome, updates | Not started | |
 
-Next: Plan (`Tools/Plan`, `Notch/Pages/CorePages.swift`), then Clipboard and Tray.
+Next: Clipboard (`Tools/Clipboard`), then Tray, then measuring again.
 
 ## Moving between the two apps
 

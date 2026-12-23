@@ -2,6 +2,7 @@
 //! matched onto the layers already on screen. Nothing runs per frame, and nothing is drawn on the GPU by the app.
 
 pub mod canvas;
+pub mod menu;
 pub mod motion;
 pub mod node;
 pub mod sky;

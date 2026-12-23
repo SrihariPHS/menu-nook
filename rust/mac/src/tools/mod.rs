@@ -2,6 +2,8 @@
 
 pub mod alerts;
 pub mod notices;
+pub mod plan;
+pub mod remind;
 pub mod timer;
 
 use nook_core::Command;
@@ -10,6 +12,7 @@ use nook_core::Command;
 pub fn badge(id: &str) -> Option<String> {
     match id {
         "timer" => timer::badge(),
+        "plan" => plan::badge(),
         _ => None,
     }
 }
@@ -20,6 +23,8 @@ pub fn answered(kind: &str, action: &str, id: &str) {
         && let Ok(id) = id.parse()
     {
         timer::handle(action, id);
+    } else if kind.starts_with("plan") {
+        plan::perform(&Command::new("plan", action, [id]));
     }
 }
 
@@ -37,6 +42,7 @@ pub fn perform(c: &Command) {
             crate::pages::line::commit();
         }
         ("timer", _) => timer::perform(c),
+        ("plan", _) => plan::perform(c),
         ("notch", page) => n.activate(page, false),
         _ => {}
     }
@@ -45,9 +51,11 @@ pub fn perform(c: &Command) {
 pub fn start() {
     notices::start();
     timer::start();
+    plan::start();
     crate::live::changed();
 }
 /// Before quitting.
 pub fn save() {
     timer::save();
+    plan::save();
 }

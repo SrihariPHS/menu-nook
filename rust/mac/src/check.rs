@@ -12,6 +12,11 @@ use objc2_core_foundation::CGPoint;
 use objc2_foundation::{NSProcessInfo, NSString};
 use std::{env, process::Command};
 
+thread_local! {
+    /// The menu that would be down, for `choose`.
+    pub static MENU: std::cell::RefCell<Vec<crate::ui::menu::Line>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
 pub fn start() {
     let steps = env::var("NOOK_STEPS").unwrap_or_default();
     let steps: Vec<String> = steps.split(';').map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()).collect();
@@ -80,7 +85,7 @@ fn step(s: &str) -> f64 {
             let (code, c) = codes.iter().find(|k| k.0 == name).map_or((0, name), |k| (k.1, k.2));
             key(code, c, mods);
         }
-        "press" => press(rest),
+        "press" => press(rest, false),
         // A link, as `nook …` would send it.
         "link" => {
             if let Some(c) = nook_core::Command::from_args(&rest.split(' ').map(str::to_owned).collect::<Vec<_>>()) {
@@ -106,6 +111,22 @@ fn step(s: &str) -> f64 {
             }
         }
         "focus" => n.focus(rest),
+        // Right-clicks a thing by name, then picks from its menu.
+        "menu" => press(rest, true),
+        "choose" => {
+            use crate::ui::menu::Line;
+            fn find(lines: &[Line], name: &str) -> Option<crate::ui::Act> {
+                lines.iter().find_map(|l| match l {
+                    Line::Do(w, _, a) | Line::Tick(w, _, a) if w.starts_with(name) => Some(a.clone()),
+                    Line::More(_, _, all) => find(all, name),
+                    _ => None,
+                })
+            }
+            match MENU.with_borrow(|m| find(m, rest)) {
+                Some(a) => a(),
+                None => println!("nothing called {rest:?} to choose"),
+            }
+        }
         "quit" => NSApplication::sharedApplication(app::mtm()).terminate(None),
         _ => println!("unknown step: {s}"),
     }
@@ -138,7 +159,7 @@ fn key(code: u16, c: &str, mods: NSEventModifierFlags) {
 }
 
 /// Presses the first button whose name starts with this, by where it is.
-fn press(name: &str) {
+fn press(name: &str, right: bool) {
     let n = notch();
     let Some(w) = n.window() else { return println!("no window to press in") };
     for part in Part::ALL {
@@ -151,6 +172,12 @@ fn press(name: &str) {
         if let Some(p) = found.flatten() {
             let f = w.frame().origin;
             POINTER.with(|q| q.set(Some(Point::new(f.x + p.x, f.y + p.y))));
+            if right {
+                if let Some(e) = event(NSEventType::RightMouseDown, p, Some(&w)) {
+                    n.menu_at(&e);
+                }
+                return;
+            }
             for kind in [NSEventType::LeftMouseDown, NSEventType::LeftMouseUp] {
                 if let Some(e) = event(kind, p, Some(&w)) {
                     w.sendEvent(&e);

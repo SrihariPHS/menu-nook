@@ -4,11 +4,12 @@ use crate::{
     app,
     notch::notch,
     prefs,
-    tools::timer,
+    tools::{plan, timer},
     ui::{Kind, Node, ORANGE, Weight, icon, over, row, text},
 };
 use nook_core::{
     Date, Uuid, arrange, fmt,
+    plan::Kind as Sort,
     timer::{NookTimer, State},
 };
 use std::cell::RefCell;
@@ -74,19 +75,103 @@ fn seconds() -> bool {
 
 /// What matters most now, if anything does.
 pub fn now() -> Option<Live> {
-    let t = timer_shown()?;
-    let left = t.remaining(Date::now());
+    look().0
+}
+
+/// The first kind, in the order you gave them, that has something to show; and when any of them next changes by itself.
+fn look() -> (Option<Live>, Option<Date>) {
+    if !prefs::bool("notch.activity") {
+        return (None, None);
+    }
+    let mut shown = None;
+    let mut next: Vec<Date> = Vec::new();
+    for k in kinds() {
+        let made = match k.as_str() {
+            "timer" => timer_shown().map(|t| counting(&t, &mut next)),
+            "reminder" => reminder(&mut next),
+            "word" => word(&mut next),
+            _ => None,
+        };
+        shown = shown.or(made);
+    }
+    (shown, next.into_iter().min_by(|a, b| a.0.total_cmp(&b.0)))
+}
+
+fn counting(t: &NookTimer, next: &mut Vec<Date>) -> Live {
+    let now = Date::now();
+    let left = t.remaining(now);
+    if t.state() == State::Running {
+        let every = if seconds() { 1.0 } else { 60.0 };
+        let words = left - ((left / every).ceil() - 1.0) * every;
+        next.push(now + words.min((t.duration / 120.0).max(1.0)).max(0.025));
+    }
     // Minutes, unless seconds were chosen: each change is a wakeup.
     let words = if seconds() { fmt::clock(left) } else { fmt::minutes(left) };
     let paused = if t.state() == State::Paused { "Paused, " } else { "" };
     let name = if t.name.is_empty() { "Timer" } else { &t.name };
     let widest = fmt::clock(t.duration.max(left)).chars().map(|c| if c.is_numeric() { '0' } else { c }).collect();
-    Some(Live {
+    Live {
         label: format!("{name}, {paused}{} left", fmt::minutes(left)),
         symbol: "timer",
         words,
-        ring: Some(1.0 - t.progress(Date::now())),
+        ring: Some(1.0 - t.progress(now)),
         widest,
+    }
+}
+
+/// A to-do that is nearly due, or has been for less than an hour.
+fn reminder(next: &mut Vec<Date>) -> Option<Live> {
+    let now = Date::now();
+    let lead = prefs::string("live.lead").parse().unwrap_or(30.0) * 60.0;
+    let mut soonest: Option<(Date, String)> = None;
+    for i in plan::all() {
+        let Some(at) = i.live().filter(|d| i.kind == Sort::Todo && d.0 > now.0 - 3600.0) else { continue };
+        if at.0 - lead > now.0 {
+            next.push(Date(at.0 - lead));
+            continue;
+        }
+        let left = at.since(now);
+        next.push(if left > 0.0 { Date(at.0 - ((left / 60.0).ceil() - 1.0) * 60.0) } else { at + 3600.0 });
+        if soonest.as_ref().is_none_or(|s| at < s.0) {
+            soonest = Some((at, i.title));
+        }
+    }
+    let (at, title) = soonest?;
+    let left = at.since(now);
+    let words = if left > 0.0 { format!("{} min", (left / 60.0).ceil()) } else { "Now".into() };
+    Some(Live {
+        label: format!("{title}, {}", if left > 0.0 { format!("in {words}") } else { "now".into() }),
+        symbol: if left > 0.0 { "bell.fill" } else { "bell.badge.fill" },
+        widest: words.clone(),
+        words,
+        ring: None,
+    })
+}
+
+/// A note being remembered that is due to be gone over.
+fn word(next: &mut Vec<Date>) -> Option<Live> {
+    let now = Date::now();
+    let mut due: Option<(Date, String)> = None;
+    for i in plan::all().into_iter().filter(|i| i.kind == Sort::Note) {
+        let Some(at) = i.live() else { continue };
+        if at > now {
+            next.push(at);
+        } else if due.as_ref().is_none_or(|d| at < d.0) {
+            due = Some((at, i.title));
+        }
+    }
+    let title = due?.1;
+    let first = title.split([':', '-']).next().unwrap_or(&title).trim();
+    let mut words: String = first.chars().take(18).collect();
+    if words.len() < first.len() {
+        words.push('…');
+    }
+    Some(Live {
+        label: format!("{title}, to go over"),
+        symbol: "textformat.abc",
+        widest: words.clone(),
+        words,
+        ring: None,
     })
 }
 
@@ -96,13 +181,7 @@ thread_local! {
 /// Something it shows may be different. It is looked at again when the next minute (or second) turns, and never between.
 pub fn changed() {
     notch().show_live();
-    let next = timer_shown().filter(|t| t.state() == State::Running).map(|t| {
-        let left = t.remaining(Date::now());
-        let every = if seconds() { 1.0 } else { 60.0 };
-        let words = left - ((left / every).ceil() - 1.0) * every;
-        words.min((t.duration / 120.0).max(1.0)).max(0.025)
-    });
-    NEXT.set(next.map(|wait| app::Alarm::at(Date::now() + wait, 0.05, changed)));
+    NEXT.set(look().1.map(|at| app::Alarm::at(Date(at.0.max(Date::now().0 + 0.025)), 0.05, changed)));
 }
 
 impl Live {
