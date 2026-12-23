@@ -1,0 +1,63 @@
+{
+  "items" : [
+    {
+      "about" : {
+        "app" : "Safari",
+        "bundle" : "com.apple.Safari",
+        "title" : "Essay",
+        "url" : "https:\/\/a.b\/c?d=e"
+      },
+      "body" : "She’s home \/ after 5\n\u0007\u001fé",
+      "created" : "2026-12-03T14:00:00.125Z",
+      "edited" : "2026-12-03T14:00:00.125Z",
+      "eventID" : "E1",
+      "id" : "68AF1929-BDD4-41C5-9699-1A573CE0A4C4",
+      "kind" : "todo",
+      "notified" : "2026-12-03T15:00:00.126Z",
+      "pinned" : false,
+      "remindAt" : "2026-12-03T15:00:00.126Z",
+      "reminderID" : "R1",
+      "steps" : [
+        {
+          "done" : false,
+          "id" : "D6C7184D-76A7-45F1-8D1D-B6647AD668EB",
+          "text" : "Find number"
+        },
+        {
+          "done" : true,
+          "id" : "816A2808-CEE9-4071-BCE4-577921C66CD3",
+          "text" : "Ring"
+        }
+      ],
+      "title" : "Call mum",
+      "whenApp" : "com.apple.Safari"
+    },
+    {
+      "body" : "",
+      "created" : "2026-12-02T13:59:59.625Z",
+      "edited" : "2026-12-02T13:59:59.625Z",
+      "id" : "DD1F1EFF-7CE7-4FDB-B646-EB2CDD42C4E8",
+      "kind" : "note",
+      "pinned" : true,
+      "remember" : 0,
+      "remindAt" : "2026-12-04T22:00:00.000Z",
+      "steps" : [
+
+      ],
+      "title" : "Verbs"
+    },
+    {
+      "body" : "",
+      "created" : "2026-12-03T14:00:00.125Z",
+      "doneAt" : "2026-12-03T14:00:01.124Z",
+      "edited" : "2026-12-03T14:00:01.124Z",
+      "id" : "B30A19DC-76CA-447E-8BA3-0132890D9DCA",
+      "kind" : "todo",
+      "pinned" : false,
+      "steps" : [
+
+      ],
+      "title" : "Done"
+    }
+  ]
+}

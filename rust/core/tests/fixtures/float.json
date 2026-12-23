@@ -1,0 +1,47 @@
+{
+  "bookmarks" : [
+    {
+      "title" : "X",
+      "url" : "https:\/\/x.com\/home"
+    },
+    {
+      "title" : "Pinterest",
+      "url" : "https:\/\/www.pinterest.com\/"
+    },
+    {
+      "title" : "YouTube",
+      "url" : "https:\/\/m.youtube.com"
+    }
+  ],
+  "savedFrames" : {
+    "x" : [
+      [
+        100,
+        80.5
+      ],
+      [
+        370,
+        660
+      ]
+    ]
+  },
+  "windows" : [
+    {
+      "height" : 640,
+      "hidden" : false,
+      "id" : "B170D7EC-FD06-4F0A-AF47-3B14BA1C92DE",
+      "kind" : "video",
+      "mobile" : true,
+      "opacity" : 1,
+      "pinned" : true,
+      "site" : "youtube",
+      "subtitles" : "\/a.srt",
+      "title" : "",
+      "url" : "https:\/\/youtu.be\/x",
+      "width" : 400,
+      "x" : 1.5,
+      "y" : 0,
+      "zoom" : 1
+    }
+  ]
+}

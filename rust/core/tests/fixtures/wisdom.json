@@ -1,0 +1,27 @@
+{
+  "found" : [
+    {
+      "id" : "932122C6-55F8-4A56-8F16-633E2FBF6379",
+      "origin" : "book",
+      "page" : 12,
+      "source" : "Book",
+      "text" : "Slow is smooth."
+    }
+  ],
+  "hidden" : [
+    "classic-9"
+  ],
+  "saved" : [
+    {
+      "id" : "B6E33313-5629-4EFE-B480-0B778618DEB5",
+      "origin" : "saved",
+      "source" : "Me",
+      "text" : "Calm."
+    }
+  ],
+  "shown" : {
+    "classic-108" : "2026-12-03T14:00:00.125Z",
+    "classic-11" : "2026-12-03T14:00:00.125Z",
+    "classic-9" : "2026-12-03T14:00:00.125Z"
+  }
+}

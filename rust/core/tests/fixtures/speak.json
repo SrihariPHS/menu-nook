@@ -1,0 +1,23 @@
+{
+  "asked" : {
+    "a" : "2026-12-03T14:00:00.125Z",
+    "wis-why" : "2026-12-03T14:00:00.125Z"
+  },
+  "history" : [
+    {
+      "answer" : "Read.",
+      "date" : "2026-12-03T14:00:00.125Z",
+      "id" : "5E67AA2D-0503-4CA2-ACC3-594AA49C52FA",
+      "phrases" : [
+        {
+          "term" : "a",
+          "why" : "b"
+        }
+      ],
+      "polished" : "I would read.",
+      "promptID" : "wis-wealth",
+      "question" : "“If money were no longer a concern, what would you do with your time?”",
+      "topic" : "wisdom"
+    }
+  ]
+}
