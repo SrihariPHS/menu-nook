@@ -31,7 +31,17 @@ define_class!(
     impl Panel {
         #[unsafe(method(canBecomeKeyWindow))]
         fn can_key(&self) -> bool {
-            self.ivars().asked.get()
+            // A check never takes the keyboard from whoever is using this Mac. It only says it has it.
+            !cfg!(feature = "check") && self.ivars().asked.get()
+        }
+        #[unsafe(method(isKeyWindow))]
+        fn is_key(&self) -> bool {
+            if cfg!(feature = "check") {
+                self.ivars().asked.get()
+            } else {
+                // SAFETY: the superclass's own answer to the same question.
+                unsafe { msg_send![super(self), isKeyWindow] }
+            }
         }
         #[unsafe(method(canBecomeMainWindow))]
         fn can_main(&self) -> bool {
@@ -101,6 +111,9 @@ impl Panel {
     pub fn take_keyboard(&self) {
         self.ivars().asked.set(true);
         self.makeKeyWindow();
+        if cfg!(feature = "check") {
+            notch().keyboard_moved();
+        }
     }
 
     /// Nook has no Edit menu, so cutting, copying, pasting, selecting all and undoing are sent to the field from here.
@@ -148,6 +161,7 @@ pub fn bare(w: &NSWindow) {
     unsafe { w.setReleasedWhenClosed(false) };
     w.setAnimationBehavior(NSWindowAnimationBehavior::None);
     w.setAcceptsMouseMovedEvents(true);
+    w.setIgnoresMouseEvents(cfg!(feature = "check"));
     w.setCollectionBehavior(
         NSWindowCollectionBehavior::CanJoinAllSpaces
             | NSWindowCollectionBehavior::FullScreenAuxiliary

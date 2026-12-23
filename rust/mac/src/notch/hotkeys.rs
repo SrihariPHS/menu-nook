@@ -137,10 +137,6 @@ fn quiet() -> bool {
 }
 
 fn add(id: u32, s: &Shortcut, act: Act) -> bool {
-    // A check must never take a key from whoever is using this Mac.
-    if cfg!(feature = "check") {
-        return false;
-    }
     if quiet() {
         return true;
     }
