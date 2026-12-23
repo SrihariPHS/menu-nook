@@ -71,7 +71,12 @@ final class SyncHost {
     /// The one that comes with Nook, updated whenever Nook is.
     #if PORT
     static let inside: URL? = { let url = URL(filePath: CommandLine.arguments[0]).deletingLastPathComponent().appending(path: "clipsync.exe"); return FileManager.default.fileExists(atPath: url.path) ? url : nil }()
-    static var installed: URL? { Windows.values("app.find", ["file": "clipsync.exe"]).text("path").map { URL(filePath: $0) } }
+    /// One you installed yourself. Windows can find Nook's own just as well, which is not that.
+    static var installed: URL? {
+        guard let path = Windows.values("app.find", ["file": "clipsync.exe"]).text("path") else { return nil }
+        let found = URL(filePath: path).standardizedFileURL
+        return found.path.lowercased() == inside?.standardizedFileURL.path.lowercased() ? nil : found
+    }
     #else
     static let inside = { let url = Bundle.main.bundleURL.appending(path: "Contents/Helpers/clipsync"); return FileManager.default.isExecutableFile(atPath: url.path) ? url : nil }()
     /// One you installed yourself. It shares its pairings with Nook's.
