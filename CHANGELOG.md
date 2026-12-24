@@ -14,9 +14,10 @@ Flick and ClipSync are part of Nook now: one download, one version, one update.
 - `nook tray` lists, adds and takes out files, and `nook version --json` says which Flick and ClipSync are inside.
 - Opening Flick opens it in the notch when Nook is showing it, and starts Nook if it's closed. There is only ever one pill, and without Nook, Flick opens as it always has.
 - Nook for Windows comes with Flick and ClipSync too, and Flick there now works in Nook as on a Mac, several at once included. It never did before: Nook couldn't see that Flick was open.
+- Nook for Windows no longer stops when something is pulled out of it, and closing the notch in the middle of a drag no longer ends the drag.
 - Nook for Windows no longer stands still while a program's icon loads, and speaks its announcements only when a screen reader is on.
 - Nook for Windows updates itself with the Mac's, and is in Installed apps, where it can be taken off.
-- The gooey pull works on every screen, and on Windows. Pull a timer down and the drop hangs from the island, whichever shape it is, stretches and lets go, as it does from a camera. Without a camera there was only a thin line. You can pull the closed island down as well.
+- The gooey pull works on every screen, and on Windows. Pull a timer down and the drop hangs from the island, whichever shape it is, stretches and lets go, as it does from a camera. Without a camera there was only a thin line. Taken off the dial, it is a drop of the timer's orange, on a Mac too, instead of a blue line. You can pull the closed island down as well.
 - Flick's pill comes out of the island on a screen without a camera, and settles below it.
 - What you copy on one computer is on your others even if they were asleep: the last ten copies of the day arrive when they wake, in the order they were made, and the newest is ready to paste.
 - ClipSync keeps going while Nook is open. It used to stop for good after four hours without a copy, and nothing said so. It starts again by itself if it stops, and you can still have it rest under Settings.

@@ -703,6 +703,11 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
                     await paint("island-\(name)-\(n)", CGSize(width: 650, height: 320), Goo(out: out, gap: gap, kick: 0, at: CGPoint(x: x, y: y), home: 325, camera: at, mouth: mouth) { Text("25m").font(.system(size: 23, weight: .semibold, design: .rounded)).foregroundStyle(.orange) }.background(Color(white: 0.6)))
                 }
             }
+            // Off the dial: the timer's own colour, over the notch it is in.
+            for (n, (x, y, gap, out, fill)) in [(325, 90, 0, 1, Color.orange), (400, 190, 0, 1, .orange), (330, 290, 0.4, 1, .orange), (330, 75, 0, 1, Color(white: 0.36)), (325, 60, 0, 0.3, .orange)].enumerated() as EnumeratedSequence<[(Double, Double, Double, Double, Color)]> {
+                await paint("island-dial-\(n)", CGSize(width: 650, height: 340), Goo(out: out, gap: gap, kick: 0, at: CGPoint(x: x, y: y), home: 325, camera: CGRect(x: 314, y: 39, width: 22, height: 22), mouth: Mouth(frame: .zero, kind: .capsule), fill: fill) {
+                    Text("25m").font(.system(size: 23, weight: .semibold, design: .rounded)).foregroundStyle(.black) }.background(alignment: .top) { Color.black.frame(height: 130) }.background(Color(white: 0.6)))
+            }
         }
         if wanted("stack") {
             for height in [5, 6] {

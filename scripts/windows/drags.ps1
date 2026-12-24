@@ -57,7 +57,7 @@ $f = [Windows.Forms.Form]@{ Text = 'Another program'; StartPosition = 'Manual'; 
 $f.Add_MouseDown({ $l = [Collections.Specialized.StringCollection]::new(); [void]$l.Add($file); $d = [Windows.Forms.DataObject]::new(); $d.SetFileDropList($l); [void]$f.DoDragDrop($d, 'Copy') })
 $f.Add_DragEnter({ $_.Effect = 'Copy' }); $f.Add_DragDrop({ $_.Data.GetFileDropList() -join ';' | Set-Content $got }); [Windows.Forms.Application]::Run($f)
 '@ | Set-Content $program
-    $other = Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-STA', '-File', $program, $file, $got -RedirectStandardError "$Out\other.txt"
+    $other = Start-Process pwsh -PassThru -NoNewWindow -ArgumentList '-NoProfile', '-STA', '-File', $program, $file, $got -RedirectStandardError "$Out\other.txt"
     Wait 3; Take 500 720; Pull 500 720 900 300; Pull 900 300 $mid 4; Wait 1.2; See 'file-over-nook'; Pull $mid 4 ($mid - 60) 110; Wait 0.6; See 'file-over-a-place'; Leave; Wait 1; See 'file-dropped'
     Until 'A file dropped on Nook is kept' { (Ask tray list) -match 'Notes' } { Ask tray list }
     if ((Ask tray list) -notmatch 'Notes') { [void](Ask tray add $file) }

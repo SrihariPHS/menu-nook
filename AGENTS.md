@@ -108,6 +108,8 @@ scripts/windows/install-check.ps1 # on GitHub's PCs only: installs with the line
 - GitHub builds and checks both kinds of PC on every push (`.github/workflows/windows.yml`), and keeps the app and the pictures.
 - What only Apple has is in `#if !PORT`, or a file left out in `Package.swift` with one of the same name in `Sources/Nook/Windows`.
   Leave the setting out too: never show a switch that does nothing.
+- Windows can deliver a press while Nook is still inside the last one. `tell` in `WindowsHost/src/lib.rs` makes those wait; wrap anything that waits for
+  an answer on purpose in `meanwhile`. Never give the keyboard back or hide a window while a button is down: `holding` and `let_go` in `window.rs`.
 - Ask Windows for things by name with `Windows.call` or `Windows.ask`, and answer in `WindowsHost/src/lib.rs`.
 
 ## Layout

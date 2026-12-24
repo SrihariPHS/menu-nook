@@ -277,7 +277,7 @@ final class AwakeTool: NookTool {
     /// Press on the tile and pull down to pick how long, like the Timer.
     func makeDrag(from origin: NSRect) -> (any DragHandler)? {
         let step = max(8, Pref.double(Pref.timerSensitivity) * 1.4)
-        return PullDragSession(origin: origin, measure: { dy, _ in AwakePull.value(dy: dy, pointsPerStep: step) },
+        return PullDragSession(origin: origin, colour: .white, measure: { dy, _ in AwakePull.value(dy: dy, pointsPerStep: step) },
                                label: { AwakePull.label($0.seconds) }) { [weak self] v in
             self?.begin(for: v.seconds.isInfinite ? nil : v.seconds)
         }
