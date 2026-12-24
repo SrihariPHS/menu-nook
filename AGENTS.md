@@ -106,7 +106,8 @@ scripts/windows/flick.ps1         # on GitHub's PCs only: the real Nook and the 
 scripts/windows/install-check.ps1 # on GitHub's PCs only: installs with the line, over itself, and takes it off again
 ```
 
-- GitHub builds and checks both kinds of PC on every push (`.github/workflows/windows.yml`), and keeps the app and the pictures.
+- GitHub builds and checks both kinds of PC for every pull request and on `main` (`.github/workflows/windows.yml`), and keeps the app and the pictures.
+  Nook is built once for each; what points and types then runs on machines of its own, side by side.
 - What only Apple has is in `#if !PORT`, or a file left out in `Package.swift` with one of the same name in `Sources/Nook/Windows`.
   Leave the setting out too: never show a switch that does nothing.
 - Windows can deliver a press while Nook is still inside the last one. `tell` in `WindowsHost/src/lib.rs` makes those wait; wrap anything that waits for
