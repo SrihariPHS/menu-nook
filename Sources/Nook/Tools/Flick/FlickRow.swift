@@ -12,35 +12,94 @@ struct FlickRow: View {
     private var link: FlickLink { .shared }
     static let width: CGFloat = 90, gap: CGFloat = 8, plus: CGFloat = 36
 
+    /// The pill is still on its way out, so what comes out of it waits.
+    @State private var early = true
+
     var body: some View {
         let s = link.state, on = shown && link.stage == .on && s.knowsRow
         // Left of the camera there is only room further left.
         let one = left ? s.before + s.after : s.before, two = left ? [] : s.after
         ZStack(alignment: .topLeading) {
             if on {
-                ForEach(Array(one.reversed().enumerated()), id: \.element.id) { i, f in cell(f, x: rest.minX - Self.gap - Self.width / 2 - CGFloat(i) * (Self.width + Self.gap), from: .trailing) }
-                ForEach(Array(two.enumerated()), id: \.element.id) { i, f in cell(f, x: rest.maxX + Self.gap + Self.width / 2 + CGFloat(i) * (Self.width + Self.gap), from: .leading) }
+                ForEach(Array(one.reversed().enumerated()), id: \.element.id) { i, f in cell(f, x: rest.minX - Self.gap - Self.width / 2 - CGFloat(i) * (Self.width + Self.gap), toward: -1) }
+                ForEach(Array(two.enumerated()), id: \.element.id) { i, f in cell(f, x: rest.maxX + Self.gap + Self.width / 2 + CGFloat(i) * (Self.width + Self.gap), toward: 1) }
                 if !s.full, s.several || s.underway || pill.typing || pill.near {
                     let past = CGFloat(left ? one.count : two.count) * (Self.width + Self.gap) + Self.gap + Self.plus / 2
                     AddFlick { link.turn(to: nil) }
                         .notchHover { pill.hovered($0) }
                         .position(x: left ? rest.minX - past : rest.maxX + past, y: rest.minY + row / 2)
-                        .transition(Motion.moves ? .scale(scale: 0.4).combined(with: .opacity) : .opacity)
+                        .buds(left ? -1 : 1, to: CGRect(x: (left ? rest.minX - past : rest.maxX + past) - Self.plus / 2, y: rest.minY + (row - Self.plus) / 2, width: Self.plus, height: Self.plus), wait: early ? 0.24 : 0)
                 }
             }
         }
         .animation(Motion.spring(0.44, bounce: 0.22), value: s.row.map(\.id))
         .animation(Motion.spring(0.44, bounce: 0.22), value: s.row.first { $0.open }?.id)
-        .animation(Motion.spring(0.34, bounce: 0.24), value: on)
+        // Not before the pill itself is there to come out of.
+        .animation(Motion.spring(0.44, bounce: 0.2).delay(on && Motion.moves ? 0.24 : 0), value: on)
+        .task(id: on) { if on { try? await Task.sleep(for: .seconds(0.5)) }; if !Task.isCancelled { early = !on } }
         .animation(Motion.spring(0.34, bounce: 0.24), value: pill.near)
     }
 
-    private func cell(_ f: FlickState.One, x: CGFloat, from edge: UnitPoint) -> some View {
+    private func cell(_ f: FlickState.One, x: CGFloat, toward: CGFloat) -> some View {
         WaitingFlick(one: f, height: row)
             .notchHover { pill.hovered($0) }
             .position(x: x, y: rest.minY + row / 2)
-            // Folded up out of the open one, and back into it.
-            .transition(Motion.moves ? .scale(scale: 0.4, anchor: edge).combined(with: .opacity) : .opacity)
+            .buds(toward, to: CGRect(x: x - Self.width / 2, y: rest.minY, width: Self.width, height: row), wait: early ? 0.24 : 0)
+    }
+}
+
+private extension View {
+    /// Out of the side of what is beside it to where it goes, and back into it. `toward`: 1 to the right, -1 to the left.
+    func buds(_ toward: CGFloat, to spot: CGRect, wait: Double) -> some View {
+        transition(Motion.moves ? .modifier(active: Bud(inside: true, toward: toward, spot: spot, wait: wait), identity: Bud(inside: false, toward: toward, spot: spot, wait: wait)) : .opacity)
+    }
+}
+
+/// A drop on its way out of the pill. It swells from the side, a neck holds on and thins, and then it lets go.
+private struct Bud: ViewModifier {
+    let inside: Bool, toward: CGFloat, spot: CGRect, wait: Double
+    func body(content: Content) -> some View {
+        content
+            .opacity(inside ? 0 : 1)
+            .animation(inside ? .easeOut(duration: 0.08) : .easeOut(duration: 0.16).delay(wait + 0.18), value: inside)
+            .offset(x: inside ? -toward * FlickRow.gap : 0)
+            .background {
+                // Solid while it moves, like the pill on its way out of the camera, and glass once it is there.
+                BudShape(out: inside ? 0 : 1, toward: toward, spot: spot).fill(Color(nsColor: .windowBackgroundColor))
+                    .animation(Motion.spring(0.44, bounce: 0.2).delay(inside ? 0 : wait), value: inside)
+                    .opacity(inside ? 1 : 0)
+                    .animation(.easeOut(duration: 0.16).delay(inside ? 0 : wait + 0.34), value: inside)
+                    .allowsHitTesting(false)
+            }
+    }
+}
+nonisolated private struct BudShape: Shape {
+    /// 0 inside the pill, 1 in its place.
+    var out: CGFloat
+    let toward: CGFloat, spot: CGRect
+    var animatableData: CGFloat { get { out } set { out = newValue } }
+
+    func path(in rect: CGRect) -> Path {
+        func mix(_ a: CGFloat, _ b: CGFloat, _ k: CGFloat) -> CGFloat { a + (b - a) * k }
+        // Nothing to see until it moves: the pill it comes from may not be there yet.
+        guard out > 0.01 else { return Path() }
+        let rect = spot, edge = toward > 0 ? rect.minX - 8 : rect.maxX + 8, side = min(rect.width, rect.height)
+        let w = max(4, mix(side * 0.6, rect.width, out)), h = max(4, mix(side * 0.6, rect.height, out))
+        let mid = mix(edge - toward * side * 0.4, rect.midX, out)
+        let drop = CGRect(x: mid - w / 2, y: rect.midY - h / 2, width: w, height: h)
+        var p = Path(roundedRect: drop, cornerRadius: min(24, min(w, h) / 2), style: .continuous)
+        let hold = 1 - min(1, max(0, (out - 0.3) / 0.5))
+        if hold > 0.02 {
+            // Wide where it leaves the pill and where it meets the drop, thin between.
+            let from = edge - toward * 6, to = toward > 0 ? drop.minX + w * 0.35 : drop.maxX - w * 0.35, middle = (from + to) / 2
+            let a = rect.height * 0.36 * hold, b = h * 0.42 * hold, thin = min(a, b) * 0.45
+            var neck = Path()
+            neck.move(to: CGPoint(x: from, y: rect.midY - a)); neck.addQuadCurve(to: CGPoint(x: to, y: rect.midY - b), control: CGPoint(x: middle, y: rect.midY - thin))
+            neck.addLine(to: CGPoint(x: to, y: rect.midY + b)); neck.addQuadCurve(to: CGPoint(x: from, y: rect.midY + a), control: CGPoint(x: middle, y: rect.midY + thin))
+            neck.closeSubpath()
+            p = p.union(neck)
+        }
+        return p
     }
 }
 

@@ -1135,7 +1135,7 @@ app.run()
     check("Deny is in reach under a long list", await press("Deny")); check("and the list goes with the question", await until(1) { link.state.access.isEmpty && link.state.accessLines.isEmpty })
     // Several Flicks in a row. The words in the box stay with the one they were for.
     pill.open(); await wait(0.5); await type("for the first"); _ = await until(1) { link.text == "for the first" }
-    check("+ adds another", await press("New Flick")); check("and opens it, empty", await until(2) { link.state.several && link.state.hue == 1 && link.text.isEmpty && pill.typing }, "\(link.state.row.map(\.id)) “\(link.text)”"); await wait(0.7); await photo("row")
+    check("+ adds another", await press("New Flick")); if env["OUT"] != nil { for i in 0..<5 { await wait(0.04); await photo("bud\(i)") } }; check("and opens it, empty", await until(2) { link.state.several && link.state.hue == 1 && link.text.isEmpty && pill.typing }, "\(link.state.row.map(\.id)) “\(link.text)”"); await wait(0.7); await photo("row")
     await type("slow job"); enter(); check("it works", await until(1) { link.state.working }); await wait(0.6)
     check("back to the first, by its mark", await press("Open Flick 1")); check("with its words", await until(1.5) { link.state.hue == 0 && link.text == "for the first" }, link.text); check("while the other works on beside it", link.state.after.first?.working == true); await wait(0.6); await photo("row-working")
     link.send(["do": "test-ask", "id": "f2"]); check("one that needs you says so", await until(1) { link.state.after.first?.asks == true }); await wait(0.5); await photo("row-asks")
@@ -1161,7 +1161,7 @@ app.run()
     // Unused.
     check("stays open unless asked", link.ends == nil); d.set(15, forKey: Pref.flickUnused); link.doze(); check("the countdown", abs((link.ends?.timeIntervalSinceNow ?? 0) - 900) < 5); pill.open(); await wait(0.5); check("not while you're using it", link.ends == nil); pill.close(); d.set(0, forKey: Pref.flickUnused); link.doze()
     // Turned off here, Flick keeps going in its own window.
-    Strip.set("flick", false); check("turning it off lets go", await until(3) { link.stage == .off } && (try? String(contentsOfFile: env["FLICK_LOG"]!, encoding: .utf8))?.contains("gone") == true && last("quit") == nil); check("and leaves the strip", !NotchController.places.contains { $0.id == "flick" })
+    Strip.set("flick", false); check("turning it off lets go", await until(3) { link.stage == .off && (try? String(contentsOfFile: env["FLICK_LOG"]!, encoding: .utf8))?.contains("gone") == true } && last("quit") == nil); check("and leaves the strip", !NotchController.places.contains { $0.id == "flick" })
     // Flick's own pill pushed up into the notch comes in from where it was let go; pulled down, it goes back.
     let from = CGRect(x: screen.frame.midX - 243, y: screen.visibleFrame.maxY - 76, width: 486, height: 76)
     FlickDock.shared.take(from: from); await wait(0.05)

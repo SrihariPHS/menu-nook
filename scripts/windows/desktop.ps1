@@ -18,6 +18,11 @@ public static class Screens {
 }
 '@
 Write-Host "Screen $([Screens]::Widen())"
+# GitHub's ARM machines keep opening a "WSL must be updated" window over everything, even minutes later, and it takes the keys being
+# typed. A program that ends at once starts in its place.
+$wsl = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\wsl.exe'
+New-Item $wsl -Force -ErrorAction Ignore | Out-Null
+Set-ItemProperty $wsl Debugger "$env:SystemRoot\System32\systray.exe" -ErrorAction Ignore
 # Not its terminal: GitHub's own runner can be living in one.
 Get-Process wsl -ErrorAction Ignore | Stop-Process -Force -ErrorAction Ignore
 (New-Object -ComObject Shell.Application).MinimizeAll()

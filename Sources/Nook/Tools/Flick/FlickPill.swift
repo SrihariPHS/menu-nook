@@ -266,31 +266,40 @@ struct FlickPillView: View {
     @State private var size = CGSize(width: FlickPillContent.width, height: 48)
     /// How far it has been pulled down, on its way back to Flick.
     @State private var pull: CGFloat = 0
+    /// How long until it is where it is going, to the eye.
+    static let arrived = 0.4
 
     var body: some View {
         let left = pill.place == .left, shape = PillShape(out: pill.out ? 1 : 0, size: size, camera: pill.camera, left: left)
         // In its place: out of the camera, or arrived from where Flick's own pill was.
         let settled = pill.out && pill.landing == nil
+        let coming = pill.out ? Motion.spring(0.5, bounce: 0.2) : Motion.spring(0.34, bounce: 0)
         // Left of the camera it keeps to the menu bar's height.
         let row = left ? max(30, pill.camera.height - 4) : 48
         GeometryReader { g in
             let rest = PillShape.rest(size, camera: pill.camera, left: left, in: CGRect(origin: .zero, size: g.size))
             ZStack(alignment: .topLeading) {
-                // Glass once it is in place; it can't follow a shape that is still moving.
+                // Behind the pill, so the + and the others come out of its side.
+                FlickRow(pill: pill, rest: rest, row: row, left: left, shown: settled)
+                // Glass once it is in place; it can't follow a shape that is still moving. It is put under the solid one just
+                // before that fades, when both are the same size, so there is never more than one pill to be seen.
                 Color.clear.frame(width: rest.width, height: rest.height).nookSurface(radius: 24)
                     .position(x: rest.midX, y: rest.midY).opacity(settled ? 1 : 0)
-                    .animation(settled ? .easeOut(duration: 0.2).delay(Motion.moves ? 0.3 : 0) : .easeOut(duration: 0.06), value: settled)
+                    .animation(settled ? .linear(duration: 0.02).delay(Motion.moves ? Self.arrived : 0) : .easeOut(duration: 0.06), value: settled)
+                // The shape has its own spring. Left to the fade's timing, it would wait inside the camera and then jump.
                 shape.fill(Color(nsColor: .windowBackgroundColor))
+                    .animation(coming, value: pill.out)
                     .opacity(pill.out || pill.morphing ? 0 : 1)
-                    .animation(pill.out ? .easeOut(duration: 0.2).delay(Motion.moves ? 0.3 : 0) : .easeOut(duration: 0.06), value: pill.out)
+                    .animation(pill.out ? .easeOut(duration: 0.2).delay(Motion.moves ? Self.arrived + 0.03 : 0) : .easeOut(duration: 0.06), value: pill.out)
                     .allowsHitTesting(false)
                 if pill.morphing {
                     // Flick's own pill, moving from where it was let go into its place under the camera.
                     let f = pill.landing ?? rest
                     RoundedRectangle(cornerRadius: min(24, f.height / 2), style: .continuous).fill(Color(nsColor: .windowBackgroundColor))
                         .frame(width: f.width, height: f.height).position(x: f.midX, y: f.midY)
+                        .animation(Motion.moves ? Motion.spring(0.46, bounce: 0.14) : .easeOut(duration: 0.15), value: settled)
                         .opacity(settled ? 0 : 1)
-                        .animation(settled ? .easeOut(duration: 0.2).delay(Motion.moves ? 0.34 : 0) : nil, value: settled)
+                        .animation(settled ? .easeOut(duration: 0.2).delay(Motion.moves ? Self.arrived + 0.03 : 0) : nil, value: settled)
                         .allowsHitTesting(false)
                 }
                 FlickPillContent(pill: pill, row: row)
@@ -302,7 +311,6 @@ struct FlickPillView: View {
                     .animation(settled ? Motion.spring(0.36, bounce: 0.1).delay(Motion.moves ? (pill.morphing ? 0.26 : 0.13) : 0) : .easeOut(duration: 0.1), value: settled)
                     // Never past the edge of the pill while it is still growing.
                     .clipShape(shape)
-                FlickRow(pill: pill, rest: rest, row: row, left: left, shown: settled)
             }
             .offset(y: pull)
             .opacity(pill.handedBack ? 0 : 1)
@@ -318,7 +326,7 @@ struct FlickPillView: View {
                     else { withAnimation(Motion.moves ? Motion.spring(0.4, bounce: 0.2) : nil) { pull = 0 } }
                 })
         }
-        .animation(pill.out ? Motion.spring(0.5, bounce: 0.2) : Motion.spring(0.34, bounce: 0), value: pill.out)
+        .animation(coming, value: pill.out)
         .onChange(of: pill.out) { _, out in if out { pull = 0 } }
         .foregroundStyle(.primary)
     }

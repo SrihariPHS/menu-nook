@@ -61,7 +61,7 @@ function Button($name) {
 function Quit($what) { if ($what -eq 'Nook') { [Look]::CloseNook() } else { [Look]::CloseFlick() }; foreach ($k in 1..40) { if (-not (Procs $what)) { return }; Wait 0.2 }; Check "$what quits when asked" $false }
 
 try {
-    Change "$data\settings.json" @{ 'general.onboarded' = $true; 'notch.open' = 'hover' }
+    Change "$data\settings.json" @{ 'general.onboarded' = $true; 'general.carried' = $true; 'notch.open' = 'hover' }
     Start-Process "$Nook\Nook.exe"; Wait 4
     $s = Status
     Check 'Flick comes with Nook, and is left alone until you connect it' ($s.comesWithNook -and -not $s.running -and -not $s.inNotch -and -not (Test-Path $flick)) ($s | ConvertTo-Json -Compress)
