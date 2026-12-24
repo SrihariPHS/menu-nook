@@ -29,7 +29,7 @@ final class FlickTool: NookTool {
         let words = cmd.args.joined(separator: " "), there = FlickLink.url != nil, on = FlickLink.running != nil
         switch cmd.action.lowercased() {
         case "", "status":
-            if cmd.json { return .output("{\"installed\":\(there),\"running\":\(on),\"inNotch\":\(Pref.bool(Pref.flickShow)),\"unusedMinutes\":\(Pref.int(Pref.flickUnused, 0))}") }
+            if cmd.json { return .output("{\"installed\":\(there),\"running\":\(on),\"comesWithNook\":\(FlickLink.inside != nil),\"inNotch\":\(Pref.bool(Pref.flickShow)),\"unusedMinutes\":\(Pref.int(Pref.flickUnused, 0))}") }
             return .output(!there ? "Flick isn’t on this Mac." : (on ? "Flick is open" : "Flick is closed") + (Pref.bool(Pref.flickShow) ? ", and shows in the notch" : ", in its own window"))
         case "unused":
             guard let m = OnDemand.minutes(words) else { return .failure("Say how long: nook flick unused 1h, or never") }
@@ -50,6 +50,9 @@ final class FlickTool: NookTool {
         case "on": Strip.set(id, true); link.turnOn(); pill.open()
         case "off": Strip.set(id, false)
         case "open", "": if Strip.isOn(id) { pill.open() }
+        // From Flick itself, when it is opened with Nook connected: the one inside Nook takes over, or it is only saying it's there.
+        case "handover": if Strip.isOn(id) { link.handover(); if words != "quiet" { pill.open() } }
+        case "here": link.find()
         case "ask": if Strip.isOn(id), !words.isEmpty { link.text = String(words.prefix(2000)); pill.open() }
         case "stop": if link.state.working { link.act("stop") }
         case "quit": link.turnOff()
@@ -82,10 +85,14 @@ private struct FlickSettings: View {
                     default: if shown { Button(FlickLink.running == nil ? "Open Flick" : "Try again") { link.turnOn() } }
                     }
                 } label: { Text(shown ? FlickLink.title : "Flick uses its own window") }
-                Note("Flick controls this Mac by talking or typing. Turn this on to use it from the notch, or push Flick’s own pill up into the notch. Pull it down out of the notch and Flick looks the way it always has.")
+                if FlickLink.inside != nil, FlickLink.running != nil, !FlickLink.usingInside {
+                    LabeledContent { Button("Use the one in Nook") { link.useInside() } } label: { Text("This is the Flick you installed yourself"); Text("It updates by itself. The one in Nook is updated with Nook.").font(.system(size: 11.5)).foregroundStyle(.secondary) }
+                }
+                Note((FlickLink.usingInside ? "Flick comes with Nook and is updated with it. " : "") + "It works in your apps when you talk or type to it. Pull its pill down out of the notch and it has a window of its own; push it back up and it is here again.")
             }
             Section {
-                ChoicePicker("Comes out", key: Pref.flickPlace, FlickPlace.self)
+                // On a screen without a camera there is nothing to be left of.
+                if NSScreen.screens.contains(where: { $0.nookConnection != nil }) { ChoicePicker("Comes out", key: Pref.flickPlace, FlickPlace.self) }
                 Note("It is only as big as what it has to say, and goes back when it’s done.")
             }
             Section {
@@ -94,8 +101,8 @@ private struct FlickSettings: View {
             }
             if link.stage == .on {
                 Section {
-                    LabeledContent { Button("Open") { link.act("library") } } label: { Text("Memory, calls and controls") }
-                    Note("What Flick remembers and which apps it may use are kept in Flick.")
+                    LabeledContent { Button("Open") { link.act("library") } } label: { Text("Flick’s own settings") }
+                    Note("Its voice, its model, what it remembers and which apps it may use.")
                 }
             }
         }

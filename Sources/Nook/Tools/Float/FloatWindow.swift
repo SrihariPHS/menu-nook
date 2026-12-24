@@ -445,11 +445,20 @@ final class FloatController: NSObject, NSWindowDelegate {
         let card = CALayer()
         card.backgroundColor = NSColor(white: 0.09, alpha: 1).cgColor
         let size = container.bounds.size
+        #if PORT
+        card.contents = container
+        let drawn = true
+        #else
+        var drawn = false
         if let ctx = CGContext(data: nil, width: Int(size.width), height: Int(size.height),
                                bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
             layer.render(in: ctx)
             card.contents = ctx.makeImage()
+            drawn = true
+        }
+        #endif
+        if drawn {
             if opening && (web?.hasDocument == false || (player != nil && videoSize == nil)) {
                 // WebKit has no first frame yet. Keep the launch dark, with the site's own mark,
                 // without flashing an empty document.

@@ -67,6 +67,22 @@ struct NotchTests {
         #expect(NotchLayout.island(screen: screen, visible: CGRect(x: 0, y: 0, width: 300, height: 800), form: .pill, camera: false) == nil)
     }
 
+    @Test func islandPositionAndShapes() throws {
+        let screen = CGRect(x: -1440, y: 0, width: 1440, height: 900)
+        let visible = CGRect(x: -1400, y: 0, width: 1400, height: 868)
+        for camera in [true, false] {
+            var resting = Set<CGFloat>()
+            for form in IslandForm.allCases {
+                let left = try #require(NotchLayout.island(screen: screen, visible: visible, form: form, camera: camera, position: -2))
+                let right = try #require(NotchLayout.island(screen: screen, visible: visible, form: form, camera: camera, position: 2))
+                #expect(left.minX == visible.minX && right.maxX == visible.maxX)
+                if camera { #expect(left.maxY < visible.maxY) }
+                resting.insert(IslandLook(form: form, window: left.size, content: nil).rect.width)
+            }
+            #expect(resting.count == IslandForm.allCases.count)
+        }
+    }
+
     @Test func islandRestsSmallAndGrowsForWhatIsInIt() {
         let window = CGSize(width: NotchLayout.islandReach, height: 21)
         let dot = IslandLook(form: .dot, window: window, content: nil)

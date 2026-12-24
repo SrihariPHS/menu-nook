@@ -27,10 +27,12 @@ public enum NotchLayout {
     /// The island's window. On a screen without a camera it lives in the menu bar: the dip hangs from the top edge,
     /// the pill and the dot sit in the middle of the bar. Under a camera, or with no menu bar, the pill floats just
     /// below the top. As tall as the island gets and `islandReach` wide.
-    public static func island(screen: CGRect, visible: CGRect, form: IslandForm, camera: Bool) -> CGRect? {
+    public static func island(screen: CGRect, visible: CGRect, form: IslandForm, camera: Bool, position: Double = 0) -> CGRect? {
         guard visible.width >= islandReach, visible.height >= 190 else { return nil }
-        let bar = screen.maxY - visible.maxY, x = ((camera ? visible.midX : screen.midX) - islandReach / 2).rounded()
-        if !camera, form == .dip {
+        let bar = screen.maxY - visible.maxY
+        let travel = (visible.width - islandReach) / 2
+        let x = (visible.minX + travel * (1 + min(1, max(-1, position)))).rounded()
+        if !camera, form.attached {
             let h = bar >= 20 ? bar : 24
             return CGRect(x: x, y: screen.maxY - h, width: islandReach, height: h)
         }
@@ -70,6 +72,10 @@ public enum IslandForm: String, CaseIterable, Sendable {
     case pill
     /// A small round dot, like a camera's lens.
     case dot
+    case dynamic
+    case notch
+
+    public var attached: Bool { self == .dip || self == .notch }
 }
 
 /// What the island draws inside its window, in the window's own points (origin at the bottom left).
@@ -93,8 +99,8 @@ public struct IslandLook: Equatable, Sendable {
             return
         }
         switch form {
-        case .pill:
-            let width = (h * 3.6).rounded()
+        case .pill, .dynamic, .notch:
+            let width = min(w, (h * (form == .pill ? 3.6 : form == .dynamic ? 5.6 : 7)).rounded())
             rect = CGRect(x: (mid - width / 2).rounded(), y: 0, width: width, height: h)
         case .dot:
             let d = min(h, max(10, (h * 0.55).rounded()))
@@ -105,6 +111,9 @@ public struct IslandLook: Equatable, Sendable {
             sag = 6
         }
     }
+
+    /// Part of the top edge of the screen, rather than a shape of its own under it.
+    public func hangs(in window: CGSize) -> Bool { form.attached && (!live || rect.maxY >= window.height) }
 
     /// Where the pointer opens it: never narrower than a fingertip's worth, and the whole height of its window.
     public func target(in window: CGSize) -> CGRect {

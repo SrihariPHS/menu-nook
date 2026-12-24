@@ -33,7 +33,12 @@ final class ClipboardTool: NookTool {
         ClipSession.shared.onPair = { [weak self] in
             self?.lastChange = NSPasteboard.general.changeCount
         }
-        SyncHost.shared.receive = { text, png in ClipSession.shared.receive?(text, png) }
+        SyncHost.shared.receive = { [weak self] text, png, from in
+            self?.device = from.isEmpty ? nil : from
+            ClipSession.shared.receive?(text, png)
+            self?.device = nil
+        }
+        SyncHost.shared.missed = { [weak self] in self?.catchUp($0) }
         ClipSession.shared.receive = { [weak self] text, png in
             guard let self, Pref.bool(Pref.clipboardShow) else { return }
             let pb = NSPasteboard.general
@@ -59,7 +64,7 @@ final class ClipboardTool: NookTool {
                 MainActor.assumeIsolated { self?.sleeping = true; self?.stopTicking(); ClipSession.shared.stop() }
             },
             ws.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.sleeping = false; self?.rest(false); ClipSession.shared.resume() }
+                MainActor.assumeIsolated { self?.sleeping = false; self?.rest(false); ClipSession.shared.resume(); SyncHost.shared.woke() }
             },
             NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.rearm() }
@@ -124,7 +129,7 @@ final class ClipboardTool: NookTool {
     /// Reads the pasteboard only if it changed since last time.
     func check(remote: Bool = false) {
         let pb = NSPasteboard.general
-        guard !sleeping, pb.changeCount != lastChange, Pref.bool(Pref.clipboardShow) else { return }
+        guard !sleeping || remote, pb.changeCount != lastChange, Pref.bool(Pref.clipboardShow) else { return }
         lastChange = pb.changeCount
         let types = pb.types ?? []
         // Password managers mark what they copy; never keep it.
@@ -138,10 +143,10 @@ final class ClipboardTool: NookTool {
         } else if let text = pb.string(forType: .string) {
             guard !text.isEmpty, text.utf8.count <= ClipHistory.longest else { return }
             if !remote { ClipSession.shared.share(text: text); SyncHost.shared.share(text: text) }
-            clip = Clip(text: text, app: remote ? "ClipSync" : app?.localizedName, bundle: app?.bundleIdentifier, at: .now)
+            clip = Clip(text: text, app: remote ? device ?? "ClipSync" : app?.localizedName, bundle: app?.bundleIdentifier, at: .now)
         } else if let raw = pb.data(forType: .png) ?? pb.data(forType: .tiff) {
             let isPNG = types.contains(.png), name = UUID().uuidString + ".png", file = Self.imageFolder.appendingPathComponent(name)
-            let made = Clip(image: name, app: remote ? "ClipSync" : app?.localizedName, bundle: app?.bundleIdentifier, at: .now)
+            let made = Clip(image: name, app: remote ? device ?? "ClipSync" : app?.localizedName, bundle: app?.bundleIdentifier, at: .now)
             // A big screenshot takes a while to turn into a file, so that happens out of your way.
             Task {
                 guard let png = await Self.keep(raw, isPNG: isPNG, at: file) else { return }
@@ -151,6 +156,41 @@ final class ClipboardTool: NookTool {
             return
         }
         if let clip { keep(clip) }
+    }
+
+    /// Which of your devices a copy is coming in from.
+    @ObservationIgnored private var device: String?
+
+    /// Copied on another device while this one was asleep or away. All of it goes in the list, in its place, and the newest
+    /// on the clipboard too, unless something was copied here since.
+    private func catchUp(_ missed: [SyncHost.Missed]) {
+        guard Pref.bool(Pref.clipboardShow) else { return }
+        check()
+        for one in missed {
+            if one.now, history.clips.allSatisfy({ $0.last < one.at }) { SyncHost.shared.receive?(one.text, one.png, one.from); continue }
+            let from = one.from.isEmpty ? "ClipSync" : one.from
+            if let text = one.text { insert(Clip(text: text, app: from, at: one.at)) }
+            else if let png = one.png, NSBitmapImageRep(data: png) != nil {
+                let name = UUID().uuidString + ".png", file = Self.imageFolder.appendingPathComponent(name), clip = Clip(image: name, app: from, at: one.at)
+                let near = history.clips.filter { abs($0.last.timeIntervalSince(one.at)) < 86400 }.compactMap(\.image).map { Self.imageFolder.appendingPathComponent($0) }
+                Task { if await Self.isNew(png, beside: near), await Self.keep(png, isPNG: true, at: file) != nil { insert(clip) } }
+            }
+        }
+    }
+    private func insert(_ clip: Clip) {
+        var next = history
+        let dropped = next.insert(clip, keep: ClipboardKeep.current(Pref.clipboardKeep).count)
+        guard next != history else { return }
+        history = next
+        removeImages(dropped)
+        saveSoon()
+    }
+    /// Whether a picture isn't one that is here already.
+    @concurrent private static func isNew(_ png: Data, beside files: [URL]) async -> Bool {
+        !files.contains { file in
+            guard (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) == png.count else { return false }
+            return (try? Data(contentsOf: file)) == png
+        }
     }
 
     @concurrent private static func keep(_ raw: Data, isPNG: Bool, at file: URL) async -> Data? {
@@ -219,12 +259,16 @@ final class ClipboardTool: NookTool {
         guard AXIsProcessTrusted() else { return Allow.ask(.access) }
         // The keyboard is back with the app in front by then.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
+            #if PORT
+            Windows.call("keys.paste")
+            #else
             let source = CGEventSource(stateID: .hidSystemState)
             for down in [true, false] {
                 let key = CGEvent(keyboardEventSource: source, virtualKey: 9, keyDown: down)
                 key?.flags = .maskCommand
                 key?.post(tap: .cgSessionEventTap)
             }
+            #endif
         }
     }
     /// ⌃⌘1–9: the last nine things you copied.

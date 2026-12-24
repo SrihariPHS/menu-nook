@@ -15,7 +15,11 @@ final class MailBox {
     private var asking: Set<Show> = []
     private var problems: [Show: MailReader.Problem] = [:]
     @ObservationIgnored private var forget: DispatchWorkItem?
-    private static let bundle = "com.apple.mail"
+    #if PORT
+    static let bundle = "com.microsoft.Outlook", app = "Outlook"
+    #else
+    static let bundle = "com.apple.mail", app = "Mail"
+    #endif
     var mailOpen: Bool { !NSRunningApplication.runningApplications(withBundleIdentifier: Self.bundle).isEmpty }
 
     func rows(_ show: Show) -> [MailHeader]? { found[show]?.rows }
@@ -31,7 +35,11 @@ final class MailBox {
         problems[show] = nil
         Task {
             let live = show == .live, unread = show == .unread
+            #if PORT
+            let result = await MailReader.fetch(streams: live, unread: unread)
+            #else
             let result = await Task.detached(priority: .userInitiated) { try MailReader.fetch(streams: live, unread: unread) }.result
+            #endif
             asking.remove(show)
             switch result {
             case .success(let rows):
@@ -52,10 +60,18 @@ final class MailBox {
     }
 
     static func link(_ id: String?) -> URL? {
+        #if PORT
+        // Outlook has no links to a message.
+        return nil
+        #else
         guard let id, !id.isEmpty, let escaped = ("<" + id + ">").addingPercentEncoding(withAllowedCharacters: .alphanumerics) else { return nil }
         return URL(string: "message://" + escaped)
+        #endif
     }
     static func open(_ id: String?) {
+        #if PORT
+        if let id, Windows.call("mail.open", ["id": id]) as? Bool == true { return AppModel.shared.notch.hide() }
+        #endif
         if let url = link(id), NSWorkspace.shared.open(url) { return AppModel.shared.notch.hide() }
         guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) else { return }
         AppModel.shared.notch.hide()
@@ -129,8 +145,8 @@ private struct MailPane: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .well(radius: 20)
             VStack(spacing: 8) {
-                if let icon = AppArt.icon("com.apple.mail") {
-                    PlaceTile(title: "Mail", count: Badges.shared.apps["com.apple.mail"]) { ArtIcon(image: icon, size: 24) } action: { MailBox.open(nil) }
+                if let icon = AppArt.icon(MailBox.bundle) {
+                    PlaceTile(title: MailBox.app, count: Badges.shared.apps[MailBox.bundle]) { ArtIcon(image: icon, size: 24) } action: { MailBox.open(nil) }
                 }
                 ForEach(Self.places, id: \.url) { place in
                     PlaceTile(title: place.title, count: nil) { BrandMark(brand: place.brand, size: 16) } action: {
@@ -171,6 +187,7 @@ private struct MailPane: View {
         case .denied: "Nook isn’t allowed to read Mail"
         case .slow: "Mail isn’t answering"
         case .other: "Couldn’t get your mail"
+        case .missing: "Classic Outlook isn’t here"
         }
     }
     private static func advice(_ problem: MailReader.Problem) -> String {
@@ -178,6 +195,7 @@ private struct MailPane: View {
         case .denied: "Allow Nook under System Settings → Privacy & Security → Automation."
         case .slow: "It may be busy or asking you something. Open Mail, then try again."
         case .other: "Open Mail and check that your account is set up there, then try again."
+        case .missing: "Nook can only read new mail from classic Outlook. Other mail opens in a window from the list beside this."
         }
     }
 }
@@ -214,7 +232,7 @@ private struct MailRow: View {
             Button("Open in Mail") { MailBox.open(message.messageID) }
             Button("Copy the subject") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(message.subject, forType: .string) }
             Divider()
-            Button("Remind me about this…") { Remind.about(PlanAbout(title: "Reply to \(name): \(message.subject)", url: MailBox.link(message.messageID)?.absoluteString, bundle: "com.apple.mail", app: "Mail")) }
+            Button("Remind me about this…") { Remind.about(PlanAbout(title: "Reply to \(name): \(message.subject)", url: MailBox.link(message.messageID)?.absoluteString, bundle: MailBox.bundle, app: MailBox.app)) }
         }
         .privacySensitive()
     }

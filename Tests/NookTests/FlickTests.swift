@@ -20,9 +20,36 @@ import Testing
         #expect(!FlickState([:]).active)
     }
 
+    @Test func theRowIsReadInOrder() throws {
+        let s = try state(#"{"title":"Working…","note":"Added · up next","words":"","row":[{"id":"a","hue":2,"working":true,"alert":true},{"id":"b","open":true},{"id":"c","hue":9,"call":true},{"title":"no id"}]}"#)
+        #expect(s.several && s.before.map(\.id) == ["a"] && s.after.map(\.id) == ["c"] && s.hue == 0)
+        #expect(s.before[0].asks && s.after[0].hue == 4)
+        #expect(s.title == "Working…" && s.note == "Added · up next")
+        // Another one still at work keeps the pill out.
+        #expect(!s.underway && s.active)
+    }
+
+    /// Windows can't do everything a Mac can yet, and says so.
+    @Test func whatItLacksIsntOffered() throws {
+        #expect(try state(#"{"title":"Ready","lacks":["capture","pin"]}"#).lacks == ["capture", "pin"])
+        #expect(try state(#"{"title":"Ready"}"#).lacks.isEmpty)
+    }
+
+    @Test func anOlderFlickStillReads() throws {
+        let busy = try state(#"{"phase":"Opening Mail","busy":true,"question":"open mail","ready":true}"#)
+        #expect(!busy.knowsRow && busy.title == "Working…" && busy.words.isEmpty && !busy.takes)
+        let done = try state(#"{"answer":"Opened Mail.","question":"open mail","ready":true,"canSubmit":true}"#)
+        #expect(done.title == "Done" && done.words == "Opened Mail." && done.note == "open mail" && done.takes)
+        #expect(try state(#"{"access":"Use Mail?","accessKey":"1"}"#).title == "Needs approval")
+        #expect(try state(#"{"title":"Working…","busy":true,"row":[{"id":"a","open":true}]}"#).takes)
+    }
+
     @Test func permissionNeedsItsKey() throws {
         #expect(try state(#"{"access":"Allow Flick to use Mail?"}"#).access.isEmpty)
         #expect(try state(#"{"access":"Allow Flick to use Mail?","accessKey":"7"}"#).active)
+        #expect(try state(#"{"access":"Allow Flick to use Mail?","accessKey":"7"}"#).accessLines.isEmpty)
+        #expect(try state(#"{"access":"Move 2 copies?","accessKey":"7","accessLines":["a.jpg","b.jpg"]}"#).accessLines == ["a.jpg", "b.jpg"])
+        #expect(try state(#"{"accessLines":["a.jpg"]}"#).accessLines.isEmpty)
     }
 
     @Test func wordsTypedSinceAreKept() throws {

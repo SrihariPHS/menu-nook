@@ -16,8 +16,12 @@ final class CleanTool: NookTool {
     private(set) var refused = false
     /// A key was pressed and swallowed: the drawing on the page answers it.
     private(set) var presses = 0
+    #if PORT
+    @ObservationIgnored private var ear: Windows.Ear?
+    #else
     @ObservationIgnored private var tap: CFMachPort?
     @ObservationIgnored private var source: CFRunLoopSource?
+    #endif
     @ObservationIgnored private var end: DispatchWorkItem?
     static let seconds = 60.0
 
@@ -25,6 +29,10 @@ final class CleanTool: NookTool {
         guard until == nil else { return }
         guard AXIsProcessTrusted() else { refused = true; return }
         refused = false
+        #if PORT
+        guard Windows.values("keys.lock", ["on": true]).yes("ok") || !Windows.isHere else { refused = true; return }
+        ear = Windows.on("keys.pressed") { [weak self] _ in self?.presses += 1 }
+        #else
         // Key down, key up, modifiers, and the media keys (system-defined, type 14).
         let mask = CGEventMask(1 << CGEventType.keyDown.rawValue | 1 << CGEventType.keyUp.rawValue | 1 << CGEventType.flagsChanged.rawValue | 1 << 14)
         guard let port = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap, eventsOfInterest: mask, callback: { _, type, event, _ in
@@ -38,6 +46,7 @@ final class CleanTool: NookTool {
         let loop = CFMachPortCreateRunLoopSource(nil, port, 0)
         CFRunLoopAddSource(CFRunLoopGetMain(), loop, .commonModes)
         (tap, source) = (port, loop)
+        #endif
         withAnimation(Motion.page) { until = .now.addingTimeInterval(Self.seconds) }
         let work = DispatchWorkItem { [weak self] in self?.unlock() }
         end = work
@@ -46,9 +55,14 @@ final class CleanTool: NookTool {
 
     func unlock() {
         end?.cancel()
+        #if PORT
+        if ear != nil { Windows.call("keys.lock", ["on": false]); Windows.stop(ear); ear = nil }
+        #else
         if let tap { CGEvent.tapEnable(tap: tap, enable: false); CFMachPortInvalidate(tap) }
         if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
-        (tap, source, end) = (nil, nil, nil)
+        (tap, source) = (nil, nil)
+        #endif
+        end = nil
         withAnimation(Motion.page) { until = nil }
     }
 

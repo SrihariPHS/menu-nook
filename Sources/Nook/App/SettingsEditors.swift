@@ -58,7 +58,7 @@ enum SettingsPage {
             case .tools: Strip.keys + [Pref.notchStripSize]
             case .camera: [Pref.notchActivity, Pref.liveKinds, Pref.liveShape, Pref.liveDial, Pref.liveMorph, Pref.liveSize, Pref.liveColour, Pref.liveSide, Pref.liveSides, Pref.notchPlace, Pref.liveTimers, Pref.livePicks, Pref.liveSkips, Pref.liveCharge, Pref.liveWords, Pref.liveLead, Pref.notchLevels]
             case .look: [Pref.notchNumbers, Pref.notchCalendar, Pref.notchWeight, Pref.notchGlass, Pref.notchTiles, Pref.notchCorners, Pref.notchLooks, Pref.motion, Pref.accent]
-            case .opening: [Pref.notchOpen, Pref.notchStart, Pref.notchOpening, Pref.notchOpenSpeed, Pref.notchCloseSpeed, Pref.notchHoverDelay, Pref.notchLeaveDelay, Pref.notchLeaveDistance, Pref.notchSwipeClose, Pref.notchType, Pref.island, Pref.islandShape, Pref.preferIsland, "float.edgeDrop"]
+            case .opening: [Pref.notchOpen, Pref.notchStart, Pref.notchOpening, Pref.notchOpenSpeed, Pref.notchCloseSpeed, Pref.notchHoverDelay, Pref.notchLeaveDelay, Pref.notchLeaveDistance, Pref.notchSwipeClose, Pref.notchType, Pref.island, Pref.islandShape, Pref.islandPosition, Pref.islandLocked, Pref.islandMotion, Pref.preferIsland, "float.edgeDrop"]
             }
         }
         func reset() {
@@ -305,7 +305,7 @@ struct ClosedSettings: View {
     private var kinds: [LiveKind] { LiveKind.list(saved) }
 
     var body: some View {
-        let off = LiveKind.allCases.filter { !kinds.contains($0) }
+        let off = LiveKind.here.filter { !kinds.contains($0) }
         VStack(alignment: .leading, spacing: 7) {
             LivePreview(kinds: kinds).opacity(on ? 1 : 0.3)
             HStack(spacing: 12) {

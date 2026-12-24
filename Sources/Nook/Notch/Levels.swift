@@ -1,5 +1,4 @@
 import AppKit
-import CoreAudio
 import NookCore
 import SwiftUI
 
@@ -16,15 +15,15 @@ final class LevelWatch {
         var shown = false
     }
     private let model = Model()
-    private var device = AudioObjectID(kAudioObjectUnknown)
+    private var device = Output.none
     private var running = false
     private var panel: NSPanel?
     private var leave: DispatchWorkItem?
     private var lastVolume: Double?, lastMuted: Bool?
     private var lastBrightness: Double?
     private var prefs: NSObjectProtocol?
-    private lazy var changed: AudioObjectPropertyListenerBlock = { [weak self] _, _ in MainActor.assumeIsolated { self?.volumeChanged() } }
-    private lazy var swapped: AudioObjectPropertyListenerBlock = { [weak self] _, _ in MainActor.assumeIsolated { self?.follow() } }
+    private lazy var changed = SoundListener { [weak self] in self?.volumeChanged() }
+    private lazy var swapped = SoundListener { [weak self] in self?.follow() }
 
     func start() {
         sync()
@@ -37,34 +36,23 @@ final class LevelWatch {
         let wanted = Pref.bool(Pref.notchLevels)
         guard wanted != running else { return }
         running = wanted
-        var output = Output.address(kAudioHardwarePropertyDefaultOutputDevice, scope: kAudioObjectPropertyScopeGlobal)
-        let system = AudioObjectID(kAudioObjectSystemObject)
+        Output.follow(wanted, swapped)
         if wanted {
-            AudioObjectAddPropertyListenerBlock(system, &output, .main, swapped)
             follow()
             Brightness.watch(true)
         } else {
-            AudioObjectRemovePropertyListenerBlock(system, &output, .main, swapped)
-            listen(false)
+            Output.listen(false, to: device, changed)
             Brightness.watch(false)
             hide()
         }
     }
 
-    private func listen(_ on: Bool) {
-        guard device != kAudioObjectUnknown else { return }
-        for selector in [Output.volume, kAudioDevicePropertyMute] {
-            var a = Output.address(selector)
-            if on { AudioObjectAddPropertyListenerBlock(device, &a, .main, changed) } else { AudioObjectRemovePropertyListenerBlock(device, &a, .main, changed) }
-        }
-    }
-
     /// The output changed (headphones in): follow the new one, quietly.
     private func follow() {
-        listen(false)
+        Output.listen(false, to: device, changed)
         device = Output.device
         (lastVolume, lastMuted) = Output.read(device)
-        listen(true)
+        Output.listen(true, to: device, changed)
     }
 
     private func volumeChanged() {
@@ -75,7 +63,7 @@ final class LevelWatch {
     }
 
     /// Ambient light nudges brightness all day by tiny amounts; a key press moves it a sixteenth.
-    fileprivate func brightnessChanged(_ level: Double) {
+    func brightnessChanged(_ level: Double) {
         guard let last = lastBrightness else { lastBrightness = level; return }
         guard abs(level - last) > 0.035 || (panel != nil && model.kind == .brightness) else { return }
         lastBrightness = level
@@ -139,112 +127,29 @@ final class LevelWatch {
     }
 }
 
-/// The speakers or headphones in use, and how loud they are.
-enum Output {
-    /// 'vmvc': the level the volume keys move, on every kind of output.
-    static let volume = AudioObjectPropertySelector(0x766D7663)
-    static func address(_ selector: AudioObjectPropertySelector, scope: AudioObjectPropertyScope = kAudioDevicePropertyScopeOutput) -> AudioObjectPropertyAddress {
-        .init(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
-    }
-    static var device: AudioObjectID {
-        var a = address(kAudioHardwarePropertyDefaultOutputDevice, scope: kAudioObjectPropertyScopeGlobal)
-        var id = AudioObjectID(kAudioObjectUnknown), size = UInt32(MemoryLayout<AudioObjectID>.size)
-        AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &a, 0, nil, &size, &id)
-        return id
-    }
-    /// Everything sound can play on: what System Settings lists.
-    static var all: [AudioObjectID] {
-        var a = address(kAudioHardwarePropertyDevices, scope: kAudioObjectPropertyScopeGlobal), size = UInt32(0)
-        let system = AudioObjectID(kAudioObjectSystemObject)
-        guard AudioObjectGetPropertyDataSize(system, &a, 0, nil, &size) == noErr, size > 0 else { return [] }
-        var ids = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
-        guard AudioObjectGetPropertyData(system, &a, 0, nil, &size, &ids) == noErr else { return [] }
-        return ids.filter { id in
-            var can = UInt32(0), size = UInt32(MemoryLayout<UInt32>.size), a = address(kAudioDevicePropertyDeviceCanBeDefaultDevice)
-            return AudioObjectGetPropertyData(id, &a, 0, nil, &size, &can) == noErr && can != 0
-        }
-    }
-    static func use(_ device: AudioObjectID) {
-        var id = device, a = address(kAudioHardwarePropertyDefaultOutputDevice, scope: kAudioObjectPropertyScopeGlobal)
-        AudioObjectSetPropertyData(AudioObjectID(kAudioObjectSystemObject), &a, 0, nil, UInt32(MemoryLayout<AudioObjectID>.size), &id)
-    }
-    static func read(_ device: AudioObjectID) -> (Double?, Bool?) {
-        var level = Float32(0), muted = UInt32(0)
-        var size = UInt32(MemoryLayout<Float32>.size), a = address(volume)
-        let v = AudioObjectGetPropertyData(device, &a, 0, nil, &size, &level) == noErr ? Double(level) : nil
-        size = UInt32(MemoryLayout<UInt32>.size)
-        a = address(kAudioDevicePropertyMute)
-        let m = AudioObjectGetPropertyData(device, &a, 0, nil, &size, &muted) == noErr ? muted != 0 : nil
-        return (v, m)
-    }
-    static func set(_ level: Double, on device: AudioObjectID) {
-        var value = Float32(min(1, max(0, level))), a = address(volume)
-        AudioObjectSetPropertyData(device, &a, 0, nil, UInt32(MemoryLayout<Float32>.size), &value)
-        if level > 0 { mute(false, device) }
-    }
-    static func mute(_ on: Bool, _ device: AudioObjectID) {
-        var value = UInt32(on ? 1 : 0), a = address(kAudioDevicePropertyMute)
-        AudioObjectSetPropertyData(device, &a, 0, nil, UInt32(MemoryLayout<UInt32>.size), &value)
-    }
-}
-
 /// The Mac's volume, for the Music page. It listens only while the slider is on screen, and some
 /// outputs, such as a screen's own speakers, have no level to set.
 @Observable
 final class SoundLevel {
     private(set) var level: Double?
     private(set) var muted = false
-    private(set) var device = AudioObjectID(kAudioObjectUnknown)
-    @ObservationIgnored private lazy var changed: AudioObjectPropertyListenerBlock = { [weak self] _, _ in MainActor.assumeIsolated { self?.read() } }
-    @ObservationIgnored private lazy var swapped: AudioObjectPropertyListenerBlock = { [weak self] _, _ in MainActor.assumeIsolated { self?.follow() } }
+    private(set) var device = Output.none
+    @ObservationIgnored private lazy var changed = SoundListener { [weak self] in self?.read() }
+    @ObservationIgnored private lazy var swapped = SoundListener { [weak self] in self?.follow() }
 
     func watch(_ on: Bool) {
-        var output = Output.address(kAudioHardwarePropertyDefaultOutputDevice, scope: kAudioObjectPropertyScopeGlobal)
-        let system = AudioObjectID(kAudioObjectSystemObject)
-        if on { AudioObjectAddPropertyListenerBlock(system, &output, .main, swapped); follow() }
-        else { AudioObjectRemovePropertyListenerBlock(system, &output, .main, swapped); listen(false); device = kAudioObjectUnknown }
+        Output.follow(on, swapped)
+        if on { follow() } else { Output.listen(false, to: device, changed); device = Output.none }
     }
-    private func follow() { listen(false); device = Output.device; listen(true); read() }
-    private func listen(_ on: Bool) {
-        guard device != kAudioObjectUnknown else { return }
-        for selector in [Output.volume, kAudioDevicePropertyMute] {
-            var a = Output.address(selector)
-            if on { AudioObjectAddPropertyListenerBlock(device, &a, .main, changed) } else { AudioObjectRemovePropertyListenerBlock(device, &a, .main, changed) }
-        }
+    private func follow() {
+        Output.listen(false, to: device, changed)
+        device = Output.device
+        Output.listen(true, to: device, changed)
+        read()
     }
     private func read() { let now = Output.read(device); (level, muted) = (now.0, now.1 == true) }
     func set(_ new: Double) { level = new; Output.set(new, on: device) }
     func toggleMute() { Output.mute(!muted, device) }
-}
-
-/// macOS has no public call for a display's brightness. If this one ever goes, brightness simply
-/// isn't shown.
-private enum Brightness {
-    private typealias Callback = @convention(c) (CFNotificationCenter?, UnsafeMutableRawPointer?, CFNotificationName?, UnsafeRawPointer?, CFDictionary?) -> Void
-    private typealias Register = @convention(c) (CGDirectDisplayID, UnsafeRawPointer?, Callback) -> Int32
-    private typealias Unregister = @convention(c) (CGDirectDisplayID, UnsafeRawPointer?) -> Int32
-    private typealias Get = @convention(c) (CGDirectDisplayID, UnsafeMutablePointer<Float>) -> Int32
-    private static let library = dlopen("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", RTLD_LAZY)
-    private static func call<T>(_ name: String, _ type: T.Type) -> T? { dlsym(library, name).map { unsafeBitCast($0, to: type) } }
-    private static var watching: CGDirectDisplayID?
-
-    static func level(_ id: CGDirectDisplayID) -> Double? {
-        var value = Float(0)
-        guard let get = call("DisplayServicesGetBrightness", Get.self), get(id, &value) == 0 else { return nil }
-        return Double(value)
-    }
-
-    static func watch(_ on: Bool) {
-        if let id = watching { _ = call("DisplayServicesUnregisterForBrightnessChangeNotifications", Unregister.self)?(id, nil); watching = nil }
-        guard on, let id = NSScreen.screens.compactMap({ $0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID }).first(where: { CGDisplayIsBuiltin($0) != 0 }),
-              let now = level(id), let register = call("DisplayServicesRegisterForBrightnessChangeNotifications", Register.self) else { return }
-        LevelWatch.shared.brightnessChanged(now)
-        _ = register(id, nil) { _, _, _, _, info in
-            let value = ((info as NSDictionary?)?["value"] as? NSNumber)?.doubleValue
-            DispatchQueue.main.async { if let value { LevelWatch.shared.brightnessChanged(value) } }
-        }
-        watching = id
-    }
 }
 
 private struct LevelWings: View {

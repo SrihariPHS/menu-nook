@@ -1,6 +1,8 @@
 import AppKit
 import NookCore
+#if !PORT
 import PDFKit
+#endif
 import SwiftUI
 
 /// The reader's contents: the PDF edge to edge, with glass controls that appear on hover.

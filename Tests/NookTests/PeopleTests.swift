@@ -65,6 +65,7 @@ struct PeopleTests {
         #expect(Unread.title("WhatsApp (Beta)") == nil); #expect(Unread.title("(20+) Facebook") == 20)
     }
 
+    #if canImport(Darwin)
     /// A real archived string, made the way Messages makes them.
     @Test(arguments: ["Hello there", "Ünïcødé 👋", String(repeating: "long message ", count: 40)])
     func archivedText(text: String) {
@@ -79,6 +80,7 @@ struct PeopleTests {
         #expect(MessageBody.text(cut) == nil)
         #expect(MessageBody.date(700_000_000_000_000_000) == Date(timeIntervalSinceReferenceDate: 700_000_000))
     }
+    #endif
 }
 
 struct RemindTests {

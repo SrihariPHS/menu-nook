@@ -30,7 +30,7 @@ final class NotchHost: NSView {
     private var owner: NotchController { AppModel.shared.notch }
 
     private let hood = Layered(), pages = Layered(), shade = ShadeView()
-    private let glass = NSGlassEffectView()
+    private let glass = HoodSurface.backdrop()
     private let mask = CAShapeLayer(), rim = CAShapeLayer()
     /// The window server lets clicks through wherever a window looks empty, and it looks when the app
     /// draws, not while Core Animation plays. So everything that can be pressed stands on this:
@@ -59,7 +59,6 @@ final class NotchHost: NSView {
         super.init(frame: .zero)
         wantsLayer = true
         layer?.masksToBounds = false
-        glass.style = .clear
         hood.layer?.mask = mask
         rim.fillColor = nil; rim.lineWidth = 3
         floor.fillColor = CGColor(gray: 0, alpha: 0.01)
@@ -107,7 +106,7 @@ final class NotchHost: NSView {
     private static var giving: DispatchWorkItem?
     static func giveBack() {
         giving?.cancel()
-        let work = DispatchWorkItem { DispatchQueue.global(qos: .utility).async { _ = malloc_zone_pressure_relief(nil, 0) } }
+        let work = DispatchWorkItem { Memory.giveBack() }
         giving = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
     }
@@ -143,6 +142,9 @@ final class NotchHost: NSView {
 
     /// Scrolls the page's list a little way.
     func nudge(_ by: Int) {
+        #if PORT
+        shown?._nudge(CGFloat(by) * 72, animated: Motion.moves)
+        #else
         guard let scroll = shown?.scroller, let doc = scroll.documentView else { return }
         let clip = scroll.contentView, most = max(0, doc.frame.height - clip.bounds.height)
         let to = min(most, max(0, clip.bounds.origin.y + CGFloat(by) * 72))
@@ -152,6 +154,7 @@ final class NotchHost: NSView {
             clip.animator().setBoundsOrigin(NSPoint(x: clip.bounds.origin.x, y: to))
         }
         scroll.reflectScrolledClipView(clip)
+        #endif
     }
 
     // MARK: Holding a spot
@@ -262,10 +265,10 @@ final class NotchHost: NSView {
         if !rim.isHidden { give(rim, [("path", frames.map(\.path)), ("opacity", frames.map(\.presence))]) }
         give(shade.gradient, [("bounds.size.height", frames.map(\.shade)), ("locations", frames.map(\.stops))])
         give(shade.cover, [("opacity", frames.map { 1 - $0.presence })])
-        give(pages.layer, [("transform", frames.map { NSValue(caTransform3D: $0.page) }), ("opacity", frames.map(\.content))])
+        give(pages.layer, [("transform", frames.map(\.page)), ("opacity", frames.map(\.content))])
         give(lead.layer, [("transform.translation.x", frames.map { -$0.edge }), ("opacity", frames.map(\.content))])
         give(tail.layer, [("transform.translation.x", frames.map(\.edge)), ("opacity", frames.map(\.content))])
-        give(dock.layer, [("transform", frames.map { NSValue(caTransform3D: $0.dock) }), ("opacity", frames.map(\.dockShown))])
+        give(dock.layer, [("transform", frames.map(\.dock)), ("opacity", frames.map(\.dockShown))])
         // Glass is never resized in motion; the hood uncovers it. It shrinks once nothing would show.
         let want = glassFrame(state.size), over = want.union(glass.frame)
         if over != glass.frame { glass.frame = over }
@@ -323,7 +326,6 @@ final class NotchHost: NSView {
         hood.frame = bounds; shade.frame = bounds
         pages.frame.size = bounds.size
         if glass.frame.isEmpty { glass.frame = glassFrame(size) }
-        glass.cornerRadius = Hood.at(1, rest: state.rest, open: size, opening: .pour).radius
         lead.frame = NSRect(x: mid - size.width / 2 + 12, y: top - strip, width: StripLead.width, height: strip)
         tail.frame = NSRect(x: mid + size.width / 2 - 12 - StripTail.width, y: top - strip, width: StripTail.width, height: strip)
         let gap = state.floating ? 60 : max(60, state.rest.width)
@@ -391,6 +393,10 @@ final class NotchHost: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard state.open else { return nil }
         let hit = super.hitTest(point)
+        #if PORT
+        // The Mac lets the pointer through wherever nothing is drawn. Windows asks here, and the window is larger than the notch.
+        if hit === self || hit === hood || hit === pages || hit === shade || hit === glass || hit === held { return floor.path?.contains(point) == true ? self : nil }
+        #endif
         return hit === self || hit === hood || hit === pages || hit === shade || hit === glass || hit === held ? self : hit
     }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -437,8 +443,8 @@ private final class Layered: NSView {
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 }
 
-/// Solid black at the camera, so the seam with the housing never shows, easing into clear glass.
-/// No colour, shadow or drawn edge: the glass already bends light at its rim.
+/// Solid black at the camera, so the seam with the housing never shows, easing into a dark blur.
+/// The hood mask supplies the outline for both the blur and its shade.
 private final class ShadeView: NSView {
     let gradient = CAGradientLayer(), cover = CALayer()
     var clear = 0.6 { didSet { if clear != oldValue { tint() } } }

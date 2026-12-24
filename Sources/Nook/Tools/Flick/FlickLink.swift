@@ -13,6 +13,8 @@ final class FlickLink {
         case missing, off, opening, old, asking, refused, on
     }
     private(set) var stage = Stage.off { didSet { if stage != oldValue { FlickPill.shared.changed() } } }
+    /// It is open, on its own first steps.
+    private(set) var settingUp = false
     private(set) var state = FlickState()
     /// How loud it hears you, 0 to 1.
     private(set) var level = 0.0
@@ -24,8 +26,12 @@ final class FlickLink {
     @ObservationIgnored private var number = 0
     @ObservationIgnored private var settling = false
     @ObservationIgnored private var fd: Int32 = -1
+    #if PORT
+    @ObservationIgnored private var ear: Windows.Ear?
+    #else
     @ObservationIgnored private var source: DispatchSourceRead?
     @ObservationIgnored private var lines = LineReader()
+    #endif
     @ObservationIgnored private var tries = 0
     @ObservationIgnored private var round = 0
     /// What you press and type now is meant for Flick, not for the app it is working in.
@@ -38,16 +44,45 @@ final class FlickLink {
     private static let longest = 20_000
     static let guide = URL(string: "https://github.com/SrihariPHS/Flick")!
     static var running: NSRunningApplication? { pretend ? nil : identifiers.lazy.compactMap { NSRunningApplication.runningApplications(withBundleIdentifier: $0).first { !$0.isTerminated } }.first }
-    static var url: URL? {
-        pretend ? nil : running?.bundleURL ?? identifiers.lazy.compactMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }.first
-            ?? [URL(filePath: "/Applications"), URL.homeDirectory.appending(path: "Applications")].map { $0.appending(path: "Flick.app") }
-            .first { Bundle(url: $0)?.bundleIdentifier.map(identifiers.contains) == true }
+    /// One you installed yourself, open.
+    private static var alone: NSRunningApplication? {
+        pretend ? nil : identifiers.lazy.flatMap { NSRunningApplication.runningApplications(withBundleIdentifier: $0) }.first { !$0.isTerminated && $0.bundleURL.map(within) != true }
+    }
+    /// The one that is open, or the one that comes with Nook, or one you installed yourself.
+    static var url: URL? { pretend ? nil : running?.bundleURL ?? inside ?? installed }
+    /// Comes with Nook and is updated with it. Its speech needs Apple silicon, so on an Intel Mac there is none.
+    static let inside: URL? = {
+        #if PORT
+        // What it is set up from. The one that runs is in a folder of its own, with its own place in the Start menu.
+        let url = URL(filePath: CommandLine.arguments[0]).deletingLastPathComponent().appending(path: "Parts/Flick.exe")
+        return pretend || !FileManager.default.fileExists(atPath: url.path) ? nil : url
+        #elseif arch(arm64)
+        let url = Bundle.main.bundleURL.appending(path: "Contents/Helpers/Flick.app")
+        return pretend || !FileManager.default.fileExists(atPath: url.path) ? nil : url
+        #else
+        return nil
+        #endif
+    }()
+    /// One you installed yourself. It keeps itself up to date.
+    static var installed: URL? {
+        let places = identifiers.lazy.compactMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }
+            + [URL(filePath: "/Applications"), URL.homeDirectory.appending(path: "Applications")].map { $0.appending(path: "Flick.app") }
+        return pretend ? nil : places.first { !within($0) && Bundle(url: $0)?.bundleIdentifier.map(identifiers.contains) == true }
+    }
+    private static func within(_ app: URL) -> Bool { app.path.contains(".app/Contents/Helpers/") }
+    /// The one that is open is the one inside Nook.
+    static var usingInside: Bool {
+        #if PORT
+        return inside != nil
+        #else
+        return running?.bundleURL.map(within) ?? (inside != nil)
+        #endif
     }
     static var title: String {
         switch shared.stage {
         case .missing: "Flick isn’t on this Mac"
         case .off: "Flick is closed"
-        case .opening: "Opening Flick…"
+        case .opening: shared.settingUp ? "Finish setting up Flick" : "Opening Flick…"
         case .old: "Flick needs an update"
         case .asking: "Allow Nook in Flick"
         case .refused: "Nook isn’t allowed in Flick"
@@ -69,6 +104,9 @@ final class FlickLink {
             MainActor.assumeIsolated { self?.settingsChanged() }
         }
         settingsChanged()
+        // It was open when Nook updated them both.
+        let d = UserDefaults.standard
+        if d.bool(forKey: Pref.flickReopen) { d.removeObject(forKey: Pref.flickReopen); reopen() }
     }
 
     private func settingsChanged() {
@@ -87,15 +125,17 @@ final class FlickLink {
             })
         }
         hear(NSWorkspace.didLaunchApplicationNotification) { $0.find() }
-        hear(NSWorkspace.didTerminateApplicationNotification) { $0.drop(to: .off) }
+        // Only if none is left: one you opened by itself quits as soon as it has handed over.
+        hear(NSWorkspace.didTerminateApplicationNotification) { if !$0.handing, Self.running == nil { $0.drop(to: .off) } }
         find()
     }
 
     /// Looks for Flick, a few times over while it starts.
     func find() {
-        guard Self.wanted, fd < 0 else { return }
+        guard Self.wanted, fd < 0, !handing else { return }
         tries = 0
         round += 1
+        settingUp = false
         guard Self.pretend || Self.running != nil else { stage = Self.url == nil ? .missing : .off; return }
         stage = .opening
         reach(round)
@@ -104,19 +144,108 @@ final class FlickLink {
         guard mine == round, fd < 0, Self.wanted else { return }
         if connect() { return }
         tries += 1
+        #if PORT
+        // It opens the line once it has been set up, and says so then.
+        guard tries < 5 else {
+            settingUp = true
+            // You pressed Flick and are waiting for it: what it wants is behind the other windows.
+            if FlickPill.shared.out { showSetup() }
+            return
+        }
+        #else
         guard tries < 5 else { stage = .old; return }
+        #endif
         DispatchQueue.main.asyncAfter(deadline: .now() + [0.3, 0.6, 1.2, 2.4][tries - 1]) { [weak self] in self?.reach(mine) }
     }
 
+    /// You opened the Flick you installed yourself. It has asked Nook to show Flick instead and is quitting, and the one
+    /// inside Nook takes over. Both keep their settings, sign-in and permissions in the same place.
+    func handover() {
+        guard Self.wanted, !handing, !(stage == .on && Self.usingInside) else { return }
+        handing = true
+        if fd < 0 { stage = .opening }
+        Task {
+            for _ in 0..<50 where Self.alone != nil { try? await Task.sleep(for: .milliseconds(100)) }
+            handing = false
+            turnOn()
+        }
+    }
+    @ObservationIgnored private var handing = false
+
+    /// Brings Flick's own first steps to the front. Opened a second time, the one that is running does that.
+    func showSetup() {
+        #if PORT
+        guard settingUp, let app = Self.running?.bundleURL ?? Self.installed else { return }
+        Task { _ = await Windows.ask("app.open", ["path": app.path, "arguments": [String]()]) }
+        #else
+        Self.running?.activate()
+        #endif
+    }
+
     func turnOn() {
+        if settingUp, Self.running != nil { return showSetup() }
         guard Self.running == nil, let app = Self.url else { return find() }
-        stage = .opening
+        open(app)
+    }
+    /// Open again after an update, in the notch or in its own window, whichever it was.
+    func reopen() { if Self.wanted { turnOn() } else if let app = Self.inside { open(app) } }
+    #if PORT
+    /// Opens Flick. When Nook brought a newer one it is put in place first, which also closes the one that is open and
+    /// opens it again. Flick itself keeps the one that is here if that is newer still.
+    private func open(_ app: URL) {
+        if Self.wanted { stage = .opening }
+        let fresh = Self.inside.map { Self.installed == nil || app == $0 || Self.brought != Self.given } ?? false
+        let path = fresh ? Self.inside! : app
+        Task {
+            let v = await Windows.ask("app.open", ["path": path.path, "arguments": fresh ? ["--quiet", "--from-nook"] : ["--login"]]) as? Windows.Values ?? [:]
+            guard v.whole("id") != nil else { return drop(to: .off) }
+            if fresh { Self.given = Self.brought }
+            // It says when it's here. This is for one from before it did.
+            for _ in 0..<40 where fd < 0 && Self.running == nil { try? await Task.sleep(for: .milliseconds(500)) }
+            if fd < 0 { find() }
+        }
+    }
+    /// Which Flick came with this Nook, and which one Nook last put in place.
+    private static let brought = inside.flatMap { try? String(contentsOf: $0.deletingLastPathComponent().appending(path: "flick.txt"), encoding: .utf8) }?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    private static var given: String { get { UserDefaults.standard.string(forKey: Pref.flickGiven) ?? "" } set { UserDefaults.standard.set(newValue, forKey: Pref.flickGiven) } }
+    /// Nook was updated and brought a newer Flick. It goes in when Flick isn't doing anything.
+    private func freshen() {
+        guard stage == .on, let app = Self.inside, Self.brought != Self.given, !busy, text.isEmpty, !FlickPill.shared.front else { return }
+        open(app)
+    }
+    #else
+    private func open(_ app: URL) {
+        if Self.wanted { stage = .opening }
         let quiet = NSWorkspace.OpenConfiguration()
         quiet.activates = false
         NSWorkspace.shared.openApplication(at: app, configuration: quiet) { _, error in
             if error != nil { Task { @MainActor in self.drop(to: .off) } }
         }
     }
+    #endif
+    /// Closes the one you installed yourself and opens the one that comes with Nook. Yours stays where it is.
+    func useInside() {
+        guard let app = Self.inside else { return }
+        let old = Self.running
+        old?.terminate()
+        stage = .opening
+        Task {
+            for _ in 0..<50 where old?.isTerminated == false { try? await Task.sleep(for: .milliseconds(100)) }
+            open(app)
+        }
+    }
+    /// Closes Flick before Nook replaces both, and says whether to open it again afterwards.
+    func closeForUpdate() async -> Bool {
+        guard let app = Self.running, app.bundleURL.map(Self.within) == true else { return false }
+        app.terminate()
+        for _ in 0..<50 where !app.isTerminated { try? await Task.sleep(for: .milliseconds(100)) }
+        #if !PORT
+        if !app.isTerminated { app.forceTerminate() }
+        #endif
+        return true
+    }
+    /// It is doing something for you, on a call or waiting for an answer.
+    var busy: Bool { stage == .on && (state.underway || state.row.contains { $0.working || $0.call || $0.asks }) }
     /// Flick asks once each time it opens, so to be asked again it has to open again.
     func askAgain() {
         guard let app = Self.running else { return turnOn() }
@@ -130,6 +259,19 @@ final class FlickLink {
 
     // MARK: The line
 
+    #if PORT
+    /// The same line, over the pipe Flick opens on Windows. The host checks who is at the other end.
+    private func connect() -> Bool {
+        guard Windows.values("flick.join").yes("ok") else { return false }
+        fd = 1
+        stage = .asking
+        ear = Windows.on("flick") { [weak self] v in
+            guard let self else { return }
+            if let line = v["line"] as? [String: Any] { hear(line) } else { drop(to: stage == .asking ? .refused : .off) }
+        }
+        return true
+    }
+    #else
     private func connect() -> Bool {
         var address = sockaddr_un()
         address.sun_family = sa_family_t(AF_UNIX)
@@ -170,12 +312,17 @@ final class FlickLink {
             else { return drop(to: stage == .asking ? .refused : .off) }
         }
     }
+    #endif
 
     private func drop(to new: Stage) {
         // The source closes it when macOS gets round to it, which can take seconds. This is now.
+        #if PORT
+        if fd >= 0 { Windows.stop(ear); ear = nil; Windows.call("flick.leave") }
+        #else
         if fd >= 0 { shutdown(fd, SHUT_RDWR) }
         source?.cancel()
         source = nil
+        #endif
         fd = -1
         round += 1
         rest?.cancel()
@@ -185,8 +332,12 @@ final class FlickLink {
         state = FlickState()
         stage = new == .off && Self.url == nil && !Self.pretend ? .missing : new
         FlickPill.shared.changed()
+        AppModel.shared.updater.flickFinished()
     }
 
+    #if PORT
+    func send(_ d: [String: Any]) { if fd >= 0 { Windows.call("flick.send", ["line": d]) } }
+    #else
     func send(_ d: [String: Any]) {
         guard fd >= 0, let body = try? JSONSerialization.data(withJSONObject: d) else { return }
         let data = body + Data([10])
@@ -203,12 +354,15 @@ final class FlickLink {
         }
         if sent < data.count { drop(to: .off) }
     }
+    #endif
 
     // MARK: What Flick says
 
     private func hear(_ d: [String: Any]) {
         if d["hello"] as? String == "flick" {
             stage = .on
+            // An older Flick has only one to show, and doesn't know this word.
+            send(["do": "hello", "version": 2])
             if !text.isEmpty { send(["do": "draft", "text": String(text.prefix(Self.longest)), "number": number]) }
             send(["do": "front", "on": showing])
         }
@@ -224,6 +378,10 @@ final class FlickLink {
         guard new != was else { return }
         state = new
         if !new.call { level = 0 }
+        if !busy { AppModel.shared.updater.flickFinished() }
+        #if PORT
+        freshen()
+        #endif
         FlickPill.shared.changed()
         doze()
     }
@@ -236,12 +394,19 @@ final class FlickLink {
         guard on != showing else { return }
         showing = on
         send(["do": "front", "on": on])
-        if !on, !text.isEmpty { send(["do": "draft", "text": String(text.prefix(Self.longest)), "number": number]) }
+        if !on, !text.isEmpty { keepWords() }
         doze()
     }
+    private func keepWords() { send(["do": "draft", "text": String(text.prefix(Self.longest)), "number": number]) }
+    /// To another Flick, or a new one. The words in the box stay with the one they were for.
+    func turn(to id: String?) {
+        keepWords()
+        send(id.map { ["do": "turn", "id": $0] } ?? ["do": "add"])
+    }
+    func act(_ what: String, on one: FlickState.One) { send(["do": what, "id": one.id]) }
     /// You have seen what it said.
     func seen() { if state.unread, stage == .on { act("seen") } }
-    var canSend: Bool { stage == .on && state.canSubmit && (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !state.attachment.isEmpty) }
+    var canSend: Bool { stage == .on && state.takes && (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !state.attachment.isEmpty) }
     func submit() {
         guard canSend else { return }
         send(["do": "submit", "text": String(text.prefix(Self.longest)), "number": number])
@@ -257,7 +422,7 @@ final class FlickLink {
     func doze() {
         rest?.cancel()
         rest = nil
-        ends = stage == .on ? OnDemand.ends(after: Pref.int(Pref.flickUnused, 0), inUse: showing || state.working || state.call || state.paused || !state.access.isEmpty, from: .now) : nil
+        ends = stage == .on ? OnDemand.ends(after: Pref.int(Pref.flickUnused, 0), inUse: showing || busy, from: .now) : nil
         guard let ends else { return }
         let t = DispatchSource.makeTimerSource(queue: .main)
         t.schedule(wallDeadline: .now() + ends.timeIntervalSinceNow, leeway: .seconds(20))

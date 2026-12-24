@@ -176,15 +176,20 @@ struct Wrap: Layout {
 /// Your tools: which are on, and which of those stand in the strip under the notch. Everything that
 /// is on can always be reached from All tools, so the strip only needs the few used every day.
 enum Strip {
+    #if PORT
+    static let all = ["timer", "book", "plan", "clipboard", "tray", "float", "media", "feeds", "inbox",
+                      "awake", "stats", "mirror", "speak", "wisdom", "flick", "minicast", "clean"]
+    #else
     static let all = ["timer", "book", "plan", "clipboard", "tray", "float", "media", "feeds", "inbox",
                       "awake", "stats", "mirror", "speak", "wisdom", "flick", "minicast", "clean", "menubar"]
+    #endif
     static let usual = ["timer", "plan", "clipboard", "book", "media"]
     /// They need an app of their own, and are set up under Connected apps.
     static let connected = ["flick", "minicast"]
     /// More than this and it is a wall of icons again.
     static let most = 12
     /// Off means off: these stop working as well as leaving.
-    private static let switches = ["clipboard": Pref.clipboardShow, "float": Pref.floatShow, "feeds": Pref.feedsShow, "inbox": Pref.inboxShow, "awake": Pref.awakeShow,
+    private static let switches = ["speak": Pref.speakShow, "wisdom": Pref.wisdomShow, "clipboard": Pref.clipboardShow, "float": Pref.floatShow, "feeds": Pref.feedsShow, "inbox": Pref.inboxShow, "awake": Pref.awakeShow,
                                    "stats": Pref.statsShow, "mirror": Pref.mirrorShow, "minicast": Pref.miniCastShow, "flick": Pref.flickShow, "clean": Pref.cleanShow, "menubar": Pref.menuBarHide]
     static var keys: [String] { [Pref.notchStripPicks, Pref.notchStripHidden, Pref.notchStripNames] + switches.values.filter { $0 != Pref.menuBarHide }.sorted() }
 
@@ -260,7 +265,7 @@ enum Strip {
         case "book": "Reads PDFs and keeps your page."
         case "plan": "To-dos, notes and reminders."
         case "clipboard": "Everything you copy, to search and copy again. Off, it stops keeping copies."
-        case "tray": "Holds files you drop on the notch until you need them."
+        case "tray": "Holds files you drop on the notch, and can keep the same ones on your phone and other computers."
         case "float": "Plays videos and links in a small window that stays on top."
         case "media": "Play, pause and skip in Music or Spotify."
         case "feeds": "Instagram, WhatsApp, YouTube and any other site in a quick window."

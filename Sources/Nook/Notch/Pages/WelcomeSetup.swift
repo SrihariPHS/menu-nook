@@ -1,5 +1,7 @@
 import NookCore
+#if !PORT
 import ServiceManagement
+#endif
 import SwiftUI
 
 // The half of the welcome that sets Nook up. Everything in it is a setting you can change later.

@@ -42,7 +42,7 @@ enum Tip: String, CaseIterable, Identifiable {
         case .paste: "Choose something you copied and Nook types it into the app you’re in. Drag Nook’s icon into one list in System Settings to allow it."
         case .words: "Drag over a picture or a video and its words are copied. macOS will ask you to allow it once."
         case .weather: "Choose your city and the week’s weather is on Home."
-        case .phone: "Copy on this Mac and paste on your phone or another computer, on the same Wi-Fi."
+        case .phone: "Copy on this Mac and paste on your phone or another computer. Files in the tray can go along too."
         }
     }
     var action: String {
@@ -66,14 +66,18 @@ enum Tip: String, CaseIterable, Identifiable {
         case .phone: "doc.on.clipboard"
         }
     }
-    private var app: String? { switch self { case .mail: "com.apple.mail"; case .calendar: "com.apple.iCal"; default: nil } }
+    private var app: String? { switch self { case .mail: MailBox.bundle; case .calendar: "com.apple.iCal"; default: nil } }
     var icon: NSImage? { app.flatMap(AppArt.icon) }
 
     /// Its tool is on, and this Mac has what it needs.
     var possible: Bool {
         switch self {
         case .mail, .people: Strip.isOn("inbox")
+        #if PORT
+        case .calendar: false
+        #else
         case .calendar: Strip.isOn("plan")
+        #endif
         case .book: Strip.isOn("book")
         case .paste, .words: Strip.isOn("clipboard")
         case .phone: ConnectedApp.clipsync.here

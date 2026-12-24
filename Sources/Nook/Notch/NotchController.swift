@@ -103,11 +103,16 @@ final class NotchController: NSObject {
     @Observable final class Tray {
         private let store: JSONStore<FileTray>
         private(set) var saveFailed = false
+        /// Who it is shared with is showing, in its place under the files.
+        var asksToShare = false
+        @ObservationIgnored private var changed: Task<Void, Never>?
         var items: FileTray {
             didSet {
                 guard items.files != oldValue.files || items.selected != oldValue.selected else { return }
                 do { try store.save(items); saveFailed = false }
                 catch { saveFailed = true }
+                // After this change is done with, and once for several in a row.
+                if items.files != oldValue.files { changed?.cancel(); changed = Task { @MainActor in if !Task.isCancelled { SyncHost.shared.trayChanged() } } }
             }
         }
 
@@ -278,11 +283,15 @@ final class NotchController: NSObject {
     /// Another app has a menu down. Passing the camera on the way along the menu bar, or down a menu
     /// that hangs over it, isn't reaching for the notch.
     private static var menuIsOpen: Bool {
+        #if PORT
+        return Windows.values("menu.open").yes("on")
+        #else
         let mine = ProcessInfo.processInfo.processIdentifier, level = CGWindowLevelForKey(.popUpMenuWindow)
         let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[CFString: Any]] ?? []
         return windows.contains { w in
             (w[kCGWindowLayer] as? Int32) == level && (w[kCGWindowOwnerPID] as? Int32) != mine && (w[kCGWindowAlpha] as? Double ?? 1) > 0
         }
+        #endif
     }
 
     private func hoverIsBlocked(at point: NSPoint) -> Bool {
@@ -398,13 +407,14 @@ final class NotchController: NSObject {
     }
 
     func clickTopEdge(on screen: NSScreen?, modifiers: NSEvent.ModifierFlags) {
-        let model = AppModel.shared
-        if modifiers.contains(.option), let bar = model.tool("menubar") as? MenuBarTool, bar.sections.isOn {
+        #if !PORT
+        if modifiers.contains(.option), let bar = AppModel.shared.tool("menubar") as? MenuBarTool, bar.sections.isOn {
             hide(animated: false)
             bar.toggle(all: true, reason: .click)
-        } else {
-            clickLauncher(on: screen)
+            return
         }
+        #endif
+        clickLauncher(on: screen)
     }
 
     /// A click pins a hover preview open and takes the keyboard. A second click closes it.
@@ -420,7 +430,7 @@ final class NotchController: NSObject {
     /// Press the camera and pull: a timer comes away in your hand, length growing as you go down.
     func pullTimer(from point: NSPoint) -> PullDragSession? {
         guard let timer = AppModel.shared.tool("timer") as? TimerTool, let screen = screen ?? NSScreen.screens.first(where: { $0.frame.contains(point) }) else { return nil }
-        let top = screen.nookConnection?.minY ?? screen.visibleFrame.maxY
+        let top = Mouth.on(screen)?.frame.minY ?? screen.visibleFrame.maxY
         // What was open goes back into the camera, so the timer hangs in the clear.
         if state.open, !state.pinned, !state.touring, !Self.quiet.contains(state.page) { hide() }
         return startTimerDrag(timer, from: NSRect(x: point.x - 1, y: min(point.y, top), width: 2, height: 2))
@@ -1175,21 +1185,25 @@ final class NotchController: NSObject {
         }) { monitors.append(m) }
         // A menu opening anywhere else means you have moved on, and it must not share the pointer
         // with whatever is behind it. Nook's own menus announce themselves here first.
-        let ours = NotificationCenter.default, all = DistributedNotificationCenter.default()
+        let ours = NotificationCenter.default
         menus = [
             ours.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.ownMenu = true } },
             ours.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.ownMenu = false } },
         ]
-        all.addObserver(self, selector: #selector(menuOpened), name: Notification.Name("com.apple.HIToolbox.beginMenuTrackingNotification"), object: nil, suspensionBehavior: .deliverImmediately)
+        #if !PORT
+        DistributedNotificationCenter.default().addObserver(self, selector: #selector(menuOpened), name: Notification.Name("com.apple.HIToolbox.beginMenuTrackingNotification"), object: nil, suspensionBehavior: .deliverImmediately)
+        #endif
     }
 
     private var menus: [NSObjectProtocol] = []
     private var keyWatch: [NSObjectProtocol] = []
     private var ownMenu = false
+    #if !PORT
     @objc private func menuOpened() {
         guard state.open, state.page != "alert", !state.pinned, !ownMenu, Self.menuIsOpen else { return }
         hide()
     }
+    #endif
 
     func hide(animated: Bool = true) {
         token += 1
@@ -1270,7 +1284,7 @@ final class NotchController: NSObject {
         IconCache.rest()
         AppList.shared.rest()
         // Once the window's own memory has gone back too.
-        DispatchQueue.main.async { DispatchQueue.global(qos: .utility).async { _ = malloc_zone_pressure_relief(nil, 0) } }
+        DispatchQueue.main.async { Memory.giveBack() }
     }
 
     // MARK: Drops
@@ -1385,8 +1399,16 @@ enum AirDrop {
     @concurrent nonisolated private static func unreadable(_ urls: [URL]) async -> [URL: Int32] {
         var out: [URL: Int32] = [:]
         for url in urls {
+            #if PORT
+            if !FileManager.default.isReadableFile(atPath: url.path) { out[url] = EACCES }
+            #else
+            #if PORT
+            if FileManager.default.fileExists(atPath: url.path), !FileManager.default.isReadableFile(atPath: url.path) { out[url] = EACCES }
+            #else
             let fd = url.hasDirectoryPath ? Darwin.open(url.path, O_RDONLY | O_DIRECTORY) : Darwin.open(url.path, O_RDONLY)
             if fd >= 0 { Darwin.close(fd) } else if errno == EPERM || errno == EACCES { out[url] = errno }
+            #endif
+            #endif
         }
         return out
     }

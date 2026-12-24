@@ -30,6 +30,7 @@ enum MusicApp: String, CaseIterable, Identifiable {
     }
     enum Response: Sendable { case ok, unavailable, denied }
 
+    #if !PORT
     nonisolated static func codes(for action: Transport, in url: URL) -> (UInt32, UInt32)? {
         guard let bundle = Bundle(url: url),
               let dictionary = bundle.object(forInfoDictionaryKey: "OSAScriptingDefinition") as? String,
@@ -55,6 +56,7 @@ enum MusicApp: String, CaseIterable, Identifiable {
             return (error as NSError).code == -1743 ? .denied : .unavailable
         }
     }
+    #endif
 }
 
 nonisolated enum MusicPlayer: String, Choice {
@@ -70,17 +72,28 @@ struct MusicIcon: View {
     }
 }
 
+#if !PORT
 extension MusicApp {
+    nonisolated static func spotifyCover(_ value: String?) -> URL? {
+        guard let value, let url = URL(string: value), url.scheme == "https",
+              url.host == "i.scdn.co", url.path.hasPrefix("/image/"),
+              url.user == nil, url.password == nil, url.port == nil else { return nil }
+        return url
+    }
+
     /// What is playing, asked only of a player you have already let Nook control, so it never
     /// brings up a permission question by itself.
-    @concurrent nonisolated static func playing(_ bundleID: String, pid: pid_t) async -> (state: String, track: String, artist: String)? {
+    @concurrent nonisolated static func playing(_ bundleID: String, pid: pid_t) async -> (state: String, track: String, artist: String, cover: URL?)? {
         let target = NSAppleEventDescriptor(processIdentifier: pid)
         guard let address = target.aeDesc, AEDeterminePermissionToAutomateTarget(address, typeWildCard, typeWildCard, false) == noErr else { return nil }
+        let art = bundleID == "com.spotify.client" ? "try\nset coverURL to artwork url of current track\nend try" : ""
         let script = """
         tell application id "\(bundleID)"
         set s to player state as text
         if s is "stopped" then return s & linefeed & linefeed
-        return s & linefeed & (name of current track) & linefeed & (artist of current track)
+        set coverURL to ""
+        \(art)
+        return s & linefeed & (name of current track) & linefeed & (artist of current track) & linefeed & coverURL
         end tell
         """
         let p = Process(), out = Pipe()
@@ -92,14 +105,17 @@ extension MusicApp {
         p.waitUntilExit()
         let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         guard p.terminationStatus == 0, lines.count >= 3 else { return nil }
-        return (lines[0], lines[1], lines[2])
+        return (lines[0], lines[1], lines[2], lines.count > 3 ? spotifyCover(lines[3]) : nil)
     }
 }
+#endif
 
 /// One player as the notch shows it. It listens only while something on screen follows it.
 @Observable
 final class MusicModel {
     var app = MusicApp.preferred { didSet { if app != oldValue { UserDefaults.standard.set(app.rawValue, forKey: Pref.mediaApp); refresh() } } }
+    private(set) var artwork: URL?
+    @ObservationIgnored private var revision = 0
     private(set) var track: String?
     private(set) var artist: String?
     private(set) var playing: Bool?
@@ -117,20 +133,36 @@ final class MusicModel {
     var opens: String { app.url != nil ? "Open" : "Play in browser" }
 
     func refresh() {
+        revision &+= 1
+        let request = revision
+        artwork = nil
         (track, artist, playing, problem) = (nil, nil, nil, nil)
         guard let process = app.process else { running = false; return }
         running = true
         let asked = app, pid = process.processIdentifier
         Task {
-            guard let now = await MusicApp.playing(asked.bundleID, pid: pid), asked == app, track == nil else { return }
+            guard let now = await MusicApp.playing(asked.bundleID, pid: pid), asked == app, request == revision, app.process?.processIdentifier == pid else { return }
             show(now.state, now.track, now.artist)
+            artwork = now.cover
         }
     }
 
     func heard(_ note: Notification) {
         guard let state = note.userInfo?["Player State"] as? String else { return }
         running = true
+        revision &+= 1
+        let request = revision, oldTrack = track, oldArtist = artist
         show(state, note.userInfo?["Name"] as? String, note.userInfo?["Artist"] as? String)
+        guard app == .spotify, let track else { artwork = nil; return }
+        if let url = MusicApp.spotifyCover(note.userInfo?["Album Art URL"] as? String) { artwork = url; return }
+        if track == oldTrack, artist == oldArtist, artwork != nil { return }
+        artwork = nil
+        guard let pid = app.process?.processIdentifier else { return }
+        Task {
+            guard let now = await MusicApp.playing(MusicApp.spotify.bundleID, pid: pid),
+                  revision == request, app == .spotify, now.track == track, now.artist == artist else { return }
+            artwork = now.cover
+        }
     }
 
     private func show(_ state: String, _ name: String?, _ by: String?) {
@@ -167,6 +199,7 @@ final class MusicModel {
         Task {
             let result = await Task.detached(priority: .userInitiated) { MusicApp.send(action, url: url, pid: pid) }.value
             busy = false
+            guard app.process?.processIdentifier == pid else { return }
             switch result {
             case .ok: if track == nil { refresh() }
             case .denied: problem = "Allow Nook under Privacy → Automation"

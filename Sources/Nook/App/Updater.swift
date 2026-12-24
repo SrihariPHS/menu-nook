@@ -15,22 +15,39 @@ final class Updater {
     private(set) var busy = false
     /// A newer version found while set to "Tell me".
     private(set) var available: String?
+    /// An update that arrived while Flick was doing something for you. It goes in once Flick is done.
+    @ObservationIgnored private var waiting = false
     @ObservationIgnored private var timer: DispatchSourceTimer?
     @ObservationIgnored private static let lastCheck = "updates.lastCheck"
 
     func start() { schedule() }
 
-    private func schedule() {
+    /// What comes inside this Nook, by name and version, and is updated along with it.
+    static let parts: [(name: String, version: String)] = {
+        var all: [(String, String)] = []
+        if let flick = FlickLink.inside.flatMap({ Bundle(url: $0) }) { all.append(("Flick", flick.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")) }
+        if SyncHost.inside != nil { all.append(("ClipSync", Bundle.main.object(forInfoDictionaryKey: "NookClipSync") as? String ?? "")) }
+        return all
+    }()
+
+    /// Flick has finished, or was closed. A moment later, in case you ask it something else.
+    func flickFinished() {
+        guard waiting else { return }
+        waiting = false
+        schedule(in: 120)
+    }
+
+    private func schedule(in soon: Double? = nil) {
         timer?.cancel()
-        guard UpdateMode.current(Pref.updates) != .off else { return }
+        guard soon != nil || UpdateMode.current(Pref.updates) != .off else { return }
         let last = UserDefaults.standard.double(forKey: Self.lastCheck)
-        let wait = max(60, last + 86_400 - Date().timeIntervalSince1970)
+        let wait = soon ?? max(60, last + 86_400 - Date().timeIntervalSince1970)
         let t = DispatchSource.makeTimerSource(queue: .main)
-        t.schedule(wallDeadline: .now() + wait, leeway: .seconds(3600))
+        t.schedule(wallDeadline: .now() + wait, leeway: .seconds(soon == nil ? 3600 : 30))
         t.setEventHandler { [weak self] in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                Task { await self.check(userAsked: false) }
+                Task { await self.check(userAsked: soon != nil) }
             }
         }
         t.resume()
@@ -52,6 +69,12 @@ final class Updater {
                 return
             }
             if userAsked || UpdateMode.current(Pref.updates) == .automatic {
+                // Both are replaced together, and Flick may be in the middle of something in your apps.
+                guard !FlickLink.shared.busy else {
+                    (waiting, available) = (true, release.version)
+                    status = "Nook \(release.version) is ready. It goes in when Flick has finished."
+                    return
+                }
                 status = "Downloading Nook \(release.version)…"
                 do { try await install(release) } catch {
                     status = "Couldn't install Nook \(release.version): \(error.localizedDescription)"
@@ -90,15 +113,23 @@ final class Updater {
         guard info?["CFBundleIdentifier"] as? String == Bundle.main.bundleIdentifier,
               info?["CFBundleShortVersionString"] as? String == release.version
         else { throw Failure("the download wasn't the expected Nook") }
-        let here = Self.destination
+        let here = Self.destination, flick = await FlickLink.shared.closeForUpdate()
+        if flick { UserDefaults.standard.set(true, forKey: Pref.flickReopen) }
+        do { try swap(app, into: here) } catch {
+            if flick { UserDefaults.standard.removeObject(forKey: Pref.flickReopen); FlickLink.shared.reopen() }
+            throw error
+        }
+        status = "Updated to \(release.version). Restarting…"
+        relaunch(here)
+    }
+
+    private func swap(_ app: URL, into here: URL) throws {
         if FileManager.default.fileExists(atPath: here.path) {
             _ = try FileManager.default.replaceItemAt(here, withItemAt: app)
         } else {
             try FileManager.default.createDirectory(at: here.deletingLastPathComponent(), withIntermediateDirectories: true)
             try FileManager.default.moveItem(at: app, to: here)
         }
-        status = "Updated to \(release.version). Restarting…"
-        relaunch(here)
     }
 
     /// Where the new copy goes: over this one, unless its folder is read-only. A downloaded app
@@ -141,9 +172,4 @@ final class Updater {
         let errorDescription: String?
         init(_ text: String) { errorDescription = text }
     }
-}
-
-nonisolated enum UpdateMode: String, Choice {
-    case automatic, notify, off
-    var label: String { ["Automatically", "Tell me", "Off"][Self.allCases.firstIndex(of: self)!] }
 }

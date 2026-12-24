@@ -1,6 +1,8 @@
 import AppKit
 import NookCore
+#if !PORT
 import ServiceManagement
+#endif
 import SwiftUI
 
 /// One page of the settings window. Every setting Nook has is on one of these, and nowhere else.
@@ -74,12 +76,14 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             NSApp.activate()
             w.makeKeyAndOrderFront(nil)
             w.makeMain()
-            if !NSApp.isActive && Bundle.main.bundleURL.pathExtension == "app" {
+            #if !PORT  // On Windows starting Nook again opens the notch, over this.
+            if !NSApp.isActive && Bundle.main.isApp {
                 let config = NSWorkspace.OpenConfiguration()
                 config.activates = true
                 config.createsNewApplicationInstance = false
                 NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: config)
             }
+            #endif
         }
     }
 
@@ -115,7 +119,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         window?.contentView = nil
         window = nil
         NSApp.setActivationPolicy(.accessory)
-        DispatchQueue.main.async { DispatchQueue.global(qos: .utility).async { _ = malloc_zone_pressure_relief(nil, 0) } }
+        DispatchQueue.main.async { Memory.giveBack() }
     }
 }
 
@@ -253,7 +257,7 @@ private struct SettingsBody: View {
                 case "tools": ArrangeTools(state: state); ToolGrid()
                 case "camera": ClosedSettings(state: state)
                 case "look": LookSettings(state: state); Form { MovementSection() }
-                case "opening": OpeningSettings(); Form { ScreensSection() }
+                case "opening": Form { ScreensSection() }; OpeningSettings()
                 case "shortcuts": ShortcutsPage()
                 case "general": GeneralPage()
                 case "energy": AdvancedPage()
@@ -343,16 +347,23 @@ private struct MovementSection: View {
 }
 
 private struct ScreensSection: View {
-    @AppStorage(Pref.preferIsland) private var preferIsland = false
+    @AppStorage(Pref.islandMotion) private var movement = "standard"
+    @AppStorage(Pref.islandPosition) private var position = 0.0
+    @AppStorage(Pref.islandLocked) private var locked = false
     @AppStorage(Pref.island) private var island = "always"
     @AppStorage("float.edgeDrop") private var drop = true
     var body: some View {
-        Section("Screens") {
-            Choose("With a notch", selection: $preferIsland, options: [(false, "Part of the camera"), (true, "Floating island")])
-            Choose(preferIsland ? "Show the island" : "Without a notch, show an island", selection: $island, options: [("activity", "During activity"), ("always", "Always"), ("never", "Never")])
+        Section("Island shape and position") {
+            IslandChoices()
+            Choose("Show the island", selection: $island, options: [("always", "Always"), ("activity", "During activity"), ("never", "Never")])
             if island != "never" {
-                ChoicePicker("Island", key: Pref.islandShape, IslandForm.self)
-                Note("On a screen without a camera. It grows to show a timer or what’s playing, and Nook opens out of it.")
+                Choose("Island movement", selection: $movement, options: [("still", "None"), ("standard", "Smooth"), ("quick", "Quick")])
+                LabeledContent("Horizontal position") {
+                    Slider(value: $position, in: -1...1).frame(maxWidth: 190)
+                    Button("Center") { position = 0 }.disabled(position == 0)
+                }
+                Toggle("Lock island position", isOn: $locked)
+                Note("Hold Option and drag the closed island left or right. Position applies to every floating island. The camera stays fixed.")
             }
             if island != "always" { Note("On a screen with neither, a small Nook icon appears in the menu bar so you can always get in.") }
         }
@@ -480,7 +491,7 @@ struct SettingsIndex: Identifiable {
         .init(title: "Glass, corners and letters", words: "look font numbers calendar weight bold clear theme style transparency tiles", section: "look"),
         .init(title: "Opening and closing", words: "hover click speed delay wait distance pointer cursor leave away swipe animation pour grow", section: "opening"),
         .init(title: "Weather and city", words: "temperature forecast location", section: "home"),
-        .init(title: "Displays and the island", words: "external monitor screen no notch dynamic island pill dot dip camera shape", section: "opening"),
+        .init(title: "Displays and the island", words: "external monitor screen no notch dynamic island pill dot dip indent camera shape move drag position lock", section: "opening"),
         .init(title: "Volume and brightness by the camera", words: "sound levels", section: "camera"),
         .init(title: "Dragging files to the notch", words: "drop video link tray airdrop", section: "opening"),
         .init(title: "Open at login", words: "start startup launch", section: "general"),
@@ -499,7 +510,9 @@ struct SettingsIndex: Identifiable {
         .init(title: "Spotify and Music", words: "player play pause quit silent hidden window volume", section: "media"),
         .init(title: "Apple Reminders and Calendar", words: "sync agenda events to-do plan card", section: "plan"),
         .init(title: "Clipboard history", words: "copy paste maccy keep number clips nine", section: "clipboard"),
-        .init(title: "Copy between this Mac, your phone and other computers", words: "clipsync share phone iphone android windows linux hub pair qr code clipboard universal", section: "clipsync"),
+        .init(title: "Copy between this Mac, your phone and other computers", words: "clipsync share phone iphone android windows linux hub pair qr code clipboard universal tailscale", section: "clipsync"),
+        .init(title: "The same tray on all your devices", words: "clipsync share files shelf send phone iphone android computer sync airdrop tailscale", section: "tray"),
+        .init(title: "Versions of Flick and ClipSync", words: "update updates included inside", section: "general"),
         .init(title: "Floating videos and subtitles", words: "player captions ads corner picture in picture pip", section: "float"),
         .init(title: "X filters and sign-in", words: "twitter instagram whatsapp sites feeds reposts", section: "feeds"),
         .init(title: "Awake rules and closed lid", words: "sleep caffeine amphetamine battery charging display downloading", section: "awake"),
@@ -522,9 +535,17 @@ struct SettingsIndex: Identifiable {
         guard !query.trimmingCharacters(in: .whitespaces).isEmpty else { return [] }
         let tools = ToolCard.all.map { SettingsIndex(title: ToolCard.name($0), words: Strip.blurb($0), section: $0, isTool: true) }
         var seen = Set<String>()
-        return (tools + all + labels).enumerated().compactMap { n, item -> (SettingsIndex, Int, Int)? in
+        #if PORT
+        // Pages here leave these out: they are Apple's.
+        let labels = (all + labels).filter { x in !["aptic", "Tick on every", "Apple ", "eminders", "alendar", "Today's agenda", "Messages on", "newest conversations", "Full Disk", "opening Messages", "Comes out"].contains { x.title.contains($0) } }
+        #else
+        let labels = all + labels
+        #endif
+        return (tools + labels).enumerated().compactMap { n, item -> (SettingsIndex, Int, Int)? in
             let words = item.words.split(separator: " ").map(String.init) + (item.isSetting ? [item.place] : [])
             guard var score = TypedSearch.score(query, name: item.title, also: words) else { return nil }
+            // Its words only describe a page. A setting whose own name starts with what was typed comes first.
+            if !item.isTool, score == 95 { score = 88 }
             // A whole page or tool before one of its settings, when both answer as well.
             if !item.isSetting { score += 1 }
             return (item, score, n)
@@ -622,7 +643,8 @@ private struct UpdatesSection: View {
         } header: {
             Text("Updates")
         } footer: {
-            Note("Nook checks GitHub once a day, downloads the new version and restarts itself. Nothing runs in between.")
+            Note((Updater.parts.isEmpty ? "" : "\(Updater.parts.map(\.name).formatted(.list(type: .and))) \(Updater.parts.count == 1 ? "comes" : "come") with it and \(Updater.parts.count == 1 ? "is" : "are") updated at the same time. ")
+                + "Nook checks GitHub once a day, downloads the new version and restarts itself. Nothing runs in between.")
         }
     }
 }
@@ -731,6 +753,13 @@ struct AboutPage: View {
     }
 }
 
+#if PORT
+/// Lets a terminal find `nook`, which is beside the app.
+enum CLIInstaller {
+    static var installedPath: String? { let v = Windows.values("app.terminal"); return v.yes("on") ? v.text("path") : nil }
+    static func install() -> String { Windows.values("app.terminal", ["set": true]).yes("ok") ? "Done. In a new terminal, try: nook timer 25m" : "Couldn’t change where Windows looks for commands." }
+}
+#else
 /// Symlinks the app binary as `nook`.
 enum CLIInstaller {
     static let candidates = ["/usr/local/bin/nook", NSHomeDirectory() + "/.local/bin/nook"]
@@ -759,3 +788,4 @@ enum CLIInstaller {
         return "Couldn't install. Run: ln -s \"\(target)\" /usr/local/bin/nook"
     }
 }
+#endif

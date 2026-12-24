@@ -33,6 +33,10 @@ final class Badges {
         if let n = Unread.title(title) { if sites[site]?.count != n { sites[site] = (n, .now) } } else if sites[site] != nil { sites[site] = nil }
     }
 
+    #if PORT
+    /// On Windows, apps put the count in their windows' titles, and those are read instead.
+    private struct Reader { init?() {}; func labels() -> [(String, String)] { Windows.list("app.unread").compactMap { v in v.text("id").flatMap { id in v.text("label").map { (id, $0) } } } } }
+    #else
     /// LaunchServices keeps each running app's Dock label. These calls aren't in the public headers,
     /// so they are looked up by name; if a macOS ever drops them, Nook just shows no counts.
     private struct Reader {
@@ -55,4 +59,5 @@ final class Badges {
             }
         }
     }
+    #endif
 }

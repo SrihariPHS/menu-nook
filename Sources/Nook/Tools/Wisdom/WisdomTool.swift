@@ -1,6 +1,8 @@
 import AppKit
 import NookCore
+#if !PORT
 import PDFKit
+#endif
 import SwiftUI
 
 /// A line of wisdom now and then: classics, lines found in pages you've already read, and lines
@@ -40,7 +42,7 @@ final class WisdomTool: NookTool {
         guard let timer else { return }
         let every = Double(max(1, UserDefaults.standard.integer(forKey: Pref.wisdomEvery))) * 60
         let current = timer.owned(by: id)
-        if !Pref.bool(Pref.wisdomSchedule) {
+        if !Strip.isOn(id) || !Pref.bool(Pref.wisdomSchedule) {
             if let current { timer.stop(current.id, notifyOwner: false) }
             return
         }
@@ -50,6 +52,7 @@ final class WisdomTool: NookTool {
     }
 
     func setSchedule(_ on: Bool) {
+        if on { Strip.set(id, true) }
         UserDefaults.standard.set(on, forKey: Pref.wisdomSchedule)
         syncSchedule()
     }
@@ -87,7 +90,7 @@ final class WisdomTool: NookTool {
             // Asked for with the notch open on something else: its own page has a line ready.
             if notch.isOpen, notch.state.page != "whisper" { return notch.select(id) }
             guard let line = fresh(not: whisper) else { return }
-            withAnimation(Motion.page) { whisper = line }
+            withAnimation(Motion.page) { self.whisper = line }
             notch.showWhisper(stays: WisdomStay.current(Pref.wisdomStay) != .fade)
         }
     }
@@ -192,10 +195,10 @@ final class WisdomTool: NookTool {
             let from = UserDefaults.standard.integer(forKey: Pref.wisdomFrom), to = UserDefaults.standard.integer(forKey: Pref.wisdomTo)
             guard Speak.within(.now, from: from, to: to), !AppModel.shared.notch.isOpen, (AppModel.shared.tool("timer") as? TimerTool)?.focusing != true else { return }
             show()
-        case "", "now", "show": show()
+        case "", "now", "show": Strip.set(id, true); show()
         case "close":
             if AppModel.shared.notch.state.page == "whisper" { AppModel.shared.notch.hide() }
-        case "open": AppModel.shared.notch.reveal(id)
+        case "open": Strip.set(id, true); AppModel.shared.notch.reveal(id)
         case "add": add(cmd.args.first ?? "", source: cmd.args.dropFirst().first ?? "")
         case "stopped": UserDefaults.standard.set(false, forKey: Pref.wisdomSchedule)
         case "every":
@@ -326,7 +329,7 @@ private struct BlurFade: ViewModifier {
 
 struct WisdomSettingsPage: View {
     let tool: WisdomTool
-    @AppStorage(Pref.wisdomSchedule) private var on = true
+    @AppStorage(Pref.wisdomSchedule) private var on = false
     @AppStorage(Pref.wisdomEvery) private var every = 120
     @AppStorage(Pref.wisdomFrom) private var from = 540
     @AppStorage(Pref.wisdomTo) private var to = 1260

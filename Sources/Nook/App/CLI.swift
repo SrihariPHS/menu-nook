@@ -1,3 +1,6 @@
+#if PORT
+import AppKit
+#endif
 import Foundation
 import NookCore
 
@@ -8,7 +11,11 @@ import NookCore
 enum CLI {
     static func run(_ argv: [String]) -> Int32 {
         guard let cmd = NookCommand(argv: argv), !["help", "-h", "--help"].contains(cmd.tool) else {
+            #if PORT
+            print(Here.words(usage))
+            #else
             print(usage)
+            #endif
             return 0
         }
         switch cmd.tool {
@@ -70,8 +77,18 @@ enum CLI {
             }
         case "update": return forward(cmd, "Checking for a newer Nook; it installs and restarts if there is one.")
         case "version", "--version":
-            print(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown")
+            let nook = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
+            if cmd.json {
+                let all = Dictionary(Updater.parts.map { ($0.name.lowercased(), $0.version) }, uniquingKeysWith: { a, _ in a }).merging(["nook": nook]) { $1 }
+                print(String(decoding: (try? JSONSerialization.data(withJSONObject: all, options: [.prettyPrinted, .sortedKeys])) ?? Data("{}".utf8), as: UTF8.self))
+            } else { print(nook) }
             return 0
+        case "tray":
+            switch TrayCommand.cli(cmd) {
+            case .output(let text): print(text); return 0
+            case .forward(let text, let corrected): return forward(corrected ?? cmd, text)
+            case .failure(let text): return fail(text)
+            }
         default: break
         }
         guard let tool = Registry.makeTools().first(where: { $0.id == (cmd.tool == "tandem" ? "minicast" : cmd.tool) }) else {
@@ -88,6 +105,16 @@ enum CLI {
         }
     }
 
+    #if PORT
+    private static func forward(_ cmd: NookCommand, _ message: String) -> Int32 {
+        guard Windows.call("app.go", ["to": cmd.url.absoluteString]) as? Bool == true else {
+            FileHandle.standardError.write(Data("Couldn't reach Nook.\n".utf8))
+            return 1
+        }
+        if !message.isEmpty { print(Here.words(message)) }
+        return 0
+    }
+    #else
     private static func forward(_ cmd: NookCommand, _ message: String) -> Int32 {
         let open = Process()
         open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
@@ -106,12 +133,18 @@ enum CLI {
         if !message.isEmpty { print(message) }
         return 0
     }
+    #endif
 
     private static func fail(_ message: String) -> Int32 {
         FileHandle.standardError.write(Data((message + "\n").utf8))
         return 2
     }
 
+    #if PORT
+    private static let kept = "%LOCALAPPDATA%\\Nook\\<tool>.json"
+    #else
+    private static let kept = "~/Library/Application Support/Nook/<tool>.json"
+    #endif
     static var usage: String {
         let tools = Registry.makeTools().flatMap(\.cliUsage).map { "  " + $0 }.joined(separator: "\n")
         return """
@@ -119,6 +152,9 @@ enum CLI {
 
         Usage:
         \(tools)
+          nook tray [list] [--json]                 files in the tray, and whether it is shared
+          nook tray add <file…>|remove <name>|clear put files in, or take them out
+          nook tray share                           choose which of your devices have the same tray; share off stops it
           nook notch [show|toggle|close]            open the notch
           nook notch home|all|sky|settings|tray|media|task|note|<tool>   open it on a page
           nook say <anything>                       like typing in the notch: "25m tea", a link, a to-do
@@ -128,12 +164,12 @@ enum CLI {
           nook tour                                 show the welcome tour again
           nook tips [now|on|off]                    reminders about what isn’t set up yet, in the first days
           nook update                               install the newest release from GitHub
-          nook version
+          nook version [--json]                     Nook, and the Flick and ClipSync inside it
           nook quit
           nook help
 
         Add --json to any read for machine-readable output.
-        State files: ~/Library/Application Support/Nook/<tool>.json
+        State files: \(Self.kept)
         """
     }
 }

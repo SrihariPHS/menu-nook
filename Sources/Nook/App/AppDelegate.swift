@@ -1,18 +1,31 @@
 import AppKit
+#if !PORT
 import ServiceManagement
+#endif
 import NookCore
 
+#if canImport(Darwin)
+extension Bundle {
+    /// Installed and opened as an app, not run from a build folder.
+    var isApp: Bool { bundleURL.pathExtension == "app" }
+}
+#endif
+
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    #if !os(Windows)
     private var sigterm: DispatchSourceSignal?
+    #endif
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         AppModel.shared.startIfNeeded()
+        #if !os(Windows)
         // `pkill`/`kill` become a normal quit so pending state is saved. No polling: a signal source.
         signal(SIGTERM, SIG_IGN)
         let source = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
         source.setEventHandler { NSApp.terminate(nil) }
         source.resume()
         sigterm = source
+        #endif
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -53,7 +66,9 @@ final class AppModel {
         tools.forEach { $0.start() }
         status.install()
         hotkeys.install()
+        #if !PORT
         NSApp.servicesProvider = Services.shared
+        #endif
         LevelWatch.shared.start()
         LiveCenter.shared.start()
         updater.start()
@@ -64,11 +79,19 @@ final class AppModel {
         keepLoginItem()
     }
 
+    private var menuBarLines: [String] {
+        #if PORT
+        []
+        #else
+        (tool("menubar") as? MenuBarTool).map { $0.sections.debugLines + $0.debugLines } ?? []
+        #endif
+    }
+
     /// macOS's login entry names the copy that registered it. Moved (from ~/Applications, say) or
     /// re-registered elsewhere, it points at nothing, so Nook re-points it at itself.
     private func keepLoginItem() {
         let d = UserDefaults.standard, here = Bundle.main.bundlePath
-        guard Bundle.main.bundleURL.pathExtension == "app" else { return }
+        guard Bundle.main.isApp else { return }
         if d.object(forKey: Pref.loginItem) == nil { d.set(SMAppService.mainApp.status == .enabled, forKey: Pref.loginItem) }
         if d.bool(forKey: Pref.loginItem), SMAppService.mainApp.status != .enabled || d.string(forKey: Pref.installedAt) != here {
             try? SMAppService.mainApp.register()
@@ -102,6 +125,7 @@ final class AppModel {
                 notch.activate(cmd.action)
             }
         case "live": LiveCenter.perform(cmd)
+        case "tray": TrayCommand.perform(cmd)
         case "say":
             notch.show(takeFocus: true)
             notch.beginLine(cmd.args.joined(separator: " "))
@@ -125,8 +149,7 @@ final class AppModel {
         case "debug" where cmd.action == "status" && UserDefaults.standard.bool(forKey: "debugFrames"):
             let w = status.buttonWindow
             let lines = ["nook frame=\(w?.frame ?? .zero) onscreen=\(w?.occlusionState.contains(.visible) ?? false)"]
-                + ((tool("menubar") as? MenuBarTool).map { $0.sections.debugLines + $0.debugLines } ?? [])
-                + ((tool("plan") as? PlanTool)?.links.debugLines ?? [])
+                + ((tool("plan") as? PlanTool)?.links.debugLines ?? []) + menuBarLines
             try? lines.joined(separator: "\n").write(toFile: cmd.args.first ?? "/tmp/nook-status.txt", atomically: true, encoding: .utf8)
         case "debug" where cmd.action == "shot": FrameProbe.shoot(to: URL(fileURLWithPath: cmd.args.first ?? NSTemporaryDirectory()))
         default: tool(cmd.tool == "tandem" ? "minicast" : cmd.tool)?.perform(cmd)

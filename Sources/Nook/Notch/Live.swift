@@ -1,6 +1,4 @@
 import AppKit
-import CoreAudio
-import IOKit.ps
 import NookCore
 import SwiftUI
 
@@ -9,7 +7,7 @@ import SwiftUI
 
 nonisolated enum LiveKind: String, Choice {
     case timer, video, music, charging, reminder, word, event, sound, sharing, files, copied, awake, question, unread, flick
-    static let standard = "timer,video,music,charging,reminder,word,event,sound,sharing,question,flick"
+    static let standard = "timer,video,charging,reminder,word,event,sound,sharing,flick"
     var label: String {
         switch self {
         case .timer: "Timers"
@@ -67,13 +65,19 @@ nonisolated enum LiveKind: String, Choice {
         case .flick: "Show what Flick is doing"
         }
     }
+    /// Windows shares no calendar.
+    #if PORT
+    static let here = allCases.filter { $0 != .event }
+    #else
+    static let here = allCases
+    #endif
     /// What a tool can show by the camera, for that tool's own settings.
     static func of(_ tool: String) -> [LiveKind] {
         switch tool {
         case "timer": [.timer]
         case "float": [.video]
         case "media": [.music, .sound]
-        case "plan": [.reminder, .event, .word]
+        case "plan": here.contains(.event) ? [.reminder, .event, .word] : [.reminder, .word]
         case "clipboard": [.copied, .sharing]
         case "tray": [.files]
         case "awake": [.awake]
@@ -190,12 +194,12 @@ final class LiveCenter {
     @ObservationIgnored private var prefs: [String] = []
     @ObservationIgnored private var music: [MusicApp: LiveItem] = [:]
     @ObservationIgnored private var ears: [(NotificationCenter, NSObjectProtocol)] = []
-    @ObservationIgnored private var power: CFRunLoopSource?
+    @ObservationIgnored private var power: PowerListener?
     @ObservationIgnored private var battery: (percent: Int?, onBattery: Bool) = (nil, true)
     @ObservationIgnored private var chargeUntil = Date.distantPast
     @ObservationIgnored private var low: Int?
-    @ObservationIgnored private var output: (id: AudioObjectID, until: Date)?
-    @ObservationIgnored private lazy var swapped: AudioObjectPropertyListenerBlock = { [weak self] _, _ in MainActor.assumeIsolated { self?.soundMoved() } }
+    @ObservationIgnored private var output: (id: SoundDevice, until: Date)?
+    @ObservationIgnored private lazy var swapped = SoundListener { [weak self] in self?.soundMoved() }
     @ObservationIgnored private var newest: (id: UUID, at: Date)?
     @ObservationIgnored private var copiedUntil = Date.distantPast
     @ObservationIgnored private var hidden: (what: LiveItem, until: Date, back: () -> Void)?
@@ -425,11 +429,9 @@ final class LiveCenter {
 
     private func watchPower(_ on: Bool) {
         guard on != (power != nil) else { return }
-        if let power { CFRunLoopRemoveSource(CFRunLoopGetMain(), power, .commonModes); self.power = nil; low = nil; return }
+        if let power { power.stop(); self.power = nil; low = nil; return }
         battery = Power.read()
-        let source = IOPSNotificationCreateRunLoopSource({ _ in DispatchQueue.main.async { LiveCenter.shared.powerChanged(Power.read()) } }, nil)?.takeRetainedValue()
-        if let source { CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes) }
-        power = source
+        power = PowerListener { [weak self] in self?.powerChanged(Power.read()) }
     }
     func powerChanged(_ new: (percent: Int?, onBattery: Bool)) {
         let old = battery
@@ -465,21 +467,14 @@ final class LiveCenter {
 
     // MARK: Headphones and speakers
 
-    private static var outputAddress = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
     private func watchSound(_ on: Bool) {
         guard on != (output != nil) else { return }
-        let system = AudioObjectID(kAudioObjectSystemObject)
-        if on {
-            output = (Sound.output, .distantPast)
-            AudioObjectAddPropertyListenerBlock(system, &Self.outputAddress, .main, swapped)
-        } else {
-            output = nil
-            AudioObjectRemovePropertyListenerBlock(system, &Self.outputAddress, .main, swapped)
-        }
+        output = on ? (Sound.output, .distantPast) : nil
+        Output.follow(on, swapped)
     }
     /// Sound went somewhere else: say where for a few seconds.
-    func soundMoved(to device: AudioObjectID = Sound.output) {
-        guard let was = output, was.id != device, device != kAudioObjectUnknown else { return }
+    func soundMoved(to device: SoundDevice = Sound.output) {
+        guard let was = output, was.id != device, device != Output.none else { return }
         output = (device, .now + 5)
         rebuild()
     }
@@ -561,14 +556,14 @@ final class LiveCenter {
 
     // MARK: From the command line
 
-    static let usage = "Usage: nook live [list|show <kind>|hide <kind>|shape dot|pill|notch|island dip|pill|dot|always|activity|never|side right|left|below [kind]|timers next|all|chosen|dial both|ring|number|fill|icon|morph drip|joined|pop|fade|on|off]\nKinds: " + LiveKind.allCases.map(\.rawValue).joined(separator: ", ")
+    static let usage = "Usage: nook live [list|show <kind>|hide <kind>|shape dot|pill|notch|island notch|dip|pill|dynamic|dot|always|activity|never|lock|unlock|center|still|standard|quick|<-100…100>|side right|left|below [kind]|timers next|all|chosen|dial both|ring|number|fill|icon|morph drip|joined|pop|fade|on|off]\nKinds: " + LiveKind.allCases.map(\.rawValue).joined(separator: ", ")
     static func valid(_ cmd: NookCommand) -> Bool {
         let arg = cmd.args.first ?? ""
         return switch cmd.action {
         case "on", "off": true
         case "show", "hide": LiveKind(rawValue: arg) != nil
         case "shape": LiveShape(rawValue: arg) != nil
-        case "island": IslandForm(rawValue: arg) != nil || ["always", "activity", "never"].contains(arg)
+        case "island": IslandForm(rawValue: arg) != nil || ["always", "activity", "never", "lock", "unlock", "center", "still", "standard", "quick"].contains(arg) || Int(arg).map { (-100...100).contains($0) } == true
         case "side": LiveSide(rawValue: arg) != nil && (cmd.args.count < 2 || LiveKind(rawValue: cmd.args[1]) != nil)
         case "timers": LiveTimers(rawValue: arg) != nil
         case "dial": LiveDial(rawValue: arg) != nil
@@ -584,8 +579,12 @@ final class LiveCenter {
         case "show": LiveKind(rawValue: arg).map { set($0, true) }
         case "hide": LiveKind(rawValue: arg).map(hide)
         case "shape": d.set(arg, forKey: Pref.liveShape)
-        // The island on screens without a camera: its shape, or when it shows.
-        case "island": d.set(arg, forKey: IslandForm(rawValue: arg) != nil ? Pref.islandShape : Pref.island)
+        case "island":
+            if let form = IslandForm(rawValue: arg) { form.select() }
+            else if ["lock", "unlock"].contains(arg) { d.set(arg == "lock", forKey: Pref.islandLocked) }
+            else if ["still", "standard", "quick"].contains(arg) { d.set(arg, forKey: Pref.islandMotion) }
+            else if let percent = Int(arg == "center" ? "0" : arg) { d.set(Double(percent) / 100, forKey: Pref.islandPosition) }
+            else { d.set(arg, forKey: Pref.island) }
         case "side":
             // "side left" moves them all, "side left video" one kind.
             if let kind = cmd.args.dropFirst().first.flatMap(LiveKind.init), let side = LiveSide(rawValue: arg) { LiveSide.put(kind, side) }
@@ -595,32 +594,6 @@ final class LiveCenter {
         case "morph": d.set(arg, forKey: Pref.liveMorph)
         default: break
         }
-    }
-}
-
-/// Where the Mac's sound goes.
-enum Sound {
-    static var output: AudioObjectID { read(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyDefaultOutputDevice, AudioObjectID(kAudioObjectUnknown)) }
-
-    static func describe(_ device: AudioObjectID) -> (name: String, symbol: String) {
-        let raw: Unmanaged<CFString>? = read(device, kAudioObjectPropertyName, nil)
-        let name = raw.map { $0.takeRetainedValue() as String } ?? "Speakers"
-        let way: UInt32 = read(device, kAudioDevicePropertyTransportType, 0)
-        let symbol = switch true {
-        case name.contains("AirPods Max"): "airpodsmax"
-        case name.contains("AirPods Pro"): "airpodspro"
-        case name.contains("AirPods"): "airpods.gen3"
-        case way == kAudioDeviceTransportTypeBuiltIn && !name.contains("eadphone"): "speaker.wave.2.fill"
-        case way == kAudioDeviceTransportTypeHDMI, way == kAudioDeviceTransportTypeDisplayPort: "tv"
-        case way == kAudioDeviceTransportTypeAirPlay: "airplay.audio"
-        default: "headphones"
-        }
-        return (name, symbol)
-    }
-    private static func read<T>(_ object: AudioObjectID, _ what: AudioObjectPropertySelector, _ none: T) -> T {
-        var value = none, size = UInt32(MemoryLayout<T>.size)
-        var address = AudioObjectPropertyAddress(mSelector: what, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
-        return AudioObjectGetPropertyData(object, &address, 0, nil, &size, &value) == noErr ? value : none
     }
 }
 
@@ -1000,6 +973,10 @@ final class LiveShelf {
 
     /// How far it is to the first menu bar icon.
     private static func room(right edge: NSRect, on screen: NSScreen) -> CGFloat {
+        #if PORT
+        // Nothing of Windows' own is up there.
+        return max(0, min(420, screen.frame.maxX - 160 - edge.maxX - 8))
+        #else
         let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[CFString: Any]] ?? []
         let top = (NSScreen.screens.first?.frame.maxY ?? 0) - screen.frame.maxY, mine = Int(ProcessInfo.processInfo.processIdentifier)
         let first = windows.compactMap { w -> CGFloat? in
@@ -1009,6 +986,7 @@ final class LiveShelf {
             return x
         }.min() ?? screen.frame.maxX - 160
         return max(0, min(420, first - edge.maxX - 8))
+        #endif
     }
 
     private final class Host: NSHostingView<LiveRowView> { override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true } }

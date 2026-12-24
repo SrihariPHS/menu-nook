@@ -383,9 +383,11 @@ struct StatsPanel: View {
                     if b.adapterCurrent > 0 { StatRow("Current", String(format: "%.2f A", b.adapterCurrent)) }
                     StatRow("Charging", b.charging ? "Yes" : b.fullyCharged ? "No · full" : "No · on hold to protect the battery")
                 }
+                #if !PORT  // Windows doesn't say what each app uses.
                 Header("Using the most energy")
                 if s.topEnergy.isEmpty { Text("Measuring…").font(.caption).foregroundStyle(ToolInk.quiet) }
                 ProcessList(items: s.topEnergy) { String(format: "%.2f W", $0.energy) }
+                #endif
             }
         }
     }

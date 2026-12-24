@@ -45,7 +45,8 @@ struct AllToolsPage: View {
     private var browse: some View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(Self.groups, id: \.0) { name, ids in
-                line(name) { ForEach(ids, id: \.self) { ToolChip(id: $0, lit: picked == $0) } }
+                let visible = ids.filter { !["speak", "wisdom"].contains($0) || Strip.isOn($0) }
+                if !visible.isEmpty { line(name) { ForEach(visible, id: \.self) { ToolChip(id: $0, lit: picked == $0) } } }
             }
             Spacer(minLength: 0)
             // What you opened this way last is one click away; before that, what to try.
@@ -229,7 +230,7 @@ struct Finding: Identifiable {
                 guard let float = model.tool("float") as? FloatTool else { return }
                 if let url = FloatTool.clipboardLink(), float.open(url, from: notch.anchor) { notch.hide() } else { notch.confirm("Copy a link first", symbol: "link") }
             },
-            make("Show hidden menu bar icons", "Until you’ve used them", "menubar.arrow.down.rectangle", ["bartender"], needs: "menubar") { notch.hide(); (model.tool("menubar") as? MenuBarTool)?.show(all: true, reason: .hotkey) },
+            make("Show hidden menu bar icons", "Until you’ve used them", "menubar.arrow.down.rectangle", ["bartender"], needs: "menubar") { notch.hide(); model.tool("menubar")?.perform(NookCommand(tool: "menubar", action: "show", args: ["all"])) },
             make("Lock the keyboard to clean it", "For a minute", "keyboard", ["wipe"], needs: "clean") { model.tool("clean")?.perform(NookCommand(tool: "clean", action: "")) },
             make("Settings", "Everything, in its own window", "gearshape", ["preferences", "options"]) { model.settings.show() },
         ].compactMap { $0 }
@@ -272,6 +273,12 @@ struct Finding: Identifiable {
             guard let score = TypedSearch.score(typed, name: f.title, also: f.also) else { return }
             // A setting by the same name comes after the tool or app you named: "cpu" opens Stats, not its CPU switch.
             named.append((f, f.id == chosen ? 1000 : f.kind == .setting ? min(score, TypedSearch.sure + 20) : score))
+        }
+        if Strip.isOn("media"), MusicApp.used.contains(.spotify), TypedSearch.score(typed, name: "Spotify") != nil {
+            offer(Finding(kind: .tool, title: "Spotify", detail: "Now playing in Nook", symbol: "music.note", art: MusicApp.spotify.icon) {
+                UserDefaults.standard.set(MusicApp.spotify.rawValue, forKey: Pref.mediaApp)
+                notch.activate("media", keyboard: true)
+            })
         }
         for p in NotchController.findable { offer(Finding(kind: .tool, title: p.name, detail: p.id == "sky" ? "The week ahead" : Strip.blurb(p.id), symbol: p.symbol, also: p.words) { notch.activate(p.id, keyboard: true) }) }
         for app in AppList.shared.apps where TypedSearch.score(typed, name: app.name) != nil { offer(Finding(kind: .app, title: app.name, detail: "App", symbol: "app", art: AppList.shared.icon(app)) { AppList.shared.open(app) }) }

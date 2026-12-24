@@ -1,6 +1,4 @@
 import AppKit
-import IOKit.ps
-import IOKit.pwr_mgt
 import NookCore
 import SwiftUI
 
@@ -36,12 +34,15 @@ final class AwakeTool: NookTool {
     private(set) var manualStoppedForBattery = false
     private(set) var assertionFailed = false
     @ObservationIgnored private let store = JSONStore<AwakeState>.appSupport("awake")
-    @ObservationIgnored private var assertion: IOPMAssertionID = 0
-    @ObservationIgnored private var assertionKind: String?
+    @ObservationIgnored private var held: KeepAwake?
     @ObservationIgnored private var timer: DispatchSourceTimer?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
-    @ObservationIgnored private var powerSource: CFRunLoopSource?
+    @ObservationIgnored private var power: PowerListener?
+    #if PORT
+    @ObservationIgnored private var downloads: Windows.Folder?
+    #else
     @ObservationIgnored private var downloads: DispatchSourceFileSystemObject?
+    #endif
     @ObservationIgnored private var watchingDownloads = false
     @ObservationIgnored private var downloading = false
     @ObservationIgnored private var lastPrefs: [String] = []
@@ -71,11 +72,7 @@ final class AwakeTool: NookTool {
             MainActor.assumeIsolated { self?.prefsChanged() }
         })
         // Power source changes (charger in or out, battery level): an IOKit callback, no polling.
-        let source = IOPSNotificationCreateRunLoopSource({ _ in
-            DispatchQueue.main.async { (AppModel.shared.tool("awake") as? AwakeTool)?.evaluate() }
-        }, nil)?.takeRetainedValue()
-        if let source { CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes) }
-        powerSource = source
+        power = PowerListener { [weak self] in self?.evaluate() }
         prefsChanged()
     }
 
@@ -169,7 +166,7 @@ final class AwakeTool: NookTool {
                                     externalDisplay: Self.externalDisplay, whileDisplay: Pref.bool(Pref.awakeWhileDisplay),
                                     downloading: downloading, whileDownloading: Pref.bool(Pref.awakeWhileDownloading))
         if new != nil { hold() } else { release() }
-        let activeReason = assertionKind == nil ? nil : new
+        let activeReason = held == nil ? nil : new
         if activeReason != reason { reason = activeReason }
         let failed = new != nil && activeReason == nil
         if failed != assertionFailed { assertionFailed = failed }
@@ -195,21 +192,15 @@ final class AwakeTool: NookTool {
     }
 
     private func hold() {
-        let kind = Pref.bool(Pref.awakeScreen) ? kIOPMAssertionTypePreventUserIdleDisplaySleep : kIOPMAssertionTypePreventUserIdleSystemSleep
-        guard assertionKind != kind else { return }
+        let screen = Pref.bool(Pref.awakeScreen)
+        guard held?.screen != screen else { return }
         release()
-        var id: IOPMAssertionID = 0
-        if IOPMAssertionCreateWithName(kind as CFString, IOPMAssertionLevel(kIOPMAssertionLevelOn), "Nook: Awake" as CFString, &id) == kIOReturnSuccess {
-            assertion = id
-            assertionKind = kind
-        }
+        held = KeepAwake(screen: screen)
     }
 
     private func release() {
-        guard assertionKind != nil else { return }
-        IOPMAssertionRelease(assertion)
-        assertion = 0
-        assertionKind = nil
+        held?.stop()
+        held = nil
     }
 
     private func setLid(_ on: Bool) {
@@ -251,6 +242,10 @@ final class AwakeTool: NookTool {
         downloading = false
         guard on else { return }
         let url = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
+        #if PORT
+        downloads = Windows.Folder(url) { [weak self] in self?.checkDownloads(url) }
+        checkDownloads(url)
+        #else
         DispatchQueue.global(qos: .utility).async { [weak self] in
             let fd = open(url.path, O_EVTONLY)
             guard fd >= 0 else { return }
@@ -264,6 +259,7 @@ final class AwakeTool: NookTool {
                 self.checkDownloads(url)
             }
         }
+        #endif
     }
 
     private func checkDownloads(_ url: URL) {
@@ -281,7 +277,7 @@ final class AwakeTool: NookTool {
     /// Press on the tile and pull down to pick how long, like the Timer.
     func makeDrag(from origin: NSRect) -> (any DragHandler)? {
         let step = max(8, Pref.double(Pref.timerSensitivity) * 1.4)
-        return PullDragSession(origin: origin, measure: { dy, _ in AwakePull.value(dy: dy, pointsPerStep: step) },
+        return PullDragSession(origin: origin, colour: .white, measure: { dy, _ in AwakePull.value(dy: dy, pointsPerStep: step) },
                                label: { AwakePull.label($0.seconds) }) { [weak self] v in
             self?.begin(for: v.seconds.isInfinite ? nil : v.seconds)
         }
@@ -360,106 +356,5 @@ final class AwakeTool: NookTool {
             "nook awake screen on|off                  keep the screen on too, or let it sleep",
             "nook awake lid on|off                     open closed-lid settings or turn the feature off",
         ]
-    }
-}
-
-// MARK: - Power
-
-enum Power {
-    /// Battery percent (nil on a desktop) and whether it's running on battery.
-    static func read() -> (percent: Int?, onBattery: Bool) {
-        guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
-              let list = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef] else { return (nil, false) }
-        for ps in list {
-            guard let d = IOPSGetPowerSourceDescription(info, ps)?.takeUnretainedValue() as? [String: Any],
-                  d[kIOPSTypeKey] as? String == kIOPSInternalBatteryType else { continue }
-            let cur = d[kIOPSCurrentCapacityKey] as? Int, max = d[kIOPSMaxCapacityKey] as? Int
-            let percent = cur.flatMap { c in max.map { $0 > 0 ? c * 100 / $0 : c } }
-            return (percent, d[kIOPSPowerSourceStateKey] as? String == kIOPSBatteryPowerValue)
-        }
-        return (nil, false)
-    }
-}
-
-// MARK: - Closed-lid mode
-
-/// With the lid closed and no external display, a Mac sleeps whatever any app asks; only
-/// `pmset disablesleep 1` stops that, and it needs root. So once, with your approval (macOS's own
-/// password prompt), Nook adds a sudoers rule allowing exactly two commands: `pmset -a
-/// disablesleep 1` and `… 0`, for your account only. Nook turns it back off whenever nothing
-/// keeps the Mac awake, when it quits, and on its next launch after a crash.
-enum LidHelper {
-    static let rule = "/etc/sudoers.d/nook-awake"
-    static var installed: Bool { FileManager.default.fileExists(atPath: rule) }
-
-    /// True when the change was applied.
-    @discardableResult
-    static func set(_ on: Bool) -> Bool {
-        guard installed else { return !on }
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/sudo")
-        p.arguments = ["-n", "/usr/bin/pmset", "-a", "disablesleep", on ? "1" : "0"]
-        p.standardOutput = FileHandle.nullDevice
-        p.standardError = FileHandle.nullDevice
-        do { try p.run() } catch { return false }
-        p.waitUntilExit()
-        return p.terminationStatus == 0
-    }
-
-    /// Whether macOS currently refuses to sleep with the lid closed.
-    static var sleepDisabled: Bool {
-        let p = Process(), out = Pipe()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
-        p.arguments = ["-g"]
-        p.standardOutput = out
-        try? p.run()
-        p.waitUntilExit()
-        let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-        return text.split(separator: "\n").contains { $0.contains("SleepDisabled") && $0.trimmingCharacters(in: .whitespaces).hasSuffix("1") }
-    }
-
-    /// The sudoers line, for the user running Nook. Checked with `visudo` before it's put in place.
-    static func line(user: String) -> String {
-        "\(user) ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 1, /usr/bin/pmset -a disablesleep 0\n"
-    }
-
-    static func install(_ done: @escaping @MainActor (Bool) -> Void) {
-        let user = NSUserName()
-        guard user.allSatisfy({ $0.isLetter || $0.isNumber || "._-".contains($0) }) else { return done(false) }
-        // Keep the validated file in the protected destination directory until the atomic move.
-        let entry = line(user: user).trimmingCharacters(in: .newlines)
-        let script = """
-        set -e
-        candidate=$(/usr/bin/mktemp /etc/sudoers.d/.nook-awake.XXXXXXXX)
-        trap '/bin/rm -f "$candidate"' EXIT
-        echo '\(entry)' > "$candidate"
-        /usr/sbin/chown root:wheel "$candidate"
-        /bin/chmod 0440 "$candidate"
-        /usr/sbin/visudo -cf "$candidate"
-        /bin/mv "$candidate" '\(rule)'
-        """
-        admin(script) { done($0 && installed) }
-    }
-
-    static func uninstall(_ done: @escaping @MainActor (Bool) -> Void) {
-        admin("/usr/bin/pmset -a disablesleep 0 && /bin/rm -f '\(rule)'") { done($0 && !installed) }
-    }
-
-    /// Runs `script` as root after macOS's own administrator prompt (you type the password).
-    /// `osascript` in its own process: NSAppleScript isn't safe off the main thread, and the
-    /// prompt mustn't block Nook.
-    private static func admin(_ script: String, _ done: @escaping @MainActor (Bool) -> Void) {
-        let script = script.replacingOccurrences(of: "\n", with: "; ")
-        let source = "do shell script \"\(script.replacingOccurrences(of: "\"", with: "\\\""))\" with administrator privileges with prompt \"Nook wants to keep your Mac awake with the lid closed.\""
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-        p.arguments = ["-e", source]
-        p.standardOutput = FileHandle.nullDevice
-        p.standardError = FileHandle.nullDevice
-        p.terminationHandler = { proc in
-            let ok = proc.terminationStatus == 0
-            DispatchQueue.main.async { done(ok) }
-        }
-        do { try p.run() } catch { done(false) }
     }
 }

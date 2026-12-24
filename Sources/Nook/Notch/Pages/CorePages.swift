@@ -319,13 +319,19 @@ struct PlanPage: View {
         }
         ForEach(rest) { row($0) }
         let finished = done
-        if !finished.isEmpty || !calendar {
+        #if PORT
+        // Windows shares no calendar to show.
+        let offers = false
+        #else
+        let offers = !calendar
+        #endif
+        if !finished.isEmpty || offers {
             HStack(spacing: 16) {
                 if !finished.isEmpty {
                     quiet(showsDone ? "Hide finished" : "\(finished.count) finished") { showsDone.toggle() }
                     if showsDone { quiet("Clear") { tool.clearFinished(); showsDone = false } }
                 }
-                if !calendar { quiet("Show my calendar") { calendar = true } }
+                if offers { quiet("Show my calendar") { calendar = true } }
             }
             .padding(.horizontal, 10).padding(.top, 8)
             if showsDone { ForEach(finished) { row($0) } }

@@ -45,7 +45,7 @@ final class SpeakTool: NookTool {
         guard let timer else { return }
         let every = Double(max(5, UserDefaults.standard.integer(forKey: Pref.speakEvery))) * 60
         let current = timer.owned(by: id)
-        if !Pref.bool(Pref.speakSchedule) {
+        if !Strip.isOn(id) || !Pref.bool(Pref.speakSchedule) {
             if let current { timer.stop(current.id, notifyOwner: false) }
             return
         }
@@ -55,6 +55,7 @@ final class SpeakTool: NookTool {
     }
 
     func setSchedule(_ on: Bool) {
+        if on { Strip.set(id, true) }
         UserDefaults.standard.set(on, forKey: Pref.speakSchedule)
         syncSchedule()
     }
@@ -87,6 +88,8 @@ final class SpeakTool: NookTool {
         saveSoon()
         waiting = nil
         if focus {
+            // Asked for by name while it is off: it comes on, as the other tools do. Otherwise it has no page to open.
+            Strip.set(id, true)
             card.begin(SpeakSession(prompt: prompt, phase: .asking), tool: self)
             notch.select(id)
         } else {
@@ -96,6 +99,7 @@ final class SpeakTool: NookTool {
     }
 
     func review(_ a: SpeakAnswer) {
+        Strip.set(id, true)
         card.begin(SpeakSession(review: a), tool: self)
         AppModel.shared.notch.select(id)
     }
@@ -155,7 +159,7 @@ final class SpeakTool: NookTool {
             guard Speak.within(.now, from: from, to: to), timer?.focusing != true else { return }
             ask(focus: SpeakArrival.current(Pref.speakArrival) == .focus)
         case "", "now", "ask": ask(focus: true)
-        case "open": AppModel.shared.notch.reveal(id)
+        case "open": Strip.set(id, true); AppModel.shared.notch.reveal(id)
         case "stopped": UserDefaults.standard.set(false, forKey: Pref.speakSchedule) // stopped from the Timer panel
         case "every":
             if let minutes = cmd.args.first.flatMap(Int.init), minutes > 0 {
@@ -224,7 +228,7 @@ final class SpeakTool: NookTool {
 
 struct SpeakSettingsPage: View {
     let tool: SpeakTool
-    @AppStorage(Pref.speakSchedule) private var on = true
+    @AppStorage(Pref.speakSchedule) private var on = false
     @AppStorage(Pref.speakEvery) private var every = 60
     @AppStorage(Pref.speakFrom) private var from = 540
     @AppStorage(Pref.speakTo) private var to = 1260

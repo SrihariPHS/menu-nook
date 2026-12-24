@@ -102,3 +102,23 @@ struct FileTrayTests {
         #expect(tray.files == files)
     }
 }
+
+@Test func sharingDoesNotOverwriteOrMoveTheOriginal() throws {
+    let fm = FileManager.default
+    let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let folder = root.appendingPathComponent("Shared")
+    try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? fm.removeItem(at: root) }
+    let file = root.appendingPathComponent("Paper.pdf")
+    try Data([1]).write(to: file)
+    try SharedTray.copy(file, into: folder)
+    try Data([2]).write(to: file)
+    #expect(throws: Error.self) { try SharedTray.copy(file, into: folder) }
+    #expect(try Data(contentsOf: file) == Data([2]))
+    #expect(try Data(contentsOf: folder.appendingPathComponent("Paper.pdf")) == Data([1]))
+    #expect(try fm.contentsOfDirectory(atPath: folder.path) == ["Paper.pdf"])
+    let link = root.appendingPathComponent("Link")
+    try fm.createSymbolicLink(at: link, withDestinationURL: file)
+    #expect(throws: Error.self) { try SharedTray.copy(link, into: folder) }
+    #expect(throws: Error.self) { try SharedTray.copy(file, into: root.appendingPathComponent("offline")) }
+}

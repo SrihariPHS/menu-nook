@@ -1,0 +1,28 @@
+#include <winver.h>
+#include "version.h"
+1 ICON "nook.ico"
+1 24 "nook.manifest"
+1 VERSIONINFO
+FILEVERSION NOOK_FILE
+PRODUCTVERSION NOOK_FILE
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "FileDescription", "Nook"
+      VALUE "ProductName", "Nook"
+      VALUE "CompanyName", "Nook"
+      VALUE "LegalCopyright", "MIT licence"
+      VALUE "OriginalFilename", "Nook.exe"
+      VALUE "FileVersion", NOOK_TEXT
+      VALUE "ProductVersion", NOOK_TEXT
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END

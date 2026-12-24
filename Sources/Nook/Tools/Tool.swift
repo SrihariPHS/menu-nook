@@ -124,6 +124,16 @@ enum CLIResult {
 /// NSMenuItem that runs a closure. Keeps menus declarative.
 /// AppKit declares NSMenuItem's initialisers nonisolated, so this subclass is too; the
 /// handler itself is main-actor and menus only fire on the main thread.
+#if PORT
+final class ClosureMenuItem: NSMenuItem {
+    init(_ title: String, symbol: String? = nil, key: String = "", checked: Bool = false, handler: @escaping @MainActor () -> Void) {
+        super.init(title: title, action: nil, keyEquivalent: key)
+        _run = handler
+        state = checked ? .on : .off
+        _symbol = symbol
+    }
+}
+#else
 nonisolated final class ClosureMenuItem: NSMenuItem {
     private let handler: @MainActor () -> Void
 
@@ -142,6 +152,7 @@ nonisolated final class ClosureMenuItem: NSMenuItem {
         MainActor.assumeIsolated { handler() }
     }
 }
+#endif
 
 extension NSMenu {
     convenience init(_ title: String = "", items: [NSMenuItem]) {

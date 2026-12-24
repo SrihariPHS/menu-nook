@@ -7,6 +7,27 @@ public struct FlickState: Equatable, Sendable {
         public let id: String, name: String
         public init(id: String, name: String) { (self.id, self.name) = (id, name) }
     }
+    /// One Flick in the row: several can work at once, and one of them is open.
+    public struct One: Equatable, Sendable, Identifiable {
+        public let id: String, title: String, sign: String
+        /// Which of its five colours, so you can tell them apart.
+        public let hue: Int
+        public let open: Bool, working: Bool, call: Bool, unread: Bool, stopped: Bool
+        /// It is waiting for you to allow something, or something went wrong.
+        public let asks: Bool, attention: Bool
+        /// Nothing to show for itself yet.
+        public let quiet: Bool
+
+        public init?(_ d: [String: Any]) {
+            guard let id = d["id"] as? String, !id.isEmpty else { return nil }
+            func on(_ key: String) -> Bool { d[key] as? Bool ?? false }
+            (self.id, title, sign, hue) = (id, d["title"] as? String ?? "Flick", d["sign"] as? String ?? "checkmark.circle.fill", min(4, max(0, d["hue"] as? Int ?? 0)))
+            (open, working, call, unread, stopped, asks, attention, quiet) = (on("open"), on("working"), on("call"), on("unread"), on("stopped"), on("alert"), on("attention"), on("quiet"))
+        }
+    }
+    /// A request you made before.
+    public struct Past: Equatable, Sendable, Identifiable { public let id: String, title: String }
+
     /// In Flick's words: “Ready”, “Opening Mail”.
     public var phase = "", mark = "sparkle", engine = "", model = "", focus = "", room = "normal"
     public var question = "", answer = "", reply = "", caption = "", hint = "", attachment = "", outcome = ""
@@ -18,9 +39,21 @@ public struct FlickState: Equatable, Sendable {
     public var started: Date?, callStarted: Date?
     /// A permission Flick is waiting for, and which one it is. An answer has to name it, so it can't land on a later one.
     public var access = "", accessKey = ""
+    /// What it would touch, such as the files it would move, under the question.
+    public var accessLines: [String] = []
     /// What Flick has in its box, and the number Nook gave the words it last had from here.
     public var draft = "", draftNumber = 0
     public var models: [Model] = []
+    /// What its pill says, in its own words. A Flick from before it sent these leaves them to be worked out here.
+    public var title = "Ready", note = "", sign = "checkmark.circle.fill", words = ""
+    public var attention = false, lasting = false, behind = false, behindNext = false, veiled = false, full = false, showsSteps = false
+    public var image = "", pinnedText = "", learned = "", watching = "", steps: [String] = []
+    /// It is only listening until you say go, and this is what it has so far.
+    public var collecting = false, held = ""
+    /// Every Flick, in order. Empty for one that can't have several.
+    public var row: [One] = [], past: [Past] = []
+    /// What this Flick can't do that others can, so it isn't offered. Windows has a few.
+    public var lacks: Set<String> = []
     public init() {}
 
     public init(_ d: [String: Any]) {
@@ -42,12 +75,42 @@ public struct FlickState: Equatable, Sendable {
             return Model(id: id, name: name)
         }
         if accessKey.isEmpty { access = "" }
+        accessLines = access.isEmpty ? [] : d["accessLines"] as? [String] ?? []
+        guard let said = d["title"] as? String else {
+            title = !access.isEmpty ? "Needs approval" : paused ? "Paused" : working ? "Working…" : call ? (muted ? "Muted" : "Listening") : failed ? "Needs attention" : answer.isEmpty ? "Ready" : "Done"
+            note = !caption.isEmpty ? caption : working ? "" : question
+            (sign, words) = (!access.isEmpty ? "hand.raised.fill" : paused ? "pause.fill" : failed ? "exclamationmark.circle.fill" : sign, call ? reply : working ? "" : answer)
+            attention = failed
+            return
+        }
+        (title, note, sign, words) = (said, text("note"), text("sign", sign), text("words"))
+        (attention, lasting, behind, behindNext, veiled) = (on("attention"), on("lasting"), on("behind"), on("behindNext"), on("veiled"))
+        (full, showsSteps, collecting, held) = (on("full"), on("showSteps"), on("collecting"), text("held"))
+        (image, pinnedText, learned, watching, steps) = (text("image"), text("pinnedText"), text("learned"), text("watching"), d["steps"] as? [String] ?? [])
+        lacks = Set(d["lacks"] as? [String] ?? [])
+        row = (d["row"] as? [[String: Any]] ?? []).compactMap(One.init)
+        past = (d["past"] as? [[String: Any]] ?? []).compactMap { p in
+            guard let id = p["id"] as? String, let title = p["title"] as? String else { return nil }
+            return Past(id: id, title: title)
+        }
     }
+
+    /// It knows about the row, and takes words while it is busy.
+    public var knowsRow: Bool { !row.isEmpty }
+    public var several: Bool { row.count > 1 }
+    /// The ones beside the open one, on each side of it.
+    public var before: [One] { Array(row.prefix { !$0.open }) }
+    public var after: [One] { row.contains { $0.open } ? Array(row.drop { !$0.open }.dropFirst()) : [] }
+    public var hue: Int { row.first { $0.open }?.hue ?? 0 }
 
     /// Doing something for you now.
     public var working: Bool { busy || quick }
     /// Worth showing by the camera.
-    public var active: Bool { working || call || paused || !access.isEmpty || unread }
+    public var active: Bool { underway || unread || row.contains { $0.working || $0.call || $0.asks || $0.unread } }
+    /// The open one is at something, so typing is a row under what it is doing.
+    public var underway: Bool { working || call || paused || !access.isEmpty }
+    /// It takes what you send now. While it works, it holds your words until it can use them.
+    public var takes: Bool { knowsRow ? !pending && (ready || working) : canSubmit }
 
     /// What the box should hold once Flick has spoken, or nil to leave it. Words typed since aren't touched.
     public func box(holding text: String, number: Int) -> String? { draftNumber == number && draft != text ? draft : nil }

@@ -4,7 +4,8 @@ import SwiftUI
 
 nonisolated extension EnvironmentValues {
     /// Tool panels fill this: the old folder's card, or a wider page in the notch.
-    @Entry var panelWidth: CGFloat = 372
+    var panelWidth: CGFloat { get { self[PanelWidth.self] } set { self[PanelWidth.self] = newValue } }
+    private struct PanelWidth: EnvironmentKey { static let defaultValue: CGFloat = 372 }
 }
 
 /// A tool's own colour in the old folder; plain white in the notch, where the glass carries none.

@@ -6,7 +6,8 @@ import SwiftUI
 /// it back its own windows, and Nook never needs any of them.
 enum ConnectedApp: String, CaseIterable, Identifiable {
     case flick, clipsync, tandem
-    enum State { case missing, found, on, old }
+    /// `waiting`: chosen here, and not yet working: Flick is on its own first steps, or ClipSync has nobody to pass copies to.
+    enum State { case missing, found, waiting, on, old }
 
     var id: String { rawValue }
     var name: String { ["Flick", "ClipSync", "Tandem"][Self.allCases.firstIndex(of: self)!] }
@@ -21,27 +22,37 @@ enum ConnectedApp: String, CaseIterable, Identifiable {
     /// What connecting changes, and what it doesn’t.
     var means: String {
         switch self {
-        case .flick: "It appears in the notch instead of its own window. Everything else about Flick stays the same."
-        case .clipsync: "What you copy is shared, encrypted, with the phone and computers you add, over your own network."
+        case .flick: "Talk or type, and it works in your apps for you. It comes out of the notch, and asks before anything that matters."
+        case .clipsync: "What you copy, and the files in your tray if you like, go to the phone and computers you add. Encrypted, over your own network or Tailscale."
         case .tandem: "Its devices open in Nook’s windows. It starts when you need it and stops when you don’t."
         }
     }
     var installs: String? {
-        switch self {
+        #if PORT
+        // Each has a page that says how to set it up on Windows.
+        return nil
+        #else
+        // Nothing to install, and updated with Nook.
+        if comes { return nil }
+        return switch self {
         case .flick: "Builds it on this Mac, with up to 1 GB of speech models. It takes a few minutes and needs Apple’s Command Line Tools."
         case .clipsync: "A small download from its own page, checked before it is used."
         case .tandem: nil
         }
+        #endif
     }
     var page: URL { URL(string: "https://github.com/SrihariPHS/" + ["Flick", "clipsync", "Tandem"][Self.allCases.firstIndex(of: self)!])! }
     /// Its own installer, the same one its page gives.
     fileprivate var script: String? {
-        switch self {
+        if installs == nil { return nil }
+        return switch self {
         case .flick: "curl -fsSL https://raw.githubusercontent.com/SrihariPHS/Flick/main/install.sh | bash -s -- --no-open"
         case .clipsync: "curl -fsSL https://raw.githubusercontent.com/SrihariPHS/clipsync/main/install.sh | bash"
         case .tandem: nil
         }
     }
+    /// It is inside this Nook.
+    var comes: Bool { self == .flick ? FlickLink.inside != nil : self == .clipsync && SyncHost.inside != nil }
     var icon: NSImage? {
         switch self {
         case .flick: FlickLink.icon
@@ -57,15 +68,15 @@ enum ConnectedApp: String, CaseIterable, Identifiable {
         case .tandem: TandemService.installed
         }
     }
-    /// You put it here yourself, so it is worth asking about. ClipSync also comes with Nook, where it just waits.
-    var yours: Bool { self == .clipsync ? SyncHost.installed != nil || Companion.clipSync.url != nil : here }
+    /// You put it here yourself, so it is worth asking about. The ones that come with Nook just wait.
+    var yours: Bool { self == .clipsync ? SyncHost.installed != nil || Companion.clipSync.url != nil : self == .flick ? FlickLink.installed != nil : here }
     var connected: Bool { Pref.bool(self == .flick ? Pref.flickShow : self == .clipsync ? Pref.syncOn : Pref.miniCastShow) }
     var state: State {
         guard here else { return .missing }
         guard connected else { return .found }
         switch self {
-        case .flick: return FlickLink.shared.stage == .old ? .old : .on
-        case .clipsync: return SyncHost.shared.stage == .old || SyncHost.binary == nil ? .old : .on
+        case .flick: return FlickLink.shared.stage == .old ? .old : FlickLink.shared.settingUp ? .waiting : .on
+        case .clipsync: return SyncHost.shared.stage == .old || SyncHost.binary == nil ? .old : SyncHost.shared.unconnected ? .waiting : .on
         case .tandem: return .on
         }
     }
@@ -161,6 +172,7 @@ struct ConnectCard: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 7) {
                     Text(app.name).font(.system(size: roomy ? 16 : 14, weight: .semibold))
+                    if state == .waiting { Label(app == .flick ? "Not finished" : "No device yet", systemImage: "circle.dotted").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.white.opacity(0.8)) }
                     if state == .on { Label("Connected", systemImage: "checkmark.circle.fill").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.white.opacity(0.8)) }
                 }
                 Text(busy ? installer.step : installer.failed[app] ?? words(state)).font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.78))
@@ -174,13 +186,25 @@ struct ConnectCard: View {
                 switch state {
                 case .missing:
                     if app.installs != nil { HoodButton(title: installer.failed[app] == nil ? "Install" : "Try again", symbol: "arrow.down", filled: true, label: true) { installer.install(app) }.disabled(installer.app != nil) }
-                    // Only Tandem, which needs setting up on the other devices too.
+                    // Tandem, which needs setting up on the other devices too, and all of them on Windows.
                     if app.installs == nil { HoodButton(title: "How to get it", symbol: "arrow.up.right", label: true) { NSWorkspace.shared.open(app.page) } }
                 case .found: HoodButton(title: "Connect", symbol: "link", filled: true, label: true) { withAnimation(Motion.page) { app.connect(); asked += 1 } }
+                case .old where app == .flick && app.comes: HoodButton(title: "Use the one in Nook", symbol: "arrow.trianglehead.2.clockwise", filled: true, label: true) { FlickLink.shared.useInside() }
                 case .old:
                     if app.installs != nil { HoodButton(title: "Update", symbol: "arrow.down", filled: true, label: true) { installer.install(app) }.disabled(installer.app != nil) }
                     HoodButton(title: "Disconnect", symbol: "xmark") { withAnimation(Motion.page) { app.disconnect(); asked += 1 } }
-                case .on: HoodButton(title: "Disconnect", symbol: "xmark", label: roomy) { withAnimation(Motion.page) { app.disconnect(); asked += 1 } }
+                case .waiting:
+                    if app == .flick { HoodButton(title: "Carry on", symbol: "arrow.up.right", filled: true, label: true) { FlickLink.shared.showSetup() } }
+                    else if !roomy { HoodButton(title: "Add a device", symbol: "plus", filled: true, label: true) { AppModel.shared.settings.show(app.rawValue) } }
+                    HoodButton(title: "Disconnect", symbol: "xmark", label: roomy) { withAnimation(Motion.page) { app.disconnect(); asked += 1 } }
+                case .on:
+                    if roomy {
+                        HoodButton(title: "Open", symbol: "arrow.up.right", filled: true, label: true) {
+                            let page = switch app { case .flick: "flick"; case .clipsync: "clipboard"; case .tandem: "minicast" }
+                            AppModel.shared.notch.select(page)
+                        }
+                    }
+                    HoodButton(title: "Disconnect", symbol: "xmark", label: roomy) { withAnimation(Motion.page) { app.disconnect(); asked += 1 } }
                 }
             }
         }
@@ -196,7 +220,9 @@ struct ConnectCard: View {
         case .missing: roomy ? app.blurb + (app.installs.map { " " + $0 } ?? " It isn’t on this Mac.") : app.blurb
         case .found where !app.yours: roomy ? "Comes with Nook. " + app.means : app.blurb
         case .found: roomy ? "It’s on this Mac. " + app.means : "On this Mac. " + app.blurb
-        case .on: roomy ? app.means : app.blurb
+        case .waiting: app == .flick ? "Flick is open and wants a minute with you first. Then it is here." : "It is on. Add your phone or another computer, and copies pass between them."
+        case .on: roomy ? app.means + (app.comes ? " It is updated with Nook." : "") : app.blurb
+        case .old where app == .flick && app.comes: "The Flick that is open is from before it could work in the notch. Nook has a newer one."
         case .old: "The one on this Mac is from before it could connect to Nook. Update it to carry on."
         }
     }
@@ -232,22 +258,36 @@ struct ConnectedPage: View {
 
 private struct ClipSyncSettings: View {
     @State private var host = SyncHost.shared
-    @AppStorage(Pref.clipSyncUnused) private var unused = 240
+    @AppStorage(Pref.syncRest) private var unused = 0
+    @AppStorage(Pref.trayShare) private var shareTray = false
+    @AppStorage(Pref.trayTell) private var tell = true
     var body: some View {
         Form {
             Section {
                 switch host.stage {
                 case .on, .starting: SyncDevices().padding(.vertical, 12)
                 case .busy:
-                    LabeledContent("ClipSync is already running by itself") { Button("Use it here instead") { host.start(takeOver: true) } }
+                    LabeledContent { Button("Use it here instead") { host.start(takeOver: true) } } label: { Text("ClipSync is already running by itself") }
                     Note("Only one can look after your devices at a time. They stay paired either way.")
                 case .off: LabeledContent(host.problem ?? "Sharing is resting") { Button("Start again") { host.start() } }
                 case .missing, .old: Note("Install or update ClipSync above, then your devices appear here.")
                 }
-            } header: { Text("Your devices") } footer: { Note("Text and pictures go both ways. Passwords copied from a password manager are never sent, and files stay here.") }
+            } header: { Text("Your devices") } footer: { Note("Text and pictures go both ways. Passwords copied from a password manager are never sent, and files go only if you share your tray.") }
+            Section {
+                Toggle("Keep the same tray on all of them", isOn: Binding(get: { shareTray }, set: { host.shareTray($0) }))
+                if shareTray { Toggle("Tell me when a file arrives", isOn: $tell) }
+            } header: { Text("Files") } footer: { Note("Put a file in the notch’s tray and it is in the tray on your other computers and on your phone’s page. Taking it out takes it out everywhere, and the original stays where it was. Right-click a device above to leave it out.") }
             Section {
                 Choose("Rest when no device has been around for", selection: $unused, options: OnDemand.choices.map { ($0.minutes, $0.label) }).onChange(of: unused) { host.used() }
-                Note(host.ends.map { "Nothing is connected, so it rests at \($0.formatted(date: .omitted, time: .shortened)). Opening Clipboard wakes it." } ?? "Opening Clipboard wakes it again.")
+                if host.sharing { Note("With the tray shared it stays on, so files can arrive.") }
+                else if unused == 0 { Note("It waits quietly for your devices and costs almost nothing while it does. What you copy while one is away is there when it comes back.") }
+                else { Note(host.ends.map { "Nothing is connected, so it rests at \($0.formatted(date: .omitted, time: .shortened)). Copying something or opening Clipboard wakes it." } ?? "Copying something or opening Clipboard wakes it again.") }
+            }
+            if let older = SyncHost.older, !host.devices.isEmpty {
+                Section {
+                    LabeledContent { Button("Quit it") { older.terminate() } } label: { Text("The older ClipSync app is open too") }
+                    Note("Nook does its job now. With both on, everything you copy is sent twice.")
+                }
             }
             Section { DisclosureGroup("Two Macs that only have Nook") { SyncControls().padding(.bottom, 8) } }
         }

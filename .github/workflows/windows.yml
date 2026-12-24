@@ -1,0 +1,93 @@
+name: Nook for Windows
+on:
+  push:
+    branches: [main, windows-native]
+    paths: ['Sources/**', 'Tests/**', 'Package.swift', 'VERSION', 'WindowsHost/**', 'scripts/windows/**', 'scripts/parts.txt', '.github/workflows/windows.yml']
+  pull_request:
+    paths: ['Sources/**', 'Tests/**', 'Package.swift', 'VERSION', 'WindowsHost/**', 'scripts/windows/**', 'scripts/parts.txt', '.github/workflows/windows.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-latest, arch: x64, path: windows10, file: windows10 }
+          - { runner: windows-11-arm, arch: arm64, path: windows10-arm64, file: windows10-arm64 }
+    runs-on: ${{ matrix.runner }}
+    env:
+      SWIFT: 6.4.4
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Swift
+        shell: pwsh
+        run: ./scripts/windows/install-swift.ps1 -Version $env:SWIFT -Path ${{ matrix.path }} -File ${{ matrix.file }}
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            WindowsHost/target
+            build/parts/flick/Windows/target
+          key: host-${{ matrix.arch }}-${{ hashFiles('WindowsHost/Cargo.lock', 'scripts/parts.txt') }}
+          restore-keys: host-${{ matrix.arch }}-
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+      - name: Build
+        shell: pwsh
+        run: ./scripts/windows/build.ps1 -Arch ${{ matrix.arch }}
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: Nook-${{ matrix.arch }}
+          path: build/Nook
+      - name: Every page, as Windows shows it
+        shell: pwsh
+        run: ./scripts/windows/shots.ps1
+      - name: Used as somebody would
+        timeout-minutes: 8
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: ./scripts/windows/check.ps1
+      - name: Taken hold of and moved
+        timeout-minutes: 5
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: ./scripts/windows/drags.ps1
+      - name: Nook and Flick together
+        timeout-minutes: 6
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: ./scripts/windows/flick.ps1
+      - name: Installed with the line, and taken off again
+        timeout-minutes: 5
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: ./scripts/windows/install-check.ps1
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: Shots-${{ matrix.arch }}
+          path: |
+            build/shots
+            build/check
+            build/drags
+            build/flick
+            build.log
+      - name: Host tests
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        working-directory: WindowsHost
+        run: cargo test --locked
+      - name: Core logic tests
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          swift test --filter NookTests 2>&1 | Tee-Object test.log | Where-Object { $_ -notmatch "passed|started\.|^\s*$" } | Select-Object -Last 80
+          exit $LASTEXITCODE

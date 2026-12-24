@@ -1,7 +1,9 @@
 import AppKit
 import NookCore
 import SwiftUI
+#if !PORT
 import UserNotifications
+#endif
 
 /// Quick notes and to-dos that can grow into longer ones (docs/superpowers/specs/2026-12-04-plan-tool-design.md).
 ///
@@ -130,7 +132,7 @@ final class PlanTool: NookTool {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
             guard let self, settleTokens[id] == token else { return }
             settleTokens[id] = nil
-            withAnimation(Motion.layout) { _ = settling.remove(id) }
+            withAnimation(Motion.layout) { _ = self.settling.remove(id) }
         }
     }
 
@@ -335,7 +337,7 @@ final class PlanTool: NookTool {
 
     /// Scheduled system notifications for upcoming reminders (the 40 soonest; macOS keeps 64 per app).
     private func syncNotifications() {
-        guard Bundle.main.bundleURL.pathExtension == "app" else { return }
+        guard Bundle.main.isApp else { return }
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: Array(scheduled.union(items.map { "plan-\($0.id.uuidString)" })))
         scheduled = []
@@ -427,6 +429,9 @@ final class PlanTool: NookTool {
     func cli(_ cmd: NookCommand) -> CLIResult {
         let saved = store.load().value?.items ?? []
         let action = cmd.action.lowercased()
+        #if PORT
+        if ["reminders", "calendar", "agenda", "sync"].contains(action) { return .failure("Windows has no Reminders or Calendar for Nook to join. Plan keeps everything itself.") }
+        #endif
         switch action {
         case "", "list", "ls", "todos", "notes":
             let kind: PlanItem.Kind = action == "notes" || cmd.args.first == "notes" ? .note : .todo

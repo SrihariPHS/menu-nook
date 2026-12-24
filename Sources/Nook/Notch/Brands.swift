@@ -89,6 +89,9 @@ struct ArtIcon: View {
 
 extension NSImage {
     /// A template's shape in white, for a plain layer.
+    #if PORT
+    func white(_ size: CGSize, scale: CGFloat) -> NSImage? { _white(size) }
+    #else
     func white(_ size: CGSize, scale: CGFloat) -> CGImage? {
         guard let made = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * scale), pixelsHigh: Int(size.height * scale), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
                                           isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0), let context = NSGraphicsContext(bitmapImageRep: made) else { return nil }
@@ -101,4 +104,5 @@ extension NSImage {
         all.fill(using: .sourceAtop)
         return made.cgImage
     }
+    #endif
 }

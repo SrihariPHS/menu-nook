@@ -316,8 +316,10 @@ final class StatsBar: NSObject {
         if on, item == nil {
             let i = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
             i.autosaveName = "NookStats"
+            #if !PORT
             i.button?.target = self
             i.button?.action = #selector(clicked)
+            #endif
             i.button?.setAccessibilityLabel("Nook Stats")
             item = i
             lastText = ""
@@ -327,7 +329,9 @@ final class StatsBar: NSObject {
         }
     }
 
+    #if !PORT
     @objc private func clicked() { onClick?() }
+    #endif
 
     func update(_ s: StatsSnapshot) {
         guard let button = item?.button else { return }

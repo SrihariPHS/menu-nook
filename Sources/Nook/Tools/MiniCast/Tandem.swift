@@ -1,7 +1,9 @@
 import AppKit
 import NookCore
 import SwiftUI
+#if !PORT
 import WebKit
+#endif
 
 /// Tandem's background part. It runs while it's wanted and not a moment longer: turned on here or by
 /// opening a device, and off again by itself once no screen has been open for a while.
@@ -26,8 +28,12 @@ final class TandemService {
     /// Some Macs have a login job for it, made by Tandem. Nook starts and stops that one rather than run a second.
     nonisolated private static let label = "com.srihari.tandem-node"
     nonisolated private static var job: String? {
+        #if PORT
+        return nil
+        #else
         let path = NSHomeDirectory() + "/Library/LaunchAgents/\(label).plist"
         return FileManager.default.fileExists(atPath: path) ? path : nil
+        #endif
     }
     static var hasJob: Bool { job != nil }
 
@@ -58,7 +64,11 @@ final class TandemService {
                 if !start { _ = await Self.launchctl("disable", "gui/\(getuid())/\(Self.label)") }
             } else if let app = Companion.tandem.url {
                 let p = Process()
+                #if PORT
+                p.executableURL = app
+                #else
                 p.executableURL = app.appending(path: "Contents/MacOS/tandem-node")
+                #endif
                 (p.standardOutput, p.standardError) = (FileHandle.nullDevice, FileHandle.nullDevice)
                 if (try? p.run()) != nil { child = p }
             }
@@ -87,7 +97,14 @@ final class TandemService {
         state = up ? .on : .off
         if up { problem = Companion.tandem.running != nil ? "The Tandem app is open and keeps it on. Quit Tandem to turn it off." : "Something else is keeping Tandem on." }
         // Looking for phones starts adb, which then stays for good. Put it back as it was.
-        else if !hadADB, let adb = Self.adb { kill(adb, SIGTERM); hadADB = true }
+        else if !hadADB, let adb = Self.adb {
+            #if PORT
+            Windows.call("process.end", ["id": Int(adb)])
+            #else
+            kill(adb, SIGTERM)
+            #endif
+            hadADB = true
+        }
     }
 
     /// With login off it keeps running for now, and then ends like anything turned on here.
@@ -147,31 +164,46 @@ final class TandemService {
     }
     func willTerminate() {
         child?.terminate()
+        #if !PORT
         guard Pref.bool(Pref.tandemOurs), !always, state == .on, Self.job != nil else { return }
         let p = Process(); p.executableURL = URL(filePath: "/bin/launchctl"); p.arguments = ["bootout", "gui/\(getuid())/\(Self.label)"]
         (p.standardOutput, p.standardError) = (FileHandle.nullDevice, FileHandle.nullDevice)
         try? p.run()
         UserDefaults.standard.set(false, forKey: Pref.tandemOurs)
+        #endif
     }
 
     // MARK: Asking macOS
 
     /// For the `nook` command, which has no app around it: is anything listening?
     nonisolated static var listening: Bool {
+        #if PORT
+        return MainActor.assumeIsolated { Windows.values("port.about", ["port": port]).yes("listening") }
+        #else
         let s = socket(AF_INET, SOCK_STREAM, 0); defer { close(s) }
         let custom = UserDefaults.standard.integer(forKey: "tandem.port")
         var to = sockaddr_in()
         (to.sin_family, to.sin_port, to.sin_addr.s_addr) = (sa_family_t(AF_INET), UInt16(custom > 0 ? custom : 48480).bigEndian, inet_addr("127.0.0.1"))
         return withUnsafePointer(to: &to) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(s, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } } == 0
+        #endif
     }
 
+    #if PORT
+    private static var adb: Int32? { Windows.values("process.find", ["name": "adb.exe"]).whole("id").map(Int32.init) }
+    #else
     private static var adb: pid_t? { Procs.all().first { Procs.path($0).hasSuffix("/adb") } }
+    #endif
 
     private static func answers() async -> Bool {
         var ask = URLRequest(url: home.appending(path: "manifest.json"), cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 1.5)
         ask.httpMethod = "HEAD"
         return ((try? await URLSession.shared.data(for: ask))?.1 as? HTTPURLResponse)?.statusCode == 200
     }
+    #if PORT
+    private static func launchctl(_ args: String...) async -> Bool { false }
+    private static func startsAtLogin() async -> Bool { false }
+    private static func othersConnected(_ port: Int) async -> Bool { Windows.values("port.about", ["port": port]).yes("others") }
+    #else
     @concurrent private static func run(_ tool: String, _ args: [String]) async -> (ok: Bool, out: String) {
         let p = Process(), pipe = Pipe()
         (p.executableURL, p.arguments, p.standardOutput, p.standardError) = (URL(filePath: tool), args, pipe, FileHandle.nullDevice)
@@ -188,6 +220,7 @@ final class TandemService {
     private static func othersConnected(_ port: Int) async -> Bool {
         OnDemand.othersConnected(await run("/usr/sbin/lsof", ["-nP", "-a", "-u", "\(getuid())", "-iTCP:\(port)", "-sTCP:ESTABLISHED", "-Fn"]).out, port: port)
     }
+    #endif
 }
 
 // MARK: - A device's screen
@@ -331,11 +364,11 @@ final class TandemScreen: NSObject, NSWindowDelegate, WKScriptMessageHandler, WK
     func webView(_ web: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) { say("Tandem stopped answering.", retry: true) }
     func webViewWebContentProcessDidTerminate(_ web: WKWebView) { say("The screen stopped.", retry: true) }
     /// Only Tandem's own pages belong in here.
-    func webView(_ web: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
-        guard let url = action.request.url else { return .cancel }
-        if url.host() == "localhost", url.port == TandemService.port { return .allow }
+    func webView(_ web: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
+        guard let url = action.request.url else { return decisionHandler(.cancel) }
+        if url.host() == "localhost", url.port == TandemService.port { return decisionHandler(.allow) }
         if action.navigationType == .linkActivated { NSWorkspace.shared.open(url) }
-        return .cancel
+        decisionHandler(.cancel)
     }
 
     func userContentController(_ c: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -384,7 +417,7 @@ private final class ScreenWindow: NSWindow {
             switch event.charactersIgnoringModifiers {
             case "w": performClose(nil); return true
             case "m": performMiniaturize(nil); return true
-            case "v": return NSApp.sendAction(#selector(NSText.paste(_:)), to: firstResponder, from: self)
+            case "v": return NSApp.sendAction(Selector(("paste:")), to: firstResponder, from: self)
             default: break
             }
         }
@@ -422,3 +455,7 @@ private struct PhoneKeys: View {
         .foregroundStyle(.white.opacity(0.85)).padding(.horizontal, 8).fixedSize()
     }
 }
+
+#if os(Windows)
+private func getuid() -> Int { 0 }
+#endif

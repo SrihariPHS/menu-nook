@@ -1,3 +1,4 @@
+#if canImport(SQLite3)
 import Foundation
 import SQLite3
 import Testing
@@ -47,3 +48,4 @@ struct MessagesFileTests {
         #expect(throws: MessagesFile.Unreadable.self) { let file = FileManager.default.temporaryDirectory.appending(path: "nook-not-a-db-\(UUID().uuidString)"); try Data("hello, this is text, not a database".utf8).write(to: file); defer { try? FileManager.default.removeItem(at: file) }; _ = try MessagesFile.read(file) }
     }
 }
+#endif

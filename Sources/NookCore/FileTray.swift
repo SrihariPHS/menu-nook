@@ -58,6 +58,13 @@ public struct FileTray: Equatable, Sendable, Codable {
         if wasSelected { selected = next ?? files.last }
     }
 
+    /// Gone because it was taken off on another device. Nothing you did, so there is nothing here to undo.
+    public mutating func lose(_ file: URL) {
+        let was = removal
+        remove(file)
+        removal = was
+    }
+
     public mutating func clear() {
         guard !files.isEmpty else { return }
         removal = Removal(files: files, next: nil, selection: selected)
@@ -75,5 +82,24 @@ public struct FileTray: Equatable, Sendable, Codable {
             selected = files.first
         }
         self.removal = nil
+    }
+}
+
+/// Explicitly copy one file into a user-selected share. Never replace another
+/// device's copy or create a local directory where a volume used to be mounted.
+public enum SharedTray {
+    public static func copy(_ source: URL, into folder: URL) throws {
+        let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey, .isDirectoryKey]
+        let info = try source.resourceValues(forKeys: keys)
+        let target = try folder.resourceValues(forKeys: keys)
+        guard info.isRegularFile == true, info.isSymbolicLink != true,
+              target.isDirectory == true, target.isSymbolicLink != true else {
+            throw CocoaError(.fileWriteUnsupportedScheme)
+        }
+        let staging = folder.appendingPathComponent(".nook-\(UUID().uuidString).partial")
+        let fm = FileManager.default
+        try fm.copyItem(at: source, to: staging)
+        defer { try? fm.removeItem(at: staging) }
+        try fm.moveItem(at: staging, to: folder.appendingPathComponent(source.lastPathComponent))
     }
 }

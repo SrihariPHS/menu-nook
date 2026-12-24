@@ -11,6 +11,20 @@ public enum LoadResult<Value> {
     public var value: Value? { if case .loaded(let v) = self { v } else { nil } }
 }
 
+/// Where Nook keeps everything of yours: `~/Library/Application Support/Nook`, or `%LOCALAPPDATA%\Nook` on Windows.
+public enum Kept {
+    public static var folder: URL {
+        #if canImport(Darwin)
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Nook", isDirectory: true)
+        #else
+        // `NOOK_DATA` moves it, for tests that mustn't touch anyone's own.
+        let env = ProcessInfo.processInfo.environment
+        if let d = env["NOOK_DATA"], !d.isEmpty { return URL(fileURLWithPath: d, isDirectory: true) }
+        return URL(fileURLWithPath: env["LOCALAPPDATA"] ?? NSTemporaryDirectory(), isDirectory: true).appendingPathComponent("Nook", isDirectory: true)
+        #endif
+    }
+}
+
 /// One small JSON file per tool. Pretty, sorted and ISO-dated so agents can read it directly.
 public struct JSONStore<Value: Codable>: Sendable {
     public let url: URL
@@ -19,8 +33,7 @@ public struct JSONStore<Value: Codable>: Sendable {
 
     /// `~/Library/Application Support/Nook/<name>.json`
     public static func appSupport(_ name: String) -> JSONStore {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        return JSONStore(url: base.appendingPathComponent("Nook/\(name).json"))
+        JSONStore(url: Kept.folder.appendingPathComponent("\(name).json"))
     }
 
     public func load() -> LoadResult<Value> {

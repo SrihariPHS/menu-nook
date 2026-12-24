@@ -44,7 +44,8 @@ struct PageRoot: View {
 
 extension EnvironmentValues {
     /// The page a view is on, which may not be the one showing.
-    @Entry var pageID: String?
+    var pageID: String? { get { self[PageID.self] } set { self[PageID.self] = newValue } }
+    private struct PageID: EnvironmentKey { static let defaultValue: String? = nil }
 }
 
 /// The dock with room under it for the names that appear on hover.
@@ -170,6 +171,11 @@ struct CameraPull {
     private var session: PullDragSession?
 
     mutating func down() { start = NSEvent.mouseLocation; session = nil }
+    /// For a view that is told of the press only once it has moved this far.
+    mutating func dragged(by moved: CGSize) {
+        if start == nil { let p = NSEvent.mouseLocation; start = NSPoint(x: p.x - moved.width, y: p.y + moved.height) }
+        dragged()
+    }
     mutating func dragged() {
         let p = NSEvent.mouseLocation
         if let session { return session.update(to: p) }

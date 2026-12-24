@@ -54,7 +54,9 @@ nook tandem on                    # Tandem (your phone and other computers in No
 nook flick on                     # Flick in the notch (off by default); also off, open, stop, quit, status --json, unused 1h, ask <words> (fills the box, never sends)
 nook tour                         # the welcome tour
 nook tips now                     # the next reminder about something not set up; also on, off (they stop by themselves after a few days)
-nook update                       # install the newest version now; nook version
+nook tray add ~/Downloads/a.pdf   # files in the tray; also list --json, remove <name>, clear
+nook tray share                   # shows the switch that shares the tray through ClipSync (a link can't turn it on); share off
+nook update                       # install the newest version now, with the Flick and ClipSync inside it; nook version --json
 nook settings timer               # open a Settings window page (energy: battery, CPU and memory switches); `nook notch settings` is the open page's own few
 ```
 
@@ -78,12 +80,38 @@ swift test                    # NookCore logic: parsing, drag scales, timer math
 scripts/build-app.sh --run    # release build → /Applications/Nook.app, signs, relaunches
 scripts/make-signing-cert.sh  # once per Mac: a fixed signing identity, so macOS keeps Nook's permissions across builds
 scripts/energy-check.sh 30    # CPU, idle wakeups and memory at idle (target: 0 wakeups/s)
-scripts/release.sh 1.2.0 "notes"  # build universal, push the app to the dist branch, notes to CHANGELOG.md (apps self-update)
+scripts/release.sh 1.2.0 "notes"  # Mac built here, Windows by GitHub from the same version; both go to the dist branch (apps self-update)
+scripts/parts.txt             # the exact Flick and ClipSync that go inside. To bring in a newer one, change its commit and release Nook
+scripts/flick.sh              # builds the Flick that goes inside (build-app.sh runs it; NOOK_PARTS=clipsync leaves Flick out)
 scripts/install.sh            # what friends run (curl … | bash): installs the newest build from the dist branch
 scripts/notch-check.sh        # presses, swipes, types and times the real notch in an isolated copy; safe to run any time
 scripts/float-check.sh        # floating windows, typing, drops and the island (ONLY="pages island" for parts of it)
 scripts/frame-check.sh        # frame-by-frame: the notch opening and the reader's zoom (fails on jumps, clipping, choppiness)
 ```
+
+## Windows
+
+Windows runs the same source. `Sources/Port` provides the parts of SwiftUI and AppKit Nook uses, and `WindowsHost` (Rust) does the windows,
+drawing and everything else Windows has to be asked for. Change the Mac's files and both change.
+
+```bash
+NOOK_PORT=1 swift build           # the Windows version built on a Mac: run it after any change here
+NOOK_PORT=1 swift test --filter PortTests   # how presses and drags are shared out on Windows
+scripts/windows/words.py          # after changing what Nook says about a Mac, its keys or its apps
+scripts/windows/pretend.sh        # runs it with no Windows at all; also acts out steps you give it
+scripts/windows/build.ps1         # on Windows: builds build\Nook
+scripts/windows/check.ps1         # on Windows: points, types, clicks, reads, quits and comes back, and keeps pictures
+scripts/windows/drags.ps1         # on Windows: drags everything that can be dragged, with a picture while each is held
+scripts/windows/flick.ps1         # on GitHub's PCs only: the real Nook and the real Flick together
+scripts/windows/install-check.ps1 # on GitHub's PCs only: installs with the line, over itself, and takes it off again
+```
+
+- GitHub builds and checks both kinds of PC on every push (`.github/workflows/windows.yml`), and keeps the app and the pictures.
+- What only Apple has is in `#if !PORT`, or a file left out in `Package.swift` with one of the same name in `Sources/Nook/Windows`.
+  Leave the setting out too: never show a switch that does nothing.
+- Windows can deliver a press while Nook is still inside the last one. `tell` in `WindowsHost/src/lib.rs` makes those wait; wrap anything that waits for
+  an answer on purpose in `meanwhile`. Never give the keyboard back or hide a window while a button is down: `holding` and `let_go` in `window.rs`.
+- Ask Windows for things by name with `Windows.call` or `Windows.ask`, and answer in `WindowsHost/src/lib.rs`.
 
 ## Layout
 
@@ -156,7 +184,8 @@ dropped on the tile), `perform(_:)` (commands inside the app), `start()`, `willT
   the page you are on, using the same keys. Never a setting that is only there.
 - **The strip stays short.** `Strip.usual` is what a new Nook shows. A new tool goes under Type anything, not in the strip.
 - **Taking something away can be undone.** Call `notch.removed("Deleted") { put it back }`, and throw files out only in its `gone:`.
-- **Connected apps** (`Connected.swift`) work alone first. ClipSync also comes inside Nook (`scripts/clipsync.sh`), so it is never installed or updated by hand. Nook asks once, installs only when Install is pressed, and puts things back on
+- **Connected apps** (`Connected.swift`) work alone first. Flick and ClipSync also come inside Nook (`Contents/Helpers`, from `scripts/parts.txt`), so they are never installed or updated by hand;
+  `Updater.parts` says which are there, and an update waits while `FlickLink.busy`. Nook asks once, installs only when Install is pressed, and puts things back on
   Disconnect. Nothing a `nook://` link can reach may install or connect one.
 - **Other pages keep their keyboard to themselves.** Pages stay alive while hidden, so a field that takes focus by itself must use `Types`,
   which checks `\.pageID`.
@@ -169,6 +198,8 @@ dropped on the tile), `perform(_:)` (commands inside the app), `start()`, `willT
   reminder at a time follows up, on the days `FirstDays` says. The welcome is `WelcomePage` (what Nook does) and `WelcomeSetup` (setting it up).
 - **The pin** is the only thing that keeps the notch open while you use other apps (`state.pinned`). Clicking inside is `state.held`, which only
   lets the pointer go further before it closes.
+- **What comes out of the top** (the pulled timer, Flick's pill) hangs from `Mouth.on(screen)`: the camera, or the island on a screen
+  without one, as on every PC. Never test for a camera alone, or half the screens get nothing.
 - **Haptics** go through `Haptic.tick`, for things moving under the fingers. A click already taps back, so it gets none.
 - **Keys in the notch.** ← and → always change page. Give a page its own ↑, ↓ and Return with
   `.pageKeys("id", move:enter:)`; without it they scroll its list.
@@ -182,8 +213,11 @@ dropped on the tile), `perform(_:)` (commands inside the app), `start()`, `willT
   that's turned on. New places to write go in `MessageService` (`NookCore/People.swift`) with their links and what they carry.
 - **Anything that runs outside Nook is off until asked for and stops by itself.** Follow `TandemService`: started by choosing to use it,
   stopped by one timer once unused (`OnDemand`), left as it was found. Show other apps' pages in a window of Nook's, never in a browser.
+- **The tray is the shared shelf.** `SyncHost` runs ClipSync and hears its shelf; `TrayShare` (`NookCore`) compares the two and says what to add, take
+  off or bring back, so it can be asked at any time and comes out right after a restart or a day apart. Change that, with a test, rather than
+  sending from a page. `PARTS=share scripts/notch-check.sh` runs it with two real ClipSyncs.
 - **Flick** stays its own app: it does the work, `FlickLink` follows it over a socket it opens (`Notch.swift` in Flick), and `FlickPill` draws its
-  own pill coming out of the camera. It has no page in the notch: `select("flick")` brings the pill out. Flick's own pill pushed up
+  own pill coming out of the camera (`FlickPillContent`; `FlickRow` has the others beside it, and +). It has no page in the notch: `select("flick")` brings the pill out. Flick's own pill pushed up
   into the notch turns it on and grows out of where it was let go; Nook's pulled down turns it off (`FlickDock`, which listens only for
   clicks, only while Flick is open in its own window). Nothing that a
   `nook://` link can reach may send it a request, start its microphone or allow anything, because web pages can open those links.

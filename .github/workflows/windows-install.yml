@@ -1,0 +1,34 @@
+name: The website's line for Windows
+# Installs Nook as somebody would from the website, on both kinds of PC. Run it after publishing.
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/windows-install.yml', 'scripts/windows/install.ps1']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 8
+    steps:
+      - name: Paste the line, twice
+        shell: powershell
+        run: |
+          $PSVersionTable.PSVersion.ToString()
+          foreach ($time in 'first', 'again') {
+            irm https://nook.inkwork.studio/windows.txt | iex
+            Start-Sleep 6
+            $p = @(Get-Process Nook -ErrorAction SilentlyContinue)
+            if ($p.Count -ne 1) { throw "${time}: $($p.Count) running" }
+            if (Get-Item $p[0].Path -Stream Zone.Identifier -ErrorAction SilentlyContinue) { throw 'Marked as from the internet' }
+            $nook = "$env:LOCALAPPDATA\Programs\Nook\nook.com"
+            if ($time -eq 'first') { & $nook timer 45m kept; if ($LASTEXITCODE) { throw 'The command failed' }; Start-Sleep 2 }
+            $l = & $nook timer list --json | Out-String; if ($l -notmatch 'kept') { throw "Lost: $l" }
+            "$time ok: $($p[0].Path)"
+          }
+          if (-not (Test-Path "$([Environment]::GetFolderPath('Programs'))\Nook.lnk")) { throw 'Not in Start' }

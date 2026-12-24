@@ -74,16 +74,17 @@ class FloatingPanel: NSPanel {
         let mods = event.modifierFlags.intersection([.command, .option, .shift, .control])
         // Nook has no Edit menu, so cut, copy, paste (dictation apps paste), select all and undo
         // are sent to the focused field here.
+        let paste = Selector(("paste:"))
         let edit: Selector? = switch (event.charactersIgnoringModifiers?.lowercased(), mods) {
-        case ("x", .command): #selector(NSText.cut(_:))
-        case ("c", .command): #selector(NSText.copy(_:))
-        case ("v", .command): #selector(NSText.paste(_:))
-        case ("a", .command): #selector(NSText.selectAll(_:))
+        case ("x", .command): Selector(("cut:"))
+        case ("c", .command): Selector(("copy:"))
+        case ("v", .command): paste
+        case ("a", .command): Selector(("selectAll:"))
         case ("z", .command): Selector(("undo:"))
         case ("z", [.command, .shift]): Selector(("redo:"))
         default: nil
         }
-        if (edit == #selector(NSText.paste(_:)) || (mods == .control && event.keyCode == 9)), let onPaste {
+        if (edit == paste || (mods == .control && event.keyCode == 9)), let onPaste {
             // Keep ordinary paste when the person is editing part of a link.
             let field = firstResponder as? NSTextView
             if (field == nil || field?.string.isEmpty == true || field?.selectedRange().length == field?.string.utf16.count),

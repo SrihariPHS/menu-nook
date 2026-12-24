@@ -429,13 +429,13 @@ struct DropDemo: View {
 // MARK: - Everything else
 
 struct MoreTools: View {
-    private static let all: [(id: String, title: String, detail: String)] = [
+    private static let every: [(id: String, title: String, detail: String)] = [
         ("media", "Music", "Play, skip and volume"), ("inbox", "Messages and mail", "Write, see what’s unread"),
         ("awake", "Stay awake", "Keep the Mac on for a while"), ("stats", "This Mac", "CPU, memory, battery, heat"),
-        ("speak", "Speak", "Answer a question out loud"), ("wisdom", "Quotes", "A good line now and then"),
         ("mirror", "Mirror", "Check yourself before a call"), ("clean", "Clean", "Lock the keys to wipe them"),
         ("menubar", "Menu bar icons", "Hide the ones you don’t use"),
     ]
+    private static var all: [(id: String, title: String, detail: String)] { every.filter { Strip.all.contains($0.id) } }
 
     var body: some View {
         let _ = AppModel.shared.notch.state.arranged

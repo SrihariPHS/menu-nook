@@ -1,6 +1,8 @@
 import NookCore
 import SwiftUI
+#if !PORT
 import UserNotifications
+#endif
 
 struct TimerSettingsPage: View {
     @AppStorage(Pref.timerScale) private var scale = DragScaleMode.progressive.rawValue
@@ -39,6 +41,7 @@ struct TimerSettingsPage: View {
                 Text("Setting a timer")
             }
 
+            #if !PORT  // Nothing in a PC taps back.
             Section {
                 ChoicePicker("Haptics", key: Pref.timerHaptics, HapticStrength.self)
                 Toggle("Tick on every step", isOn: $everyStep)
@@ -50,6 +53,7 @@ struct TimerSettingsPage: View {
                 Note(everyStep ? "A light tick per step, a firmer one on 1m, 5m, 15m, 30m and each hour. Felt on a Force Touch trackpad."
                                : "Only round numbers tick. Felt on a Force Touch trackpad.")
             }
+            #endif
 
             Section {
                 Toggle("Notification banner", isOn: $banner)

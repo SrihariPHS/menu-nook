@@ -1,6 +1,8 @@
 import AppKit
 import NookCore
+#if !PORT
 import PDFKit
+#endif
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -210,10 +212,14 @@ final class BookTool: NookTool {
 
     /// Opens the file for reading and reports `errno` (0 when it can be read). Off the main thread on purpose.
     @concurrent nonisolated private static func tryRead(_ path: String) async -> Int32 {
+        #if PORT
+        return FileManager.default.isReadableFile(atPath: path) ? 0 : FileManager.default.fileExists(atPath: path) ? EACCES : ENOENT
+        #else
         let fd = Darwin.open(path, O_RDONLY)
         guard fd >= 0 else { return errno }
         Darwin.close(fd)
         return 0
+        #endif
     }
 
     func remove(_ id: UUID) {
@@ -228,7 +234,7 @@ final class BookTool: NookTool {
         AppModel.shared.notch.removed("Removed") { [weak self] in
             guard let self, !state.records.contains(where: { $0.id == id }) else { return }
             state.records.append(record)
-            if was.shelfIDs.contains(id) { state.shelf = was.shelfIDs.filter { one in state.records.contains { $0.id == one } } }
+            if was.shelfIDs.contains(id) { state.shelf = was.shelfIDs.filter { one in self.state.records.contains { $0.id == one } } }
             if was.currentID == id { state.currentID = id }
             saveNow()
         }

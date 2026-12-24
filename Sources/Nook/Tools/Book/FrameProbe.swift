@@ -1,0 +1,145 @@
+import AppKit
+
+/// Frame-by-frame record of a flight, for catching flicker (scripts/frame-check.sh).
+/// Off unless `defaults write app.nook.Nook debugFrames -bool YES`; costs nothing otherwise.
+/// Each display frame logs the real window's alpha, the flying card's on-screen opacity, and
+/// what you actually see where they overlap: 1 − (1 − window)(1 − card).
+final class FrameProbe: NSObject {
+    static let url = FileManager.default.homeDirectoryForCurrentUser
+        .appending(path: "Library/Application Support/Nook/frames.log")
+    /// With a window to film: 30 snapshots a second, side by side in one picture.
+    static let sheetURL = url.deletingPathExtension().appendingPathExtension("png")
+    private static var active: FrameProbe?
+    /// Animated values views report while a probe runs (SwiftUI interpolates them per frame).
+    static var values: [String: Double] = [:]
+    static var isRecording: Bool { active != nil }
+    static var isOn: Bool { UserDefaults.standard.bool(forKey: "debugFrames") }
+
+    private var link: CADisplayLink?
+    private let start = CACurrentMediaTime()
+    private let sample: () -> [Double]
+    private var rows: [String]
+    private weak var window: NSWindow?
+    private var nextShot = 0.0
+    private var shots: [CGImage] = []
+
+    /// Logs one row per display frame for 0.9 s, only with `defaults write app.nook.Nook debugFrames -bool YES`.
+    /// With `film`, also snapshots that window 30 times a second: what it drew (its layers; Liquid
+    /// Glass blur doesn't show) and, as columns, where the drawn content sits on screen.
+    static func start(_ label: String, columns: [String], film: NSWindow? = nil, sample: @escaping () -> [Double]) {
+        guard isOn else { return }
+        active?.stop()
+        values = [:]
+        let probe = FrameProbe(label, columns: columns + (film == nil ? [] : ["shot", "ctop", "cbottom", "cleft", "cright", "edge"]), sample: sample)
+        probe.window = UserDefaults.standard.bool(forKey: "debugNoFilm") ? nil : film
+        probe.link = NSScreen.main?.displayLink(target: probe, selector: #selector(tick))
+        probe.link?.add(to: .main, forMode: .common)
+        active = probe
+    }
+
+    private init(_ label: String, columns: [String], sample: @escaping () -> [Double]) {
+        self.sample = sample
+        rows = ["# \(label)", (["ms"] + columns).joined(separator: "\t")]
+    }
+
+    @objc private func tick(_ link: CADisplayLink) {
+        let t = CACurrentMediaTime() - start
+        var row = sample()
+        if let window {
+            // Content edges in screen points (y up), and 1 when content touches the window's edge (clipped).
+            var shot = [-1.0, -1, -1, -1, -1, 0]
+            if t >= nextShot, let (image, box) = snapshot(window) {
+                nextShot += 1.0 / 30
+                shots.append(image)
+                let f = window.frame
+                let edge = box.minX <= 0 || box.minY <= 0 || box.maxX >= f.width || box.maxY >= f.height
+                shot = box.isEmpty ? [Double(shots.count), -1, -1, -1, -1, 0]
+                    : [Double(shots.count), f.maxY - box.minY, f.maxY - box.maxY, f.minX + box.minX, f.minX + box.maxX, edge ? 1 : 0]
+            }
+            row += shot
+        }
+        rows.append(([String(format: "%.0f", t * 1000)] + row.map { String(format: "%.3f", $0) }).joined(separator: "\t"))
+        if t > 0.9 { stop() }
+    }
+
+    /// The window's layers drawn at 1x, and the box around everything visible (top-left origin).
+    private func snapshot(_ window: NSWindow) -> (CGImage, CGRect)? {
+        guard window.isVisible, let layer = window.contentView?.layer else { return nil }
+        let w = Int(window.frame.width), h = Int(window.frame.height)
+        guard w > 0, h > 0, let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                                space: CGColorSpaceCreateDeviceRGB(),
+                                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let data = ctx.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
+        if window.contentView?.isFlipped == false || layer.isGeometryFlipped {
+            ctx.translateBy(x: 0, y: CGFloat(h)) // draw top-down, so row 0 is the window's top
+            ctx.scaleBy(x: 1, y: -1)
+        }
+        layer.render(in: ctx)
+        var minX = w, minY = h, maxX = -1, maxY = -1
+        for y in 0..<h {
+            for x in 0..<w where data[(y * w + x) * 4 + 3] > 170 { // full-strength content only: faint and grey parts fading in would grow the box
+                minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y)
+            }
+        }
+        guard let image = ctx.makeImage() else { return nil }
+        let box = maxX < 0 ? CGRect.zero : CGRect(x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1)
+        return (image, box)
+    }
+
+    /// Snapshots in a grid, 8 a row, top-aligned on grey with each window's edge outlined in red.
+    private func writeSheet() {
+        guard !shots.isEmpty else { return }
+        let cw = shots.map(\.width).max()! + 8, ch = shots.map(\.height).max()! + 8
+        let cols = min(8, shots.count), lines = (shots.count + cols - 1) / cols
+        guard let ctx = CGContext(data: nil, width: cw * cols, height: ch * lines, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return }
+        ctx.setFillColor(gray: 0.55, alpha: 1)
+        ctx.fill(CGRect(x: 0, y: 0, width: cw * cols, height: ch * lines))
+        for (i, shot) in shots.enumerated() {
+            let r = CGRect(x: (i % cols) * cw + 4, y: (lines - 1 - i / cols) * ch + ch - 4 - shot.height,
+                           width: shot.width, height: shot.height)
+            ctx.draw(shot, in: r)
+            ctx.setStrokeColor(red: 1, green: 0, blue: 0, alpha: 1)
+            ctx.stroke(r.insetBy(dx: -0.5, dy: -0.5), width: 1)
+        }
+        guard let image = ctx.makeImage(),
+              let dest = CGImageDestinationCreateWithURL(Self.sheetURL as CFURL, "public.png" as CFString, 1, nil) else { return }
+        CGImageDestinationAddImage(dest, image, nil)
+        CGImageDestinationFinalize(dest)
+    }
+
+    /// Every visible Nook window drawn at 2x into `dir` as PNGs, for the README (with debugFrames
+    /// on: `open -g "nook://debug/shot?arg=<dir>"`). Draws layers, so Liquid Glass comes out blank:
+    /// use the Animated look.
+    static func shoot(to dir: URL) {
+        guard isOn else { return }
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        for (i, window) in NSApp.windows.enumerated() where window.isVisible && window.alphaValue > 0 {
+            guard let layer = window.contentView?.layer else { continue }
+            let w = Int(window.frame.width) * 2, h = Int(window.frame.height) * 2
+            guard w > 0, h > 0, let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                                    space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { continue }
+            if window.contentView?.isFlipped == false || layer.isGeometryFlipped {
+                ctx.translateBy(x: 0, y: CGFloat(h))
+                ctx.scaleBy(x: 1, y: -1)
+            }
+            ctx.scaleBy(x: 2, y: 2)
+            layer.render(in: ctx)
+            guard let image = ctx.makeImage(),
+                  let dest = CGImageDestinationCreateWithURL(dir.appending(path: "window-\(i).png") as CFURL, "public.png" as CFString, 1, nil)
+            else { continue }
+            CGImageDestinationAddImage(dest, image, nil)
+            CGImageDestinationFinalize(dest)
+        }
+    }
+
+    private func stop() {
+        link?.invalidate()
+        link = nil
+        try? (rows.joined(separator: "\n") + "\n").write(to: Self.url, atomically: true, encoding: .utf8)
+        writeSheet()
+        if Self.active === self { Self.active = nil }
+    }
+}

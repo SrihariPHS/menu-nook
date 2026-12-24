@@ -7,7 +7,8 @@ import SwiftUI
 
 private extension ContainerValues {
     /// Words about the row above, not a row of their own.
-    @Entry var isNote = false
+    var isNote: Bool { get { self[IsNote.self] } set { self[IsNote.self] = newValue } }
+    private struct IsNote: ContainerValueKey { static let defaultValue = false }
 }
 
 /// Sections as quiet panels, each row with its name on the left and its control on the right.

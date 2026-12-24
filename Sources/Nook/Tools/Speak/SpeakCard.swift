@@ -1,5 +1,7 @@
 import AppKit
+#if !PORT
 import FoundationModels
+#endif
 import NookCore
 import SwiftUI
 
@@ -115,6 +117,7 @@ final class SpeakCardController {
         let coach = coachSession ?? SpeakCoach.session()
         coachSession = coach
         guard Pref.bool(Pref.speakAskFirst) else { return polish() }
+        #if !PORT
         task = Task {
             // Ask what they meant first; if that fails, rewrite anyway rather than stall.
             let check = try? await coach.respond(to: SpeakCoach.checkPrompt(question: session.prompt.text, answer: answer),
@@ -129,6 +132,7 @@ final class SpeakCardController {
                 session.phase = .clarify
             }
         }
+        #endif
     }
 
     /// Rewrite the answer, with what you said you meant (skipped questions are left out).
@@ -139,6 +143,7 @@ final class SpeakCardController {
             m.trimmingCharacters(in: .whitespaces).isEmpty ? nil : (q.question, m)
         }
         if session.phase != .thinking { withAnimation(Motion.pop) { session.phase = .thinking } }
+        #if !PORT
         task = Task {
             do {
                 let stream = coach.streamResponse(to: SpeakCoach.prompt(question: session.prompt.text, answer: record.answer, meant: meant),
@@ -165,6 +170,7 @@ final class SpeakCardController {
             }
             if session.phase == .thinking { withAnimation(Motion.pop) { session.phase = .feedback } }
         }
+        #endif
     }
 }
 
