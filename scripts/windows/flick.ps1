@@ -106,7 +106,10 @@ try {
 
     # Opened again while both are here.
     Start-Process $flick; Wait 2; See 'opened-again'
-    Check 'Opening Flick again brings out the same one' ((Procs Flick).Count -eq 1 -and -not [Look]::Shown('Flick pill') -and (Procs Nook).Id -contains [Look]::Front())
+    # The stand-in for Codex is Flick.exe too, started by Flick with --fake-codex.
+    $open = @(Get-CimInstance Win32_Process -Filter "Name = 'Flick.exe'" | Where-Object { $_.CommandLine -notmatch '--fake-codex' })
+    Check 'Opening Flick again brings out the same one' ($open.Count -eq 1 -and -not [Look]::Shown('Flick pill')) "$($open.CommandLine -join '; ')"
+    Check 'and it takes the keyboard' ((Procs Nook).Id -contains [Look]::Front()) ([Look]::Front())
 
     # Windows starting both.
     Quit Flick; Quit Nook; $was = Times 'nook attached'
