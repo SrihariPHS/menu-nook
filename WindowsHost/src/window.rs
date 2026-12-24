@@ -69,6 +69,8 @@ pub struct Win {
     inside: Cell<bool>,
     press: Cell<(i32, i32, i32, u32)>,
     held: Cell<u32>,
+    /// Put away while something was being dragged out of it, so it goes once the button is let go of.
+    leaving: Cell<bool>,
     _drop: RefCell<Option<IDropTarget>>,
 }
 thread_local! {
@@ -76,6 +78,8 @@ thread_local! {
     static NESTED: Cell<bool> = const { Cell::new(false) };
     /// Who had the keyboard before Nook took it.
     static BEFORE: Cell<HWND> = const { Cell::new(HWND(std::ptr::null_mut())) };
+    /// The window to give the keyboard back from, once nothing is held.
+    static OWED: Cell<HWND> = const { Cell::new(HWND(std::ptr::null_mut())) };
     static CARET: Cell<(i32, i32, i32, i32)> = const { Cell::new((0, 0, 0, 0)) };
 }
 static DESK: AtomicIsize = AtomicIsize::new(0);
@@ -292,7 +296,9 @@ pub fn call(what: &str, v: &Value) -> Option<Value> {
                 w.dirty();
             }
             "letgo" => {
-                if GetForegroundWindow() == w.hwnd {
+                if holding() {
+                    OWED.set(w.hwnd);
+                } else if GetForegroundWindow() == w.hwnd {
                     give_back();
                 }
             }
@@ -371,6 +377,7 @@ fn make(id: i32, v: &Value) {
             inside: Cell::new(false),
             press: Cell::new((0, 0, 0, 0)),
             held: Cell::new(0),
+            leaving: Cell::new(false),
             _drop: RefCell::new(None),
         });
         ALL.with(|a| a.borrow_mut().insert(id, win.clone()));
@@ -405,8 +412,34 @@ unsafe fn give_back() {
         let _ = SetForegroundWindow(to);
     }
 }
+/// Whether a button pressed on one of Nook's windows is still down. Putting that window away or handing over the keyboard
+/// makes Windows take the pointer too, and a drag would end in the middle.
+fn holding() -> bool {
+    all().iter().any(|w| w.held.get() != 0)
+}
+/// What had to wait for the button.
+fn let_go() {
+    if holding() {
+        return;
+    }
+    let owed = OWED.replace(HWND::default());
+    for w in all() {
+        if w.leaving.replace(false) {
+            show(&w, "out", false);
+        }
+    }
+    unsafe {
+        if !owed.is_invalid() && GetForegroundWindow() == owed {
+            give_back();
+        }
+    }
+}
 fn show(w: &Rc<Win>, how: &str, key: bool) {
     unsafe {
+        w.leaving.set(how == "out" && w.held.get() != 0);
+        if w.leaving.get() {
+            return;
+        }
         if how == "out" {
             let mine = GetForegroundWindow() == w.hwnd;
             w.visible.set(false);
@@ -441,6 +474,7 @@ fn show(w: &Rc<Win>, how: &str, key: bool) {
 }
 /// Takes the keyboard. Windows only gives it to whoever was used last, so Nook stands in with the window in front.
 pub fn focus(h: HWND) {
+    OWED.set(HWND::default());
     unsafe {
         let front = GetForegroundWindow();
         if front == h {
@@ -843,6 +877,7 @@ unsafe fn on(w: &Rc<Win>, m: u32, wp: WPARAM, l: LPARAM) -> Option<isize> {
             if !w.inside.get() {
                 mouse(w, "leave", -100000, -100000, Value::Null);
             }
+            let_go();
             Some(0)
         }
         WM_CAPTURECHANGED => {
@@ -850,6 +885,7 @@ unsafe fn on(w: &Rc<Win>, m: u32, wp: WPARAM, l: LPARAM) -> Option<isize> {
             if HWND(l.0 as _) != h && w.held.replace(0) == 1 {
                 let (p, r) = (cursor(), w.rect.get());
                 mouse(w, "up", p.x - r.left, p.y - r.top, json!({"clicks": 1}));
+                let_go();
             }
             Some(0)
         }
@@ -867,6 +903,7 @@ unsafe fn on(w: &Rc<Win>, m: u32, wp: WPARAM, l: LPARAM) -> Option<isize> {
             let r = w.rect.get();
             let p = cursor();
             mouse(w, "up", p.x - r.left, p.y - r.top, json!({"clicks": 1}));
+            let_go();
             Some(0)
         }
         WM_ENTERSIZEMOVE | WM_EXITSIZEMOVE => {

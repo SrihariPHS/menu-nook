@@ -510,7 +510,9 @@ struct SettingsIndex: Identifiable {
         .init(title: "Spotify and Music", words: "player play pause quit silent hidden window volume", section: "media"),
         .init(title: "Apple Reminders and Calendar", words: "sync agenda events to-do plan card", section: "plan"),
         .init(title: "Clipboard history", words: "copy paste maccy keep number clips nine", section: "clipboard"),
-        .init(title: "Copy between this Mac, your phone and other computers", words: "clipsync share phone iphone android windows linux hub pair qr code clipboard universal", section: "clipsync"),
+        .init(title: "Copy between this Mac, your phone and other computers", words: "clipsync share phone iphone android windows linux hub pair qr code clipboard universal tailscale", section: "clipsync"),
+        .init(title: "The same tray on all your devices", words: "clipsync share files shelf send phone iphone android computer sync airdrop tailscale", section: "tray"),
+        .init(title: "Versions of Flick and ClipSync", words: "update updates included inside", section: "general"),
         .init(title: "Floating videos and subtitles", words: "player captions ads corner picture in picture pip", section: "float"),
         .init(title: "X filters and sign-in", words: "twitter instagram whatsapp sites feeds reposts", section: "feeds"),
         .init(title: "Awake rules and closed lid", words: "sleep caffeine amphetamine battery charging display downloading", section: "awake"),
@@ -535,13 +537,15 @@ struct SettingsIndex: Identifiable {
         var seen = Set<String>()
         #if PORT
         // Pages here leave these out: they are Apple's.
-        let labels = (all + labels).filter { x in !["aptic", "Tick on every", "Apple ", "eminders", "alendar", "Today's agenda", "Messages on", "newest conversations", "Full Disk", "opening Messages"].contains { x.title.contains($0) } }
+        let labels = (all + labels).filter { x in !["aptic", "Tick on every", "Apple ", "eminders", "alendar", "Today's agenda", "Messages on", "newest conversations", "Full Disk", "opening Messages", "Comes out"].contains { x.title.contains($0) } }
         #else
         let labels = all + labels
         #endif
         return (tools + labels).enumerated().compactMap { n, item -> (SettingsIndex, Int, Int)? in
             let words = item.words.split(separator: " ").map(String.init) + (item.isSetting ? [item.place] : [])
             guard var score = TypedSearch.score(query, name: item.title, also: words) else { return nil }
+            // Its words only describe a page. A setting whose own name starts with what was typed comes first.
+            if !item.isTool, score == 95 { score = 88 }
             // A whole page or tool before one of its settings, when both answer as well.
             if !item.isSetting { score += 1 }
             return (item, score, n)
@@ -639,7 +643,8 @@ private struct UpdatesSection: View {
         } header: {
             Text("Updates")
         } footer: {
-            Note("Nook checks GitHub once a day, downloads the new version and restarts itself. Nothing runs in between.")
+            Note((Updater.parts.isEmpty ? "" : "\(Updater.parts.map(\.name).formatted(.list(type: .and))) \(Updater.parts.count == 1 ? "comes" : "come") with it and \(Updater.parts.count == 1 ? "is" : "are") updated at the same time. ")
+                + "Nook checks GitHub once a day, downloads the new version and restarts itself. Nothing runs in between.")
         }
     }
 }

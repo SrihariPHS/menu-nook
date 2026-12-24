@@ -1,8 +1,10 @@
 name: Nook for Windows
 on:
   push:
-    branches: [windows-native]
-    paths: ['Sources/**', 'Tests/**', 'Package.swift', 'VERSION', 'WindowsHost/**', 'scripts/windows/**', '.github/workflows/windows.yml']
+    branches: [main, windows-native]
+    paths: ['Sources/**', 'Tests/**', 'Package.swift', 'VERSION', 'WindowsHost/**', 'scripts/windows/**', 'scripts/parts.txt', '.github/workflows/windows.yml']
+  pull_request:
+    paths: ['Sources/**', 'Tests/**', 'Package.swift', 'VERSION', 'WindowsHost/**', 'scripts/windows/**', 'scripts/parts.txt', '.github/workflows/windows.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -30,8 +32,13 @@ jobs:
           path: |
             ~/.cargo/registry
             WindowsHost/target
-          key: host-${{ matrix.arch }}-${{ hashFiles('WindowsHost/Cargo.lock') }}
+            build/parts/flick/Windows/target
+          key: host-${{ matrix.arch }}-${{ hashFiles('WindowsHost/Cargo.lock', 'scripts/parts.txt') }}
           restore-keys: host-${{ matrix.arch }}-
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
       - name: Build
         shell: pwsh
         run: ./scripts/windows/build.ps1 -Arch ${{ matrix.arch }}
@@ -48,6 +55,21 @@ jobs:
         if: ${{ !cancelled() }}
         shell: pwsh
         run: ./scripts/windows/check.ps1
+      - name: Taken hold of and moved
+        timeout-minutes: 5
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: ./scripts/windows/drags.ps1
+      - name: Nook and Flick together
+        timeout-minutes: 6
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: ./scripts/windows/flick.ps1
+      - name: Installed with the line, and taken off again
+        timeout-minutes: 5
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: ./scripts/windows/install-check.ps1
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
@@ -55,6 +77,8 @@ jobs:
           path: |
             build/shots
             build/check
+            build/drags
+            build/flick
             build.log
       - name: Host tests
         if: ${{ !cancelled() }}

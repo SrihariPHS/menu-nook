@@ -44,7 +44,7 @@ enum Companion {
     #if PORT
     private var file: String { switch self { case .clipSync: "clipsync.exe"; case .miniCast: "MiniCastHost.exe"; case .tandem: "tandem-node.exe" } }
     var running: NSRunningApplication? { Windows.values("process.find", ["name": file]).whole("id").flatMap { NSRunningApplication(processIdentifier: Int32($0)) } }
-    var url: URL? { Windows.values("app.find", ["file": file]).text("path").map { URL(filePath: $0) } }
+    var url: URL? { self == .clipSync ? SyncHost.installed : Windows.values("app.find", ["file": file]).text("path").map { URL(filePath: $0) } }
     #else
     var running: NSRunningApplication? {
         NSRunningApplication.runningApplications(withBundleIdentifier: identifier).first

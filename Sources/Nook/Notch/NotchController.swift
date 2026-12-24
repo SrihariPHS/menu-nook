@@ -103,11 +103,16 @@ final class NotchController: NSObject {
     @Observable final class Tray {
         private let store: JSONStore<FileTray>
         private(set) var saveFailed = false
+        /// Who it is shared with is showing, in its place under the files.
+        var asksToShare = false
+        @ObservationIgnored private var changed: Task<Void, Never>?
         var items: FileTray {
             didSet {
                 guard items.files != oldValue.files || items.selected != oldValue.selected else { return }
                 do { try store.save(items); saveFailed = false }
                 catch { saveFailed = true }
+                // After this change is done with, and once for several in a row.
+                if items.files != oldValue.files { changed?.cancel(); changed = Task { @MainActor in if !Task.isCancelled { SyncHost.shared.trayChanged() } } }
             }
         }
 
@@ -425,7 +430,7 @@ final class NotchController: NSObject {
     /// Press the camera and pull: a timer comes away in your hand, length growing as you go down.
     func pullTimer(from point: NSPoint) -> PullDragSession? {
         guard let timer = AppModel.shared.tool("timer") as? TimerTool, let screen = screen ?? NSScreen.screens.first(where: { $0.frame.contains(point) }) else { return nil }
-        let top = screen.nookConnection?.minY ?? screen.visibleFrame.maxY
+        let top = Mouth.on(screen)?.frame.minY ?? screen.visibleFrame.maxY
         // What was open goes back into the camera, so the timer hangs in the clear.
         if state.open, !state.pinned, !state.touring, !Self.quiet.contains(state.page) { hide() }
         return startTimerDrag(timer, from: NSRect(x: point.x - 1, y: min(point.y, top), width: 2, height: 2))

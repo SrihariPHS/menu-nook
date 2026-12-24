@@ -4,6 +4,8 @@ import SwiftUI
 /// Every setting key in one place. Values live in UserDefaults (`defaults read app.nook.Nook`).
 nonisolated enum Pref {
     static let sharedTray = "tray.sharedFolder"
+    static let trayShare = "tray.share"                       // Bool: the tray is the same on every device in ClipSync
+    static let trayTell = "tray.tell"                         // Bool, on: say when a file arrives from another device
 
     // General
     static let updates = "general.updates"                    // UpdateMode
@@ -89,6 +91,7 @@ nonisolated enum Pref {
     static let syncOn = "clipsync.on"                        // Bool: ClipSync is connected to Nook
     static let clipSyncKeep = "clipboard.syncKeep"            // Bool: reconnect to the paired Mac
     static let clipSyncUnused = "clipboard.syncUnused"        // Int minutes without a copy before it turns itself off, 0 never
+    static let syncRest = "clipsync.rest"                     // Int minutes with no device around before ClipSync rests, 0 never
     static let shortcutNotch = "shortcut.notch"
 
     // Mirror (camera), off until you turn it on
@@ -101,6 +104,8 @@ nonisolated enum Pref {
     static let inboxShow = "inbox.show"
     static let miniCastShow = "miniCastShow"
     static let flickShow = "flick.show"
+    static let flickGiven = "flick.given"                     // String: which Flick Nook last put in place, on Windows
+    static let flickReopen = "flick.reopen"                   // Bool: it was open when Nook updated them both
     static let flickPlace = "flick.place"                     // FlickPlace
     static let flickUnused = "flick.unused"                   // Int minutes before Nook quits it, 0 never
     static let tandemUnused = "tandem.unused"                 // Int minutes before it turns itself off, 0 never
@@ -310,7 +315,7 @@ nonisolated enum Pref {
             mirrorFlip: false,
             mirrorSaveTo: MirrorSaveTo.pictures.rawValue,
             clipboardShow: true,
-            miniCastShow: false, flickShow: false, flickUnused: 0, flickPlace: FlickPlace.below.rawValue, tandemUnused: 5, clipSyncUnused: 240,
+            miniCastShow: false, flickShow: false, flickUnused: 0, flickPlace: FlickPlace.below.rawValue, tandemUnused: 5, clipSyncUnused: 240, syncRest: 0,
             clipboardWatch: ClipboardWatch.often.rawValue,
             clipboardKeep: ClipboardKeep.medium.rawValue,
             clipboardAfter: ClipboardAfter.close.rawValue,

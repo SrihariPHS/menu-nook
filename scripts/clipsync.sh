@@ -1,13 +1,16 @@
 #!/bin/zsh
 # Builds the ClipSync that goes inside Nook: build/clipsync, and the licences of what it is made from.
-# Usage: scripts/clipsync.sh [--universal]   (CLIPSYNC_SOURCE if it isn't beside this folder)
-# Built again only when ClipSync has changed. Without Go or its source Nook still builds, and fetches ClipSync when asked.
+# Usage: scripts/clipsync.sh [--universal]   (the version in parts.txt, or CLIPSYNC_SOURCE)
+# Built again only when it has changed. Without Go or a connection Nook still builds, and fetches ClipSync when asked.
 set -euo pipefail
 cd "${0:A:h}/.."
-source_folder=${CLIPSYNC_SOURCE:-$PWD/../ClipSync}/daemon out=$PWD/build
-[[ -f $source_folder/host.go ]] && command -v go >/dev/null || { rm -f $out/clipsync; echo "No ClipSync source or Go here, so this Nook comes without it."; exit 0; }
+out=$PWD/build
+without() { rm -f $out/clipsync; print -u2 "$1, so this Nook comes without ClipSync."; exit 0; }
+command -v go >/dev/null || without "Go isn't on this Mac (brew install go)"
+source_folder=$(scripts/part.sh clipsync)/daemon || without "ClipSync's source couldn't be fetched"
+[[ -f $source_folder/host.go ]] || without "That ClipSync can't run inside another app"
 archs=($(uname -m)); [[ ${1:-} == --universal ]] && archs=(arm64 x86_64)
-made="$archs $(cat $source_folder/**/*.go $source_folder/go.sum | shasum -a 256)"
+made="$archs $(cat $source_folder/**/*.go $source_folder/phone/* $source_folder/go.sum | shasum -a 256)"
 [[ -x $out/clipsync && -f $out/clipsync.made && $(<$out/clipsync.made) == $made ]] && exit 0
 mkdir -p $out; parts=()
 for arch in $archs; do

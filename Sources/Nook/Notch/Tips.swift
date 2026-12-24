@@ -42,7 +42,7 @@ enum Tip: String, CaseIterable, Identifiable {
         case .paste: "Choose something you copied and Nook types it into the app you’re in. Drag Nook’s icon into one list in System Settings to allow it."
         case .words: "Drag over a picture or a video and its words are copied. macOS will ask you to allow it once."
         case .weather: "Choose your city and the week’s weather is on Home."
-        case .phone: "Copy on this Mac and paste on your phone or another computer, on the same Wi-Fi."
+        case .phone: "Copy on this Mac and paste on your phone or another computer. Files in the tray can go along too."
         }
     }
     var action: String {

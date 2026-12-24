@@ -25,8 +25,9 @@ enum ToolMenus {
         switch id {
         case "tray":
             let files = notch.tray.items.files
-            guard !files.isEmpty else { return NSMenu(items: []) }
-            return NSMenu(items: [ClosureMenuItem(files.count == 1 ? "AirDrop" : "AirDrop all", symbol: "dot.radiowaves.left.and.right") { notch.hide(); AirDrop.send(files) },
+            let share = ClosureMenuItem(Pref.bool(Pref.trayShare) ? "Devices with this tray…" : "Share with your devices…", symbol: "arrow.trianglehead.2.clockwise") { notch.tray.asksToShare = true; notch.select("tray") }
+            guard !files.isEmpty else { return NSMenu(items: [share]) }
+            return NSMenu(items: [share, .separator(), ClosureMenuItem(files.count == 1 ? "AirDrop" : "AirDrop all", symbol: "dot.radiowaves.left.and.right") { notch.hide(); AirDrop.send(files) },
                                   ClosureMenuItem("Send to someone…", symbol: "paperplane") { Chats.shared.hold("", files) },
                                   ClosureMenuItem("Empty the tray", symbol: "xmark.bin") { withAnimation(Motion.layout) { notch.tray.items.clear() } }])
         case "inbox":

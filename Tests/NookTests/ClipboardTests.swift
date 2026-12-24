@@ -27,4 +27,19 @@ struct ClipboardTests {
         #expect(h.matching("Y").map(\.text) == ["y"])
         #expect(Clip(text: "one\ntwo", at: t0).title == "one ⏎ two")
     }
+
+    @Test func missedCopiesGoInAtTheirOwnTime() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        var h = ClipHistory()
+        h.add(Clip(text: "old", at: now), keep: 10); h.add(Clip(text: "new", at: now + 100), keep: 10)
+        #expect(h.insert(Clip(text: "between", app: "MacBook Air", at: now + 50), keep: 10).isEmpty)
+        #expect(h.clips.map(\.text) == ["new", "between", "old"])
+        // Here already: neither moved nor counted again.
+        let before = h
+        h.insert(Clip(text: "old", app: "MacBook Air", at: now + 60), keep: 10)
+        #expect(h == before)
+        // Full: the oldest goes, which can be the one that came late.
+        #expect(h.insert(Clip(text: "oldest", at: now - 50), keep: 3).map(\.text) == ["oldest"])
+        #expect(h.clips.count == 3)
+    }
 }

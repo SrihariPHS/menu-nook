@@ -125,6 +125,7 @@ final class AppModel {
                 notch.activate(cmd.action)
             }
         case "live": LiveCenter.perform(cmd)
+        case "tray": TrayCommand.perform(cmd)
         case "say":
             notch.show(takeFocus: true)
             notch.beginLine(cmd.args.joined(separator: " "))

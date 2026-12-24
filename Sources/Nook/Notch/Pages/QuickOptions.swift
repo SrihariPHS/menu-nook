@@ -57,7 +57,9 @@ struct QuickOptions: View {
             ChoicePicker("Layout", key: Pref.bookLayout, PageLayout.self, segmented: false)
             Flip("Show reading time left", Pref.bookTimeLeft)
         case "media": MusicOptions()
-        case "tray": Flip("Take files dragged to the notch", "float.edgeDrop", true)
+        case "tray":
+            Flip("Take files dragged to the notch", "float.edgeDrop", true)
+            if Pref.bool(Pref.trayShare) { Flip("Tell me when a file arrives", Pref.trayTell, true) }
         case "float":
             Flip("Block ads and trackers", Pref.floatBlockAds)
             Flip("New windows stay on top", Pref.floatPinNew)

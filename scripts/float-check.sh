@@ -11,7 +11,7 @@ cp scripts/FloatCheck.swift "$work/Sources/Nook/main.swift"
 cd "$work"
 # Real drags and timers schedule writes. Confine the disposable build to its own
 # directory, WebKit session and pasteboard, even if a test starts a whole tool.
-sed -i '' 's|let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).*|let base = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)|' Sources/NookCore/Support.swift
+sed -i '' 's|FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)\[0\]|URL(fileURLWithPath: FileManager.default.currentDirectoryPath)|' Sources/NookCore/Support.swift
 sed -i '' 's/config.websiteDataStore = .default()/config.websiteDataStore = .nonPersistent()/' Sources/Nook/Tools/Float/FloatWeb.swift
 # Unrelated clicks in other apps must not dismiss the isolated test windows.
 sed -i '' 's/if let m = NSEvent.addGlobalMonitorForEvents(matching: clicks/if false, let m = NSEvent.addGlobalMonitorForEvents(matching: clicks/' Sources/Nook/Notch/NotchController.swift
@@ -23,7 +23,7 @@ if [[ -n "${NO_CAMERA:-}" ]]; then
   grep -q 'visible.minX - 330' Sources/NookCore/NotchLayout.swift
 fi
 sed -i '' 's/static let takesRealEscape = true/static let takesRealEscape = false/' Sources/Nook/App/Hotkeys.swift
-grep -q 'let base = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)' Sources/NookCore/Support.swift
+grep -q 'fileURLWithPath: FileManager.default.currentDirectoryPath' Sources/NookCore/Support.swift
 grep -q 'config.websiteDataStore = .nonPersistent()' Sources/Nook/Tools/Float/FloatWeb.swift
 sed -i '' 's/NSPasteboard.general/qaPasteboard/g' Sources/Nook/Tools/Clipboard/ClipboardTool.swift
 sed -i '' 's/let board = NSPasteboard.general/let board = qaPasteboard/' Sources/Nook/Tools/Float/FloatTool.swift
@@ -41,7 +41,7 @@ First line from a file.
 Second line, <i>styled</i>,
 and it wraps onto two lines.
 SRT
-swift build --product Nook > build.log 2>&1 || { tail -80 build.log; exit 1; }
+swift build --disable-index-store --product Nook > build.log 2>&1 || { tail -80 build.log; exit 1; }
 mkdir -p NookQA.app/Contents/MacOS
 cat > NookQA.app/Contents/Info.plist <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>

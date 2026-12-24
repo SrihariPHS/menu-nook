@@ -70,7 +70,10 @@ pub fn doing(what: &str) {
         *DOING.lock().unwrap() = what.into();
     }
 }
-fn watched() -> bool {
+pub fn now_doing() -> String {
+    DOING.lock().unwrap().clone()
+}
+pub fn watched() -> bool {
     static W: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *W.get_or_init(|| std::env::var_os("NOOK_LOG").is_some())
 }

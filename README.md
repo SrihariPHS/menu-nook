@@ -1,27 +1,28 @@
 # Nook
 
-[**Download Nook for Mac**](https://github.com/SrihariPHS/menu-nook/releases/download/beta-3/Nook-Mac.zip) · macOS 26 or later · or `curl -fsSL https://raw.githubusercontent.com/SrihariPHS/menu-nook/main/scripts/install.sh | bash`
+## Nook for Mac
 
-Extract the ZIP, quit the previous copy and move Nook.app to Applications. This build is locally signed and not notarized. macOS may block it. For the optional Flick integration, enable Flick in Nook and approve the connection in Flick.
+Paste this into Terminal:
 
-## Native Windows build in development
+```bash
+curl -fsSL https://raw.githubusercontent.com/SrihariPHS/menu-nook/main/scripts/install.sh | bash
+```
 
-The [native Windows app](WindowsNative) opens to Home, following the Mac layout. The date sits beside Timer, Book, Plan and Clipboard. The top strip opens tools, the gear changes shape and position, and the pin keeps Nook open. Start typing to search. Press Esc to go back.
+macOS 26 or later. Nook opens from the camera and updates itself. Flick (on Apple silicon) and ClipSync come with it. Connect them in Settings when you want them.
 
-These changes are in the native source. The downloadable Beta 3 below is the earlier Python app.
+## Nook for Windows
 
-## Windows Beta 3
+Paste this into PowerShell:
 
-[**Download Nook for Windows x64 (.exe)**](https://github.com/SrihariPHS/menu-nook/releases/download/beta-3/Nook-Setup-x64.exe) · [Portable ZIP](https://github.com/SrihariPHS/menu-nook/releases/download/beta-3/Nook-Windows.zip) · [Guide](Windows/README.md)
+```powershell
+irm https://nook.inkwork.studio/windows.txt | iex
+```
 
-Or paste this into PowerShell: `irm https://raw.githubusercontent.com/SrihariPHS/menu-nook/beta-3/Windows/install.ps1 | iex`
+Windows 11 or a recent Windows 10, on Intel, AMD or ARM. It installs for your account without an administrator, opens Nook at the top of your screen, and adds it to Start and to Installed apps, where you can take it off again. Point at the top of the screen or press **Ctrl+Alt+N**, then type: **25m tea**, **17*23**, a few letters of an app, or a to-do.
 
-1. Run the installer and choose **Finish**. It installs for your account, adds Nook to Start and opens when you sign in. Python is included.
-2. Click the island at the top of your screen, or press **Ctrl+Alt+Space** anywhere, and type: **25m tea**, **17*23**, a few letters of an app, or a to-do. Esc folds it.
-3. Optional: install [Flick for Windows](https://github.com/SrihariPHS/Flick/releases) to send drafts to Flick for review.
+It is the same Nook as on a Mac, from the same source, and updates itself the same way. [Flick](https://github.com/SrihariPHS/Flick) and ClipSync come with it. Connect them in Settings when you want them.
 
-This unsigned beta has a subset of the Mac's tools and hasn't been tried on a physical Windows PC yet. Nook works without Flick.
-
+It isn't signed yet, so your PC may ask before the first start.
 
 > [!IMPORTANT]
 > **Nook is a portfolio project.** I built it to show how I design and engineer a native Mac app
@@ -168,22 +169,29 @@ a notch get a small floating island instead.
   Closed-lid operation is optional. Review the system-wide permission in Settings → Awake before
   setting it up. Regular sessions work without installing the closed-lid helper.
 - **Music** shows what is playing in Music or Spotify, with the volume. Use the gear to show only one of them.
-- **ClipSync** shares what you copy with your phone and other computers. Connect it under Connected apps.
+- **ClipSync** shares what you copy, and the files in your tray, with your phone and other computers. Connect it under Connected apps.
+  - **The same tray everywhere.** Open the tray, press **Share with your devices** and turn it on. A file you put in is on your other
+    computers and your phone's page too, and what they add appears in yours. Taking one out takes it out everywhere, ⌘Z
+    brings it back, and the original never moves. Files go straight between your devices, as large as you like. Folders stay where they are.
+  - **At home and away.** On the same network there is nothing to set up. With [Tailscale](https://tailscale.com) on both, it works from
+    anywhere: Nook finds a computer that is showing a code on either, and the phone's code has an **Anywhere** choice.
   - **A phone** needs nothing installed. Scan the code with its camera and a page opens with the newest copy on it, and
-    sends back what you paste there. Phone and Mac have to be on the same network, and a phone only lets a page use its
-    clipboard when you tap.
+    sends back what you paste there. It shows the shared tray as well: save a file, or add a photo. Phone and Mac have to be on the same
+    network or the same Tailscale, and a phone only lets a page use its clipboard when you tap.
   - Macs, Windows and Linux computers join with a one-time code. Copies are encrypted, and ones marked as private
     by password managers are never sent.
-  - Sharing turns itself off after 4 hours without a copy. Two Macs running Nook can also pair directly.
+  - Sharing copies turns itself off after 4 hours without one; with the tray shared it stays on, so files can arrive. Two Macs running Nook can also pair directly.
 - **Tandem** shows your phone or another computer in its own Nook window, with no browser. It is off, and uses no battery,
   until you turn it on or choose a device. It turns itself off after 5 minutes without a screen open; choose 15 minutes, 1 hour, 4 hours
   or never in its settings. **Add a device** sets up another one. Needs the separate Tandem app.
   If Tandem starts when you log in, **Only when I need it** changes that.
 - **Flick** controls this Mac by talking or typing. Connect it under **Connected apps** and its pill comes out of the notch
   when you call it or it has something to say: ask, talk, attach a file, see what it's doing, stop it. It is only as big as
-  what it has to say, and goes back in when it's done. Choose below the camera or to its left. Return never answers its
+  what it has to say, and goes back in when it's done. Press + for another Flick beside it, and each keeps its own words and its
+  own work. Choose below the camera or to its left. Return never answers its
   questions. Turn it off and Flick goes back to its own
-  window. Needs the separate [Flick](https://github.com/SrihariPHS/Flick) app, which asks once before it lets Nook in.
+  window. It comes inside Nook on Apple silicon Macs, so there is nothing else to install. If you already have
+  [Flick](https://github.com/SrihariPHS/Flick) by itself, Nook uses it while it is open, or press **Use the one in Nook**.
 - The older MiniCast viewer (view only, for a MiniCast Host on another Mac) is at the bottom of Tandem's settings.
   - The standalone app controls remain available in Settings. The CLI status commands below
     report those companion processes, independently of pairing or viewing inside Nook.
@@ -192,8 +200,9 @@ a notch get a small floating island instead.
   look. Shows you as others see you on a call (or flipped, in Settings). The small save button keeps a
   photo; drag the photo, or the mirror itself, anywhere to drop one there.
 
-**Connected apps.** Flick, ClipSync and Tandem each work by themselves. ClipSync comes inside Nook, so
-there is nothing to install and it is updated with Nook. The welcome and Settings can install Flick for you, and if Nook finds one already on your Mac it asks once whether to connect it. Disconnecting
+**Connected apps.** Flick, ClipSync and Tandem each work by themselves. Flick and ClipSync come inside Nook, so there is nothing
+to install: one download, one version, one update. They do nothing until you connect them. An update waits if Flick is
+in the middle of something, and opens it again afterwards. If Nook finds one you installed yourself it asks once whether to connect it. Disconnecting
 leaves the app as it was.
 
 Settings (⌘,) is one window with a sidebar and a search. Every setting is there.
@@ -236,6 +245,8 @@ nook say 25m tea                # anything you could type in the notch
 nook weather set Sydney
 nook weather list               # the week ahead; --json for everything
 nook notch close
+nook tray add ~/Downloads/ticket.pdf  # also list --json, remove ticket, clear
+nook tray share                 # the switch and your devices; share off stops it
 nook feeds instagram            # or whatsapp, youtube, x, pinterest, tiktok, reddit…
 nook live timers all            # what shows by the camera; also list, show, hide, shape, side, dial, morph
 nook live side left video       # just the one; or "side left" for all of them
@@ -258,6 +269,7 @@ nook tandem open "Pixel"      # that phone or computer in its own window
 nook tandem unused 1h         # turn off after this long without use; 5m, never
 nook flick on                 # show Flick in the notch; off, status --json, stop, quit, unused 1h
 nook flick ask open my downloads  # fills Flick's box; you press Return
+nook version --json           # Nook, and the Flick and ClipSync inside it
 nook help
 ```
 

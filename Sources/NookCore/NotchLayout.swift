@@ -112,6 +112,9 @@ public struct IslandLook: Equatable, Sendable {
         }
     }
 
+    /// Part of the top edge of the screen, rather than a shape of its own under it.
+    public func hangs(in window: CGSize) -> Bool { form.attached && (!live || rect.maxY >= window.height) }
+
     /// Where the pointer opens it: never narrower than a fingertip's worth, and the whole height of its window.
     public func target(in window: CGSize) -> CGRect {
         let width = min(window.width, max(rect.width, 72))

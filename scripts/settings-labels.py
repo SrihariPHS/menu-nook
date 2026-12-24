@@ -23,6 +23,7 @@ PAGES = {
     "LookSettings": "look", "MovementSection": "look",
     "OpeningSettings": "opening", "ScreensSection": "opening",
     "ShortcutsPage": "shortcuts", "GeneralPage": "general", "AdvancedPage": "energy",
+    "ClipSyncSettings": "clipsync",
 }
 
 
