@@ -195,10 +195,10 @@ final class WisdomTool: NookTool {
             let from = UserDefaults.standard.integer(forKey: Pref.wisdomFrom), to = UserDefaults.standard.integer(forKey: Pref.wisdomTo)
             guard Speak.within(.now, from: from, to: to), !AppModel.shared.notch.isOpen, (AppModel.shared.tool("timer") as? TimerTool)?.focusing != true else { return }
             show()
-        case "", "now", "show": show()
+        case "", "now", "show": Strip.set(id, true); show()
         case "close":
             if AppModel.shared.notch.state.page == "whisper" { AppModel.shared.notch.hide() }
-        case "open": AppModel.shared.notch.reveal(id)
+        case "open": Strip.set(id, true); AppModel.shared.notch.reveal(id)
         case "add": add(cmd.args.first ?? "", source: cmd.args.dropFirst().first ?? "")
         case "stopped": UserDefaults.standard.set(false, forKey: Pref.wisdomSchedule)
         case "every":

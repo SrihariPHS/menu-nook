@@ -544,6 +544,8 @@ struct SettingsIndex: Identifiable {
         return (tools + labels).enumerated().compactMap { n, item -> (SettingsIndex, Int, Int)? in
             let words = item.words.split(separator: " ").map(String.init) + (item.isSetting ? [item.place] : [])
             guard var score = TypedSearch.score(query, name: item.title, also: words) else { return nil }
+            // Its words only describe a page. A setting whose own name starts with what was typed comes first.
+            if !item.isTool, score == 95 { score = 88 }
             // A whole page or tool before one of its settings, when both answer as well.
             if !item.isSetting { score += 1 }
             return (item, score, n)

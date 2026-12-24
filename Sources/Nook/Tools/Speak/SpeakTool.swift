@@ -88,6 +88,8 @@ final class SpeakTool: NookTool {
         saveSoon()
         waiting = nil
         if focus {
+            // Asked for by name while it is off: it comes on, as the other tools do. Otherwise it has no page to open.
+            Strip.set(id, true)
             card.begin(SpeakSession(prompt: prompt, phase: .asking), tool: self)
             notch.select(id)
         } else {
@@ -97,6 +99,7 @@ final class SpeakTool: NookTool {
     }
 
     func review(_ a: SpeakAnswer) {
+        Strip.set(id, true)
         card.begin(SpeakSession(review: a), tool: self)
         AppModel.shared.notch.select(id)
     }
@@ -156,7 +159,7 @@ final class SpeakTool: NookTool {
             guard Speak.within(.now, from: from, to: to), timer?.focusing != true else { return }
             ask(focus: SpeakArrival.current(Pref.speakArrival) == .focus)
         case "", "now", "ask": ask(focus: true)
-        case "open": AppModel.shared.notch.reveal(id)
+        case "open": Strip.set(id, true); AppModel.shared.notch.reveal(id)
         case "stopped": UserDefaults.standard.set(false, forKey: Pref.speakSchedule) // stopped from the Timer panel
         case "every":
             if let minutes = cmd.args.first.flatMap(Int.init), minutes > 0 {

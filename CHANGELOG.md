@@ -16,6 +16,8 @@ Flick and ClipSync are part of Nook now: one download, one version, one update.
 - Nook for Windows comes with Flick and ClipSync too, and Flick there now works in Nook as on a Mac, several at once included. It never did before: Nook couldn't see that Flick was open.
 - Nook for Windows no longer stands still while a program's icon loads, and speaks its announcements only when a screen reader is on.
 - Nook for Windows updates itself with the Mac's, and is in Installed apps, where it can be taken off.
+- `nook speak now` and `nook wisdom open` switch the tool on when it is off. On a new Nook they did nothing.
+- Searching Settings puts a setting with that name before pages that only mention it.
 
 ## 2.0.0 · 2026-12-20
 

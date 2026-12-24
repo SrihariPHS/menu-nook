@@ -448,13 +448,16 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         for id in Strip.all where Strip.isOn(id) && id != "mirror" {
             notch.reveal(id); await wait(0.45); check("\(id) opens in the notch", notch.isOpen && state.page == id, state.page); notch.hide(animated: false); await wait(0.1)
         }
-        // A question, from being asked to feedback, without leaving the notch.
+        // A question, from being asked to feedback, without leaving the notch. It starts switched off, and asking for one switches it on.
+        check("Speak is off until asked for", !Strip.isOn("speak"))
         let q = speak.question(); speak.ask(q, focus: true); await wait(0.9); check("answering is in the notch", state.page == "speak" && speak.card.session?.prompt.id == q.id && !NSApp.windows.contains { $0.isVisible && $0 is FloatingPanel && $0.title != "Nook Notch" }); fits("answering")
         speak.card.session?.answer = "People who read a lot just know more"; await wait(0.2); notch.hide(); await wait(0.9); notch.select("speak"); await wait(0.8); check("half an answer survives closing", speak.card.session?.answer.hasPrefix("People") == true); fits("answer kept")
         UserDefaults.standard.set(false, forKey: Pref.speakCoach); speak.card.submit(); await wait(0.6); check("saved without a coach", speak.state.history.first?.answer.hasPrefix("People") == true && speak.card.session?.phase == .feedback); fits("feedback"); speak.card.dismiss(); await wait(0.6); check("back to the questions", speak.card.session == nil); fits("speak")
         if let past = speak.state.history.first { speak.review(past); await wait(0.6); check("a past answer opens in the notch", speak.card.session?.record?.id == past.id && state.page == "speak"); speak.card.dismiss() }
         // One arriving by itself waits its hour and never takes over a page.
         notch.hide(animated: false); await wait(0.3); speak.ask(speak.question(), focus: false); await wait(0.8); check("a question arrives quietly", state.page == "ask" && !state.pinned); fits("ask"); speak.answerWaiting(); await wait(0.6); check("and is answered in place", state.page == "speak" && speak.waiting == nil); speak.card.dismiss()
+        Strip.set("speak", false); notch.hide(animated: false); await wait(0.3); model.tool("speak")?.perform(NookCommand(tool: "speak", action: "open")); await wait(0.6); check("Speak opens by name when it was off", notch.isOpen && state.page == "speak", state.page)
+        Strip.set("wisdom", false); notch.hide(animated: false); await wait(0.3); model.tool("wisdom")?.perform(NookCommand(tool: "wisdom", action: "open")); await wait(0.6); check("Quotes too", notch.isOpen && state.page == "wisdom", state.page); notch.hide(animated: false); await wait(0.3)
         // Alerts take turns and give the page back.
         notch.select("plan"); await wait(0.6); var did: [String] = []
         for n in ["first", "second"] { Alerts.card(.init(symbol: "timer", tint: .orange, title: n, subtitle: "5 min timer finished", actions: [.init(id: "snooze", title: "Snooze 5m"), .init(id: "restart", title: "Restart"), .init(id: "done", title: "Done", prominent: true)])) { did.append(n + $0) } }
@@ -1022,7 +1025,7 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         }
         check("a sentence is still a to-do first", Finding.find("pick up the timre").first?.kind == .todo || Finding.find("pick up the timre").first?.kind == .line, Finding.find("pick up the timre").map(\.title).joined(separator: ", "))
         // Settings finds the setting itself, with the page it is on.
-        for (typed, want) in [("swipe up", "Swipe up"), ("island", "Island"), ("open at login", "Open Nook at login"), ("clear glas", "Clear glass")] {
+        for (typed, want) in [("swipe up", "Swipe up"), ("island", "Island shape and position"), ("open at login", "Open Nook at login"), ("clear glas", "Clear glass")] {
             let got = SettingsIndex.find(typed); check("Settings: “\(typed)” finds \(want)", got.prefix(3).contains { $0.title == want }, got.prefix(4).map(\.title).joined(separator: ", "))
         }
         check("Settings: a tool by a slip of a key", SettingsIndex.find("timre").first?.title == "Timer", SettingsIndex.find("timre").prefix(3).map(\.title).joined(separator: ", "))
