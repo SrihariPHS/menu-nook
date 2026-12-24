@@ -44,7 +44,7 @@ final class Updater {
         guard userAsked || UpdateMode.current(Pref.updates) == .automatic else { available = version; status = "Nook \(version) is available."; return }
         status = "Downloading Nook \(version)…"
         // The host checks the download is Nook and the version promised, puts it in place and opens it again.
-        let done = await Windows.ask("app.update", ["url": base + "Nook-windows.zip", "version": version]) as? [String: Any]
+        let done = await Windows.ask("app.update", ["url": base + (Windows.values("app.about").text("arch") == "aarch64" ? "Nook-windows-arm64.zip" : "Nook-windows.zip"), "version": version]) as? [String: Any]
         if done?.yes("ok") == true { status = "Updated to \(version). Restarting…"; restart() } else { status = "Couldn't install Nook \(version): \(done?.text("why") ?? "the download didn’t finish")" }
     }
 

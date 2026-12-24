@@ -266,10 +266,12 @@ struct FlickPillContent: View {
 
     // MARK: Menus
 
+    /// Added since the first Flick that Nook could show, and not in every one.
+    private func can(_ what: String) -> Bool { s.knowsRow && !s.lacks.contains(what) }
     @ViewBuilder private var adding: some View {
         Button("Attach file…", systemImage: "paperclip", action: choose)
-        if s.knowsRow { Button("Capture screen…", systemImage: "camera.viewfinder") { link.act("capture") }.disabled(s.claude) }
-        Button("Use selected text", systemImage: "text.cursor") { link.act(s.knowsRow ? "selection" : "pin") }
+        if can("capture") { Button("Capture screen…", systemImage: "camera.viewfinder") { link.act("capture") }.disabled(s.claude) }
+        if !s.lacks.contains("selection") { Button("Use selected text", systemImage: "text.cursor") { link.act(s.knowsRow ? "selection" : "pin") } }
         Button("Paste from clipboard", systemImage: "doc.on.clipboard") { link.act("clipboard") }
         if !s.focus.isEmpty, !s.isPrivate { Button("Include \(s.focus)", systemImage: "macwindow") { link.text += (link.text.isEmpty ? "" : " ") + "[App: \(s.focus)]"; pill.open() } }
         if s.knowsRow, !s.working { Divider(); Toggle("Run in the background", systemImage: "rectangle.on.rectangle", isOn: Binding(get: { s.behindNext }, set: { link.send(["do": "behindNext", "on": $0]) })) }
@@ -284,15 +286,15 @@ struct FlickPillContent: View {
             Toggle("Keep this open", systemImage: "pin", isOn: Binding(get: { pill.kept }, set: { pill.kept = $0 }))
             Divider()
         }
-        if s.knowsRow, s.working { Toggle("Show steps", systemImage: "list.bullet", isOn: Binding(get: { s.showsSteps }, set: { _ in link.act("steps") })) }
+        if can("steps"), s.working { Toggle("Show steps", systemImage: "list.bullet", isOn: Binding(get: { s.showsSteps }, set: { _ in link.act("steps") })) }
         Button("New chat", systemImage: "square.and.pencil") { link.act("new"); pill.open() }.disabled(s.busy)
         if s.knowsRow {
             Button("New Flick", systemImage: "plus.circle") { link.turn(to: nil) }.disabled(s.full)
             if !s.past.isEmpty { Menu("Recent", systemImage: "clock") { ForEach(s.past) { old in Button(old.title) { link.send(["do": "review", "id": old.id]) } } }.disabled(s.underway) }
-            if s.watching.isEmpty { Button("Tell me when a file changes…", systemImage: "eye") { link.act("watchFile") } }
+            if !can("watchFile") {} else if s.watching.isEmpty { Button("Tell me when a file changes…", systemImage: "eye") { link.act("watchFile") } }
             else { Button("Stop watching \(s.watching)", systemImage: "eye.slash") { link.act("unwatch") } }
         }
-        Button(s.pinned ? "Unpin selection" : "Pin selected text", systemImage: "pin") { link.act("pin") }
+        if !s.lacks.contains("pin") { Button(s.pinned ? "Unpin selection" : "Pin selected text", systemImage: "pin") { link.act("pin") } }
         if s.queue > 0 { Button("Next draft (\(s.queue))", systemImage: "tray.and.arrow.up") { link.act("next"); pill.open() }.disabled(s.busy || !link.text.isEmpty) }
         Menu("Call options", systemImage: "phone") {
             Picker("Where you are", selection: Binding(get: { s.room }, set: { link.send(["do": "room", "text": $0]) })) { Text("Quiet room").tag("quiet"); Text("Everyday").tag("normal"); Text("Noisy").tag("noisy") }

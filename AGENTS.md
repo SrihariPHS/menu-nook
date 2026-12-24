@@ -80,7 +80,7 @@ swift test                    # NookCore logic: parsing, drag scales, timer math
 scripts/build-app.sh --run    # release build → /Applications/Nook.app, signs, relaunches
 scripts/make-signing-cert.sh  # once per Mac: a fixed signing identity, so macOS keeps Nook's permissions across builds
 scripts/energy-check.sh 30    # CPU, idle wakeups and memory at idle (target: 0 wakeups/s)
-scripts/release.sh 1.2.0 "notes"  # build universal, push the app to the dist branch, notes to CHANGELOG.md (apps self-update)
+scripts/release.sh 1.2.0 "notes"  # Mac built here, Windows by GitHub from the same version; both go to the dist branch (apps self-update)
 scripts/parts.txt             # the exact Flick and ClipSync that go inside. To bring in a newer one, change its commit and release Nook
 scripts/flick.sh              # builds the Flick that goes inside (build-app.sh runs it; NOOK_PARTS=clipsync leaves Flick out)
 scripts/install.sh            # what friends run (curl … | bash): installs the newest build from the dist branch
@@ -100,6 +100,8 @@ scripts/windows/words.py          # after changing what Nook says about a Mac, i
 scripts/windows/pretend.sh        # runs it with no Windows at all; also acts out steps you give it
 scripts/windows/build.ps1         # on Windows: builds build\Nook
 scripts/windows/check.ps1         # on Windows: points, types, clicks, reads, quits and comes back, and keeps pictures
+scripts/windows/flick.ps1         # on GitHub's PCs only: the real Nook and the real Flick together
+scripts/windows/install-check.ps1 # on GitHub's PCs only: installs with the line, over itself, and takes it off again
 ```
 
 - GitHub builds and checks both kinds of PC on every push (`.github/workflows/windows.yml`), and keeps the app and the pictures.

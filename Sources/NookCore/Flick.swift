@@ -52,6 +52,8 @@ public struct FlickState: Equatable, Sendable {
     public var collecting = false, held = ""
     /// Every Flick, in order. Empty for one that can't have several.
     public var row: [One] = [], past: [Past] = []
+    /// What this Flick can't do that others can, so it isn't offered. Windows has a few.
+    public var lacks: Set<String> = []
     public init() {}
 
     public init(_ d: [String: Any]) {
@@ -85,6 +87,7 @@ public struct FlickState: Equatable, Sendable {
         (attention, lasting, behind, behindNext, veiled) = (on("attention"), on("lasting"), on("behind"), on("behindNext"), on("veiled"))
         (full, showsSteps, collecting, held) = (on("full"), on("showSteps"), on("collecting"), text("held"))
         (image, pinnedText, learned, watching, steps) = (text("image"), text("pinnedText"), text("learned"), text("watching"), d["steps"] as? [String] ?? [])
+        lacks = Set(d["lacks"] as? [String] ?? [])
         row = (d["row"] as? [[String: Any]] ?? []).compactMap(One.init)
         past = (d["past"] as? [[String: Any]] ?? []).compactMap { p in
             guard let id = p["id"] as? String, let title = p["title"] as? String else { return nil }

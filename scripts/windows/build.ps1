@@ -30,6 +30,7 @@ Copy-Item "$bin\Nook.exe" $Out
 Copy-Item "$made\nookhost.dll" $Out
 Copy-Item "$made\nook-cli.exe" "$Out\nook.com"
 Copy-Item VERSION $Out
+Copy-Item scripts\windows\uninstall.ps1 "$Out\Uninstall.ps1"
 # ClipSync comes inside and is updated with Nook: the version in parts.txt. Without a window of its own, or one would flash up.
 if (Get-Command go -ErrorAction Ignore) {
     $null, $url, $commit = (Select-String '^clipsync ' scripts\parts.txt).Line.Split(' ')

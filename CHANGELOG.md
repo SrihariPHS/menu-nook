@@ -12,7 +12,10 @@ Flick and ClipSync are part of Nook now: one download, one version, one update.
 - ClipSync works away from home over Tailscale. Nook finds the computer that is showing a code, on your network or on Tailscale, and the phone's code has an "Anywhere" choice.
 - Joining another computer keeps what you were paired with until the new one has said yes, so a wrong code costs nothing.
 - `nook tray` lists, adds and takes out files, and `nook version --json` says which Flick and ClipSync are inside.
-- Nook for Windows comes with ClipSync too.
+- Opening Flick opens it in the notch when Nook is showing it, and starts Nook if it's closed. There is only ever one pill, and without Nook, Flick opens as it always has.
+- Nook for Windows comes with Flick and ClipSync too, and Flick there now works in Nook as on a Mac, several at once included. It never did before: Nook couldn't see that Flick was open.
+- Nook for Windows no longer stands still while a program's icon loads, and speaks its announcements only when a screen reader is on.
+- Nook for Windows updates itself with the Mac's, and is in Installed apps, where it can be taken off.
 
 ## 2.0.0 · 2026-12-20
 

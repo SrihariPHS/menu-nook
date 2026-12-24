@@ -1,4 +1,4 @@
 # The apps that come inside Nook, and exactly which version of each. A release is one number for all of them: to
 # bring in a newer one, change its commit here and release Nook. scripts/part.sh fetches them.
 clipsync https://github.com/SrihariPHS/clipsync.git 9090d95e086fa535cc33aa6bc76f8d513173a3af
-flick https://github.com/SrihariPHS/Flick.git a56235e508707356bfda90f8fb23c2658b403e00
+flick https://github.com/SrihariPHS/Flick.git 36ac66cd140533135b9c19128b533336ff4e5cee

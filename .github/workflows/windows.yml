@@ -1,7 +1,7 @@
 name: Nook for Windows
 on:
   push:
-    branches: [windows-native]
+    branches: [main, windows-native]
     paths: ['Sources/**', 'Tests/**', 'Package.swift', 'VERSION', 'WindowsHost/**', 'scripts/windows/**', 'scripts/parts.txt', '.github/workflows/windows.yml']
   pull_request:
     paths: ['Sources/**', 'Tests/**', 'Package.swift', 'VERSION', 'WindowsHost/**', 'scripts/windows/**', 'scripts/parts.txt', '.github/workflows/windows.yml']
@@ -60,6 +60,11 @@ jobs:
         if: ${{ !cancelled() }}
         shell: pwsh
         run: ./scripts/windows/flick.ps1
+      - name: Installed with the line, and taken off again
+        timeout-minutes: 5
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: ./scripts/windows/install-check.ps1
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
