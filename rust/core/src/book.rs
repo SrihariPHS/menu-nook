@@ -87,7 +87,7 @@ impl BookRecord {
         if self.page_count > 0 { (self.page_index + 1) as f64 / self.page_count as f64 } else { 0.0 }
     }
     pub fn seconds_per_page(&self) -> Option<f64> {
-        (self.pages_timed >= 3).then(|| self.seconds_read / self.pages_timed as f64)
+        (self.pages_timed >= 3).then_some(self.seconds_read / self.pages_timed as f64)
     }
     pub fn time_left(&self) -> Option<f64> {
         self.seconds_per_page().map(|s| s * (self.page_count - self.page_index - 1).max(0) as f64)
