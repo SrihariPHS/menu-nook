@@ -694,6 +694,16 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
                 await paint("goo-\(n)", CGSize(width: 650, height: 320), Goo(out: out, gap: gap, kick: kick, at: CGPoint(x: x, y: y), home: 325, camera: cam) { Text("25m").font(.system(size: 23, weight: .semibold, design: .rounded)).foregroundStyle(.orange) }.background(Color(white: 0.6)))
             }
         }
+        if wanted("island") {
+            // The same out of each island: the dip, the pill, the dot, one with a timer in it, and the bare edge of the screen.
+            let kinds: [(String, CGRect, Mouth)] = [("dip", CGRect(x: 237, y: 0, width: 176, height: 8), Mouth(frame: .zero, kind: .hanging, sag: 6)), ("pill", CGRect(x: 262, y: 6, width: 126, height: 32), Mouth(frame: .zero, kind: .capsule)),
+                                                    ("dot", CGRect(x: 316, y: 12, width: 18, height: 18), Mouth(frame: .zero, kind: .capsule)), ("busy", CGRect(x: 265, y: 0, width: 120, height: 32), Mouth(frame: .zero, kind: .hanging, busy: true)), ("edge", CGRect(x: 245, y: 0, width: 160, height: 0), Mouth(frame: .zero, kind: .hanging))]
+            for (name, at, mouth) in kinds {
+                for (n, (x, y, gap, out)) in [(325, 60, 0, 1), (400, 150, 0, 1), (330, 270, 0.4, 1), (325, 60, 0, 0.25)].enumerated() as EnumeratedSequence<[(Double, Double, Double, Double)]> {
+                    await paint("island-\(name)-\(n)", CGSize(width: 650, height: 320), Goo(out: out, gap: gap, kick: 0, at: CGPoint(x: x, y: y), home: 325, camera: at, mouth: mouth) { Text("25m").font(.system(size: 23, weight: .semibold, design: .rounded)).foregroundStyle(.orange) }.background(Color(white: 0.6)))
+                }
+            }
+        }
         if wanted("stack") {
             for height in [5, 6] {
                 let tiles = HomeGrid.tiles("timer:0.7.\(height),book:\(height).7.3")
@@ -1056,7 +1066,9 @@ app.run()
     func photo(_ name: String) async { guard let out = ProcessInfo.processInfo.environment["OUT"], let w = Q.win as NSWindow? else { return }; if QAFilm.locked { QAFilm.still(w, to: out + "/share-\(name).png"); return }; let p = Process(); p.executableURL = URL(filePath: "/usr/sbin/screencapture"); p.arguments = ["-x", "-o", "-l\(w.windowNumber)", out + "/share-\(name).png"]; try? p.run(); while p.isRunning { await wait(0.02) } }
     func file(_ name: String, _ bytes: Int) -> URL { let u = URL(fileURLWithPath: here + "/" + name); var data = Data(count: bytes); data.withUnsafeMutableBytes { arc4random_buf($0.baseAddress!, bytes) }; try? data.write(to: u); return u }
     func names() -> [String] { tray.items.files.map(\.lastPathComponent) }
-    d.set("tray", forKey: Pref.notchStrip); host.receive = { _, _ in }
+    d.set("tray", forKey: Pref.notchStrip); let clips = model.tool("clipboard") as! ClipboardTool; Strip.set("clipboard", true)
+    func copied() -> [String] { clips.history.clips.compactMap(\.text) }
+    func copy(_ s: String) { qaPasteboard.clearContents(); qaPasteboard.setString(s, forType: .string); clips.check() }
     let plan = file("Plan.pdf", 40_000); tray.items.add([plan]); notch.show(on: screen, takeFocus: true); notch.select("tray"); await wait(0.9); await photo("before")
     check("not shared until asked, and nothing running", !host.sharing && host.stage == .off && !Pref.bool(Pref.trayShare))
     model.handle(URL(string: "nook://tray/share?arg=on")!); await wait(0.5); check("a link only shows the switch", tray.asksToShare && !Pref.bool(Pref.trayShare) && host.stage == .off); await photo("asks")
@@ -1064,7 +1076,8 @@ app.run()
     check("what was in the tray is shared", await until(4) { host.shelf.map(\.name) == ["Plan.pdf"] }, "\(host.shelf.map(\.name))"); check("and still the same file here", tray.items.files == [plan])
     host.addPhone(); check("a phone's code comes up", await until(6) { host.phone?.url.isEmpty == false }, host.problem ?? ""); await wait(0.6); await photo("phone")
     if host.phone?.away.isEmpty == false { check("with one for anywhere", host.phone!.away != host.phone!.url && host.phone!.away.contains("://")); check("which can be chosen", await press("Anywhere")); await wait(0.5); await photo("phone-anywhere") } else { print("note: no Tailscale here, so no code for anywhere") }
-    host.closeInvite(); host.addComputer(); check("a computer's code comes up", await until(4) { host.computer?.code.isEmpty == false }); await wait(0.6); await photo("computer"); host.closeInvite(); await wait(0.4)
+    host.closeInvite(); check("on with nobody to pass copies to, and it knows", host.unconnected); notch.select("clipboard"); await wait(0.9); await photo("unconnected"); check("one press from there", await press("Connect one")); await wait(0.6); await photo("connect"); notch.select("tray"); await wait(0.6)
+    host.addComputer(); check("a computer's code comes up", await until(4) { host.computer?.code.isEmpty == false }); await wait(0.6); await photo("computer"); host.closeInvite(); await wait(0.4)
     // The other computer, joined from here by looking for it.
     there.say(["do": "setup", "name": "Studio"]); check("the other one is up", await until(6) { there.last("status")?["configured"] as? Bool == true }); there.say(["do": "set", "id": "local", "what": "files", "on": true])
     let theirs = file("From Studio.txt", 9_000); there.say(["do": "shelf-add", "paths": [theirs.path]]); _ = await until(3) { (there.last("shelf")?["items"] as? [Any])?.count == 1 }
@@ -1088,6 +1101,14 @@ app.run()
     // Away and back: ClipSync killed, and changes made while it is gone.
     there.stop(); check("notices the other has gone", await until(20) { !host.devices.contains { $0.here } }); if let film = tray.items.files.first(where: { $0.lastPathComponent == "Film.mov" }) { tray.items.remove(film) }
     there.start(); check("a change made while apart arrives", await until(40) { host.devices.contains { $0.here } && !there.items().isEmpty && !there.items().contains { $0["name"] as? String == "Film.mov" } }, "\(there.items().map { $0["name"] ?? "" })")
+    // Copies, there and back, and the ones made while the other computer was asleep.
+    there.say(["do": "clip", "text": "copied on the other one"]); check("a copy comes across and says who from", await until(5) { clips.history.clips.first?.text == "copied on the other one" && clips.history.clips.first?.app == "Studio" } && qaPasteboard.string(forType: .string) == "copied on the other one", "\(clips.history.clips.first.map { "\($0.text ?? "") from \($0.app ?? "")" } ?? "nothing")")
+    copy("copied here"); check("and one goes back", await until(5) { there.last("clip")?["text"] as? String == "copied here" })
+    there.stop(); _ = await until(20) { !host.devices.contains { $0.here } }; copy("while the other slept"); await wait(0.3); there.start()
+    check("it is there when the other wakes", await until(40) { (there.last("missed")?["clips"] as? [[String: Any]])?.last?["text"] as? String == "while the other slept" }, "\(there.last("missed") ?? [:])")
+    host.stop(); await wait(1); there.say(["do": "clip", "text": "first missed"]); await wait(0.1); there.say(["do": "clip", "text": "second missed"]); await wait(0.3); host.woke()
+    check("what this one missed is in its list, in order", await until(30) { Array(copied().prefix(2)) == ["second missed", "first missed"] }, "\(copied().prefix(4))"); check("and the newest is ready to paste", qaPasteboard.string(forType: .string) == "second missed"); check("each only once", Set(copied()).count == copied().count, "\(copied())")
+    host.stop(); await wait(1); copy("this wakes it"); check("copying wakes a resting ClipSync, and still arrives", await until(30) { there.last("clip")?["text"] as? String == "this wakes it" || ((there.last("missed")?["clips"] as? [[String: Any]])?.contains { $0["text"] as? String == "this wakes it" } ?? false) }, "\(host.stage)")
     host.shareTray(false); check("off keeps the tray and stops sharing", await until(4) { !host.sharing && host.shelf.isEmpty } && !names().isEmpty); let kept = names(); tray.items.remove(tray.items.files[0]); await wait(0.6); check("taking one out then changes nothing there", !there.items().isEmpty || kept.isEmpty)
     host.turn(false); check("and disconnecting ends it", await until(4) { host.stage == .off } && !Pref.bool(Pref.syncOn)); there.stop()
 }

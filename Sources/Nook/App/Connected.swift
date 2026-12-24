@@ -251,7 +251,7 @@ struct ConnectedPage: View {
 
 private struct ClipSyncSettings: View {
     @State private var host = SyncHost.shared
-    @AppStorage(Pref.clipSyncUnused) private var unused = 240
+    @AppStorage(Pref.syncRest) private var unused = 0
     @AppStorage(Pref.trayShare) private var shareTray = false
     @AppStorage(Pref.trayTell) private var tell = true
     var body: some View {
@@ -273,7 +273,14 @@ private struct ClipSyncSettings: View {
             Section {
                 Choose("Rest when no device has been around for", selection: $unused, options: OnDemand.choices.map { ($0.minutes, $0.label) }).onChange(of: unused) { host.used() }
                 if host.sharing { Note("With the tray shared it stays on, so files can arrive.") }
-                else { Note(host.ends.map { "Nothing is connected, so it rests at \($0.formatted(date: .omitted, time: .shortened)). Opening Clipboard wakes it." } ?? "Opening Clipboard wakes it again.") }
+                else if unused == 0 { Note("It waits quietly for your devices and costs almost nothing while it does. What you copy while one is away is there when it comes back.") }
+                else { Note(host.ends.map { "Nothing is connected, so it rests at \($0.formatted(date: .omitted, time: .shortened)). Copying something or opening Clipboard wakes it." } ?? "Copying something or opening Clipboard wakes it again.") }
+            }
+            if let older = SyncHost.older, !host.devices.isEmpty {
+                Section {
+                    LabeledContent { Button("Quit it") { older.terminate() } } label: { Text("The older ClipSync app is open too") }
+                    Note("Nook does its job now. With both on, everything you copy is sent twice.")
+                }
             }
             Section { DisclosureGroup("Two Macs that only have Nook") { SyncControls().padding(.bottom, 8) } }
         }

@@ -91,7 +91,8 @@ private struct FlickSettings: View {
                 Note((FlickLink.usingInside ? "Flick comes with Nook and is updated with it. " : "") + "It works in your apps when you talk or type to it. Pull its pill down out of the notch and it has a window of its own; push it back up and it is here again.")
             }
             Section {
-                ChoicePicker("Comes out", key: Pref.flickPlace, FlickPlace.self)
+                // On a screen without a camera there is nothing to be left of.
+                if NSScreen.screens.contains(where: { $0.nookConnection != nil }) { ChoicePicker("Comes out", key: Pref.flickPlace, FlickPlace.self) }
                 Note("It is only as big as what it has to say, and goes back when it’s done.")
             }
             Section {

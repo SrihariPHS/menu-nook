@@ -17,7 +17,7 @@ nonisolated public enum Here {
         let a = String(s[..<cut.lowerBound]) + ".", b = String(s[cut.upperBound...])
         return (HereData.whole.contains(a) ? words(a) : a) + " " + (HereData.whole.contains(" " + b) ? words(b) : say(b))
     }
-    private static func named(_ s: String) -> Bool { ["Mac", "macOS", "System Settings", "Finder", "enu bar", "AirDrop", "Quick Look", "Option", "⌘", "⌥", "⌃", "⇧"].contains { s.contains($0) } }
+    private static func named(_ s: String) -> Bool { ["Mac", "macOS", "System Settings", "Finder", "enu bar", "AirDrop", "Quick Look", "the camera", "Option", "⌘", "⌥", "⌃", "⇧"].contains { s.contains($0) } }
     /// Whether a line is this one with something put in, and then that line with only its own words changed.
     private static func fit(_ s: String, _ p: [String]) -> String? {
         guard s.hasPrefix(p[0]), s.hasSuffix(p[p.count - 1]), s.count >= p.reduce(0, { $0 + $1.count }) else { return nil }
@@ -39,6 +39,8 @@ nonisolated public enum Here {
         ("in the Mac menu bar", "by the clock"), ("your Mac’s notch", "the top of your screen"), ("Two Macs", "Two PCs"), ("your other Mac", "your other computer"), ("macOS process: only macOS", "Windows process: only Windows"),
         ("System Settings → Privacy & Security → Files & Folders", "Windows Settings → Privacy & security → File system"), ("System Settings, Login Items", "Windows Settings, Startup"), ("System Settings", "Windows Settings"),
         ("macOS", "Windows"),
+        // A PC has no camera in the middle of its screen's edge. Only lines about where Nook is are listed, never the Mirror's.
+        (" The camera stays fixed.", ""), ("the camera", "the island"),
         ("Mac drawing", "PC drawing"), ("Mac", "PC"), ("Space in Finder", "Space in File Explorer"), ("Finder", "File Explorer"), ("Quick Look", "Preview"), ("AirDrop", "Share"), ("Trash", "Recycle Bin"), ("Dock icons", "taskbar icons"),
         ("Menu bar icons", "Taskbar icons"), ("menu bar icon", "taskbar icon"), ("Menu bar", "Taskbar"), ("menu bar", "taskbar"),
         ("Option-", "Alt-"), ("Hold Option", "Hold Alt"), ("hold Option", "hold Alt"), ("or Command to", "or Ctrl to"),

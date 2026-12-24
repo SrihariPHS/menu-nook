@@ -7,7 +7,7 @@ import pathlib, re, sys
 
 root = pathlib.Path(__file__).resolve().parents[2]
 left_out = set(re.findall(r'"([A-Z][^"]*\.swift)"', (root / 'Package.swift').read_text()))
-named = re.compile(r"\bMacs?\b|macOS|System Settings|\bFinder\b|[Mm]enu bar|\bTrash\b|AirDrop|Quick Look|\bDock\b|[⌘⌥⌃⇧]|\bCommand\b|\bOption\b|Apple Mail|\b(?:in|from|read) Mail\b|\bMail isn|Open Mail\b|\bReturn\b|Holding keys back|Maccy")
+named = re.compile(r"\bMacs?\b|macOS|System Settings|\bFinder\b|[Mm]enu bar|\bTrash\b|AirDrop|Quick Look|\bDock\b|[⌘⌥⌃⇧]|\bCommand\b|\bOption\b|Apple Mail|\b(?:in|from|read) Mail\b|\bMail isn|Open Mail\b|\bReturn\b|Holding keys back|Maccy|(?i:beside|by|below|under|left of|down from|onto|up to|on|than) the camera\b|The camera stays fixed")
 skip = re.compile(r"Mozilla/|/System/|^Commands$|Command Line Tools")
 
 def literals(s):

@@ -66,6 +66,16 @@ public struct ClipHistory: Codable, Equatable, Sendable {
         return dropped
     }
 
+    /// Something copied a while ago on another device goes in at its own time. What is here already stays as it is.
+    @discardableResult
+    public mutating func insert(_ clip: Clip, keep: Int) -> [Clip] {
+        guard !clips.contains(where: { $0.sameContent(clip) }) else { return [] }
+        clips.insert(clip, at: clips.firstIndex { $0.last <= clip.last } ?? clips.count)
+        var dropped: [Clip] = []
+        while clips.count > keep, let i = clips.lastIndex(where: { !$0.pinned }) { dropped.append(clips.remove(at: i)) }
+        return dropped
+    }
+
     /// Pinned first (in their order), then the rest, newest first.
     public var ordered: [Clip] { clips.filter(\.pinned) + clips.filter { !$0.pinned } }
 

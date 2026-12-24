@@ -537,7 +537,7 @@ struct SettingsIndex: Identifiable {
         var seen = Set<String>()
         #if PORT
         // Pages here leave these out: they are Apple's.
-        let labels = (all + labels).filter { x in !["aptic", "Tick on every", "Apple ", "eminders", "alendar", "Today's agenda", "Messages on", "newest conversations", "Full Disk", "opening Messages"].contains { x.title.contains($0) } }
+        let labels = (all + labels).filter { x in !["aptic", "Tick on every", "Apple ", "eminders", "alendar", "Today's agenda", "Messages on", "newest conversations", "Full Disk", "opening Messages", "Comes out"].contains { x.title.contains($0) } }
         #else
         let labels = all + labels
         #endif

@@ -23,6 +23,10 @@ final class FlickPill {
     private(set) var place = FlickPlace.below
     /// The camera, and where it is in the pill's window.
     private(set) var camera = CGSize(width: 180, height: 32)
+    /// An island of its own shape doesn't reach the top of the screen: how far down it starts.
+    private(set) var roof: CGFloat = 0
+    /// As far down as the menu bar goes, which it settles under.
+    private(set) var bar: CGFloat = 0
     /// Where Flick's own pill was let go, in the pill's window, while it moves from there into its place.
     private(set) var landing: CGRect?
     /// Coming in from Flick's own pill rather than out of the camera.
@@ -150,8 +154,13 @@ final class FlickPill {
         guard !out || panel == nil else { return }
         guard let screen = NSScreen.screens.first(where: { $0.nookCutout != nil }) ?? NSScreen.main else { return }
         place = .current(Pref.flickPlace)
-        let cut = screen.nookConnection, mid = cut?.midX ?? screen.frame.midX, top = cut == nil ? screen.visibleFrame.maxY : screen.frame.maxY
-        camera = cut?.size ?? CGSize(width: 120, height: 2)
+        let cut = screen.nookConnection, mouth = Mouth.on(screen), top = mouth == nil ? screen.visibleFrame.maxY : screen.frame.maxY
+        // Under an island that was moved along, but never off the side of the screen.
+        let mid = cut?.midX ?? mouth.map { min(screen.frame.maxX - 230, max(screen.frame.minX + 230, $0.frame.midX)) } ?? screen.frame.midX
+        camera = mouth.map { CGSize(width: $0.frame.width, height: top - $0.frame.minY) } ?? CGSize(width: 120, height: 2)
+        // Out from under the words in an island that has some, never over them.
+        roof = mouth.map { $0.kind == .camera ? 0 : $0.busy ? max(0, camera.height - 10) : top - $0.frame.maxY } ?? 0
+        bar = cut == nil ? top - screen.visibleFrame.maxY : 0
         let beside = place == .left && cut != nil
         let wide = beside ? min(Self.room.width, mid - camera.width / 2 - screen.frame.minX) + camera.width : min(Self.room.width, screen.frame.width)
         let x = beside ? mid + camera.width / 2 - wide : mid - wide / 2
@@ -219,6 +228,7 @@ nonisolated private struct PillShape: Shape {
     /// 0 inside the camera, 1 in its place.
     var out: CGFloat, size: CGSize
     let camera: CGSize, left: Bool
+    var roof: CGFloat = 0, bar: CGFloat = 0
     static let gap: CGFloat = 8
 
     var animatableData: AnimatablePair<CGFloat, AnimatablePair<CGFloat, CGFloat>> {
@@ -226,16 +236,16 @@ nonisolated private struct PillShape: Shape {
         set { (out, size) = (newValue.first, CGSize(width: newValue.second.first, height: newValue.second.second)) }
     }
 
-    static func rest(_ size: CGSize, camera: CGSize, left: Bool, in rect: CGRect) -> CGRect {
+    static func rest(_ size: CGSize, camera: CGSize, bar: CGFloat = 0, left: Bool, in rect: CGRect) -> CGRect {
         left ? CGRect(x: rect.maxX - camera.width - gap - size.width, y: 2, width: size.width, height: size.height)
-            : CGRect(x: rect.midX - size.width / 2, y: camera.height + gap, width: size.width, height: size.height)
+            : CGRect(x: rect.midX - size.width / 2, y: max(camera.height, bar) + gap, width: size.width, height: size.height)
     }
 
     func path(in rect: CGRect) -> Path {
-        let end = Self.rest(size, camera: camera, left: left, in: rect)
+        let end = Self.rest(size, camera: camera, bar: bar, left: left, in: rect)
         // From the camera's own shape: it stretches out of it rather than growing from nothing.
         let home = left ? CGRect(x: rect.maxX - camera.width, y: 0, width: camera.width - 6, height: camera.height - 2)
-            : CGRect(x: rect.midX - camera.width / 2 + 4, y: 0, width: camera.width - 8, height: camera.height - 2)
+            : CGRect(x: rect.midX - camera.width / 2 + 4, y: roof, width: camera.width - 8, height: camera.height - roof - 2)
         let t = out, move = min(1, max(0, t)), wide = move * move * (3 - 2 * move) + (t - move)
         func mix(_ a: CGFloat, _ b: CGFloat, _ k: CGFloat) -> CGFloat { a + (b - a) * k }
         let box = left
@@ -250,7 +260,7 @@ nonisolated private struct PillShape: Shape {
                 q.move(to: CGPoint(x: x0, y: y - a)); q.addQuadCurve(to: CGPoint(x: x1, y: y - b), control: CGPoint(x: (x0 + x1) / 2, y: y - b * 0.7))
                 q.addLine(to: CGPoint(x: x1, y: y + b)); q.addQuadCurve(to: CGPoint(x: x0, y: y + a), control: CGPoint(x: (x0 + x1) / 2, y: y + b * 0.7))
             } else {
-                let y0 = camera.height - 4, y1 = box.minY + 12, x = rect.midX, a = camera.width / 2 - 8, b = min(a, box.width / 2 - 14) * (0.35 + 0.65 * hold) * hold
+                let y0 = camera.height - 4, y1 = box.minY + 12, x = rect.midX, a = max(camera.width / 2 - 8, camera.width * 0.35), b = min(a, box.width / 2 - 14) * (0.35 + 0.65 * hold) * hold
                 q.move(to: CGPoint(x: x - a, y: y0)); q.addQuadCurve(to: CGPoint(x: x - b, y: y1), control: CGPoint(x: x - b, y: y0 + 3))
                 q.addLine(to: CGPoint(x: x + b, y: y1)); q.addQuadCurve(to: CGPoint(x: x + a, y: y0), control: CGPoint(x: x + b, y: y0 + 3))
             }
@@ -270,14 +280,14 @@ struct FlickPillView: View {
     static let arrived = 0.4
 
     var body: some View {
-        let left = pill.place == .left, shape = PillShape(out: pill.out ? 1 : 0, size: size, camera: pill.camera, left: left)
+        let left = pill.place == .left, shape = PillShape(out: pill.out ? 1 : 0, size: size, camera: pill.camera, left: left, roof: pill.roof, bar: pill.bar)
         // In its place: out of the camera, or arrived from where Flick's own pill was.
         let settled = pill.out && pill.landing == nil
         let coming = pill.out ? Motion.spring(0.5, bounce: 0.2) : Motion.spring(0.34, bounce: 0)
         // Left of the camera it keeps to the menu bar's height.
         let row = left ? max(30, pill.camera.height - 4) : 48
         GeometryReader { g in
-            let rest = PillShape.rest(size, camera: pill.camera, left: left, in: CGRect(origin: .zero, size: g.size))
+            let rest = PillShape.rest(size, camera: pill.camera, bar: pill.bar, left: left, in: CGRect(origin: .zero, size: g.size))
             ZStack(alignment: .topLeading) {
                 // Behind the pill, so the + and the others come out of its side.
                 FlickRow(pill: pill, rest: rest, row: row, left: left, shown: settled)

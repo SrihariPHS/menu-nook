@@ -33,7 +33,8 @@ struct WelcomePage: View {
     private static let home = setup + 2
     private static let wide: CGFloat = 640, tall: CGFloat = 346
 
-    private var place: String { state.floating ? "island" : "camera" }
+    private var camera: Bool { AppModel.shared.notch.screen?.nookConnection != nil }
+    private var place: String { camera ? "camera" : "island" }
     /// Arranging Home by hand needs more room than choosing one.
     @State private var arranging = false
     private var last: Bool { state.step == Self.steps - 1 }
@@ -42,7 +43,7 @@ struct WelcomePage: View {
         VStack(spacing: 12) {
             ZStack(alignment: .topLeading) {
                 switch state.step {
-                case 0: step("Nook lives behind your \(place)", Pref.bool(Pref.movedHere) ? "It has moved here from the menu bar, and the folder is gone. This is all there is to learn:" : "It stays out of the way until you want it. There is nothing to learn but this:") { OpeningDemo() }
+                case 0: step(camera ? "Nook lives behind your camera" : "Nook lives at the top of your screen", Pref.bool(Pref.movedHere) ? "It has moved here from the menu bar, and the folder is gone. This is all there is to learn:" : "It stays out of the way until you want it. There is nothing to learn but this:") { OpeningDemo() }
                 case 1: step("Type anything", "As soon as Nook opens you can type. It shows what it will do before you press Return.") { TypingDemo(state: state) }
                 case 2: step("Getting around", "Nook is a few pages side by side. You never have to hunt for anything.") { AroundDemo() }
                 case 3: step("Timers you can see", "For tea, the oven, a break or a study session. They keep going when Nook is closed.") { TimerDemo() }
