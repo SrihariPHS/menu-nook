@@ -100,6 +100,7 @@ scripts/windows/words.py          # after changing what Nook says about a Mac, i
 scripts/windows/pretend.sh        # runs it with no Windows at all; also acts out steps you give it
 scripts/windows/build.ps1         # on Windows: builds build\Nook
 scripts/windows/check.ps1         # on Windows: points, types, clicks, reads, quits and comes back, and keeps pictures
+scripts/windows/drags.ps1         # on Windows: drags everything that can be dragged, with a picture while each is held
 scripts/windows/flick.ps1         # on GitHub's PCs only: the real Nook and the real Flick together
 scripts/windows/install-check.ps1 # on GitHub's PCs only: installs with the line, over itself, and takes it off again
 ```
@@ -194,6 +195,8 @@ dropped on the tile), `perform(_:)` (commands inside the app), `start()`, `willT
   reminder at a time follows up, on the days `FirstDays` says. The welcome is `WelcomePage` (what Nook does) and `WelcomeSetup` (setting it up).
 - **The pin** is the only thing that keeps the notch open while you use other apps (`state.pinned`). Clicking inside is `state.held`, which only
   lets the pointer go further before it closes.
+- **What comes out of the top** (the pulled timer, Flick's pill) hangs from `Mouth.on(screen)`: the camera, or the island on a screen
+  without one, as on every PC. Never test for a camera alone, or half the screens get nothing.
 - **Haptics** go through `Haptic.tick`, for things moving under the fingers. A click already taps back, so it gets none.
 - **Keys in the notch.** ← and → always change page. Give a page its own ↑, ↓ and Return with
   `.pageKeys("id", move:enter:)`; without it they scroll its list.

@@ -55,6 +55,11 @@ jobs:
         if: ${{ !cancelled() }}
         shell: pwsh
         run: ./scripts/windows/check.ps1
+      - name: Taken hold of and moved
+        timeout-minutes: 5
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: ./scripts/windows/drags.ps1
       - name: Nook and Flick together
         timeout-minutes: 6
         if: ${{ !cancelled() }}
@@ -72,6 +77,7 @@ jobs:
           path: |
             build/shots
             build/check
+            build/drags
             build/flick
             build.log
       - name: Host tests
