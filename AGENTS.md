@@ -96,6 +96,7 @@ drawing and everything else Windows has to be asked for. Change the Mac's files 
 
 ```bash
 NOOK_PORT=1 swift build           # the Windows version built on a Mac: run it after any change here
+NOOK_PORT=1 swift test --filter PortTests   # how presses and drags are shared out on Windows
 scripts/windows/words.py          # after changing what Nook says about a Mac, its keys or its apps
 scripts/windows/pretend.sh        # runs it with no Windows at all; also acts out steps you give it
 scripts/windows/build.ps1         # on Windows: builds build\Nook

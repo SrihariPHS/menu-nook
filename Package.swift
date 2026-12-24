@@ -19,6 +19,8 @@ var targets: [Target] = [
 if port {
     let ui: [SwiftSetting] = [.defaultIsolation(MainActor.self), .swiftLanguageMode(.v5)]
     targets.append(.target(name: "PortUI", dependencies: coreGraphics, path: "Sources/Port/PortUI", swiftSettings: ui))
+    // How presses are shared out, checked on a Mac: NOOK_PORT=1 swift test --filter PortTests
+    if !windows { targets.append(.testTarget(name: "PortTests", dependencies: ["PortUI"], swiftSettings: ui)) }
     // The names Nook imports. A Mac's own drawing brings the real file types with it.
     let names = ["SwiftUI", "AppKit"] + (windows ? ["UniformTypeIdentifiers"] : [])
     for name in names { targets.append(.target(name: name, dependencies: ["PortUI"], path: "Sources/Port/\(name)")) }

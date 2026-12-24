@@ -205,10 +205,11 @@ final class Pointer {
         live = []
     }
     func cancel() { live.forEach { if $0.r.state == .waiting || $0.r.state == .mine { $0.r.cancel() } }; live = []; press = nil }
-    /// The first to be sure takes the press from the others, except those that go alongside.
+    /// The first to be sure takes the press from the others, except those that go alongside, and those with priority that are
+    /// still making up their mind: a button is sure at once, and a pull that comes before it can only be told by moving.
     private func settle() {
-        guard let winner = live.first(where: { $0.rank != .alongside && $0.r.state == .mine })?.r else { return }
-        for (r, k) in live where r !== winner && k != .alongside && (r.state == .waiting || r.state == .mine) { r.cancel() }
+        guard let winner = live.first(where: { $0.rank != .alongside && $0.r.state == .mine }) else { return }
+        for (r, k) in live where r !== winner.r && k != .alongside && (r.state == .waiting && (k != .high || winner.rank == .high) || r.state == .mine) { r.cancel() }
     }
 
     func hover(_ p: CGPoint?) {

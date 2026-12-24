@@ -27,25 +27,25 @@ try {
     Take $mid 3; Pull $mid 3 $mid 90; Pull $mid 90 $mid 5; Wait 0.2; See 'pull-taken-back'; Leave
     Check 'Taken back up, no timer starts and Nook stays shut' ((Timers).Count -eq 0) (Ask timer list --json)
     # Only pressed, it still opens.
-    Go $mid 3; Click; Wait 1.2; See 'pressed'; Shut
+    Go $mid 3; Click; Wait 1.2; See 'pressed'; Go ($mid - 150) 60; $f = [Hand]::Front(); Check 'Pressed, it opens' ($f -match 'NookWindow') $f; Shut
 
     # Out of the open notch, which goes back up out of the way.
     [void](Ask notch home); Wait 1.4; Take $mid 12; Pull $mid 12 $mid 150; Wait 0.5; See 'pull-from-open'; Leave
     Until 'Pulling the open notch starts a timer' { (Timers).Count -eq 1 } { Ask timer list --json }; [void](Ask timer stop all); Shut
     # Off the dial.
-    [void](Ask notch timer); Wait 1.4; Take 795 154; Pull 795 154 795 300; Wait 0.2; See 'off-the-dial'; Leave
+    [void](Ask notch timer); Wait 1.4; Take ($mid - 165) 154; Pull ($mid - 165) 154 ($mid - 165) 300; Wait 0.2; See 'off-the-dial'; Leave
     Until 'Pulling the dial starts a timer' { (Timers).Count -eq 1 } { Ask timer list --json }
     # Turned.
-    [void](Ask timer stop all); [void](Ask notch timer); Wait 1; Take 795 154; Pull 795 154 700 156; See 'dial-held'; Leave; Wait 0.5; See 'dial-let-go'
+    [void](Ask timer stop all); [void](Ask notch timer); Wait 1; Take ($mid - 165) 154; Pull ($mid - 165) 154 ($mid - 260) 156; See 'dial-held'; Leave; Wait 0.5; See 'dial-let-go'
 
     # The strip and Home's tiles, in another order.
-    [void](Ask notch home); Wait 1.4; $was = Kept 'notch.stripPicks'; Take 910 285; Pull 910 285 800 285; Wait 0.2; See 'strip-held'; Leave; Wait 0.6; See 'strip-let-go'
+    [void](Ask notch home); Wait 1.4; $was = Kept 'notch.stripPicks'; Take ($mid - 50) 285; Pull ($mid - 50) 285 ($mid - 160) 285; Wait 0.2; See 'strip-held'; Leave; Wait 0.6; See 'strip-let-go'
     Check 'A tool is moved along the strip' ((Kept 'notch.stripPicks') -ne $was) "still $was"
     Shut
 
     # Beside the island: two more timers, one carried away.
     foreach ($t in 'tea', 'eggs', 'bread') { [void](Ask timer "$(20 + $t.Length)m" $t); Wait 0.25; See "budding-$t" }; Wait 1.5; See 'beside'
-    Go 1034 12; Wait 0.8; See 'beside-pointed'; Take 1034 12; Pull 1034 12 1100 60; Wait 0.25; See 'beside-held'; Pull 1100 60 1200 260; Wait 0.3; See 'beside-far'; Leave; See 'beside-let-go'
+    $x = $mid + 74; Go $x 12; Wait 0.8; See 'beside-pointed'; Take $x 12; Pull $x 12 ($x + 66) 60; Wait 0.25; See 'beside-held'; Pull ($x + 66) 60 ($x + 166) 260; Wait 0.3; See 'beside-far'; Leave; See 'beside-let-go'
     [void](Ask timer stop all); Shut
 
     # Files from another program, onto Nook and out of it.
@@ -62,7 +62,7 @@ $f.Add_DragEnter({ $_.Effect = 'Copy' }); $f.Add_DragDrop({ $_.Data.GetFileDropL
     Until 'A file dropped on Nook is kept' { (Ask tray list) -match 'Notes' } { Ask tray list }
     if ((Ask tray list) -notmatch 'Notes') { [void](Ask tray add $file) }
     [void](Ask notch tray); Wait 1.6; See 'tray'
-    Go 640 140; Wait 0.3; Take 640 140; Pull 640 140 700 400; Wait 0.3; See 'file-taken'; Pull 700 400 500 720; Wait 0.4; Leave; Wait 0.6; See 'file-put-down'
+    $x = $mid - 241; Go $x 100; Wait 0.3; Take $x 100; Pull $x 100 700 400; Wait 0.3; See 'file-taken'; Pull 700 400 500 720; Wait 0.4; Leave; Wait 0.6; See 'file-put-down'
     Check 'A file is taken out of the tray into another program' ((Get-Content $got -ErrorAction Ignore) -match 'Notes') (Get-Content $got -ErrorAction Ignore)
     Check 'Nook is still running' (-not $it.HasExited)
 } finally {
