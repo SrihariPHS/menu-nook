@@ -4,22 +4,24 @@ use crate::util::{self, int, num, text, yes, Noted};
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, Ordering::*};
+use std::sync::mpsc::{channel, Sender};
 use std::sync::Mutex;
-use windows::core::{implement, interface, IUnknown, IUnknown_Vtbl, Result, BSTR, GUID, HRESULT, HSTRING, PCWSTR};
+use windows::core::{implement, interface, IUnknown, IUnknown_Vtbl, Result, BOOL, BSTR, GUID, HRESULT, HSTRING, PCWSTR};
 use windows::Win32::Devices::FunctionDiscovery::*;
 use windows::Win32::Foundation::PROPERTYKEY;
 use windows::Win32::Media::Audio::Endpoints::*;
 use windows::Win32::Media::Audio::*;
 use windows::Win32::Media::Speech::*;
 use windows::Win32::System::Com::*;
+use windows::Win32::System::Registry::HKEY_CURRENT_USER;
 use windows::Win32::System::Wmi::*;
+use windows::Win32::UI::WindowsAndMessaging::{SystemParametersInfoW, SPI_GETSCREENREADER};
 
 /// Windows names speakers by long strings; Nook by a number.
 static NAMES: Mutex<Vec<String>> = Mutex::new(vec![]);
 thread_local! {
     static HEARING: RefCell<Option<(IMMDeviceEnumerator, IMMNotificationClient)>> = const { RefCell::new(None) };
     static LEVEL: RefCell<Option<(i64, IAudioEndpointVolume, IAudioEndpointVolumeCallback)>> = const { RefCell::new(None) };
-    static VOICE: RefCell<Option<ISpVoice>> = const { RefCell::new(None) };
 }
 
 /// Choosing where sound goes has no published way; this is the one the Settings app uses.
@@ -125,19 +127,39 @@ impl IAudioEndpointVolumeCallback_Impl for Ear_Impl {
     }
 }
 
+/// Whether someone has the screen read to them. Others say so through Windows; its own Narrator only here.
+fn reading() -> bool {
+    let mut on = BOOL(0);
+    let told = unsafe { SystemParametersInfoW(SPI_GETSCREENREADER, 0, Some((&raw mut on).cast()), Default::default()) }.is_ok() && on.as_bool();
+    told || util::reg_num(HKEY_CURRENT_USER, "Software\\Microsoft\\Narrator\\NoRoam", "RunningState") == Some(1)
+}
+/// Says something aloud. Waking the voice can take Windows seconds, so it has a thread of its own.
+fn speak(words: &str) {
+    static VOICE: Mutex<Option<Sender<String>>> = Mutex::new(None);
+    let mut to = VOICE.lock().unwrap();
+    let to = to.get_or_insert_with(|| {
+        let (tx, rx) = channel::<String>();
+        std::thread::spawn(move || unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            let voice: Option<ISpVoice> = CoCreateInstance(&SpVoice, None, CLSCTX_ALL).noted("voice");
+            while let Ok(s) = rx.recv() {
+                if let Some(v) = &voice {
+                    let _ = v.Speak(&HSTRING::from(s), (SPF_ASYNC.0 | SPF_PURGEBEFORESPEAK.0 | SPF_IS_NOT_XML.0) as u32, None);
+                }
+            }
+        });
+        tx
+    });
+    let _ = to.send(words.into());
+}
+
 pub fn call(kind: &str, what: &str, v: &Value) -> Option<Value> {
     unsafe {
         match (kind, what) {
             ("say", _) => {
-                VOICE.with(|o| {
-                    let mut o = o.borrow_mut();
-                    if o.is_none() {
-                        *o = CoCreateInstance(&SpVoice, None, CLSCTX_ALL).noted("voice");
-                    }
-                    if let Some(s) = &*o {
-                        let _ = s.Speak(&HSTRING::from(text(v, "text")), (SPF_ASYNC.0 | SPF_PURGEBEFORESPEAK.0 | SPF_IS_NOT_XML.0) as u32, None);
-                    }
-                });
+                if reading() {
+                    speak(text(v, "text"));
+                }
                 None
             }
             ("screen", _) => bright().map(|b| {
