@@ -146,7 +146,12 @@ final class FlickLink {
         tries += 1
         #if PORT
         // It opens the line once it has been set up, and says so then.
-        guard tries < 5 else { settingUp = true; return }
+        guard tries < 5 else {
+            settingUp = true
+            // You pressed Flick and are waiting for it: what it wants is behind the other windows.
+            if FlickPill.shared.out { showSetup() }
+            return
+        }
         #else
         guard tries < 5 else { stage = .old; return }
         #endif
@@ -167,7 +172,18 @@ final class FlickLink {
     }
     @ObservationIgnored private var handing = false
 
+    /// Brings Flick's own first steps to the front. Opened a second time, the one that is running does that.
+    func showSetup() {
+        #if PORT
+        guard settingUp, let app = Self.running?.bundleURL ?? Self.installed else { return }
+        Task { _ = await Windows.ask("app.open", ["path": app.path, "arguments": [String]()]) }
+        #else
+        Self.running?.activate()
+        #endif
+    }
+
     func turnOn() {
+        if settingUp, Self.running != nil { return showSetup() }
         guard Self.running == nil, let app = Self.url else { return find() }
         open(app)
     }

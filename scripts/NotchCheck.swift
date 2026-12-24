@@ -1066,7 +1066,7 @@ app.run()
     func photo(_ name: String) async { guard let out = ProcessInfo.processInfo.environment["OUT"], let w = Q.win as NSWindow? else { return }; if QAFilm.locked { QAFilm.still(w, to: out + "/share-\(name).png"); return }; let p = Process(); p.executableURL = URL(filePath: "/usr/sbin/screencapture"); p.arguments = ["-x", "-o", "-l\(w.windowNumber)", out + "/share-\(name).png"]; try? p.run(); while p.isRunning { await wait(0.02) } }
     func file(_ name: String, _ bytes: Int) -> URL { let u = URL(fileURLWithPath: here + "/" + name); var data = Data(count: bytes); data.withUnsafeMutableBytes { arc4random_buf($0.baseAddress!, bytes) }; try? data.write(to: u); return u }
     func names() -> [String] { tray.items.files.map(\.lastPathComponent) }
-    d.set("tray", forKey: Pref.notchStrip); let clips = model.tool("clipboard") as! ClipboardTool; Strip.set("clipboard", true)
+    d.set("tray", forKey: Pref.notchStrip); let clips = model.tool("clipboard") as! ClipboardTool; Strip.set("clipboard", true); clips.start()
     func copied() -> [String] { clips.history.clips.compactMap(\.text) }
     func copy(_ s: String) { qaPasteboard.clearContents(); qaPasteboard.setString(s, forType: .string); clips.check() }
     let plan = file("Plan.pdf", 40_000); tray.items.add([plan]); notch.show(on: screen, takeFocus: true); notch.select("tray"); await wait(0.9); await photo("before")

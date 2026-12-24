@@ -332,6 +332,7 @@ struct FlickPillContent: View {
             case .off: choice("Open Flick", main: true) { link.turnOn() }
             case .missing, .old: choice("Set it up", main: true) { pill.close(); AppModel.shared.settings.show("flick") }
             case .refused: choice("Ask again", main: true) { link.askAgain() }
+            case .opening where link.settingUp: choice("Carry on", main: true) { link.showSetup() }
             case .opening, .asking, .on: ProgressView().controlSize(.small).padding(.trailing, 4)
             }
             FlickKey("xmark", "Close") { pill.close() }

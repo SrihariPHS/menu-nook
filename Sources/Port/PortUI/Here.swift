@@ -15,7 +15,7 @@ nonisolated public enum Here {
         // Two of Nook's lines put together: each is looked for by itself.
         guard let cut = s.range(of: ". ") else { return s }
         let a = String(s[..<cut.lowerBound]) + ".", b = String(s[cut.upperBound...])
-        return (HereData.whole.contains(a) ? words(a) : a) + " " + (HereData.whole.contains(" " + b) ? words(b) : say(b))
+        return (HereData.whole.contains(a) || HereData.whole.contains(a + " ") ? words(a) : a) + " " + (HereData.whole.contains(" " + b) ? words(b) : say(b))
     }
     private static func named(_ s: String) -> Bool { ["Mac", "macOS", "System Settings", "Finder", "enu bar", "AirDrop", "Quick Look", "the camera", "Option", "⌘", "⌥", "⌃", "⇧"].contains { s.contains($0) } }
     /// Whether a line is this one with something put in, and then that line with only its own words changed.

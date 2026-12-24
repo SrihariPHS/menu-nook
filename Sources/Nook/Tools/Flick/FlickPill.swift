@@ -75,7 +75,7 @@ final class FlickPill {
             // Flick notes which app you're in before this takes the keyboard.
             if !typing { link.act("opened") }
             link.seen()
-        } else { link.find() }
+        } else if link.settingUp { link.showSetup() } else { link.find() }
         withAnimation(Motion.page) { typing = true }
         show()
         panel?.makeKeyAndOrderFront(nil)
