@@ -258,6 +258,7 @@ enum Dropping {
     /// The innermost place under the pointer that takes things.
     private static func find(_ w: NSWindow, _ p: NSPoint) -> (NSView?, DropNode?) {
         var best: NSView?, node: DropNode?
+        guard w._solid(p) else { return (nil, nil) }
         w.contentView?._tracked { v in
             guard !v.isHidden else { return }
             let q = v.convert(p, from: nil)

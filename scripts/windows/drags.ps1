@@ -54,7 +54,7 @@ try {
 param($file, $got)
 Add-Type -AssemblyName System.Windows.Forms
 $f = [Windows.Forms.Form]@{ Text = 'Another program'; StartPosition = 'Manual'; Left = 300; Top = 600; Width = 400; Height = 200; TopMost = $true; AllowDrop = $true }
-$f.Add_MouseDown({ $l = [Collections.Specialized.StringCollection]::new(); [void]$l.Add($file); $d = [Windows.Forms.DataObject]::new(); $d.SetFileDropList($l); [void]$f.DoDragDrop($d, 'Copy') })
+$f.Add_MouseDown({ 'yes' | Set-Content "$got.pressed"; $l = [Collections.Specialized.StringCollection]::new(); [void]$l.Add($file); $d = [Windows.Forms.DataObject]::new(); $d.SetFileDropList($l); [void]$f.DoDragDrop($d, 'Copy') })
 $f.Add_DragEnter({ $_.Effect = 'Copy' }); $f.Add_DragDrop({ $_.Data.GetFileDropList() -join ';' | Set-Content $got }); [Windows.Forms.Application]::Run($f)
 '@ | Set-Content $program
     $other = Start-Process pwsh -PassThru -NoNewWindow -ArgumentList '-NoProfile', '-STA', '-File', $program, $file, $got -RedirectStandardError "$Out\other.txt"
@@ -62,6 +62,10 @@ $f.Add_DragEnter({ $_.Effect = 'Copy' }); $f.Add_DragDrop({ $_.Data.GetFileDropL
     Until 'A file dropped on Nook is kept' { (Ask tray list) -match 'Notes' } { Ask tray list }
     if ((Ask tray list) -notmatch 'Notes') { [void](Ask tray add $file) }
     [void](Ask notch tray); Wait 1.6; See 'tray'
+    # The window Nook opens in is larger than the notch, and what is behind the rest of it still gets its clicks.
+    Remove-Item "$got.pressed" -ErrorAction Ignore; Take 500 720; Leave; Wait 0.6; See 'pressed-behind'
+    Check 'A click beside the open notch reaches what is behind it' (Test-Path "$got.pressed")
+    Remove-Item $got -ErrorAction Ignore; [void](Ask notch tray); Wait 1.6
     $x = $mid - 241; Go $x 100; Wait 0.3; Take $x 100; Pull $x 100 700 400; Wait 0.3; See 'file-taken'; Pull 700 400 500 720; Wait 0.4; Leave; Wait 0.6; See 'file-put-down'
     Check 'A file is taken out of the tray into another program' ((Get-Content $got -ErrorAction Ignore) -match 'Notes') (Get-Content $got -ErrorAction Ignore)
     Check 'Nook is still running' (-not $it.HasExited)
