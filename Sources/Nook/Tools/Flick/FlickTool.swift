@@ -50,6 +50,9 @@ final class FlickTool: NookTool {
         case "on": Strip.set(id, true); link.turnOn(); pill.open()
         case "off": Strip.set(id, false)
         case "open", "": if Strip.isOn(id) { pill.open() }
+        // From Flick itself, when it is opened with Nook connected: the one inside Nook takes over, or it is only saying it's there.
+        case "handover": if Strip.isOn(id) { link.handover(); if words != "quiet" { pill.open() } }
+        case "here": link.find()
         case "ask": if Strip.isOn(id), !words.isEmpty { link.text = String(words.prefix(2000)); pill.open() }
         case "stop": if link.state.working { link.act("stop") }
         case "quit": link.turnOff()

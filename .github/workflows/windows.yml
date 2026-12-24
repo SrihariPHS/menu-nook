@@ -32,7 +32,8 @@ jobs:
           path: |
             ~/.cargo/registry
             WindowsHost/target
-          key: host-${{ matrix.arch }}-${{ hashFiles('WindowsHost/Cargo.lock') }}
+            build/parts/flick/Windows/target
+          key: host-${{ matrix.arch }}-${{ hashFiles('WindowsHost/Cargo.lock', 'scripts/parts.txt') }}
           restore-keys: host-${{ matrix.arch }}-
       - uses: actions/setup-go@v5
         with:
@@ -54,6 +55,11 @@ jobs:
         if: ${{ !cancelled() }}
         shell: pwsh
         run: ./scripts/windows/check.ps1
+      - name: Nook and Flick together
+        timeout-minutes: 6
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: ./scripts/windows/flick.ps1
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
@@ -61,6 +67,7 @@ jobs:
           path: |
             build/shots
             build/check
+            build/flick
             build.log
       - name: Host tests
         if: ${{ !cancelled() }}

@@ -104,6 +104,15 @@ pub fn windows() -> Vec<(HWND, u32)> {
     let _ = unsafe { EnumWindows(Some(each), LPARAM((&raw mut out) as isize)) };
     out
 }
+/// Flick has no window of the ordinary kind, only its pill and a hidden one it listens on.
+fn flick() -> Option<(HWND, u32)> {
+    unsafe {
+        let h = FindWindowW(w!("Flick.Host"), None).ok()?;
+        let mut pid = 0;
+        GetWindowThreadProcessId(h, Some(&mut pid));
+        (known(&exe(pid)?) == Some("local.srihari.Flick")).then_some((h, pid))
+    }
+}
 /// The program a window belongs to. Store apps live inside a frame that belongs to Windows.
 fn owner(h: HWND, pid: u32) -> u32 {
     if !exe(pid).is_some_and(|e| e.to_ascii_lowercase().ends_with("applicationframehost.exe")) {
@@ -326,6 +335,7 @@ pub fn call(kind: &str, rest: &str, v: &Value) -> Option<Value> {
                 Some(Value::Array(
                     windows()
                         .into_iter()
+                        .chain(flick())
                         .filter_map(|(h, p)| {
                             let p = owner(h, p);
                             if seen.contains(&p) {
@@ -366,7 +376,10 @@ pub fn call(kind: &str, rest: &str, v: &Value) -> Option<Value> {
             }
             (_, "activate" | "close" | "hide") => {
                 let pid = int(v, "id") as u32;
-                let l: Vec<_> = windows().into_iter().filter(|&(h, p)| owner(h, p) == pid).collect();
+                let mut l: Vec<_> = windows().into_iter().filter(|&(h, p)| owner(h, p) == pid).collect();
+                if rest == "close" {
+                    l.extend(flick().filter(|f| f.1 == pid));
+                }
                 for &(h, _) in &l {
                     match rest {
                         "activate" => {

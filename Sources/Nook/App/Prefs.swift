@@ -103,6 +103,7 @@ nonisolated enum Pref {
     static let inboxShow = "inbox.show"
     static let miniCastShow = "miniCastShow"
     static let flickShow = "flick.show"
+    static let flickGiven = "flick.given"                     // String: which Flick Nook last put in place, on Windows
     static let flickReopen = "flick.reopen"                   // Bool: it was open when Nook updated them both
     static let flickPlace = "flick.place"                     // FlickPlace
     static let flickUnused = "flick.unused"                   // Int minutes before Nook quits it, 0 never

@@ -43,6 +43,18 @@ if (Get-Command go -ErrorAction Ignore) {
     Pop-Location
     Copy-Item "$part\daemon\clipsync.exe" $Out
 } else { Write-Host 'Go isn''t here, so this Nook comes without ClipSync.' }
+# Flick too: the version in parts.txt. Nook puts it in place when you connect it, and again when Nook has brought a newer one.
+$null, $url, $commit = (Select-String '^flick ' scripts\parts.txt).Line.Split(' ')
+$part = 'build\parts\flick'
+New-Item $part -ItemType Directory -Force | Out-Null
+git -C $part init -q; git -C $part fetch -q --depth 1 $url $commit; Check 'Fetching Flick'
+git -C $part checkout -q --force --detach FETCH_HEAD; Check 'Fetching Flick'
+Push-Location "$part\Windows"
+cargo build --release --locked --target $triple; Check 'Flick'
+Pop-Location
+New-Item "$Out\Parts" -ItemType Directory -Force | Out-Null
+Copy-Item "$part\Windows\target\$triple\release\Flick.exe" "$Out\Parts"
+Set-Content "$Out\Parts\flick.txt" $commit -Encoding ascii
 Get-ChildItem "$bin\*.resources" -ErrorAction Ignore | Copy-Item -Destination $Out -Recurse
 
 # Swift's own libraries, and Microsoft's: only the ones something here asks for.
@@ -64,6 +76,7 @@ while ($left.Count) {
 }
 New-Item "$Out\Licences" -ItemType Directory | Out-Null
 Copy-Item WindowsHost\fonts\*.txt "$Out\Licences"
+Copy-Item 'build\parts\flick\LICENSE' "$Out\Licences\Flick.txt"
 if (Test-Path LICENSE) { Copy-Item LICENSE "$Out\Licences\Nook.txt" }
 Get-ChildItem $Out -Recurse -File | Sort-Object Length -Descending | Select-Object -First 30 @{n='MB';e={[math]::Round($_.Length/1MB,1)}}, Name | Format-Table | Out-String | Write-Host
 "{0:N1} MB in all" -f ((Get-ChildItem $Out -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)
