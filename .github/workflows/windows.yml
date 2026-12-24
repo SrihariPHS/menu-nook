@@ -22,6 +22,7 @@ jobs:
         include:
           - { runner: windows-latest, arch: x64, path: windows10, file: windows10 }
           - { runner: windows-11-arm, arch: arm64, path: windows10-arm64, file: windows10-arm64 }
+    name: build (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
     steps:
@@ -114,6 +115,7 @@ jobs:
         include:
           - { runner: windows-latest, arch: x64, path: windows10, file: windows10 }
           - { runner: windows-11-arm, arch: arm64, path: windows10-arm64, file: windows10-arm64 }
+    name: tests (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     steps:
