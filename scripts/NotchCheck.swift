@@ -1140,6 +1140,14 @@ app.run()
         let mine = noise(side); await wait(0.5); pulse.start(); let u = CACurrentMediaTime(); qaPasteboard.clearContents(); qaPasteboard.setData(mine, forType: .png); clips.check()
         await wait(0.02); let sent = pulse.ms(); check("one goes back whole", await until(30) { (there.last("clip")?["png"] as? String).flatMap { Data(base64Encoded: $0) } == mine }); print(String(format: "%@ out: %.2f s, held up for %.0f ms", size, CACurrentMediaTime() - u, sent))
     }
+    // Something copied straight after a picture is the newer of the two, here and on the other computer, however long the picture takes to save.
+    for k in 1...5 {
+        let mine = noise(1200); qaPasteboard.clearContents(); qaPasteboard.setData(mine, forType: .png); clips.check(); copy("right after \(k)")
+        check("text after a picture is the newer one", await until(10) { clips.history.clips.first?.text == "right after \(k)" && clips.history.clips.dropFirst().first?.image != nil }, "\(clips.history.clips.prefix(2).map { $0.text ?? "a picture" })")
+        await wait(0.8); check("and the newest over there", await until(10) { there.last("clip")?["text"] as? String == "right after \(k)" }, "\(there.last("clip")?["kind"] ?? "nothing")")
+        let theirs = noise(1200); there.say(png: theirs); _ = await until(20) { qaPasteboard.data(forType: .png) == theirs }; there.say(["do": "clip", "text": "theirs after \(k)"])
+        _ = await until(10) { copied().contains("theirs after \(k)") }; await wait(0.5); check("the same the other way", clips.history.clips.first?.text == "theirs after \(k)" && clips.history.clips.dropFirst().first?.image != nil, "\(clips.history.clips.prefix(2).map { $0.text ?? "a picture" })")
+    }
     pulse.stop(); copy("after the pictures"); check("and copies still go after them", await until(5) { there.last("clip")?["text"] as? String == "after the pictures" })
     there.stop(); _ = await until(20) { !host.devices.contains { $0.here } }; copy("while the other slept"); await wait(0.3); there.start()
     check("it is there when the other wakes", await until(40) { (there.last("missed")?["clips"] as? [[String: Any]])?.last?["text"] as? String == "while the other slept" }, "\(there.last("missed") ?? [:])")

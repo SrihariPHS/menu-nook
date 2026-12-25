@@ -36,6 +36,7 @@ Flick, ClipSync and Tandem are part of Nook on a Mac now: one download, one vers
 - `nook speak now` and `nook wisdom open` switch the tool on when it is off. On a new Nook they did nothing.
 - Searching Settings puts a setting with that name before pages that only mention it.
 - Return takes the best answer when the pointer happens to be lying where another one turns up, on Type anything and on the Clipboard page. It could search the web instead of opening the tool you typed.
+- Text copied straight after a picture stays the newest, in the list and on your other devices. The picture used to end up on top.
 - Nook no longer crashes when the clipboard is hidden while ClipSync is still sharing it.
 - After an update, Nook makes sure it has really opened again.
 
