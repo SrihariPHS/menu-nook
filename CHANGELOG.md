@@ -11,6 +11,9 @@ Flick, ClipSync and Tandem are part of Nook on a Mac now: one download, one vers
 - ClipSync and Tandem are one switch each, in Settings and on their pages. Turning one off puts back what turning it on changed.
 - While someone sees this Mac's screen through Tandem, their name is beside the camera with a button to disconnect them. A new device that asks to come in shows a card.
 - If you have the Tandem app too, they share devices and settings, and never get in each other's way.
+- Nook keeps up when it holds a lot. With 500 to-dos, Plan opens in about a fifth of the time and takes far less memory. Typing and searching the clipboard answer sooner with long lists and long copies.
+- A large picture copied on another device no longer freezes Nook while it arrives.
+- On Windows, a copy is kept even if another program is using the clipboard at that moment.
 - Flick comes inside Nook on Apple silicon Macs. Connect it in Settings and it opens; there is nothing else to install, and it is updated when Nook is. An update waits while Flick is working and opens it again afterwards. If you have Flick by itself, it keeps working, or press "Use the one in Nook".
 - Flick in the notch looks and works like Flick's own pill: the same rows, controls and approvals, steps as they happen, and + for another Flick beside it. Each keeps its own words and its own work, and a mark shows when one is done or needs you.
 - The same tray on all your devices. Open the tray, press "Share with your devices" and turn it on: a file you put in is on your other computers and on your phone's page, and theirs appear in yours, with who they came from. Take one out and it goes everywhere; undo brings it back. Files go straight between your devices, encrypted, up to 1 GB each.
