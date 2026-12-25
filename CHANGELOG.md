@@ -6,7 +6,7 @@ Install or update: `curl -fsSL https://raw.githubusercontent.com/SrihariPHS/menu
 
 Flick, ClipSync and Tandem are part of Nook on a Mac now: one download, one version, one update. (On Windows, Flick and ClipSync.)
 
-- On a Mac, Tandem is built in. Turn it on and your other computers and Android phones open in windows of Nook's, to see and use, and they can use this Mac if you say yes. There is nothing else to install here; the other device needs Tandem or a Nook, and both need Tailscale.
+- On a Mac, Tandem is built in. Turn it on and your other computers and Android phones open in windows of Nook's, to see and use, and they can use this Mac if you say yes. There is nothing else to install here; the other device needs Tandem, or Nook on another Mac, and both need Tailscale.
 - Off means off. With ClipSync and Tandem off, no program of theirs is running and no port is open, and Nook wakes no more often than if you had never turned them on. That is measured, after using them in many different ways, by a check that fails if anything is left behind.
 - ClipSync and Tandem are one switch each, in Settings and on their pages. Turning one off puts back what turning it on changed.
 - While someone sees this Mac's screen through Tandem, their name is beside the camera with a button to disconnect them. A new device that asks to come in shows a card.
