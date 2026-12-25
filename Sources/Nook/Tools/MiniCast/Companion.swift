@@ -21,7 +21,7 @@ enum Companion {
         switch self {
         case .clipSync: "com.srihariphs.clipsync"
         case .miniCast: "com.example.minicast.host"
-        case .tandem: "com.srihari.tandem.mac"
+        case .tandem: "com.srihari.tandem.desktop"
         }
     }
 
@@ -37,12 +37,12 @@ enum Companion {
         switch self {
         case .clipSync: "Launching ClipSync can resume clipboard sharing with saved devices. Use it only on a trusted network. Transfers are unencrypted."
         case .miniCast: "Launching the host can allow paired devices to see or control this Mac. Manage pairing and access in its menu."
-        case .tandem: "For USB setup, enable USB debugging, approve this Mac on your phone, then select the phone in Tandem. For Wi-Fi, choose Add wireless phone."
+        case .tandem: ""
         }
     }
 
     #if PORT
-    private var file: String { switch self { case .clipSync: "clipsync.exe"; case .miniCast: "MiniCastHost.exe"; case .tandem: "tandem-node.exe" } }
+    private var file: String { switch self { case .clipSync: "clipsync.exe"; case .miniCast: "MiniCastHost.exe"; case .tandem: "Tandem.exe" } }
     var running: NSRunningApplication? { Windows.values("process.find", ["name": file]).whole("id").flatMap { NSRunningApplication(processIdentifier: Int32($0)) } }
     var url: URL? { self == .clipSync ? SyncHost.installed : Windows.values("app.find", ["file": file]).text("path").map { URL(filePath: $0) } }
     #else
@@ -86,12 +86,11 @@ struct CompanionControls: View {
                 Spacer()
                 Text(status).foregroundStyle(.secondary).font(.callout)
             }
-            if app != .tandem { Note(app.notice) }
+            Note(app.notice)
             ViewThatFits(in: .horizontal) {
                 HStack { actions }
                 VStack(alignment: .leading, spacing: 8) { actions }
             }
-            if app == .tandem { Note(appURL != nil ? app.notice : "Install Tandem to see your phone and other computers here.") }
             if let message { Note(message).fixedSize(horizontal: false, vertical: true) }
         }
         .padding(.vertical, 10)
@@ -101,10 +100,10 @@ struct CompanionControls: View {
     }
 
     @ViewBuilder private var actions: some View {
-        if running && app != .tandem {
+        if running {
             Button("Open Menu") { openMenu() }
         } else if let appURL {
-            Button(launching ? "Opening…" : app == .tandem ? "Open Tandem" : "Launch \(app.name)") { launch(appURL) }
+            Button(launching ? "Opening…" : "Launch \(app.name)") { launch(appURL) }
                 .disabled(launching)
         } else if !status.isEmpty {
             Button("Check Again") { refresh() }
@@ -160,28 +159,32 @@ final class MiniCastTool: NookTool {
     func start() { TandemService.shared.start() }
     func willTerminate() { TandemService.shared.willTerminate() }
 
-    private static let usage = "Usage: nook tandem [status|devices] [--json] | on | off | open <device> | add | unused <15m|1h|never> | app"
+    private static let usage = "Usage: nook tandem [status|devices] [--json] | on | off | open <device> | add | disconnect | unused <15m|1h|never>"
     func cli(_ cmd: NookCommand) -> CLIResult {
-        let words = cmd.args.joined(separator: " ")
-        switch cmd.action.lowercased() {
+        let words = cmd.args.joined(separator: " "), action = cmd.action.lowercased(), on = TandemService.wanted
+        switch action {
         case "status" where cmd.tool == "minicast", "" where cmd.tool == "minicast": return Companion.miniCast.report(json: cmd.json)
         case "", "status", "tandem-status":
-            let on = TandemService.listening, minutes = Pref.int(Pref.tandemUnused, 5)
-            if cmd.json { return .output("{\"installed\":\(TandemService.installed),\"on\":\(on),\"unusedMinutes\":\(minutes)}") }
-            return .output(!TandemService.installed ? "Tandem isn’t on this Mac." : on ? "Tandem is on" : "Tandem is off")
+            let up = on && TandemService.listening
+            if cmd.json { return .output("{\"on\":\(on),\"answering\":\(up),\"unusedMinutes\":\(Pref.int(Pref.tandemUnused, 0))}") }
+            return .output(!on ? "Tandem is off" : up ? "Tandem is on" : Pref.int(Pref.tandemUnused, 0) > 0 ? "Tandem is on, and resting until you use it" : "Tandem is on, but isn’t answering. Is Nook open?")
         case "devices":
             let seen = TandemDevice.remembered
             if cmd.json { return (try? JSONEncoder().encode(seen)).map { .output(String(decoding: $0, as: UTF8.self)) } ?? .failure("Could not read the devices.") }
-            return .output(seen.isEmpty ? "No devices yet. Turn Tandem on and open its page once." : seen.map { $0.name + "  " + $0.detail }.joined(separator: "\n"))
+            return .output(seen.isEmpty ? "No devices yet. See nook tandem add" : seen.map { $0.name + "  " + $0.detail }.joined(separator: "\n"))
         case "unused":
             guard let m = OnDemand.minutes(words) else { return .failure("Say how long: nook tandem unused 15m, 1h or never") }
-            return .forward(m == 0 ? "Tandem stays on until you turn it off." : "Tandem turns itself off after \(Fmt.short(Double(m) * 60)) without use.")
+            return .forward(m == 0 ? "Tandem stays ready while it is on." : "Tandem rests after \(Fmt.short(Double(m) * 60)) without use. Your other devices can’t reach this Mac while it does.")
+        case "on": return !TandemService.here ? .failure("Tandem isn’t on this Mac.") : .forward(Pref.bool(Pref.tandemBefore) ? "Turning Tandem on." : "Nook is showing the switch. The first time, turn it on there.")
+        case "off": return .forward("Turning Tandem off.")
         case "open" where !words.isEmpty:
+            guard on else { return .failure("Tandem is off. Turn it on with nook tandem on.") }
             guard Self.device(words) != nil else { return .failure("No device called “\(words)”. See nook tandem devices.") }
-            fallthrough
-        case "on", "off", "add", "app", "open", "open-tandem":
-            guard TandemService.installed else { return .failure("Tandem isn’t on this Mac.") }
-            return .forward(["on": "Turning Tandem on.", "off": "Turning Tandem off.", "add": "Opening Add a device."][cmd.action.lowercased()] ?? (words.isEmpty ? "Opening Tandem." : "Opening \(words)."))
+            return .forward("Opening \(words).")
+        case "add", "disconnect":
+            guard on else { return .failure("Tandem is off. Turn it on with nook tandem on.") }
+            return .forward(action == "add" ? "Opening your devices." : "Disconnecting everyone from this Mac.")
+        case "open", "app": return .forward("Opening Tandem.")
         default: return .failure(Self.usage)
         }
     }
@@ -192,45 +195,53 @@ final class MiniCastTool: NookTool {
     func perform(_ cmd: NookCommand) {
         let service = TandemService.shared, words = cmd.args.joined(separator: " ")
         switch cmd.action.lowercased() {
-        case "on": Task { if await !service.turnOn() { AppModel.shared.notch.reveal("minicast") } }
-        case "off": Task { await service.look(); await service.turnOff() }
-        case "add": service.add()
-        case "app", "open-tandem": service.setUp()
+        // Web pages can open these links too, so the first time is always the switch itself.
+        case "on": Pref.bool(Pref.tandemBefore) ? ConnectedApp.tandem.connect() : AppModel.shared.notch.reveal("minicast")
+        case "off": service.turn(false)
+        case "add": service.show(nil)
+        case "disconnect": service.disconnect()
         case "unused": if let m = OnDemand.minutes(words) { UserDefaults.standard.set(m, forKey: Pref.tandemUnused); service.rest() }
-        case "open", "devices", "": if let d = Self.device(words), !words.isEmpty { service.open(d) } else { AppModel.shared.notch.reveal("minicast") }
+        case "open", "devices", "app", "": if let d = Self.device(words), !words.isEmpty { service.show(d) } else { AppModel.shared.notch.reveal("minicast") }
         default: break
         }
     }
 
     var cliUsage: [String] {
-        ["nook tandem on|off                       Turn Tandem on or off. It also turns itself off when unused",
-         "nook tandem open <device>                Show a phone or computer in its own window",
-         "nook tandem add                          Add a phone or computer",
+        ["nook tandem on|off                       Use your other computers here, and this Mac from them. Off, nothing of it runs",
+         "nook tandem open <device>                Show a computer or Android phone in its own window",
+         "nook tandem add                          Add a device, and choose what each may do here",
+         "nook tandem disconnect                   End every session with this Mac",
          "nook tandem status|devices [--json]      Is it on, and what it last saw",
-         "nook tandem unused 15m                   Turn off after this long without use: 15m, 1h, never",
-         "nook tandem app                          Open the Tandem app to set up a phone or share this Mac",
+         "nook tandem unused 15m                   Rest after this long without use: 15m, 1h, never",
          "nook minicast status [--json]            MiniCast Host installation and process status"]
     }
 }
 
-/// On or off, and when it stops by itself.
 private struct TandemControls: View {
     @State private var service = TandemService.shared
-    @AppStorage(Pref.tandemUnused) private var unused = 5
+    @AppStorage(Pref.tandemUnused) private var unused = 0
     var body: some View {
-        Group {
-            LabeledContent {
-                Button(service.state == .on ? "Turn off" : service.state == .off ? "Turn on" : "One moment…") { Task { if service.state == .on { await service.turnOff() } else { await service.turnOn() } } }
-                    .disabled(service.state == .starting || service.state == .stopping)
-            } label: { Text(service.state == .on ? "Tandem is on" : "Tandem is off") }
-            Note(service.problem ?? "While it’s off it uses no battery, and other devices can’t reach this Mac through Tandem.")
-            Choose("Turn off when unused for", selection: $unused, options: OnDemand.choices.map { ($0.minutes, $0.label) }).onChange(of: unused) { service.rest() }
-            if TandemService.hasJob {
-                Toggle("Start when I log in", isOn: Binding(get: { service.always }, set: { on in Task { await service.startAtLogin(on) } }))
-                Note("Keeps it on all day, so your phone and other computers can always reach this Mac. Uses a little battery.")
+        Section {
+            if let trouble = service.trouble {
+                LabeledContent { Button(trouble.button, action: trouble.act) } label: { Text(trouble.text) }
+            } else if let problem = service.problem { Note(problem) }
+            LabeledContent { Button("Open") { service.show(nil) } } label: { Text("Your devices, and what each may do here") }
+            if !service.sessions.isEmpty {
+                LabeledContent { Button("Disconnect") { service.disconnect() } } label: { Text("Using this Mac now: " + Array(Set(service.sessions.map(\.name))).sorted().formatted(.list(type: .and))) }
             }
+            if service.onlySeen { LabeledContent { Button("Allow it") { service.permit("askInput") } } label: { Text("Your devices can see this Mac but not use it, until macOS lets Nook control it") } }
+            if !service.open { Note("This Mac lets nobody in at the moment. That is in Your devices, under This computer.") }
+            if service.byApp { Note("The Tandem app is open too, so it does the work. Quit it, and Nook takes over with the same devices.") }
+        } header: { Text("This Mac") } footer: { Note("Only devices you say yes to get in, and Nook always shows when one of them can see this screen. The first time, macOS asks whether Nook may record the screen and control this Mac: say yes for other devices to see and use it.") }
+        Section {
+            Text("A phone or tablet, to use this Mac: nothing but Tailscale. Open Your devices and scan the code.")
+            Text("Another computer: Tandem too. On a Mac that is Nook with this switch on; on Windows and Linux, the Tandem app.")
+            Text("An Android phone, to use it from here: the Tandem app on the phone.")
+        } header: { Text("What the other device needs") } footer: { Note("Tailscale is free, and lets your own devices reach each other from anywhere, encrypted. Sign in to it with the same account on each.") }
+        Section {
+            Choose("Rest when unused for", selection: $unused, options: OnDemand.choices.map { ($0.minutes, $0.label) }).onChange(of: unused) { service.rest() }
+            Note(unused == 0 ? "It waits quietly for your devices, and costs almost nothing while it does." : "While it rests your other devices can’t reach this Mac. Opening one of them here wakes it.")
         }
-        .task { await service.look() }
     }
 }
 
@@ -238,10 +249,10 @@ private struct MiniCastSettings: View {
     #if !PORT
     @State private var old = MiniCastViewer.shared.active
     #endif
+    @AppStorage(Pref.tandemOn) private var on = false
     var body: some View {
         Form {
-            Section("Tandem") { if TandemService.installed { TandemControls() } }
-            Section("Set up a phone, or share this Mac") { CompanionControls(app: .tandem) }
+            if on { TandemControls() }
             #if !PORT
             Section {
                 DisclosureGroup("MiniCast, the older way", isExpanded: $old) {

@@ -6,8 +6,8 @@ import SwiftUI
 // that's nearly due. It can drip out of the camera as dots or pills, or widen the notch itself.
 
 nonisolated enum LiveKind: String, Choice {
-    case timer, video, music, charging, reminder, word, event, sound, sharing, files, copied, awake, question, unread, flick
-    static let standard = "timer,video,charging,reminder,word,event,sound,sharing,flick"
+    case timer, video, music, charging, reminder, word, event, sound, sharing, files, copied, awake, question, unread, flick, watched
+    static let standard = "timer,video,charging,reminder,word,event,sound,sharing,flick,watched"
     var label: String {
         switch self {
         case .timer: "Timers"
@@ -23,6 +23,7 @@ nonisolated enum LiveKind: String, Choice {
         case .video: "Floating video"
         case .unread: "Unread messages"
         case .flick: "What Flick is doing"
+        case .watched: "Someone using this Mac"
         default: rawValue.capitalized
         }
     }
@@ -43,6 +44,7 @@ nonisolated enum LiveKind: String, Choice {
         case .question: "text.bubble.fill"
         case .unread: "message.fill"
         case .flick: "cursorarrow.rays"
+        case .watched: "eye.fill"
         }
     }
     /// The question its switch answers.
@@ -63,6 +65,7 @@ nonisolated enum LiveKind: String, Choice {
         case .question: "Keep an unanswered question there"
         case .unread: "Show how many messages are unread"
         case .flick: "Show what Flick is doing"
+        case .watched: "Show while another device sees this screen"
         }
     }
     /// Windows shares no calendar.
@@ -85,6 +88,7 @@ nonisolated enum LiveKind: String, Choice {
         case "speak": [.question]
         case "inbox": [.unread]
         case "flick": [.flick]
+        case "minicast": [.watched]
         default: []
         }
     }
@@ -172,6 +176,7 @@ struct LiveItem: Identifiable, Equatable {
         case .word: ("Got it", "checkmark")
         case .awake: ("Let it sleep", "moon.zzz.fill")
         case .sharing: ("Stop sharing", "stop.fill")
+        case .watched: ("Disconnect", "stop.fill")
         case .question: ("Answer", "arrow.up.right")
         case .event: link == nil ? nil : ("Join", "video.fill")
         case .charging, .sound, .files, .copied, .unread: nil
@@ -327,6 +332,10 @@ final class LiveCenter {
             case .sharing:
                 guard ClipSession.shared.connected || SyncHost.shared.anyoneHere else { continue }
                 out.append(LiveItem(id: "sharing", kind: kind, title: "Sharing the clipboard", text: "Sharing", symbol: kind.symbol))
+            case .watched:
+                let names = TandemService.shared.watching
+                guard !names.isEmpty else { continue }
+                out.append(LiveItem(id: "watched", kind: kind, title: names.formatted(.list(type: .and)) + " can see this screen", text: names.count == 1 ? names[0] : "\(names.count) devices", symbol: kind.symbol))
             case .files:
                 let count = model.notch.tray.items.files.count
                 guard count > 0 else { continue }
@@ -497,6 +506,7 @@ final class LiveCenter {
         case .word: if let id = item.plan { (model.tool("plan") as? PlanTool)?.revised(id) }
         case .awake: (model.tool("awake") as? AwakeTool)?.toggle()
         case .sharing: ClipSession.shared.stop(); SyncHost.shared.turn(false)
+        case .watched: TandemService.shared.disconnect()
         case .question: (model.tool("speak") as? SpeakTool)?.answerWaiting()
         case .flick: item.paused ? open(item) : FlickLink.shared.act(FlickLink.shared.state.working ? "stop" : "hangup")
         case .event: if let link = item.link { PlanLinks.join(link) }
@@ -523,6 +533,7 @@ final class LiveCenter {
         case .sharing, .copied: return "clipboard"
         case .files: return "tray"
         case .flick: return "flick"
+        case .watched: return "minicast"
         case .unread: UserDefaults.standard.set("chats", forKey: Pref.inboxTab); return "inbox"
         case .event: return "plan"
         case .reminder, .word:

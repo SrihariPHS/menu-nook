@@ -7,3 +7,4 @@ Windows/.pytest_cache/
 WindowsHost/target/
 WindowsHost/version.h
 WindowsHost/nook.res
+TandemHost/target/

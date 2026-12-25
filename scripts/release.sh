@@ -32,6 +32,7 @@ git commit -qm "Nook $version" VERSION CHANGELOG.md
 fi
 scripts/build-app.sh --no-install --universal
 [[ -x build/Nook.app/Contents/Helpers/clipsync ]] || { echo "This build has no ClipSync inside. Install Go (brew install go) and try again."; exit 1; }
+[[ -x build/Nook.app/Contents/Helpers/tandem ]] || { echo "This build has no Tandem inside. Install Rust (rustup.rs) and Node (brew install node) and try again."; exit 1; }
 [[ -d build/Nook.app/Contents/Helpers/Flick.app ]] || { echo "This build has no Flick inside. Release from a Mac with Apple silicon."; exit 1; }
 # Everyone would be asked to allow Flick all over again.
 codesign -dv build/Nook.app/Contents/Helpers/Flick.app 2>&1 | grep -q "Signature=adhoc" && { echo "Flick isn't signed. Run scripts/make-signing-cert.sh, or release from the Mac that has the certificates."; exit 1; }

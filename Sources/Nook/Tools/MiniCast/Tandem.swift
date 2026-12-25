@@ -1,461 +1,426 @@
 import AppKit
 import NookCore
 import SwiftUI
-#if !PORT
-import WebKit
-#endif
 
-/// Tandem's background part. It runs while it's wanted and not a moment longer: turned on here or by
-/// opening a device, and off again by itself once no screen has been open for a while.
+/// Tandem, run by Nook: your other computers and Android phones in a window here, and this Mac on them. One switch. While it
+/// is on Nook runs Tandem's own host and hears from it over a pipe; off, there is no program, no open port and nothing left
+/// to run. The Tandem app has the same settings and the same address, so if that is open it does the work and Nook steps aside.
 @Observable
 final class TandemService {
     static let shared = TandemService()
-    enum State { case off, starting, on, stopping }
-    private(set) var state = State.off
-    /// When it turns itself off. Nothing while a screen is open, or when it should stay on.
-    private(set) var ends: Date?
-    /// macOS starts it when you log in.
-    private(set) var always = false
-    private(set) var devices: [TandemDevice] = TandemDevice.remembered
-    var problem: String?
-    @ObservationIgnored private var timer: DispatchSourceTimer?
-    @ObservationIgnored private var child: Process?
-    @ObservationIgnored private var hadADB = true
 
-    static var port: Int { let p = UserDefaults.standard.integer(forKey: Pref.tandemPort); return p > 0 ? p : 48480 }
-    static var home: URL { URL(string: "http://localhost:\(port)/")! }
-    static var installed: Bool { Companion.tandem.url != nil }
-    /// Some Macs have a login job for it, made by Tandem. Nook starts and stops that one rather than run a second.
-    nonisolated private static let label = "com.srihari.tandem-node"
-    nonisolated private static var job: String? {
-        #if PORT
-        return nil
-        #else
-        let path = NSHomeDirectory() + "/Library/LaunchAgents/\(label).plist"
-        return FileManager.default.fileExists(atPath: path) ? path : nil
-        #endif
+    /// `resting`: on, but not used for as long as you chose. Opening something wakes it.
+    enum State { case off, starting, on, resting }
+    struct Session: Equatable, Identifiable { let id: String, name: String, viewing: Bool }
+    /// A device that wants to use this Mac and waits for a yes.
+    struct Asking: Equatable, Identifiable { let id: String, name: String }
+
+    private(set) var state = State.off { didSet { changed() } }
+    private(set) var problem: String? { didSet { changed() } }
+    /// An open window may be waiting to hear. Once both have settled.
+    private func changed() { if TandemWindows.shared.any { Task { TandemWindows.shared.tell() } } }
+    private(set) var devices = TandemDevice.remembered
+    private(set) var looking = false
+    private(set) var sessions: [Session] = []
+    private(set) var asking: [Asking] = []
+    /// "ok", or why other devices can't be reached: "missing", "signedOut", "stopped".
+    private(set) var tailscale = "checking"
+    /// Whether this Mac lets anyone in. It is also in Tandem's own settings.
+    private(set) var open = true
+    /// What macOS lets it do here. Only of interest once a device has been let in.
+    private(set) var maySee = true
+    private(set) var mayUse = true
+    private var hasDevices = false
+    /// The Tandem app has it, not Nook.
+    private(set) var byApp = false
+    private(set) var ends: Date?
+    @ObservationIgnored private(set) var key = ""
+
+    @ObservationIgnored private var process: Process?
+    @ObservationIgnored private var input: FileHandle?
+    @ObservationIgnored private var lines = LineReader()
+    @ObservationIgnored private var round = 0
+    @ObservationIgnored private var tries = 0
+    @ObservationIgnored private var began = Date.distantPast
+    @ObservationIgnored private var timer: DispatchSourceTimer?
+    @ObservationIgnored private var watch: [NSObjectProtocol] = []
+    #if !PORT
+    @ObservationIgnored private var theirs: (app: NSRunningApplication, watch: NSKeyValueObservation)?
+    #endif
+
+    static var wanted: Bool { Pref.bool(Pref.tandemOn) }
+    #if PORT
+    static let inside: URL? = { let url = URL(filePath: CommandLine.arguments[0]).deletingLastPathComponent().appending(path: "tandem.exe"); return FileManager.default.fileExists(atPath: url.path) ? url : nil }()
+    #else
+    /// The one that comes with Nook, updated whenever Nook is.
+    static let inside: URL? = {
+        // Checks use one with a made-up screen.
+        if let test = ProcessInfo.processInfo.environment["NOOK_TANDEM"] { return test.isEmpty ? nil : URL(filePath: test) }
+        let url = Bundle.main.bundleURL.appending(path: "Contents/Helpers/tandem")
+        return FileManager.default.isExecutableFile(atPath: url.path) ? url : nil
+    }()
+    #endif
+    static var here: Bool { inside != nil || Companion.tandem.url != nil }
+    nonisolated static var port: Int { ProcessInfo.processInfo.environment["TANDEM_PORT"].flatMap(Int.init) ?? 48800 }
+    static var home: String { "http://127.0.0.1:\(port)/" }
+    /// Who sees this Mac's screen now.
+    var watching: [String] { sessions.filter(\.viewing).map(\.name) }
+    /// What stands between it and your other devices, and what to do about it.
+    var trouble: (text: String, button: String, act: () -> Void)? {
+        let store = { _ = NSWorkspace.shared.open(URL(string: "https://tailscale.com/download")!) }
+        let app = { if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "io.tailscale.ipn.macsys") ?? NSWorkspace.shared.urlForApplication(withBundleIdentifier: "io.tailscale.ipn.macos") { NSWorkspace.shared.openApplication(at: url, configuration: .init(), completionHandler: nil) } else { store() } }
+        guard state == .on else { return nil }
+        return switch tailscale {
+        case "missing": ("Your devices reach each other through Tailscale, a free app. Install it here and on the other device.", "Get Tailscale", store)
+        case "signedOut": ("Tailscale is on this Mac but not signed in. Sign in with the same account on every device.", "Open Tailscale", app)
+        case "stopped": ("Tailscale is off, so your other devices can’t be reached.", "Open Tailscale", app)
+        default: hasDevices && !maySee ? ("macOS doesn’t let Nook record the screen, so your other devices can’t see this Mac.", "Allow it", { TandemService.shared.permit("askScreen") }) : nil
+        }
     }
-    static var hasJob: Bool { job != nil }
+    /// Seen, but not used: some people want just that.
+    var onlySeen: Bool { state == .on && hasDevices && maySee && !mayUse }
 
     // MARK: On and off
 
-    /// Looks once: is it answering, and does it start by itself?
-    func look() async {
-        guard state == .on || state == .off else { return }
-        let up = await Self.answers(), start = await Self.startsAtLogin()
-        guard state == .on || state == .off else { return }
-        (state, always) = (up ? .on : .off, start)
-        if up { devices = await TandemDevice.all() ?? devices; rest() } else { devices = TandemDevice.remembered; arm(nil) }
+    /// Nook has just opened.
+    func start() {
+        letGoOfOld()
+        if Self.wanted { resume() }
+    }
+    func willTerminate() { TandemWindows.shared.closeAll(); if let process { Helpers.leave("tandem", process, input) } }
+
+    func turn(_ on: Bool) {
+        let d = UserDefaults.standard
+        d.set(on, forKey: Pref.tandemOn)
+        (tries, problem) = (0, nil)
+        if on { d.set(true, forKey: Pref.tandemBefore); return resume() }
+        TandemWindows.shared.closeAll()
+        halt()
+        watch.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
+        watch = []
+        watchApp(nil)
+        state = .off
     }
 
-    @discardableResult
-    func turnOn() async -> Bool {
-        if state == .starting { for _ in 0..<60 where state == .starting { try? await Task.sleep(for: .milliseconds(100)) }; return state == .on }
-        problem = nil
-        if await Self.answers() { state = .on } else {
-            guard Self.installed else { problem = "Tandem isn’t on this Mac."; return false }
+    /// Starts it, wakes it, or finds the Tandem app that is doing it already.
+    func resume() {
+        guard Self.wanted, process == nil, state != .starting, !(state == .on && byApp) else { return }
+        follow()
+        if Companion.tandem.running != nil { return join() }
+        guard let program = Self.inside else {
+            // Where Nook comes without it, the app you installed does it.
+            guard let app = Companion.tandem.url else { state = .off; problem = "Tandem isn’t on this Mac."; return }
             state = .starting
-            hadADB = Self.adb != nil
-            let start = await Self.startsAtLogin()
-            if let job = Self.job {
-                _ = await Self.launchctl("enable", "gui/\(getuid())/\(Self.label)")
-                _ = await Self.launchctl("bootstrap", "gui/\(getuid())", job)
-                // Running now, but not at the next login unless you chose that.
-                if !start { _ = await Self.launchctl("disable", "gui/\(getuid())/\(Self.label)") }
-            } else if let app = Companion.tandem.url {
-                let p = Process()
-                #if PORT
-                p.executableURL = app
-                #else
-                p.executableURL = app.appending(path: "Contents/MacOS/tandem-node")
-                #endif
-                (p.standardOutput, p.standardError) = (FileHandle.nullDevice, FileHandle.nullDevice)
-                if (try? p.run()) != nil { child = p }
+            let quiet = NSWorkspace.OpenConfiguration(); quiet.activates = false; quiet.arguments = ["--quiet"]
+            NSWorkspace.shared.openApplication(at: app, configuration: quiet) { _, _ in Task { @MainActor in TandemService.shared.join() } }
+            return
+        }
+        state = .starting
+        // Turned off a moment ago, and that one is still letting go.
+        if Helpers.wait("tandem", then: { [weak self] in guard let self, state == .starting, process == nil else { return }; run(program) }) { return }
+        run(program)
+    }
+
+    private func run(_ program: URL) {
+        (began, lines, byApp) = (.now, LineReader(), false)
+        round += 1
+        let mine = round, p = Process(), to = Pipe(), from = Pipe()
+        p.executableURL = program
+        (p.standardInput, p.standardOutput, p.standardError) = (to, from, FileHandle.nullDevice)
+        from.fileHandleForReading.readabilityHandler = { handle in
+            let data = handle.availableData
+            if data.isEmpty { handle.readabilityHandler = nil; return }
+            Task { @MainActor in TandemService.shared.hear(data, mine) }
+        }
+        p.terminationHandler = { p in let code = p.terminationStatus; Task { @MainActor in TandemService.shared.ended(code, mine) } }
+        do { try p.run() } catch { state = .off; problem = "Tandem couldn’t start. \(error.localizedDescription)"; return }
+        (process, input) = (p, to.fileHandleForWriting)
+    }
+
+    /// Everything it had is let go, and what was known about it with that. The switch stays as it is.
+    private func halt() {
+        if let process { Helpers.leave("tandem", process, input) } else { Helpers.wait("tandem", then: nil) }
+        round += 1
+        clear()
+    }
+    private func clear() {
+        timer?.cancel(); timer = nil
+        (process, input, ends, byApp, sessions, asking, tailscale, key, looking) = (nil, nil, nil, false, [], [], "checking", "", false)
+        (maySee, mayUse, hasDevices) = (true, true, false)
+        Alerts.clear("tandem")
+    }
+
+    private func ended(_ code: Int32, _ mine: Int) {
+        guard mine == round else { return }
+        clear()
+        guard Self.wanted else { state = .off; return }
+        // Another Tandem has its address.
+        if code == 3 { return join() }
+        state = .off
+        if Date.now.timeIntervalSince(began) > 600 { tries = 0 }
+        // It comes back by itself. Only when that keeps failing is it yours to deal with.
+        guard tries < 3 else { problem = problem ?? "Tandem stopped. Turn it off and on to try again."; return }
+        tries += 1
+        after([1, 10, 60][tries - 1]) { if $0.state == .off { $0.resume() } }
+    }
+    /// Later, unless it has been turned off by then.
+    private func after(_ seconds: Double, _ act: @escaping (TandemService) -> Void) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { MainActor.assumeIsolated { if Self.wanted { act(.shared) } } }
+    }
+
+    // MARK: Beside the Tandem app
+
+    /// The two share an address, so the app you open yourself always gets it, and Nook takes over again when you quit it.
+    private func follow() {
+        guard watch.isEmpty else { return }
+        let center = NSWorkspace.shared.notificationCenter, app = Companion.tandem.identifier
+        func hear(_ name: Notification.Name, _ act: @escaping @MainActor (TandemService) -> Void) {
+            watch.append(center.addObserver(forName: name, object: nil, queue: .main) { note in
+                guard (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier == app else { return }
+                MainActor.assumeIsolated { act(.shared) }
+            })
+        }
+        #if !PORT
+        // Before it has got as far as wanting the address.
+        hear(NSWorkspace.willLaunchApplicationNotification) { $0.stepAside() }
+        #endif
+        hear(NSWorkspace.didLaunchApplicationNotification) { $0.stepAside() }
+        #if PORT
+        hear(NSWorkspace.didTerminateApplicationNotification) { $0.takeOver() }
+        #endif
+    }
+    /// macOS says nothing when an app without a place in the Dock quits, so this one is watched itself.
+    private func watchApp(_ app: NSRunningApplication?) {
+        #if !PORT
+        theirs?.watch.invalidate()
+        theirs = app.map { app in
+            (app, app.observe(\.isTerminated) { app, _ in
+                let gone = app.isTerminated
+                Task { @MainActor in if gone { TandemService.shared.takeOver() } }
+            })
+        }
+        #endif
+    }
+    /// The app has quit.
+    private func takeOver() {
+        guard Self.wanted, process == nil else { return }
+        watchApp(nil)
+        halt()
+        state = .off
+        // One that is updating itself comes straight back.
+        after(1.5) { if $0.state == .off { $0.resume() } }
+    }
+    private func stepAside() {
+        guard process != nil || state == .resting || state == .off else { return }
+        halt()
+        join()
+    }
+
+    /// Uses the Tandem that is already here. Its key is in the settings they share, which only you can read.
+    private func join() {
+        state = .starting
+        round += 1
+        let mine = round
+        watchApp(Companion.tandem.running)
+        Task {
+            for wait in [0, 100, 200, 400, 800, 1500, 2500, 4000] {
+                try? await Task.sleep(for: .milliseconds(wait))
+                guard mine == round, Self.wanted else { return }
+                key = Self.savedKey ?? ""
+                guard !key.isEmpty, let v = await ask("api/admin/state") else { continue }
+                guard mine == round, Self.wanted else { return }
+                (byApp, state, problem) = (true, .on, nil)
+                (tailscale, open) = (v["tailscale"] as? String ?? "ok", v["enabled"] as? Bool ?? true)
+                allowed(v)
+                return await find()
             }
-            var up = false
-            for _ in 0..<50 where !up { try? await Task.sleep(for: .milliseconds(120)); up = await Self.answers() }
-            guard up else { state = .off; problem = "Tandem didn’t start. Open the Tandem app once, then try again."; return false }
-            (state, always) = (.on, start)
-            UserDefaults.standard.set(true, forKey: Pref.tandemOurs)
+            guard mine == round, Self.wanted else { return }
+            (state, problem) = (.off, Companion.tandem.running != nil ? "The Tandem app is open but doesn’t answer. Quit it, and Nook does its job." : "Something else on this Mac is using Tandem’s address (port \(Self.port)). Quit that, then turn Tandem off and on.")
         }
-        rest()
-        devices = await TandemDevice.all() ?? devices
-        return true
+    }
+    private static var savedKey: String? {
+        #if PORT
+        let usual = (ProcessInfo.processInfo.environment["LOCALAPPDATA"] ?? "") + "/Tandem 2"
+        #else
+        let usual = NSHomeDirectory() + "/Library/Application Support/Tandem 2"
+        #endif
+        let folder = ProcessInfo.processInfo.environment["TANDEM_DATA_DIR"] ?? usual
+        guard let data = FileManager.default.contents(atPath: folder + "/tandem.json"), let d = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        return d["adminToken"] as? String ?? d["admin_token"] as? String
     }
 
-    func turnOff() async {
+    // MARK: Hearing from it
+
+    private func hear(_ data: Data, _ mine: Int) {
+        guard mine == round, let whole = lines.add(data) else { return }
+        for line in whole { if let d = try? JSONSerialization.jsonObject(with: line) as? [String: Any] { took(d) } }
+    }
+    private func took(_ d: [String: Any]) {
+        switch d["event"] as? String {
+        case "ready":
+            key = d["key"] as? String ?? ""
+            withAnimation(Motion.page) { (state, problem) = (.on, nil) }
+            rest()
+        case "status":
+            let was = (watching, asking, tailscale)
+            func list(_ k: String) -> [[String: Any]] { d[k] as? [[String: Any]] ?? [] }
+            withAnimation(Motion.page) {
+                (tailscale, open) = (d["tailscale"] as? String ?? "ok", d["enabled"] as? Bool ?? true)
+                sessions = list("sessions").compactMap { v in (v["id"] as? String).map { Session(id: $0, name: v["name"] as? String ?? "A device", viewing: v["viewing"] as? Bool ?? false) } }
+                (maySee, mayUse, hasDevices) = (d["screen"] as? Bool ?? true, d["input"] as? Bool ?? true, (d["allowed"] as? Int ?? 0) > 0)
+                asking = list("asking").compactMap { v in (v["id"] as? String).map { Asking(id: $0, name: v["name"] as? String ?? "A device") } }
+            }
+            rest()
+            tell(was.0, was.1)
+            if tailscale == "ok", was.2 != "ok" { Task { await find() } }
+        case "error": problem = d["message"] as? String
+        default: break
+        }
+    }
+
+    /// Somebody seeing this screen, or asking to, is never quiet.
+    private func tell(_ saw: [String], _ asked: [Asking]) {
+        if let new = asking.first(where: { !asked.contains($0) }) {
+            Alerts.clear("tandem")
+            return Alerts.card(.init(symbol: "macbook.and.iphone", tint: .white, title: "\(new.name) wants to use this Mac", subtitle: "If that is your device, choose what it may do. If not, leave it.",
+                                     actions: [.init(id: "no", title: "Leave it"), .init(id: "look", title: "Look", prominent: true)], tag: "tandem")) { if $0 == "look" { TandemWindows.show(nil) } }
+        }
+        if asking.isEmpty, !asked.isEmpty { Alerts.clear("tandem") }
+        guard let new = watching.first(where: { !saw.contains($0) }) else { if watching.isEmpty, !saw.isEmpty { Alerts.clear("tandem") }; return }
+        Alerts.clear("tandem")
+        Alerts.card(.init(symbol: "eye.fill", tint: .white, title: "\(new) can see this screen", subtitle: "Through Tandem. It stays beside the camera until they leave.",
+                          actions: [.init(id: "stop", title: "Disconnect"), .init(id: "ok", title: "OK", prominent: true)], tag: "tandem")) { if $0 == "stop" { TandemService.shared.disconnect() } }
+    }
+
+    // MARK: Asking it
+
+    private func ask(_ path: String, _ body: [String: Any]? = nil) async -> [String: Any]? {
+        var r = URLRequest(url: URL(string: Self.home + path)!, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 8)
+        r.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
+        if let body { r.httpMethod = "POST"; r.setValue("application/json", forHTTPHeaderField: "Content-Type"); r.httpBody = try? JSONSerialization.data(withJSONObject: body) }
+        // Nothing is kept of it, and nothing stays connected.
+        let session = URLSession(configuration: .ephemeral); defer { session.finishTasksAndInvalidate() }
+        guard let (data, answer) = try? await session.data(for: r), (answer as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+    }
+    /// Ends every session with this Mac. They can come back; Tandem's own settings take a device off for good.
+    func disconnect() { Task { _ = await ask("api/admin/do", ["do": "disconnect"]) } }
+
+    /// macOS asks, or its settings open at the right place.
+    func permit(_ what: String) { Task { _ = await ask("api/admin/do", ["do": what]) } }
+    private func allowed(_ v: [String: Any]) {
+        (maySee, mayUse, hasDevices) = (v["screenAllowed"] as? Bool ?? true, v["inputAllowed"] as? Bool ?? true, !(v["devices"] as? [Any] ?? []).isEmpty)
+    }
+
+    /// Asks which of your devices are around. Only when something is on screen to show it.
+    func find() async {
+        guard state == .on, !looking else { return }
+        looking = true
+        defer { looking = false }
+        // macOS doesn't say when you have allowed something.
+        if hasDevices, !maySee || !mayUse, let v = await ask("api/admin/state"), state == .on { withAnimation(Motion.page) { allowed(v) } }
+        guard let list = await ask("api/devices")?["devices"] as? [[String: Any]] else { return }
+        let found = list.compactMap { TandemDevice($0) }.filter { $0.tandem || $0.linked }
         guard state == .on else { return }
-        problem = nil
-        TandemScreen.closeAll()
-        arm(nil)
-        state = .stopping
-        if let child { child.terminate(); self.child = nil }
-        if Self.job != nil { _ = await Self.launchctl("bootout", "gui/\(getuid())/\(Self.label)") }
-        UserDefaults.standard.set(false, forKey: Pref.tandemOurs)
-        var up = true
-        for _ in 0..<25 where up { up = await Self.answers(); if up { try? await Task.sleep(for: .milliseconds(120)) } }
-        state = up ? .on : .off
-        if up { problem = Companion.tandem.running != nil ? "The Tandem app is open and keeps it on. Quit Tandem to turn it off." : "Something else is keeping Tandem on." }
-        // Looking for phones starts adb, which then stays for good. Put it back as it was.
-        else if !hadADB, let adb = Self.adb {
-            #if PORT
-            Windows.call("process.end", ["id": Int(adb)])
-            #else
-            kill(adb, SIGTERM)
-            #endif
-            hadADB = true
-        }
+        withAnimation(Motion.page) { devices = found }
+        TandemDevice.remembered = found
     }
 
-    /// With login off it keeps running for now, and then ends like anything turned on here.
-    func startAtLogin(_ on: Bool) async {
-        guard let job = Self.job else { return }
-        _ = await Self.launchctl(on ? "enable" : "disable", "gui/\(getuid())/\(Self.label)")
-        if on, await !Self.answers() { _ = await Self.launchctl("bootstrap", "gui/\(getuid())", job); try? await Task.sleep(for: .milliseconds(400)) }
-        if !on { UserDefaults.standard.set(true, forKey: Pref.tandemOurs) }
-        await look()
+    /// Straight to a device. One that hasn't been opened here before starts in Tandem's own list, which knows how to ask it.
+    func show(_ device: TandemDevice?) {
+        guard Self.wanted else { return }
+        if state == .resting || state == .off { resume() }
+        TandemWindows.show(device.flatMap { $0.known ? $0 : nil })
     }
 
-    /// Straight to a device: turns Tandem on if it has to.
-    func open(_ device: TandemDevice) {
-        guard device.ready else { return setUp() }
-        TandemScreen.show(device)
-    }
-    func add() { TandemScreen.show(nil) }
-    /// Phones and permissions are set up in Tandem's own app.
-    func setUp() {
-        guard let url = Companion.tandem.url else { problem = "Tandem isn’t on this Mac."; return }
-        NSWorkspace.shared.openApplication(at: url, configuration: .init()) { _, error in
-            let words = error?.localizedDescription
-            Task { @MainActor in if let words { self.problem = words } else { AppModel.shared.notch.hide() } }
-        }
-    }
+    // MARK: Resting
 
-    // MARK: Turning itself off
-
-    /// Call whenever a screen opens or closes, or the choice changes.
+    /// Whenever a screen opens or closes, someone comes or goes, or the choice changes.
     func rest() {
-        guard state == .on else { return arm(nil) }
-        arm(always ? nil : OnDemand.ends(after: Pref.int(Pref.tandemUnused, 5), inUse: TandemScreen.any, from: .now))
-    }
-
-    private func arm(_ date: Date?) {
+        let busy = TandemWindows.shared.any || !sessions.isEmpty || !asking.isEmpty
+        let date = state == .on && !byApp ? OnDemand.ends(after: Pref.int(Pref.tandemUnused, 0), inUse: busy, from: .now) : nil
         ends = date
         timer?.cancel(); timer = nil
         guard let date else { return }
         let t = DispatchSource.makeTimerSource(queue: .main)
         t.schedule(wallDeadline: .now() + max(1, date.timeIntervalSinceNow), leeway: .seconds(20))
-        t.setEventHandler { [weak self] in Task { await self?.expire() } }
+        t.setEventHandler { [weak self] in MainActor.assumeIsolated { self?.expire() } }
         t.resume(); timer = t
     }
-
-    func expire() async {
-        guard state == .on, !TandemScreen.any, !always else { return rest() }
-        // Your phone or another computer may be using this Mac’s Tandem right now.
-        if await Self.othersConnected(Self.port) { return rest() }
-        guard !TandemScreen.any else { return rest() }
-        await turnOff()
+    func expire() {
+        guard state == .on, !byApp, !TandemWindows.shared.any, sessions.isEmpty, asking.isEmpty else { return rest() }
+        halt()
+        state = .resting
     }
 
-    /// Nook has just opened. If it left Tandem on, it still has to turn it off.
-    func start() {
-        guard Pref.bool(Pref.tandemOurs) else { return }
-        Task { await look() }
-    }
-    func willTerminate() {
-        child?.terminate()
+    // MARK: The Tandem of before
+
+    /// Nook 2.0 ran the first Tandem, and could leave it on. That one is let go of; one you start at login is yours and stays.
+    private func letGoOfOld() {
         #if !PORT
-        guard Pref.bool(Pref.tandemOurs), !always, state == .on, Self.job != nil else { return }
-        let p = Process(); p.executableURL = URL(filePath: "/bin/launchctl"); p.arguments = ["bootout", "gui/\(getuid())/\(Self.label)"]
-        (p.standardOutput, p.standardError) = (FileHandle.nullDevice, FileHandle.nullDevice)
-        try? p.run()
+        guard Pref.bool(Pref.tandemOurs) else { return }
         UserDefaults.standard.set(false, forKey: Pref.tandemOurs)
+        let label = "com.srihari.tandem-node"
+        guard FileManager.default.fileExists(atPath: NSHomeDirectory() + "/Library/LaunchAgents/\(label).plist") else { return }
+        Task.detached(priority: .utility) {
+            guard let disabled = Self.launchctl("print-disabled", "gui/\(getuid())"), !OnDemand.startsAtLogin(label, disabled: disabled) else { return }
+            _ = Self.launchctl("bootout", "gui/\(getuid())/\(label)")
+        }
         #endif
     }
+    #if !PORT
+    nonisolated private static func launchctl(_ args: String...) -> String? {
+        let p = Process(), pipe = Pipe()
+        (p.executableURL, p.arguments, p.standardOutput, p.standardError) = (URL(filePath: "/bin/launchctl"), args, pipe, FileHandle.nullDevice)
+        guard (try? p.run()) != nil else { return nil }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        return p.terminationStatus == 0 ? String(decoding: data, as: UTF8.self) : nil
+    }
+    #endif
 
-    // MARK: Asking macOS
-
-    /// For the `nook` command, which has no app around it: is anything listening?
-    nonisolated static var listening: Bool {
+    /// For the `nook` command, which has no app around it: is anything answering?
+    static var listening: Bool {
         #if PORT
-        return MainActor.assumeIsolated { Windows.values("port.about", ["port": port]).yes("listening") }
+        return Windows.values("port.about", ["port": port]).yes("listening")
         #else
         let s = socket(AF_INET, SOCK_STREAM, 0); defer { close(s) }
-        let custom = UserDefaults.standard.integer(forKey: "tandem.port")
         var to = sockaddr_in()
-        (to.sin_family, to.sin_port, to.sin_addr.s_addr) = (sa_family_t(AF_INET), UInt16(custom > 0 ? custom : 48480).bigEndian, inet_addr("127.0.0.1"))
+        (to.sin_family, to.sin_port, to.sin_addr.s_addr) = (sa_family_t(AF_INET), UInt16(port).bigEndian, inet_addr("127.0.0.1"))
         return withUnsafePointer(to: &to) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(s, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } } == 0
         #endif
     }
-
-    #if PORT
-    private static var adb: Int32? { Windows.values("process.find", ["name": "adb.exe"]).whole("id").map(Int32.init) }
-    #else
-    private static var adb: pid_t? { Procs.all().first { Procs.path($0).hasSuffix("/adb") } }
-    #endif
-
-    private static func answers() async -> Bool {
-        var ask = URLRequest(url: home.appending(path: "manifest.json"), cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 1.5)
-        ask.httpMethod = "HEAD"
-        return ((try? await URLSession.shared.data(for: ask))?.1 as? HTTPURLResponse)?.statusCode == 200
-    }
-    #if PORT
-    private static func launchctl(_ args: String...) async -> Bool { false }
-    private static func startsAtLogin() async -> Bool { false }
-    private static func othersConnected(_ port: Int) async -> Bool { Windows.values("port.about", ["port": port]).yes("others") }
-    #else
-    @concurrent private static func run(_ tool: String, _ args: [String]) async -> (ok: Bool, out: String) {
-        let p = Process(), pipe = Pipe()
-        (p.executableURL, p.arguments, p.standardOutput, p.standardError) = (URL(filePath: tool), args, pipe, FileHandle.nullDevice)
-        guard (try? p.run()) != nil else { return (false, "") }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        p.waitUntilExit()
-        return (p.terminationStatus == 0, String(decoding: data, as: UTF8.self))
-    }
-    private static func launchctl(_ args: String...) async -> Bool { await run("/bin/launchctl", args).ok }
-    private static func startsAtLogin() async -> Bool {
-        guard job != nil else { return false }
-        return OnDemand.startsAtLogin(label, disabled: await run("/bin/launchctl", ["print-disabled", "gui/\(getuid())"]).out)
-    }
-    private static func othersConnected(_ port: Int) async -> Bool {
-        OnDemand.othersConnected(await run("/usr/sbin/lsof", ["-nP", "-a", "-u", "\(getuid())", "-iTCP:\(port)", "-sTCP:ESTABLISHED", "-Fn"]).out, port: port)
-    }
-    #endif
 }
 
-// MARK: - A device's screen
+/// One of your devices, as Tandem lists it.
+nonisolated struct TandemDevice: Codable, Identifiable, Equatable {
+    let id: String, name: String, os: String, online: Bool, tandem: Bool, linked: Bool
 
-/// One device in its own Nook window. The picture and the controls are Tandem's; there is no browser.
-final class TandemScreen: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKNavigationDelegate {
-    private static var all: [String: TandemScreen] = [:]
-    static var any: Bool { !all.isEmpty }
-    static func closeAll() { all.values.forEach { $0.window.close() } }
-    static func window(_ id: String) -> NSWindow? { all[id]?.window }
-    var page: WKWebView? { web }
-    static func screen(_ id: String) -> TandemScreen? { all[id] }
-
-    /// No device means Tandem's own list, with adding one open.
-    static func show(_ device: TandemDevice?) {
-        let id = device?.id ?? ""
-        if let open = all[id] { return open.front() }
-        let s = TandemScreen(device)
-        all[id] = s
-        TandemService.shared.rest()
-        s.front()
-        Task { await s.connect() }
+    init(id: String, name: String, os: String, online: Bool = true, tandem: Bool = true, linked: Bool = true) { (self.id, self.name, self.os, self.online, self.tandem, self.linked) = (id, name, os, online, tandem, linked) }
+    init?(_ d: [String: Any]) {
+        guard d["here"] as? Bool != true, let id = d["id"] as? String, !id.isEmpty else { return nil }
+        self.init(id: id, name: d["name"] as? String ?? "A device", os: d["os"] as? String ?? "", online: d["online"] as? Bool ?? false, tandem: d["tandem"] as? Bool ?? false, linked: d["linked"] as? Bool ?? false)
     }
 
-    private let device: TandemDevice?
-    private let window: ScreenWindow
-    private var web: WKWebView?
-    private var sized = false
-    private let status = NSHostingView(rootView: AnyView(EmptyView()))
-
-    private init(_ device: TandemDevice?) {
-        self.device = device
-        let phone = device?.kind == "phone"
-        let room = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
-        let size = device == nil ? NSSize(width: 560, height: 470) : phone ? NSSize(width: (room.height * 0.8 * 9 / 20).rounded(), height: (room.height * 0.8).rounded())
-            : NSSize(width: (room.width * 0.66).rounded(), height: (room.width * 0.66 * 10 / 16).rounded())
-        window = ScreenWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-        super.init()
-        window.title = device?.name ?? "Add a device"
-        window.isReleasedWhenClosed = false
-        window.appearance = NSAppearance(named: .darkAqua)
-        window.titlebarAppearsTransparent = true
-        window.backgroundColor = .black
-        window.collectionBehavior = [.fullScreenPrimary]
-        window.contentMinSize = device == nil ? NSSize(width: 480, height: 400) : phone ? NSSize(width: 220, height: 400) : NSSize(width: 420, height: 260)
-        window.center()
-        window.delegate = self
-        if phone {
-            let keys = NSTitlebarAccessoryViewController()
-            keys.view = NSHostingView(rootView: PhoneKeys { [weak self] in self?.run($0) })
-            keys.view.frame.size = keys.view.fittingSize
-            keys.layoutAttribute = .trailing
-            window.addTitlebarAccessoryViewController(keys)
-        }
-        status.frame = window.contentView!.bounds
-        status.autoresizingMask = [.width, .height]
-        window.contentView!.addSubview(status)
+    var phone: Bool { ["android", "ios"].contains(os.lowercased()) }
+    var symbol: String { phone ? "smartphone" : name.localizedCaseInsensitiveContains("mini") ? "macmini" : name.localizedCaseInsensitiveContains("book") ? "laptopcomputer" : "desktopcomputer" }
+    private var kind: String { ["macos": "Mac", "windows": "Windows", "linux": "Linux", "android": "Android", "ios": "iPhone or iPad"][os.lowercased()] ?? "Computer" }
+    var detail: String { ready ? kind : online ? "\(kind), Tandem is off there" : "\(kind), not around" }
+    var ready: Bool { online && tandem }
+    /// Opened here before, so it needs no asking.
+    var known: Bool { UserDefaults.standard.string(forKey: Pref.tandemOpened)?.split(separator: ",").contains { $0 == id } ?? false }
+    static func learned(_ id: String) {
+        let all = (UserDefaults.standard.string(forKey: Pref.tandemOpened) ?? "").split(separator: ",").map(String.init)
+        if !all.contains(id) { UserDefaults.standard.set((all + [id]).suffix(40).joined(separator: ","), forKey: Pref.tandemOpened) }
+    }
+    static func forgot(_ id: String) {
+        let all = (UserDefaults.standard.string(forKey: Pref.tandemOpened) ?? "").split(separator: ",").map(String.init)
+        UserDefaults.standard.set(all.filter { $0 != id }.joined(separator: ","), forKey: Pref.tandemOpened)
     }
 
-    private func front() { NSApp.activate(); window.makeKeyAndOrderFront(nil); AppModel.shared.notch.hide() }
-
-    private func say(_ text: String, retry: Bool = false) {
-        status.isHidden = false
-        status.rootView = AnyView(ScreenStatus(text: text, retry: retry ? { [weak self] in Task { await self?.connect() } } : nil))
-    }
-
-    private func connect() async {
-        let service = TandemService.shared
-        say(service.state == .on ? "Connecting…" : "Turning Tandem on…")
-        guard await service.turnOn() else { return say(service.problem ?? "Tandem didn’t start.", retry: true) }
-        guard Self.all.values.contains(where: { $0 === self }) else { return service.rest() }
-        web?.removeFromSuperview()
-        let config = WKWebViewConfiguration()
-        // Nothing is kept: no pictures of your screens, no cookie.
-        config.websiteDataStore = .nonPersistent()
-        config.mediaTypesRequiringUserActionForPlayback = []
-        config.userContentController.add(Weak(self), name: "nook")
-        config.userContentController.addUserScript(WKUserScript(source: device == nil ? Self.dressAdding : Self.dress, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
-        let view = WKWebView(frame: window.contentView!.bounds, configuration: config)
-        view.autoresizingMask = [.width, .height]
-        view.underPageBackgroundColor = .black
-        view.setValue(false, forKey: "drawsBackground")
-        view.navigationDelegate = self
-        window.contentView!.addSubview(view, positioned: .below, relativeTo: status)
-        web = view
-        view.load(URLRequest(url: TandemService.home, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10))
-    }
-
-    /// Leaves only the picture: the window has the name and the buttons.
-    private static let dress = """
-    (() => {
-      const s = new CSSStyleSheet();
-      s.replaceSync(`#home,#startup,#login,#bar{display:none!important} #viewer,body,html{background:#000!important} #viewer #canvas,#viewer #video{border-radius:0!important;outline:none}
-        .veil{font:500 14px -apple-system,system-ui;background:#000!important;color:#fffc!important} .veil button{font:600 13px -apple-system,system-ui;color:#000;background:#fff;border:0;border-radius:99px;padding:8px 16px}`);
-      document.adoptedStyleSheets = [...document.adoptedStyleSheets, s];
-      const tell = (m) => webkit.messageHandlers.nook.postMessage(m);
-      fit = function () {
-        const el = viewer.el || document.querySelector('#canvas');
-        if (!viewer.w) return;
-        const k = Math.min(innerWidth / viewer.w, innerHeight / viewer.h);
-        el.style.width = viewer.w * k + 'px'; el.style.height = viewer.h * k + 'px';
-        resetZoom(false);
-      };
-      addEventListener('resize', () => fit());
-      const size = setSize; setSize = function (w, h) { size(w, h); tell({ w, h }); };
-    })();
-    """
-
-    /// Only the steps for adding a device, filling the window. Finishing closes it.
-    private static let dressAdding = """
-    (() => {
-      const s = new CSSStyleSheet();
-      s.replaceSync(`html,body{background:#000!important} #home,#startup,#login,#viewer{visibility:hidden!important} *{animation:none!important}
-        dialog#add{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:22px 30px 26px;border:0;border-radius:0;box-shadow:none;background:#000;color:#fff;font-family:-apple-system,system-ui;overflow:auto}
-        dialog#add::backdrop{background:#000} #add h2{display:none} #add p,#add .small,#add summary{color:#ffffffc7}
-        #add .tabs{background:#ffffff14;border:0;border-radius:99px;padding:3px} #add .tab{border:0;border-radius:99px;background:none;color:#ffffffc7} #add .tab[aria-selected=true]{background:#f2f2f2;color:#000;box-shadow:none}
-        #add .cmd,#add input:not([type=checkbox]){background:#ffffff14;border:0;border-radius:16px;color:#fff} #add .copy,#add .ghost{background:#ffffff24;border:0;border-radius:99px;color:#fff} #add .primary{background:#f2f2f2;color:#000;border:0;border-radius:99px}
-        #add :focus-visible{outline:2px solid #fff9;outline-offset:2px}`);
-      document.adoptedStyleSheets = [...document.adoptedStyleSheets, s];
-      document.querySelector('#add').addEventListener('close', () => webkit.messageHandlers.nook.postMessage({ done: 1 }));
-    })();
-    """
-
-    func webView(_ web: WKWebView, didFinish navigation: WKNavigation!) {
-        Task {
-            do {
-                if let device {
-                    _ = try await web.callAsyncJavaScript("""
-                        for (let i = 0; i < 80 && !info; i++) await new Promise(r => setTimeout(r, 50));
-                        if (!info) throw new Error('Tandem didn’t answer.');
-                        openViewer({ id, name, kind });
-                        """, arguments: ["id": device.id, "name": device.name, "kind": device.kind], contentWorld: .page)
-                } else {
-                    _ = try await web.callAsyncJavaScript("for (let i = 0; i < 80 && !info; i++) await new Promise(r => setTimeout(r, 50)); document.querySelector('#add-open').click();", contentWorld: .page)
-                }
-                status.isHidden = true
-                window.makeFirstResponder(web)
-            } catch { say("Nook couldn’t open this screen. Tandem may need an update.", retry: true) }
-        }
-    }
-    func webView(_ web: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) { say("Tandem stopped answering.", retry: true) }
-    func webViewWebContentProcessDidTerminate(_ web: WKWebView) { say("The screen stopped.", retry: true) }
-    /// Only Tandem's own pages belong in here.
-    func webView(_ web: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
-        guard let url = action.request.url else { return decisionHandler(.cancel) }
-        if url.host() == "localhost", url.port == TandemService.port { return decisionHandler(.allow) }
-        if action.navigationType == .linkActivated { NSWorkspace.shared.open(url) }
-        decisionHandler(.cancel)
-    }
-
-    func userContentController(_ c: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard let body = message.body as? [String: Any] else { return }
-        if body["done"] != nil { window.performClose(nil); Task { await TandemService.shared.look() }; return }
-        guard let w = body["w"] as? Double, let h = body["h"] as? Double, w > 0, h > 0 else { return }
-        shape(CGSize(width: w, height: h))
-    }
-
-    /// The window takes the shape of the screen, so there are no black bars, also after a phone turns.
-    private func shape(_ s: CGSize) {
-        guard !window.styleMask.contains(.fullScreen) else { return }
-        let room = (window.screen ?? NSScreen.screens[0]).visibleFrame, now = window.contentLayoutRect.size, chrome = window.frame.height - now.height
-        let fit = ScreenFit.size(s, inside: CGSize(width: room.width * 0.92, height: room.height * 0.92 - chrome), near: sized ? now : CGSize(width: max(now.width, now.height), height: max(now.width, now.height)))
-        window.contentAspectRatio = s
-        sized = true
-        var frame = window.frameRect(forContentRect: NSRect(origin: .zero, size: fit))
-        frame.origin = NSPoint(x: min(max(window.frame.midX - frame.width / 2, room.minX), room.maxX - frame.width), y: min(max(window.frame.midY - frame.height / 2, room.minY), room.maxY - frame.height))
-        guard abs(frame.width - window.frame.width) > 1 || abs(frame.height - window.frame.height) > 1 else { return }
-        window.setFrame(frame, display: true, animate: Motion.moves && window.isVisible)
-    }
-
-    private func run(_ key: PhoneKeys.Key) { web?.evaluateJavaScript("send(MSG.nav,[\(key.rawValue)])") ; window.makeFirstResponder(web) }
-
-    func windowWillClose(_ notification: Notification) {
-        web?.configuration.userContentController.removeAllScriptMessageHandlers()
-        web?.navigationDelegate = nil
-        web?.stopLoading()
-        web?.removeFromSuperview()
-        web = nil
-        Self.all[device?.id ?? ""] = nil
-        TandemService.shared.rest()
-    }
-
-    private final class Weak: NSObject, WKScriptMessageHandler {
-        weak var to: TandemScreen?
-        init(_ to: TandemScreen) { self.to = to }
-        func userContentController(_ c: WKUserContentController, didReceive message: WKScriptMessage) { to?.userContentController(c, didReceive: message) }
+    /// The ones it knew last time, so there is something to show before it has looked.
+    static var remembered: [TandemDevice] {
+        get { (UserDefaults.standard.data(forKey: Pref.tandemSeen)).flatMap { try? JSONDecoder().decode([TandemDevice].self, from: $0) } ?? [] }
+        set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: Pref.tandemSeen) }
     }
 }
-
-/// Keys go to the other device, apart from closing, minimising and pasting.
-private final class ScreenWindow: NSWindow {
-    override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting(.capsLock) == .command {
-            switch event.charactersIgnoringModifiers {
-            case "w": performClose(nil); return true
-            case "m": performMiniaturize(nil); return true
-            case "v": return NSApp.sendAction(Selector(("paste:")), to: firstResponder, from: self)
-            default: break
-            }
-        }
-        return super.performKeyEquivalent(with: event)
-    }
-}
-
-private struct ScreenStatus: View {
-    let text: String, retry: (() -> Void)?
-    var body: some View {
-        VStack(spacing: 14) {
-            if retry == nil { ProgressView().controlSize(.small) }
-            Text(text).font(.system(size: 14, weight: .medium)).foregroundStyle(.white.opacity(0.85)).multilineTextAlignment(.center)
-            if let retry { Button("Try again", action: retry).buttonStyle(.glass) }
-        }
-        .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity).background(.black)
-    }
-}
-
-private struct PhoneKeys: View {
-    /// Tandem's numbers for an Android phone's own buttons.
-    enum Key: Int, CaseIterable {
-        case back = 0, home, recents, power, rotate = 6
-        var name: String { switch self { case .back: "Back"; case .home: "Home"; case .recents: "Recent apps"; case .power: "Screen on or off"; case .rotate: "Turn the screen" } }
-        var symbol: String { switch self { case .back: "chevron.backward"; case .home: "circle"; case .recents: "square.on.square"; case .power: "power"; case .rotate: "rotate.right" } }
-    }
-    let press: (Key) -> Void
-    var body: some View {
-        HStack(spacing: 2) {
-            ForEach(Key.allCases, id: \.self) { key in
-                Button { press(key) } label: { Glyph(key.symbol).font(.system(size: 12, weight: .semibold)).frame(width: 26, height: 24).contentShape(.rect) }
-                    .buttonStyle(.plain).help(key.name).accessibilityLabel(key.name)
-            }
-        }
-        .foregroundStyle(.white.opacity(0.85)).padding(.horizontal, 8).fixedSize()
-    }
-}
-
-#if os(Windows)
-private func getuid() -> Int { 0 }
-#endif

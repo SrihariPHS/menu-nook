@@ -91,6 +91,8 @@ nonisolated enum Pref {
     static let syncOn = "clipsync.on"                        // Bool: ClipSync is connected to Nook
     static let clipSyncKeep = "clipboard.syncKeep"            // Bool: reconnect to the paired Mac
     static let clipSyncUnused = "clipboard.syncUnused"        // Int minutes without a copy before it turns itself off, 0 never
+    static let syncClipboard = "clipsync.clipboard"           // Bool: turning ClipSync on also turned Clipboard on, so off turns it off again
+    static let syncKept = "clipsync.kept"                     // Bool: two Nooks were paired when it was turned off, and are again when it's back
     static let syncRest = "clipsync.rest"                     // Int minutes with no device around before ClipSync rests, 0 never
     static let shortcutNotch = "shortcut.notch"
 
@@ -108,10 +110,12 @@ nonisolated enum Pref {
     static let flickReopen = "flick.reopen"                   // Bool: it was open when Nook updated them both
     static let flickPlace = "flick.place"                     // FlickPlace
     static let flickUnused = "flick.unused"                   // Int minutes before Nook quits it, 0 never
-    static let tandemUnused = "tandem.unused"                 // Int minutes before it turns itself off, 0 never
-    static let tandemOurs = "tandem.ours"                     // Bool: Nook turned it on, so Nook turns it off
-    static let tandemSeen = "tandem.seen"                     // Data: the devices it last knew, shown while it's off
-    static let tandemPort = "tandem.port"                     // Int, for trying it against a stand-in
+    static let tandemOn = "tandem.on"                         // Bool: the switch. It stays as you left it, also after a restart or an update
+    static let tandemBefore = "tandem.before"                 // Bool: turned on by hand once, so a command may do it too
+    static let tandemUnused = "tandem.unused"                 // Int minutes without use before it rests, 0 never
+    static let tandemOurs = "tandem.ours"                     // Bool: Nook 2.0 left the Tandem of that time running
+    static let tandemSeen = "tandem.seen"                     // Data: the devices it last knew
+    static let tandemOpened = "tandem.opened"                 // comma-separated ids of devices opened here before, which open straight away
     static let clipboardShow = "clipboard.show"               // Bool: the tile, and watching for copies
     static let clipboardWatch = "clipboard.watch"             // ClipboardWatch
     static let clipboardKeep = "clipboard.keep"               // ClipboardKeep
@@ -315,7 +319,7 @@ nonisolated enum Pref {
             mirrorFlip: false,
             mirrorSaveTo: MirrorSaveTo.pictures.rawValue,
             clipboardShow: true,
-            miniCastShow: false, flickShow: false, flickUnused: 0, flickPlace: FlickPlace.below.rawValue, tandemUnused: 5, clipSyncUnused: 240, syncRest: 0,
+            miniCastShow: false, flickShow: false, flickUnused: 0, flickPlace: FlickPlace.below.rawValue, tandemUnused: 0, clipSyncUnused: 240, syncRest: 0,
             clipboardWatch: ClipboardWatch.often.rawValue,
             clipboardKeep: ClipboardKeep.medium.rawValue,
             clipboardAfter: ClipboardAfter.close.rawValue,

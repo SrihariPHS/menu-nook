@@ -1,0 +1,224 @@
+import AppKit
+import NookCore
+import SwiftUI
+import WebKit
+// The programs inside Nook, for real: scripts/notch-check.sh (PARTS=tandem) and scripts/off-check.sh.
+// Both use Tandem's own host with a made-up screen, and real ClipSyncs, each in the run's own folder and on ports of its own.
+
+@MainActor func until(_ s: Double, _ yes: () async -> Bool) async -> Bool { let t = CACurrentMediaTime(); while CACurrentMediaTime() - t < s { if await yes() { return true }; await wait(0.04) }; return await yes() }
+
+/// Someone may be using this Mac: unless pictures are wanted (OUT), these run without being seen, clicked or typed into.
+@MainActor func unseen() -> Task<Void, Never>? {
+    if ProcessInfo.processInfo.environment["OUT"] != nil { return nil }
+    return Task { while !Task.isCancelled { for w in NSApp.windows where w.alphaValue > 0.02 { w.alphaValue = 0.01; w.ignoresMouseEvents = true }; try? await Task.sleep(for: .milliseconds(16)) } }
+}
+
+/// Everything this copy of Nook has started that is still there, and what each has used.
+@MainActor enum Mine {
+    struct Use { var cpu = 0.0, wakes = 0.0, energy = 0.0, memory = 0.0 }
+    private static let began = Double(Procs.started(getpid()) ?? 0) / 1e6
+    static func parent(_ pid: pid_t) -> pid_t { var i = proc_bsdinfo(); return proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &i, Int32(MemoryLayout<proc_bsdinfo>.size)) > 0 ? pid_t(i.pbi_ppid) : 0 }
+    /// Its own children, theirs, and WebKit's, which macOS starts on its behalf.
+    static func children() -> [pid_t] {
+        let all = Procs.all(), me = getpid(), who = [me, Procs.responsible(me)]
+        var mine: Set<pid_t> = [me], more = true
+        while more { more = false; for p in all where !mine.contains(p) && mine.contains(parent(p)) { mine.insert(p); more = true } }
+        for p in all where Procs.path(p).contains("com.apple.WebKit") && who.contains(Procs.responsible(p)) && Double(Procs.started(p) ?? 0) / 1e6 > began { mine.insert(p) }
+        mine.remove(me)
+        return mine.sorted()
+    }
+    static func names(_ pids: [pid_t]) -> [String] { pids.map { Procs.path($0).split(separator: "/").last.map(String.init) ?? "?" }.filter { $0 != "lsof" } }
+    static func use(_ pid: pid_t) -> Use {
+        var i = rusage_info_v6(); let ok = withUnsafeMutablePointer(to: &i) { $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V6, $0) } }
+        guard ok == 0 else { return Use() }
+        return Use(cpu: Double(Procs.nanos(i.ri_user_time + i.ri_system_time + i.ri_child_user_time + i.ri_child_system_time)) / 1e6, wakes: Double(i.ri_pkg_idle_wkups + i.ri_interrupt_wkups + i.ri_child_pkg_idle_wkups + i.ri_child_interrupt_wkups), energy: Double(i.ri_energy_nj) / 1e6, memory: Double(i.ri_phys_footprint) / 1_048_576)
+    }
+    /// Every network socket any of them has open.
+    static func ports(_ pids: [pid_t]) -> [String] {
+        let p = Process(), out = Pipe(); p.executableURL = URL(filePath: "/usr/sbin/lsof"); p.arguments = ["-nP", "-a", "-p", pids.map(String.init).joined(separator: ","), "-i", "-Fn"]; (p.standardOutput, p.standardError) = (out, FileHandle.nullDevice)
+        try? p.run(); let data = out.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit()
+        return String(decoding: data, as: UTF8.self).split(separator: "\n").filter { $0.hasPrefix("n") }.map { String($0.dropFirst()) }
+    }
+}
+
+/// Inside Tandem's windows, which are a program of their own: "" is the list, anything else a device.
+@MainActor enum Look {
+    private static var n = 0, waiting: [Int: CheckedContinuation<String, Never>] = [:]
+    static func ask(_ what: String, _ id: String?, _ code: String = "") async -> String {
+        guard let id, TandemWindows.shared.ids.contains(id) else { return "" }
+        TandemWindows.shared.heard = { d in if let k = d["n"] as? Int { waiting.removeValue(forKey: k)?.resume(returning: d["value"] as? String ?? "") } }
+        n += 1; let mine = n
+        Task { try? await Task.sleep(for: .seconds(3)); waiting.removeValue(forKey: mine)?.resume(returning: "") }
+        return await withCheckedContinuation { waiting[mine] = $0; TandemWindows.shared.say(["do": what, "id": id, "code": code, "n": mine]) }
+    }
+}
+@MainActor func says(_ id: String?, _ code: String) async -> String { await Look.ask("run", id, code) }
+
+/// Talks to the Tandem Nook runs, as another device would.
+@MainActor struct Asker {
+    let service = TandemService.shared
+    func ask(_ path: String, _ body: [String: Any]? = nil, key: String? = nil) async -> [String: Any]? {
+        var r = URLRequest(url: URL(string: TandemService.home + path)!, timeoutInterval: 5); r.setValue("Bearer " + (key ?? service.key), forHTTPHeaderField: "Authorization")
+        if let body { r.httpMethod = "POST"; r.setValue("application/json", forHTTPHeaderField: "Content-Type"); r.httpBody = try? JSONSerialization.data(withJSONObject: body) }
+        let session = URLSession(configuration: .ephemeral); defer { session.invalidateAndCancel() }
+        guard let (data, _) = try? await session.data(for: r) else { return nil }
+        return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+    }
+    /// As another device does it: to this Mac's own address on Tailscale.
+    func knock(_ body: String) async -> [String: Any]? {
+        let p = Process(), out = Pipe(); p.executableURL = URL(filePath: "/usr/bin/curl"); p.arguments = ["-s", "-m", "8", "-H", "Content-Type: application/json", "-d", body, "http://\(await address()):\(TandemService.port)/api/pair"]; p.standardOutput = out; try? p.run()
+        while p.isRunning { await wait(0.02) }
+        return try? JSONSerialization.jsonObject(with: out.fileHandleForReading.availableData) as? [String: Any]
+    }
+    func address() async -> String { await ask("api/admin/state")?["address"] as? String ?? "" }
+    /// A device that has been let in: the one this check looks at itself from. Returns its key.
+    func pair() async -> String? {
+        _ = await ask("api/admin/do", ["do": "newCode", "permissions": ["view": true, "control": true, "commands": false, "clipboard": true, "files": true]])
+        guard let code = await ask("api/admin/state")?["code"] as? [String: Any], let digits = code["digits"] as? String else { return nil }
+        return await knock("{\"name\":\"Kitchen\",\"code\":\"\(digits)\"}")?["token"] as? String
+    }
+    /// Sees this Mac's made-up screen in a Nook window, asked for by Tandem's own page as when you choose a device there.
+    func see() async -> String? {
+        let address = await address(); guard let token = await pair(), let id = await ask("api/hello")?["id"] as? String else { return nil }
+        service.show(nil)
+        guard await until(10, { await says("", "document.querySelector('main') != null") == "true" }) else { return nil }
+        _ = await says("", "localStorage.setItem('tandem.computers', JSON.stringify([{id:'\(id)',name:'This one',os:'macos',addr:'\(address)',token:'\(token)',lastUsed:0}])) || location.assign(location.origin + '/window#view=\(id)&os=macos')")
+        return await until(5) { TandemWindows.shared.ids.contains(id) } ? id : nil
+    }
+    func picture(_ s: String?) async -> Bool { await until(15) { await says(s, "(v => !!v && v.videoWidth > 64 && v.currentTime > 0)(document.querySelector('video'))") == "true" } }
+}
+
+@MainActor func checkTandem(_ model: AppModel, _ notch: NotchController) async {
+    let service = TandemService.shared, state = notch.state, d = UserDefaults.standard, asker = Asker(), env = ProcessInfo.processInfo.environment
+    func helpers() -> Int { Mine.names(Mine.children()).filter { $0.hasPrefix("tandem") }.count }
+    func photo(_ name: String, _ w: Int) async { guard let out = env["OUT"] else { return }; let p = Process(); p.executableURL = URL(filePath: "/usr/sbin/screencapture"); p.arguments = ["-x", "-o", "-l\(w)", out + "/tandem-\(name).png"]; try? p.run(); while p.isRunning { await wait(0.02) } }
+    func card() -> String { notch.ringing.items.first?.card.title ?? "" }
+
+    let hush = unseen(); defer { hush?.cancel() }
+    // The switch.
+    if env["OUT"] != nil { notch.select("minicast"); await wait(1); await photo("off", Q.win.windowNumber) }
+    check("off to begin with, and nothing running", service.state == .off && helpers() == 0 && !TandemService.listening && !ConnectedApp.tandem.connected)
+    model.handle(URL(string: "nook://tandem/on")!); await wait(0.5); check("a link can't be the first to turn it on", !Pref.bool(Pref.tandemOn) && helpers() == 0)
+    var t = CACurrentMediaTime(); ConnectedApp.tandem.connect(); check("on", await until(8) { service.state == .on }, "\(service.state) \(service.problem ?? "")"); print(String(format: "on in %.0f ms", (CACurrentMediaTime() - t) * 1000))
+    check("one program, answering", helpers() == 1 && TandemService.listening && !service.byApp); if env["OUT"] != nil { await wait(1.2); await photo("on", Q.win.windowNumber) }
+    t = CACurrentMediaTime(); service.turn(false); check("off", await until(3) { helpers() == 0 && !TandemService.listening } && service.state == .off && service.key.isEmpty); print(String(format: "off in %.0f ms", (CACurrentMediaTime() - t) * 1000))
+    for i in 0..<21 { service.turn(i % 2 == 0); await wait([0, 0.01, 0.05, 0.15][i % 4]) }
+    check("pressed twenty times fast, it ends on", await until(10) { service.state == .on && helpers() == 1 }, "\(service.state) \(helpers()) \(service.problem ?? "")")
+    for i in 0..<21 { service.turn(i % 2 == 1); await wait([0, 0.01, 0.05, 0.15][i % 4]) }
+    check("or ends off, with nothing left", await until(6) { service.state == .off && helpers() == 0 && !TandemService.listening }, "\(helpers())")
+    model.handle(URL(string: "nook://tandem/on")!); check("a command can turn it back on once you have", await until(8) { service.state == .on })
+
+    // Seen from another device: this Mac's made-up screen, in a window of Nook's.
+    // The picture goes over Tailscale's address, which is known a moment later.
+    check("reaches Tailscale", await until(8) { service.tailscale == "ok" }, service.tailscale)
+    let key = service.key, view = await asker.see()
+    check("a device chosen in Tandem's page opens in a window of its own", view != nil && TandemWindows.shared.ids.contains(""))
+    let moving = await asker.picture(view), words = await says(view, "document.body.innerText.slice(0, 300)"), holds = await says(view, "sessionStorage.getItem('tandem.local') === null && !location.href.includes('local=')"); check("with a moving picture", moving, words)
+    check("and without the key to this Mac's settings", holds == "true")
+    check("Nook knows who is looking", await until(4) { service.watching.count == 1 }, "\(service.sessions)"); let who = service.watching.first ?? "nobody"; check("and says so at once", await until(3) { card() == who + " can see this screen" }, card())
+    d.setVolatileDomain(dom.merging([Pref.notchActivity: true]) { $1 }, forName: UserDefaults.argumentDomain); LiveCenter.shared.start(); check("beside the camera too", await until(3) { LiveCenter.shared.items.contains { $0.kind == .watched && $0.title == who + " can see this screen" } }, "\(LiveCenter.shared.items.map(\.title))"); await wait(0.5); await photo("watched", Q.win.windowNumber)
+    for (name, id) in [("view", view), ("devices", "")] { if let w = Int(await Look.ask("number", id)) { await photo(name, w) } }
+    if let item = LiveCenter.shared.items.first(where: { $0.kind == .watched }) { LiveCenter.shared.act(item) }
+    check("one press ends it", await until(4) { service.watching.isEmpty && card().isEmpty }, "\(service.sessions) card “\(card())”")
+
+    // Someone new at the door.
+    let answer = await asker.knock("{\"name\":\"Somebody\"}")
+    check("a device asking is shown", await until(4) { service.asking.count == 1 && card().hasSuffix(" wants to use this Mac") }, "\(card()) \(answer ?? [:])")
+    if let one = service.asking.first { _ = await asker.ask("api/admin/do", ["do": "deny", "request": one.id]) }; check("answered in Tandem, the question goes", await until(3) { service.asking.isEmpty && card().isEmpty }, card())
+
+    // Unused, killed, frozen.
+    d.set(15, forKey: Pref.tandemUnused); service.rest(); check("it never rests under an open window", service.ends == nil)
+    for id in TandemWindows.shared.ids { _ = await Look.ask("close", id) }; check("the last window closed, its program goes", await until(3) { !TandemWindows.shared.any && !Mine.names(Mine.children()).contains("Tandem") }, "\(TandemWindows.shared.ids)"); check("closed, and then the wait begins", await until(3) { abs((service.ends?.timeIntervalSinceNow ?? 0) - 900) < 5 }, "\(String(describing: service.ends))")
+    service.expire(); check("resting is off in all but the switch", await until(4) { service.state == .resting && helpers() == 0 && !TandemService.listening } && Pref.bool(Pref.tandemOn))
+    service.show(nil); check("opening it wakes it", await until(8) { service.state == .on && TandemWindows.shared.ids == [""] }); check("as the same Mac", service.key == key); TandemWindows.shared.closeAll()
+    d.set(0, forKey: Pref.tandemUnused); service.rest(); check("never means never", service.ends == nil)
+    func helper() -> pid_t? { Mine.children().first { Procs.path($0).split(separator: "/").last?.hasPrefix("tandem") == true } }
+    if let p = helper() { kill(p, SIGKILL) }; await wait(0.3); check("killed, it comes back by itself", await until(8) { service.state == .on && helpers() == 1 && service.problem == nil }, "\(service.state) \(service.problem ?? "")")
+    if let p = helper() { kill(p, SIGSTOP); service.turn(false); check("one that has frozen is ended all the same", await until(9) { kill(p, 0) != 0 } && helpers() == 0) }
+
+    // Two Tandems. A stand-in for the app, which runs the same host on the same settings.
+    service.turn(true); _ = await until(8) { service.state == .on }
+    if let app = env["TANDEM_APP"] {
+        let how = NSWorkspace.OpenConfiguration(); how.activates = false; how.environment = env.filter { $0.key.hasPrefix("TANDEM_") }
+        let theirs = try? await NSWorkspace.shared.openApplication(at: URL(filePath: app), configuration: how)
+        check("the Tandem app opens, and Nook steps aside", await until(10) { service.state == .on && service.byApp && helpers() == 0 }, "\(service.state) \(service.byApp) \(helpers()) \(service.problem ?? "")"); check("with the same devices", service.key == key && TandemService.listening)
+        service.turn(false); await wait(0.6); check("off leaves the app alone", TandemService.listening && theirs?.isTerminated == false && service.state == .off); service.turn(true); check("on uses it again", await until(8) { service.state == .on && service.byApp })
+        theirs?.terminate(); check("the app quits, and Nook takes over", await until(12) { service.state == .on && !service.byApp && helpers() == 1 }, "\(service.state) by app \(service.byApp), \(helpers()) running, app gone \(theirs?.isTerminated ?? true) \(service.problem ?? "")")
+    } else { check("a stand-in for the Tandem app", false) }
+
+    // Its address taken by something that isn't Tandem.
+    service.turn(false); _ = await until(4) { helpers() == 0 }
+    let other = socket(AF_INET, SOCK_STREAM, 0); var yes: Int32 = 1; setsockopt(other, SOL_SOCKET, SO_REUSEADDR, &yes, 4); var to = sockaddr_in(); (to.sin_family, to.sin_port, to.sin_addr.s_addr) = (sa_family_t(AF_INET), UInt16(TandemService.port).bigEndian, inet_addr("127.0.0.1"))
+    _ = withUnsafePointer(to: &to) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(other, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }; listen(other, 4)
+    service.turn(true); check("something else has its address: it says so", await until(90) { service.problem?.contains("port") == true && service.state == .off }, "\(service.state) \(service.problem ?? "")"); if env["OUT"] != nil { notch.select("minicast"); await wait(0.8); await photo("taken", Q.win.windowNumber) }; check("and nothing is left trying", helpers() == 0)
+    close(other); service.turn(false); service.turn(true); check("free again, it works", await until(8) { service.state == .on && service.problem == nil })
+
+    // As after a restart or an update: only the switch and the settings are left.
+    service.willTerminate(); _ = await until(4) { helpers() == 0 }; check("quitting Nook ends it and keeps the switch", helpers() == 0 && Pref.bool(Pref.tandemOn))
+    service.turn(false); _ = await until(4) { helpers() == 0 }
+    if let folder = env["TANDEM_DATA_DIR"] { let file = folder + "/tandem.json", good = FileManager.default.contents(atPath: file); try? Data("{broken".utf8).write(to: URL(filePath: file)); service.turn(true)
+        check("damaged settings are said, not replaced", await until(90) { service.state == .off && service.problem?.contains("damaged") == true } && FileManager.default.contents(atPath: file) == Data("{broken".utf8), service.problem ?? ""); service.turn(false); try? good?.write(to: URL(filePath: file)) }
+    check("and off at the end, with nothing of it left", await until(20) { Mine.names(Mine.children()).allSatisfy { !$0.lowercased().hasPrefix("tandem") && !$0.contains("WebContent") } } && !TandemService.listening, "\(Mine.names(Mine.children()))")
+    _ = state
+}
+
+/// What is there when both are off, on, and off again after being used. One state a run, so none sees what another left.
+@MainActor func checkOff(_ model: AppModel, _ notch: NotchController) async {
+    let env = ProcessInfo.processInfo.environment, phase = env["PHASE"] ?? "never", secs = Double(env["WINDOW"] ?? "") ?? 45, here = FileManager.default.currentDirectoryPath, tool = env["NOOK_CLIPSYNC"]!
+    let clips = model.tool("clipboard") as! ClipboardTool, d = UserDefaults.standard, sync = SyncHost.shared, tandem = TandemService.shared, asker = Asker()
+    let hush = unseen()
+    // Nothing else of Nook's runs, so all that is seen is theirs. Clipboard is off as well: ClipSync has to put that back too.
+    d.setVolatileDomain(dom.merging([Pref.clipboardWatch: ClipboardWatch.often.rawValue, Pref.statsShow: false]) { $1 }, forName: UserDefaults.argumentDomain)
+    Strip.set("clipboard", false); clips.start(); notch.hide(); await wait(1)
+    // Using them opens the notch and shows a card. So does Nook without them, and here every state does it once, or that would be counted as theirs.
+    notch.select("timer"); await wait(1.5); Alerts.card(.init(symbol: "bell", tint: .white, title: "A card", subtitle: "As anything of Nook's may show", actions: [.init(id: "ok", title: "OK", prominent: true)], tag: "off")) { _ in }
+    await wait(1.5); Alerts.clear("off"); notch.hide(); await wait(1)
+    var other: Peer?
+    if phase != "never" {
+        func ready(_ folder: String, _ name: String, _ port: String) { let p = Process(); p.executableURL = URL(filePath: tool); p.arguments = ["init", name, "127.0.0.1:" + port]; p.environment = ["CLIPSYNC_DIR": folder, "HOME": NSHomeDirectory(), "PATH": "/usr/bin:/bin"]; p.standardOutput = FileHandle.nullDevice; try? p.run(); p.waitUntilExit() }
+        ready(env["CLIPSYNC_DIR"]!, "Mine", env["PORT_A"]!); ready(here + "/other", "Studio", env["PORT_B"]!)
+        ConnectedApp.clipsync.connect(); ConnectedApp.tandem.connect()
+        check("both are on", await until(10) { sync.stage == .on && tandem.state == .on }, "\(sync.stage) \(tandem.state) \(tandem.problem ?? "")")
+        let peer = Peer(tool: tool, home: here + "/other"); other = peer
+        _ = await until(6) { peer.last("status")?["configured"] as? Bool == true }; peer.say(["do": "invite"]); _ = await until(5) { peer.last("invite") != nil }
+        if let i = peer.last("invite"), let code = i["code"] as? String { sync.join("127.0.0.1:" + env["PORT_B"]!, code: code) }
+        check("ClipSync has a device", await until(12) { sync.devices.contains { $0.here } }, "\(sync.problem ?? "") \(peer.last("invite") ?? [:])")
+        func copy(_ s: String) { qaPasteboard.clearContents(); qaPasteboard.setString(s, forType: .string); clips.check() }
+        copy("from here"); check("a copy goes over", await until(5) { peer.last("clip")?["text"] as? String == "from here" }); peer.say(["do": "clip", "text": "from there"]); check("and one comes back", await until(5) { clips.history.clips.first?.text == "from there" })
+        if phase == "after" {
+            let use = env["USE"] ?? "tray screen"
+            // Used for real: a file through the tray, this Mac's made-up screen seen for a while, a file sent to it.
+            if use.contains("tray") { peer.say(["do": "set", "id": "local", "what": "files", "on": true]); sync.shareTray(true); let file = URL(filePath: here + "/Plan.bin"); try? Data(count: 5_000_000).write(to: file); notch.tray.items.add([file])
+            check("a file goes over", await until(12) { peer.items().contains { $0["name"] as? String == "Plan.bin" && $0["here"] as? Bool == true } }, "\(peer.items())") }
+            if use.contains("screen") { check("reaches Tailscale", await until(10) { tandem.tailscale == "ok" }, tandem.tailscale); let view = await asker.see(); check("the screen is seen", await asker.picture(view)); check("by a device Nook knows of", await until(4) { !tandem.watching.isEmpty })
+            await wait(4)
+            print("while it is seen:", Mine.names(Mine.children()).sorted().joined(separator: ", ")) }
+            peer.stop(); other = nil
+            ConnectedApp.clipsync.disconnect(); ConnectedApp.tandem.disconnect()
+            let t = CACurrentMediaTime(); _ = await until(4) { !Mine.names(Mine.children()).contains { $0.lowercased().hasPrefix("tandem") || $0 == "clipsync" } }; print(String(format: "both programs gone %.0f ms after off", (CACurrentMediaTime() - t) * 1000))
+            check("Clipboard is as it was", !Strip.isOn("clipboard"))
+        }
+    }
+    // Left behind on purpose, to see that this notices.
+    var kept: [Any] = []
+    switch env["PLANT"] {
+    case "process": let p = Process(); p.executableURL = URL(filePath: env["NOOK_TANDEM"]!); let i = Pipe(); (p.standardInput, p.standardOutput, p.standardError) = (i, FileHandle.nullDevice, FileHandle.nullDevice); try? p.run(); kept = [p, i]
+    case "port": let s = socket(AF_INET, SOCK_STREAM, 0); var to = sockaddr_in(); (to.sin_family, to.sin_addr.s_addr) = (sa_family_t(AF_INET), inet_addr("127.0.0.1")); _ = withUnsafePointer(to: &to) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(s, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }; listen(s, 1)
+    case "timer": let t = DispatchSource.makeTimerSource(queue: .main); t.schedule(deadline: .now(), repeating: 1); t.setEventHandler { _ = qaPasteboard.changeCount }; t.resume(); kept = [t]
+    case "window": let w = WKWebView(frame: .init(x: 0, y: 0, width: 300, height: 300)); w.loadHTMLString("<p>left open", baseURL: nil); kept = [w]
+    default: break
+    }
+    await wait(2); hush?.cancel(); await wait(13)
+    // The other computer is not part of what this Mac spends.
+    let theirs = other.map { _ in Mine.children().filter { Procs.path($0) == URL(filePath: tool).resolvingSymlinksInPath().path } }.map { $0.suffix(1) } ?? []
+    let pids = [getpid()] + Mine.children().filter { !theirs.contains($0) }, before = pids.map(Mine.use)
+    await wait(secs)
+    if env["SAMPLE"] != nil { let p = Process(); p.executableURL = URL(filePath: "/usr/bin/sample"); p.arguments = ["\(getpid())", "12", "1", "-file", env["SAMPLE"]!]; try? p.run(); while p.isRunning { await wait(0.5) } }
+    let after = pids.map(Mine.use), now = Mine.children().filter { !theirs.contains($0) }, k = 60 / secs
+    var rows: [[String: Any]] = []
+    for (i, p) in pids.enumerated() { rows.append(["name": i == 0 ? "Nook" : Mine.names([p]).first ?? "?", "cpu": (after[i].cpu - before[i].cpu) * k, "wakes": (after[i].wakes - before[i].wakes) * k, "energy": (after[i].energy - before[i].energy) * k, "memory": after[i].memory]) }
+    let all: [String: Any] = ["phase": phase, "programs": Mine.names(now).sorted(), "ports": Mine.ports([getpid()] + now), "rows": rows]
+    if let data = try? JSONSerialization.data(withJSONObject: all, options: .sortedKeys) { print("MEASURED " + String(decoding: data, as: UTF8.self)) }
+    withExtendedLifetime(kept) {}
+    other?.stop(); if phase == "on" { ConnectedApp.clipsync.disconnect(); ConnectedApp.tandem.disconnect(); await wait(0.5) }
+}
