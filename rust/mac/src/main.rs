@@ -35,6 +35,23 @@ pub fn home() -> PathBuf {
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
+    if args.first().is_some_and(|a| a == "--check-build") {
+        if cfg!(feature = "check") {
+            println!("Nook check");
+            return ExitCode::SUCCESS;
+        }
+        return ExitCode::FAILURE;
+    }
+    // Check again at launch in case the program changed after the probe.
+    if args.first().is_some_and(|a| a == "--check-run") {
+        if !cfg!(feature = "check")
+            || ["NOOK_DATA", "NOOK_PREFS"].iter().any(|k| env::var_os(k).is_none_or(|v| v.is_empty()))
+        {
+            return ExitCode::FAILURE;
+        }
+        app::run();
+        return ExitCode::SUCCESS;
+    }
     // Opened by itself, or by macOS with something of its own to say.
     if args.is_empty() || args[0].starts_with("-NS") || args[0].starts_with("-psn") {
         app::run();

@@ -47,6 +47,7 @@ jobs:
       # The Swift core only builds with a recent compiler.
       - run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)" && swift --version
       - run: cargo clippy -p nook --all-targets -- -D warnings
+      - run: cargo clippy -p nook --all-targets --features check -- -D warnings
       - run: cargo test -p nook
       # Most Macs are Apple silicon, so it is compiled for them too. An Intel Mac can do that, but can't run it.
       - run: cargo build -p nook --target aarch64-apple-darwin
