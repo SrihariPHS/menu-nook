@@ -121,16 +121,21 @@ final class Updater {
             throw error
         }
         status = "Updated to \(release.version). Restarting…"
-        relaunch(here)
+        relaunch(here, clearing: dir)
     }
 
+    /// In one step, so nothing ever sees half a Nook. `replaceItemAt` lets macOS list the app while it is still taking the old one apart, and
+    /// then it won't open what it listed. The old one is left where the new one was, to be cleared once this has quit.
     private func swap(_ app: URL, into here: URL) throws {
-        if FileManager.default.fileExists(atPath: here.path) {
+        if renamex_np(app.path, here.path, UInt32(RENAME_SWAP)) == 0 {
+            // In place already.
+        } else if FileManager.default.fileExists(atPath: here.path) {
             _ = try FileManager.default.replaceItemAt(here, withItemAt: app)
         } else {
             try FileManager.default.createDirectory(at: here.deletingLastPathComponent(), withIntermediateDirectories: true)
             try FileManager.default.moveItem(at: app, to: here)
         }
+        LSRegisterURL(here as CFURL, true)
     }
 
     /// Where the new copy goes: over this one, unless its folder is read-only. A downloaded app
@@ -149,13 +154,14 @@ final class Updater {
     /// Quits Nook and opens it again.
     func restart() { relaunch(Bundle.main.bundleURL) }
 
-    /// A tiny shell waits for this process to quit, then opens the new copy. Now and then macOS refuses one that has only just landed,
-    /// and `open` says all is well, so it looks for itself and tries again.
-    private func relaunch(_ app: URL) {
+    /// A tiny shell waits for this process to quit, then opens the new copy. If macOS refuses it, `open` still says all is well,
+    /// so it looks for itself, has macOS list the app again, and tries again.
+    private func relaunch(_ app: URL, clearing used: URL? = nil) {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/sh")
-        p.arguments = ["-c", "while kill -0 \(ProcessInfo.processInfo.processIdentifier) 2>/dev/null; do sleep 0.2; done; for i in 1 2 3 4 5; do open \"$0\"; sleep 2; pgrep -qf \"$1\" && exit; done",
-                       app.path, "^(/private)?" + NSRegularExpression.escapedPattern(for: app.path) + "/Contents/MacOS/"]
+        p.arguments = ["-c", "while kill -0 \(ProcessInfo.processInfo.processIdentifier) 2>/dev/null; do sleep 0.2; done; [ -n \"$2\" ] && rm -rf \"$2\"; for i in 1 2 3 4 5; do open \"$0\"; sleep 2; pgrep -qf \"$1\" && exit; \"$3\" -f \"$0\"; done",
+                       app.path, "^(/private)?" + NSRegularExpression.escapedPattern(for: app.path) + "/Contents/MacOS/", used?.path ?? "",
+                       "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"]
         try? p.run()
         NSApp.terminate(nil)
     }
