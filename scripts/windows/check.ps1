@@ -55,6 +55,9 @@ try {
 
     Set-Clipboard 'Copied on Windows'; Wait 1.2; Set-Clipboard 'And another'
     Until 'What is copied is kept' { $c = Ask clipboard list --json; $c -match 'Copied on Windows' -and $c -match 'And another' } { Ask clipboard list --json }
+    # Another program, a clipboard manager say, can have the clipboard open just when Nook looks.
+    [Hand]::CopyWatched('Copied while watched', 2500)
+    Until 'A copy another program was looking at is kept' { (Ask clipboard list --json) -match 'Copied while watched' } { Ask clipboard list --json }
     foreach ($page in 'clipboard', 'feeds', 'media', 'all') { [void](Ask notch $page); Wait 1.4; See "page-$page" }
     [void](Ask stats on); [void](Ask notch stats); Wait 5; See 'page-stats'
     [void](Ask notch inbox); Wait 1.2; See 'page-inbox'

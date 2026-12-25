@@ -45,6 +45,13 @@ public static class Hand {
       while ((h = FindWindowExW(IntPtr.Zero, h, k[0], null)) != IntPtr.Zero) { var t = new StringBuilder(200); GetWindowTextW(h, t, 200); if (t.ToString().EndsWith(k[1])) { PostMessageW(h, 16, IntPtr.Zero, IntPtr.Zero); n++; } } }
     return n; }
   public static void Keys(string s) { foreach (var c in s) { var v = VkKeyScanW(c); if ((v & 256) != 0) Key(16, true); Key((ushort)(v & 255), true); System.Threading.Thread.Sleep(15); Key((ushort)(v & 255), false); if ((v & 256) != 0) Key(16, false); System.Threading.Thread.Sleep(25); } }
+  [DllImport("user32.dll")] static extern bool OpenClipboard(IntPtr h); [DllImport("user32.dll")] static extern bool CloseClipboard(); [DllImport("user32.dll")] static extern bool EmptyClipboard();
+  [DllImport("user32.dll")] static extern IntPtr SetClipboardData(uint f, IntPtr h);
+  static void Hold() { for (int i = 0; !OpenClipboard(IntPtr.Zero); i++) { if (i > 100) throw new Exception("The clipboard is busy"); System.Threading.Thread.Sleep(5); } }
+  /// Copies, and straight after that another program looks at the clipboard and takes this long about it.
+  public static void CopyWatched(string s, int ms) {
+    Hold(); try { EmptyClipboard(); if (SetClipboardData(13, Marshal.StringToHGlobalUni(s)) == IntPtr.Zero) throw new Exception("Windows didn't take the copy"); } finally { CloseClipboard(); }
+    Hold(); try { System.Threading.Thread.Sleep(ms); } finally { CloseClipboard(); } }
   /// As the emoji panel, a pen or dictation writes.
   public static void Type(string s) { foreach (var c in s) { foreach (var up in new[] { 0u, 2u }) { var i = new I { type = 1 }; i.u.k = new K { scan = c, flags = 4 | up }; Go(i); } System.Threading.Thread.Sleep(25); } }
 }
