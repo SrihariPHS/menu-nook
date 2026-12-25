@@ -172,7 +172,7 @@ a notch get a small floating island instead.
 - **ClipSync** shares what you copy, and the files in your tray, with your phone and other computers. It is built in: turn it on under Connected apps.
   - **The same tray everywhere.** Open the tray, press **Share with your devices** and turn it on. A file you put in is on your other
     computers and your phone's page too, and what they add appears in yours. Taking one out takes it out everywhere, ⌘Z
-    brings it back, and the original never moves. Files go straight between your devices, as large as you like. Folders stay where they are.
+    brings it back, and the original never moves. Files go straight between your devices, up to 1 GB each. Folders stay where they are.
   - **At home and away.** On the same network there is nothing to set up. With [Tailscale](https://tailscale.com) on both, it works from
     anywhere: Nook finds a computer that is showing a code on either, and the phone's code has an **Anywhere** choice.
   - **A phone** needs nothing installed. Scan the code with its camera and a page opens with the newest copy on it, and
@@ -188,8 +188,8 @@ a notch get a small floating island instead.
     [Tailscale](https://tailscale.com) signed in to the same account. Nook says which of those is missing.
   - **Nobody gets in unasked.** A new device waits for your yes, and while someone sees this screen their name stays beside the camera
     with **Disconnect** next to it.
-  - **Off is off.** Turned off, there is no program, no open port, no timer and no screen being read, and Nook uses what it did before you
-    ever turned it on. `scripts/off-check.sh` measures that, and fails if anything is left. It can also rest by itself once unused.
+  - **Off is off.** Turned off, there is no program, no open port, no timer and no screen being read, and Nook wakes no
+    more often than if you had never turned it on. `scripts/off-check.sh` measures that, and fails if anything is left. It can also rest by itself once unused.
   - If you have the Tandem app, the two share their devices and settings. While the app is open it does the work and Nook steps aside.
 - **Flick** controls this Mac by talking or typing. Connect it under **Connected apps** and its pill comes out of the notch
   when you call it or it has something to say: ask, talk, attach a file, see what it's doing, stop it. It is only as big as

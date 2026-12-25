@@ -221,7 +221,8 @@ struct Dice: RandomNumberGenerator { var s: UInt64; mutating func next() -> UInt
             case "copy": let s = words(); copy(s); check("a copy goes over", await until(8) { peer.last("clip")?["text"] as? String == s }, String(s.prefix(30)))
             case "paste": let s = words(); peer.say(["do": "clip", "text": s]); check("and one comes back", await until(8) { clips.history.clips.first?.text == s }, String(s.prefix(30)))
             case "picture": let png = noise([40, 300, 1200].randomElement(using: &dice)!); peer.say(png: png); check("a picture comes", await until(20) { qaPasteboard.data(forType: .png) == png }, "\(png.count)")
-            case "file": shared(); let f = file([5, 70_000, 5_000_000, 40_000_000].randomElement(using: &dice)!); notch.tray.items.add([f]); check("a file goes over", await until(25) { peer.items().contains { $0["name"] as? String == f.lastPathComponent && $0["here"] as? Bool == true } }, "\(f.lastPathComponent) \(peer.items().map { $0["name"] ?? "" }) refused: \(sync.alone(f) ?? "no")")
+            case "file": shared(); let f = file([5, 70_000, 5_000_000, 40_000_000].randomElement(using: &dice)!); notch.tray.items.add([f]); let seen = String(f.lastPathComponent.drop { $0 == "." }) // A hidden file is given a name you can see.
+                check("a file goes over", await until(25) { peer.items().contains { $0["name"] as? String == seen && $0["here"] as? Bool == true } }, "\(f.lastPathComponent) \(peer.items().map { $0["name"] ?? "" }) refused: \(sync.alone(f) ?? "no")")
             case "screen":
                 await Mine.takeTurn()
                 check("reaches Tailscale", await until(10) { tandem.tailscale == "ok" }, tandem.tailscale); let view = await asker.see(); check("the screen is seen", await asker.picture(view)); check("by a device Nook knows of", await until(4) { !tandem.watching.isEmpty })

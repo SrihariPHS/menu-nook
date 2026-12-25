@@ -1149,7 +1149,7 @@ app.run()
     check("or off with none", await until(8) { host.stage == .off && mine() == 0 }, "\(host.stage) \(mine())")
 
     host.shareTray(true); check("on again, still paired", await until(20) { host.sharing && host.devices.contains { $0.here } }, "\(host.stage)")
-    let big = URL(filePath: here + "/Long.bin"), size: UInt64 = 1_500_000_000
+    let big = URL(filePath: here + "/Long.bin"), size: UInt64 = 1_000_000_000
     FileManager.default.createFile(atPath: big.path, contents: nil); if let h = try? FileHandle(forWritingTo: big) { try? h.truncate(atOffset: size); try? h.close() }
     there.say(["do": "shelf-add", "paths": [big.path]])
     check("a long file is on its way", await until(10) { host.shelf.contains { $0.name == "Long.bin" } }); await wait(0.15); let early = names().contains("Long.bin")
@@ -1157,6 +1157,10 @@ app.run()
     print("quit with the file \(early ? "already here" : "partly here")")
     host.start(); check("opened again, all of it arrives", await until(60) { names().contains("Long.bin") }, "\(names()) \(host.shelf.map(\.name))")
     if let got = tray.items.files.first(where: { $0.lastPathComponent == "Long.bin" }) { check("whole", (try? got.resourceValues(forKeys: [.fileSizeKey]).fileSize) == Int(size)) }
+
+    // ClipSync takes a gigabyte a file. More stays here, and says why.
+    let huge = URL(filePath: here + "/Huge.bin"); FileManager.default.createFile(atPath: huge.path, contents: nil); if let h = try? FileHandle(forWritingTo: huge) { try? h.truncate(atOffset: 1_500_000_000); try? h.close() }
+    tray.items.add([huge]); check("a file too big for it stays here, and says why", await until(10) { host.alone(huge)?.isEmpty == false } && names().contains("Huge.bin") && !there.items().contains { $0["name"] as? String == "Huge.bin" }, host.alone(huge) ?? "nothing said"); print("too big: \(host.alone(huge) ?? "")"); tray.items.remove(huge)
 
     there.freeze(true); await wait(0.5); let t = CACurrentMediaTime(); copy("sent into nothing"); check("a device that vanished never holds Nook up", CACurrentMediaTime() - t < 0.1); await wait(3); there.freeze(false)
     check("and has it when it is back", await until(40) { there.last("clip")?["text"] as? String == "sent into nothing" || ((there.last("missed")?["clips"] as? [[String: Any]])?.contains { $0["text"] as? String == "sent into nothing" } ?? false) }, "\(there.last("clip") ?? [:])")
