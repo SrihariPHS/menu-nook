@@ -123,14 +123,27 @@ public struct LineReader: Sendable {
     public init(limit: Int = 1_000_000) { self.limit = limit }
     /// nil once a line is longer than anything real.
     public mutating func add(_ bytes: Data) -> [Data]? {
-        waiting.append(bytes)
         var lines: [Data] = []
-        while let end = waiting.firstIndex(of: 10) {
-            if end > waiting.startIndex { lines.append(Data(waiting[waiting.startIndex..<end])) }
-            waiting = Data(waiting[waiting.index(after: end)...])
+        // Each byte is looked at once, when it comes. A picture is one long line in hundreds of pieces.
+        bytes.withUnsafeBytes { all in
+            var rest = all[...]
+            while let end = rest.firstIndex(of: 10) {
+                waiting.append(contentsOf: rest[..<end])
+                if !waiting.isEmpty { lines.append(waiting); waiting = Data() }
+                rest = rest[(end + 1)...]
+            }
+            waiting.append(contentsOf: rest)
         }
         return waiting.count > limit ? nil : lines
     }
+}
+
+/// A copied picture as ClipSync takes it: one line of JSON, put together by hand because base64 needs no escaping.
+public func pictureLine(_ png: Data) -> Data {
+    var line = Data(#"{"do":"clip","png":""#.utf8)
+    line.append(png.base64EncodedData())
+    line.append(Data("\"}\n".utf8))
+    return line
 }
 
 /// Whether Flick's own window was pushed into the notch, so Nook should take it in: it moved, and was let go with the

@@ -210,6 +210,11 @@ final class SyncHost {
         let body = data
         Self.writes.async { try? input.write(contentsOf: body) }
     }
+    /// A picture takes a moment to encode, so that is done over there too.
+    private func send(png: Data) {
+        guard let input else { return }
+        Self.writes.async { try? input.write(contentsOf: pictureLine(png)) }
+    }
     private static let writes = DispatchQueue(label: "nook.clipsync", qos: .userInitiated)
 
     private func hear(_ data: Data, _ mine: Int) {
@@ -306,7 +311,7 @@ final class SyncHost {
             return
         }
         guard !devices.isEmpty else { return }
-        if let text { send(["do": "clip", "text": text]) } else if let png { send(["do": "clip", "png": png.base64EncodedString()]) }
+        if let text { send(["do": "clip", "text": text]) } else if let png { send(png: png) }
         used()
     }
     func addPhone() {
