@@ -9,6 +9,7 @@
 #   MINUTES=10 SECS=800 PARTS=web scripts/notch-check.sh   what open and put-away websites use (online)
 #   PARTS=tandem scripts/notch-check.sh     the Tandem inside Nook, with a made-up screen: on, off, seen, killed, and next to the Tandem app
 #   PARTS=off PHASE=after scripts/notch-check.sh   what is left when ClipSync and Tandem are off (scripts/off-check.sh runs it all)
+#   CONFIG=release PARTS=long scripts/notch-check.sh    how long Nook holds things up with 500 to-dos and a full clipboard (MANY=2000)
 #   PARTS=flick scripts/notch-check.sh      Flick's pill, with a stand-in for Flick
 #   PARTS=share scripts/notch-check.sh      the shared tray, with two real ClipSyncs in the run's own folder
 #   OUT=/tmp/pages PARTS=draw scripts/notch-check.sh    draws each page to a file

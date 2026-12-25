@@ -145,6 +145,15 @@ func testButton(_ view: NSView?) -> NSStatusBarButton? {
 @MainActor
 func sheet(_ notch: NotchController) -> NSWindow? { NSApp.windows.first { $0.isVisible && notch.owns($0) } }
 
+/// The windows that would get a click there, the front one first. Other apps' windows are left out: a notification, a menu or the
+/// Nook you use can be in front at any moment, and says nothing about this one.
+@MainActor
+func under(_ point: NSPoint) -> [Int] {
+    let ours = Set(NSApp.windows.map(\.windowNumber))
+    var found: [Int] = [], n = NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: 0)
+    for _ in 0..<400 where n != 0 { if ours.contains(n) { found.append(n) }; n = NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: n) }
+    return found
+}
 /// Every page, every way in, and typing.
 @MainActor
 func checkNotchPages(_ model: AppModel, _ screen: NSScreen) async {
@@ -206,8 +215,10 @@ func checkNotchPages(_ model: AppModel, _ screen: NSScreen) async {
     await wait(0.3)
     let hood = NSPoint(x: frame.midX, y: frame.maxY - notch.state.size.height + 8), clear = NSPoint(x: frame.midX, y: frame.minY + 40)
     if CGSessionCopyCurrentDictionary().map({ ($0 as NSDictionary)["CGSSessionScreenIsLocked"] != nil }) == true { print("SKIP Click-through, behind a lock screen") }
-    else { check(NSWindow.windowNumber(at: hood, belowWindowWithWindowNumber: 0) == w.windowNumber &&
-          NSWindow.windowNumber(at: clear, belowWindowWithWindowNumber: 0) != w.windowNumber, "Clicks pass through where nothing is drawn") }
+    else {
+        let solid = under(hood), empty = under(clear)
+        check(solid.first == w.windowNumber && !empty.contains(w.windowNumber), "Clicks pass through where nothing is drawn")
+    }
     keyPress(w, 53, "\u{1B}")
     await wait(0.5)
     check(!notch.isOpen && sheet(notch) == nil, "Escape on Home puts the notch away")
