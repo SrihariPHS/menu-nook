@@ -1,7 +1,7 @@
 name: Nook for Windows
 on:
   push:
-    branches: [main, windows-native]
+    branches: [main]
     paths: ['Sources/**', 'Tests/**', 'Package.swift', 'VERSION', 'WindowsHost/**', 'scripts/windows/**', 'scripts/parts.txt', '.github/workflows/windows.yml']
   pull_request:
     paths: ['Sources/**', 'Tests/**', 'Package.swift', 'VERSION', 'WindowsHost/**', 'scripts/windows/**', 'scripts/parts.txt', '.github/workflows/windows.yml']
@@ -11,17 +11,20 @@ permissions:
 concurrency:
   group: windows-${{ github.ref }}
   cancel-in-progress: true
+env:
+  SWIFT: 6.4.4
 jobs:
-  windows:
+  # Builds the app once for each kind of PC. The checks below all use that one build, on machines of their own.
+  build:
     strategy:
       fail-fast: false
       matrix:
         include:
           - { runner: windows-latest, arch: x64, path: windows10, file: windows10 }
           - { runner: windows-11-arm, arch: arm64, path: windows10-arm64, file: windows10-arm64 }
+    name: build (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
-    env:
-      SWIFT: 6.4.4
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - name: Install Swift
@@ -33,8 +36,8 @@ jobs:
             ~/.cargo/registry
             WindowsHost/target
             build/parts/flick/Windows/target
-          key: host-${{ matrix.arch }}-${{ hashFiles('WindowsHost/Cargo.lock', 'scripts/parts.txt') }}
-          restore-keys: host-${{ matrix.arch }}-
+          key: app-${{ matrix.arch }}-${{ hashFiles('WindowsHost/Cargo.lock', 'scripts/parts.txt') }}
+          restore-keys: app-${{ matrix.arch }}-
       - uses: actions/setup-go@v5
         with:
           go-version: stable
@@ -43,48 +46,95 @@ jobs:
         shell: pwsh
         run: ./scripts/windows/build.ps1 -Arch ${{ matrix.arch }}
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
         with:
           name: Nook-${{ matrix.arch }}
           path: build/Nook
-      - name: Every page, as Windows shows it
-        shell: pwsh
-        run: ./scripts/windows/shots.ps1
-      - name: Used as somebody would
-        timeout-minutes: 8
+      - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
+        with:
+          name: Log-${{ matrix.arch }}
+          path: build.log
+          if-no-files-found: ignore
+  # One screen, one pointer and one keyboard to a machine, so what uses them runs side by side only on separate machines.
+  check:
+    needs: build
+    # A build that failed on one kind of PC doesn't stop the other from being checked.
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+        part: [used, pages, moved]
+    name: check (${{ matrix.arch }}, ${{ matrix.part }})
+    runs-on: ${{ matrix.arch == 'arm64' && 'windows-11-arm' || 'windows-latest' }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Nook-${{ matrix.arch }}
+          path: build/Nook
+      - name: Used as somebody would
+        if: ${{ matrix.part == 'used' }}
+        timeout-minutes: 8
         shell: pwsh
         run: ./scripts/windows/check.ps1
-      - name: Taken hold of and moved
-        timeout-minutes: 5
-        if: ${{ !cancelled() }}
+      - name: Every page, as Windows shows it
+        if: ${{ matrix.part == 'pages' }}
         shell: pwsh
-        run: ./scripts/windows/drags.ps1
+        run: ./scripts/windows/shots.ps1
       - name: Nook and Flick together
+        if: ${{ !cancelled() && matrix.part == 'pages' }}
         timeout-minutes: 6
-        if: ${{ !cancelled() }}
         shell: pwsh
         run: ./scripts/windows/flick.ps1
-      - name: Installed with the line, and taken off again
+      - name: Taken hold of and moved
+        if: ${{ matrix.part == 'moved' }}
         timeout-minutes: 5
-        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: ./scripts/windows/drags.ps1
+      - name: Installed with the line, and taken off again
+        if: ${{ !cancelled() && matrix.part == 'moved' }}
+        timeout-minutes: 5
         shell: powershell
         run: ./scripts/windows/install-check.ps1
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: Shots-${{ matrix.arch }}
+          name: Shots-${{ matrix.arch }}-${{ matrix.part }}
           path: |
             build/shots
             build/check
             build/drags
             build/flick
-            build.log
+  # What needs no app.
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-latest, arch: x64, path: windows10, file: windows10 }
+          - { runner: windows-11-arm, arch: arm64, path: windows10-arm64, file: windows10-arm64 }
+    name: tests (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            WindowsHost/target
+          key: tests-${{ matrix.arch }}-${{ hashFiles('WindowsHost/Cargo.lock') }}
+          restore-keys: tests-${{ matrix.arch }}-
       - name: Host tests
-        if: ${{ !cancelled() }}
         shell: pwsh
         working-directory: WindowsHost
         run: cargo test --locked
+      - name: Install Swift
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: ./scripts/windows/install-swift.ps1 -Version $env:SWIFT -Path ${{ matrix.path }} -File ${{ matrix.file }}
       - name: Core logic tests
         if: ${{ !cancelled() }}
         shell: pwsh

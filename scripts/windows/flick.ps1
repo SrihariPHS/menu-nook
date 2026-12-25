@@ -58,6 +58,16 @@ function Button($name) {
     foreach ($b in $all) { try { $b.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); return $true } catch {} }
     $false
 }
+# Does what brings the pill out, on a desktop somebody has touched. If one of the machine's own windows has the keyboard instead, that
+# goes and it is done again; anything else is a finding.
+function Front([scriptblock]$how) {
+    foreach ($k in 1..4) {
+        if ([Machine]::Clear()) { Write-Host 'Closed a window of the machine''s own'; Wait 1 }
+        [Machine]::Touch(500, 900); & $how; Write-Host "In front: $([Machine]::InFront())"
+        if ((Procs Nook).Id -contains [Look]::Front() -or -not [Machine]::Clear()) { return }
+        Write-Host 'That was in the way'; Wait 1
+    }
+}
 function Quit($what) { if ($what -eq 'Nook') { [Look]::CloseNook() } else { [Look]::CloseFlick() }; foreach ($k in 1..40) { if (-not (Procs $what)) { return }; Wait 0.2 }; Check "$what quits when asked" $false }
 
 try {
@@ -89,7 +99,7 @@ try {
     Check 'and there is one pill' (-not [Look]::Shown('Flick pill'))
 
     # A task, typed into Nook's pill and done by Flick.
-    [void](Ask flick open); Wait 1.5
+    Front { [void](Ask flick open); Wait 1.5 }
     Check 'The pill in Nook takes the keyboard' ((Procs Nook).Id -contains [Look]::Front()) ([Look]::Front())
     [System.Windows.Forms.SendKeys]::SendWait('open notepad and type hello'); Wait 0.6; See 'typed-in-nook'; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
     Until 'What is typed in Nook is done by Flick' 40 { (Said) -match 'task finished: verified' } { Said }
@@ -105,7 +115,7 @@ try {
     Wait 1; Check 'and there is one pill again' (-not [Look]::Shown('Flick pill'))
 
     # Opened again while both are here.
-    Start-Process $flick; Wait 2; See 'opened-again'
+    Front { Start-Process $flick; Wait 2 }; See 'opened-again'
     # The stand-in for Codex is Flick.exe too, started by Flick with --fake-codex.
     $open = @(Get-CimInstance Win32_Process -Filter "Name = 'Flick.exe'" | Where-Object { $_.CommandLine -notmatch '--fake-codex' })
     Check 'Opening Flick again brings out the same one' ($open.Count -eq 1 -and -not [Look]::Shown('Flick pill')) "$($open.CommandLine -join '; ')"

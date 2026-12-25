@@ -53,7 +53,7 @@ try {
     Until 'A to-do typed on Plan' { (Ask plan list --json) -match 'buy milk' } { Ask plan list --json }; See 'to-do-added'
     [void](Ask timer '45m' stretch); Until 'Two timers' { (Timers).Count -ge 2 } { Ask timer list --json }
 
-    Set-Clipboard 'Copied on Windows'; Wait 1.2; Set-Clipboard 'And another'
+    Copied 'Copied on Windows'; Wait 1.2; Copied 'And another'
     Until 'What is copied is kept' { $c = Ask clipboard list --json; $c -match 'Copied on Windows' -and $c -match 'And another' } { Ask clipboard list --json }
     # Another program, a clipboard manager say, can have the clipboard open just when Nook looks.
     [Hand]::CopyWatched('Copied while watched', 2500)
