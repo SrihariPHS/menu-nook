@@ -1,27 +1,28 @@
 # Nook
 
-[**Download Nook for Mac**](https://github.com/SrihariPHS/menu-nook/releases/download/beta-3/Nook-Mac.zip) · macOS 26 or later · or `curl -fsSL https://raw.githubusercontent.com/SrihariPHS/menu-nook/main/scripts/install.sh | bash`
+## Nook for Mac
 
-Extract the ZIP, quit the previous copy and move Nook.app to Applications. This build is locally signed and not notarized. macOS may block it. For the optional Flick integration, enable Flick in Nook and approve the connection in Flick.
+Paste this into Terminal:
 
-## Native Windows build in development
+```bash
+curl -fsSL https://raw.githubusercontent.com/SrihariPHS/menu-nook/main/scripts/install.sh | bash
+```
 
-The [native Windows app](WindowsNative) opens to Home, following the Mac layout. The date sits beside Timer, Book, Plan and Clipboard. The top strip opens tools, the gear changes shape and position, and the pin keeps Nook open. Start typing to search. Press Esc to go back.
+macOS 26 or later. Nook opens from the camera and updates itself. Flick (on Apple silicon) and ClipSync come with it. Connect them in Settings when you want them.
 
-These changes are in the native source. The downloadable Beta 3 below is the earlier Python app.
+## Nook for Windows
 
-## Windows Beta 3
+Paste this into PowerShell:
 
-[**Download Nook for Windows x64 (.exe)**](https://github.com/SrihariPHS/menu-nook/releases/download/beta-3/Nook-Setup-x64.exe) · [Portable ZIP](https://github.com/SrihariPHS/menu-nook/releases/download/beta-3/Nook-Windows.zip) · [Guide](Windows/README.md)
+```powershell
+irm https://nook.inkwork.studio/windows.txt | iex
+```
 
-Or paste this into PowerShell: `irm https://raw.githubusercontent.com/SrihariPHS/menu-nook/beta-3/Windows/install.ps1 | iex`
+Windows 11 or a recent Windows 10, on Intel, AMD or ARM. It installs for your account without an administrator, opens Nook at the top of your screen, and adds it to Start and to Installed apps, where you can take it off again. Point at the top of the screen or press **Ctrl+Alt+N**, then type: **25m tea**, **17*23**, a few letters of an app, or a to-do.
 
-1. Run the installer and choose **Finish**. It installs for your account, adds Nook to Start and opens when you sign in. Python is included.
-2. Click the island at the top of your screen, or press **Ctrl+Alt+Space** anywhere, and type: **25m tea**, **17*23**, a few letters of an app, or a to-do. Esc folds it.
-3. Optional: install [Flick for Windows](https://github.com/SrihariPHS/Flick/releases) to send drafts to Flick for review.
+It is the same Nook as on a Mac, from the same source, and updates itself the same way. [Flick](https://github.com/SrihariPHS/Flick) and ClipSync come with it. Connect them in Settings when you want them.
 
-This unsigned beta has a subset of the Mac's tools and hasn't been tried on a physical Windows PC yet. Nook works without Flick.
-
+It isn't signed yet, so your PC may ask before the first start.
 
 > [!IMPORTANT]
 > **Nook is a portfolio project.** I built it to show how I design and engineer a native Mac app

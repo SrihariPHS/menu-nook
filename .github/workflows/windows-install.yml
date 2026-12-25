@@ -2,7 +2,7 @@ name: The website's line for Windows
 # Installs Nook as somebody would from the website, on both kinds of PC. Run it after publishing.
 on:
   push:
-    branches: [windows-native]
+    branches: [main]
     paths: ['.github/workflows/windows-install.yml', 'scripts/windows/install.ps1']
   workflow_dispatch:
 permissions:

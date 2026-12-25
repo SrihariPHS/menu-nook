@@ -26,6 +26,7 @@ mod web;
 mod window;
 
 use serde_json::{json, Value};
+use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Mutex, OnceLock};
@@ -36,11 +37,56 @@ type Solid = extern "C" fn(i32, f64, f64) -> i32;
 static DOORS: OnceLock<(Heard, Paint, Solid)> = OnceLock::new();
 static WAITING: Mutex<VecDeque<(String, Value)>> = Mutex::new(VecDeque::new());
 
+thread_local! {
+    static BUSY: Cell<bool> = const { Cell::new(false) };
+    static LATER: RefCell<VecDeque<(String, Value)>> = const { RefCell::new(VecDeque::new()) };
+}
+
 /// Tells Nook something, from the main thread. It may answer with a number.
+///
+/// Showing a window or changing who has the pointer makes Windows deliver more on the spot, while Nook is still in the
+/// middle of the last thing. A Mac never does that to a press or a drag, and Swift stops the app over it, so those wait
+/// their turn. What Nook has to hear at once, such as a window that moved, still gets through.
 pub fn tell(name: &str, v: Value) -> i32 {
+    if BUSY.get() && matches!(name, "mouse" | "wheel" | "global") {
+        if util::watched() {
+            util::log(&format!("early: {name} {} during {}", util::text(&v, "kind"), util::now_doing()));
+        }
+        LATER.with_borrow_mut(|l| {
+            // Only where the pointer got to matters, not each step on the way.
+            let kind = &v["kind"];
+            if matches!(kind.as_str(), Some("move" | "drag")) && l.back().is_some_and(|(n, b)| n == name && b["kind"] == *kind && b["id"] == v["id"]) {
+                l.pop_back();
+            }
+            l.push_back((name.into(), v));
+        });
+        return 0;
+    }
+    let was = BUSY.replace(true);
+    let r = hand(name, v);
+    if !was {
+        catch_up();
+    }
+    BUSY.set(was);
+    r
+}
+fn hand(name: &str, v: Value) -> i32 {
     let Some(d) = DOORS.get() else { return 0 };
     let j = if v.is_null() { vec![] } else { v.to_string().into_bytes() };
     (d.0)(name.as_ptr(), name.len() as isize, j.as_ptr(), j.len() as isize)
+}
+fn catch_up() {
+    while let Some((n, v)) = LATER.with_borrow_mut(|l| l.pop_front()) {
+        hand(&n, v);
+    }
+}
+/// For what waits on purpose until somebody has answered, dropped or chosen: presses reach Nook meanwhile.
+pub fn meanwhile<T>(f: impl FnOnce() -> T) -> T {
+    catch_up();
+    let was = BUSY.replace(false);
+    let r = f();
+    BUSY.set(was);
+    r
 }
 /// Tells Nook something from any thread. It hears about it on its own.
 pub fn post(name: &str, v: Value) {
@@ -147,15 +193,17 @@ fn call(name: &str, v: &Value) -> Option<Value> {
     let (kind, rest) = name.split_once('.').unwrap_or((name, ""));
     let out = match kind {
         "window" => window::call(rest, v),
-        "loop" => window::nested(rest),
+        "loop" if rest == "stop" => window::nested(rest),
+        "loop" => meanwhile(|| window::nested(rest)),
         "screens" => Some(window::screens()),
         "cursor" | "typing" | "pointer" | "idle" | "keys" | "hotkey" | "menu" => input::call(kind, rest, v),
         "clip" => clip::call(rest, v),
-        "drag" => clip::drag(v),
+        "drag" => meanwhile(|| clip::drag(v)),
         "app" | "process" | "front" | "self" => apps::call(kind, rest, v),
         "file" | "folder" | "look" => files::call(kind, rest, v),
         "picture" => draw::pictures::call(rest, v),
-        "pick" | "colour" | "people" | "words" => pick::call(kind, rest, v),
+        "pick" => meanwhile(|| pick::call(kind, rest, v)),
+        "colour" | "people" | "words" => pick::call(kind, rest, v),
         "sound" | "screen" | "say" => sound::call(kind, rest, v),
         "power" => power::call(rest, v),
         "tray" | "notice" => notices::call(kind, rest, v),

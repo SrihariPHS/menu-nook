@@ -8,28 +8,42 @@ public enum TypedSearch {
         text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).split { !$0.isLetter && !$0.isNumber }
     }
 
+    /// What was typed, taken apart once for all the names it is compared with.
+    public struct Typed: Sendable {
+        fileprivate let plain: Letters<UInt8>?, any: Letters<Character>
+        public init(_ text: String) { (plain, any) = (Letters(bytes: text), Letters(text)) }
+
+        /// The same as `TypedSearch.score`.
+        public func score(name: String, also: [String] = []) -> Int? {
+            // Every name is compared on every key press, and nearly all are plain letters, where bytes do instead of characters.
+            if let plain, let main = Letters<UInt8>(bytes: name), let others = Letters<UInt8>(bytes: also) { return TypedSearch.score(plain, main, others) }
+            return TypedSearch.score(any, Letters(name), Letters(also))
+        }
+    }
+
     /// How well a name answers what was typed, or nil when it doesn't. `also` is other names for it.
-    public static func score(_ typed: String, name: String, also: [String] = []) -> Int? {
-        let want = words(typed), parts = words(name), others = also.map(words)
-        let whole = want.joined(), plain = parts.joined()
+    public static func score(_ typed: String, name: String, also: [String] = []) -> Int? { Typed(typed).score(name: name, also: also) }
+
+    private static func score<L: Letter>(_ want: Letters<L>, _ main: Letters<L>, _ others: Letters<L>) -> Int? {
+        let whole = want.all[...], plain = main.all[...]
         guard !whole.isEmpty else { return nil }
         if plain == whole { return 100 }
-        if others.contains(where: { $0.joined() == whole }) { return 95 }
+        if others.names.contains(where: { others.all[$0] == whole }) { return 95 }
         // The name itself, give or take its ending: "timers" is Timer, before anything that merely starts with it.
-        if whole.count >= 4, stem(Substring(whole)) == stem(Substring(plain)) { return 92 }
-        if plain.hasPrefix(whole) { return 90 }
-        func all(_ list: [Substring]) -> Bool { want.allSatisfy { w in list.contains { $0.hasPrefix(w) } } }
-        if all(parts) { return 75 }
-        if whole.count > 1, String(parts.compactMap(\.first)).hasPrefix(whole) { return 65 }
-        if others.contains(where: { $0.joined().hasPrefix(whole) }) { return 60 }
-        if all(parts + others.flatMap { $0 }) { return 40 }
+        if whole.count >= 4, stem(whole) == stem(plain) { return 92 }
+        if plain.starts(with: whole) { return 90 }
+        func among(_ list: Letters<L>, _ fits: (ArraySlice<L>) -> Bool) -> Bool { list.words.contains { fits(list.all[$0]) } }
+        func every(_ fits: (ArraySlice<L>) -> Bool) -> Bool { want.words.allSatisfy { fits(want.all[$0]) } }
+        if every({ w in among(main) { $0.starts(with: w) } }) { return 75 }
+        if whole.count > 1, main.words.count >= whole.count, zip(main.words, whole).allSatisfy({ main.all[$0.lowerBound] == $1 }) { return 65 }
+        if others.names.contains(where: { others.all[$0].starts(with: whole) }) { return 60 }
+        if every({ w in among(main) { $0.starts(with: w) } || among(others) { $0.starts(with: w) } }) { return 40 }
         // Near enough: a word that only differs by its ending (timers, timer) or by a slip of a key.
-        func near(_ list: [Substring]) -> Bool { want.allSatisfy { w in list.contains { close(w, $0) } } }
-        if near(parts) { return 35 }
-        if near(parts + others.flatMap { $0 }) { return 30 }
-        if whole.count > 2, plain.contains(whole) { return 20 }
+        if every({ w in let end = stem(w); return among(main) { close(w, end, $0) } }) { return 35 }
+        if every({ w in let end = stem(w); return among(main) { close(w, end, $0) } || among(others) { close(w, end, $0) } }) { return 30 }
+        if whole.count > 2, holds(plain, whole) { return 20 }
         // The letters in order, as people abbreviate: clpbrd, sttngs. Only from the first letter, and not spread thin.
-        if whole.count > 2, want.count == 1, let span = inOrder(whole, plain), span <= whole.count + whole.count / 2 + 1 { return 15 }
+        if whole.count > 2, want.words.count == 1, let span = inOrder(whole, plain), span <= whole.count + whole.count / 2 + 1 { return 15 }
         return nil
     }
 
@@ -37,55 +51,125 @@ public enum TypedSearch {
     public static let sure = 40
 
     /// The same word, its ending aside, or one slip away from how it starts: a letter wrong, missing, doubled or two
-    /// swapped (two for long words). Short words must be exact, or anything would match.
-    static func close(_ w: Substring, _ target: Substring) -> Bool {
-        if target.hasPrefix(w) { return true }
-        if w.count >= 4, stem(w) == stem(target) { return true }
+    /// swapped (two for long words). Short words must be exact, or anything would match. `end` is `stem(w)`.
+    private static func close<L: Letter>(_ w: ArraySlice<L>, _ end: Stem<L>, _ target: ArraySlice<L>) -> Bool {
+        if target.starts(with: w) { return true }
         guard w.count >= 4 else { return false }
-        let allowed = w.count >= 8 ? 2 : 1, a = Array(w), t = Array(target)
+        if end == stem(target) { return true }
+        let allowed = w.count >= 8 ? 2 : 1
         // Against the start of the word, as long as what was typed (give or take one), since people stop early.
-        let shortest = max(1, a.count - allowed), longest = min(t.count, a.count + 1)
-        guard shortest <= longest else { return false }
-        return (shortest...longest).contains { n in distance(a, Array(t.prefix(n)), limit: allowed) <= allowed }
+        let shortest = max(1, w.count - allowed), longest = min(target.count, w.count + 1)
+        return shortest <= longest && slips(w, target, from: shortest, to: longest, allowed: allowed)
     }
 
-    static func stem(_ w: Substring) -> Substring {
-        for ending in ["ings", "ing", "ies", "es", "ed", "s"] where w.count > ending.count + 2 && w.hasSuffix(ending) {
-            return ending == "ies" ? w.dropLast(3) + "y" : w.dropLast(ending.count)
-        }
-        return w
-    }
-
-    /// Edits between two short words, counting a swap of neighbours as one. Stops early past `limit`.
-    static func distance(_ a: [Character], _ b: [Character], limit: Int) -> Int {
-        if abs(a.count - b.count) > limit { return limit + 1 }
-        if a.isEmpty || b.isEmpty { return max(a.count, b.count) }
-        var before = [Int](repeating: 0, count: b.count + 1), row = Array(0...b.count), now = row
-        for i in 1...a.count {
-            now[0] = i
-            var best = now[0]
-            for j in 1...b.count {
-                let cost = a[i - 1] == b[j - 1] ? 0 : 1
-                now[j] = min(row[j] + 1, now[j - 1] + 1, row[j - 1] + cost)
-                if i > 1, j > 1, a[i - 1] == b[j - 2], a[i - 2] == b[j - 1] { now[j] = min(now[j], before[j - 2] + 1) }
-                best = min(best, now[j])
+    /// Whether `w` is that few edits from the first letters of `target`, for any length in the range. A swap of neighbours
+    /// counts as one. Each length only adds a row to the one before, so they are all answered in one go.
+    private static func slips<L: Letter>(_ w: ArraySlice<L>, _ target: ArraySlice<L>, from shortest: Int, to longest: Int, allowed: Int) -> Bool {
+        let wide = w.count + 1, a = w.startIndex - 1, t = target.startIndex - 1
+        return withUnsafeTemporaryAllocation(of: Int.self, capacity: wide * 3) { cell in
+            var before = 0, row = wide, now = wide * 2
+            for i in 0..<wide { cell[before + i] = 0; cell[row + i] = i }
+            for j in 1...longest {
+                cell[now] = j
+                var best = j
+                for i in 1..<wide {
+                    var least = min(cell[row + i] + 1, cell[now + i - 1] + 1, cell[row + i - 1] + (w[a + i] == target[t + j] ? 0 : 1))
+                    if i > 1, j > 1, w[a + i] == target[t + j - 1], w[a + i - 1] == target[t + j] { least = min(least, cell[before + i - 2] + 1) }
+                    cell[now + i] = least
+                    best = min(best, least)
+                }
+                if j >= shortest, cell[now + wide - 1] <= allowed { return true }
+                if best > allowed { return false }
+                (before, row, now) = (row, now, before)
             }
-            if best > limit { return limit + 1 }
-            (before, row) = (row, now)
+            return false
         }
-        return row[b.count]
+    }
+
+    /// A word without its ending. "ies" goes back to "y".
+    private struct Stem<L: Letter>: Equatable { let start: ArraySlice<L>, y: Bool
+        static func == (a: Self, b: Self) -> Bool {
+            if a.y == b.y { return a.start == b.start }
+            let (short, long) = a.y ? (a.start, b.start) : (b.start, a.start)
+            return long.count == short.count + 1 && long.last == L.y && long.starts(with: short)
+        }
+    }
+    private static func stem<L: Letter>(_ w: ArraySlice<L>) -> Stem<L> {
+        for (i, ending) in L.endings.enumerated() where w.count > ending.count + 2 && w.suffix(ending.count) == ending[...] {
+            return Stem(start: w.dropLast(ending.count), y: i == 2)
+        }
+        return Stem(start: w, y: false)
+    }
+
+    private static func holds<L: Letter>(_ text: ArraySlice<L>, _ part: ArraySlice<L>) -> Bool {
+        text.count >= part.count && (text.startIndex...text.endIndex - part.count).contains { text[$0...].starts(with: part) }
     }
 
     /// How far into `text` the letters of `typed` run, in order and starting with its first letter, or nil.
-    static func inOrder(_ typed: String, _ text: String) -> Int? {
+    private static func inOrder<L: Letter>(_ typed: ArraySlice<L>, _ text: ArraySlice<L>) -> Int? {
         guard let first = typed.first, text.first == first else { return nil }
-        var at = text.startIndex, used = 0
+        var at = text.startIndex
         for c in typed {
             guard let found = text[at...].firstIndex(of: c) else { return nil }
-            used = text.distance(from: text.startIndex, to: found) + 1
-            at = text.index(after: found)
+            at = found + 1
         }
-        return used
+        return at - text.startIndex
+    }
+}
+
+/// What names are compared by: a byte while they are plain letters, a whole character otherwise.
+private protocol Letter: Equatable, Sendable {
+    /// ings, ing, ies, es, ed, s: in the order they are tried.
+    static var endings: [[Self]] { get }
+    static var y: Self { get }
+}
+private let endings = ["ings", "ing", "ies", "es", "ed", "s"]
+extension UInt8: Letter { fileprivate static let endings = NookCore.endings.map { Array($0.utf8) }, y = UInt8(ascii: "y") }
+extension Character: Letter { fileprivate static let endings = NookCore.endings.map { Array($0) }, y: Character = "y" }
+
+/// The words of one name or several, their letters end to end.
+private struct Letters<L: Letter>: Sendable {
+    var all: [L] = [], words: [Range<Int>] = [], names: [Range<Int>] = []
+}
+extension Letters<Character> {
+    init(_ name: String) { add(name) }
+    init(_ list: [String]) { list.forEach { add($0) } }
+    private mutating func add(_ name: String) {
+        let start = all.count
+        for w in TypedSearch.words(name) { let from = all.count; all += w; words.append(from..<all.count) }
+        names.append(start..<all.count)
+    }
+}
+extension Letters<UInt8> {
+    /// nil when there is a letter in it that isn't one byte.
+    init?(bytes name: String) { if !add(name) { return nil } }
+    init?(bytes list: [String]) { for name in list where !add(name) { return nil } }
+    private mutating func add(_ name: String) -> Bool {
+        let start = all.count
+        var name = name
+        let done = name.withUTF8 { text in
+            guard text.allSatisfy({ $0 < 128 }) else { return false }
+            all.reserveCapacity(start + text.count)
+            var from = start
+            for b in text {
+                switch b {
+                case 97...122, 48...57: all.append(b)
+                case 65...90: all.append(b + 32)
+                default: if all.count > from { words.append(from..<all.count); from = all.count }
+                }
+            }
+            if all.count > from { words.append(from..<all.count) }
+            return true
+        }
+        // An accent or a curly quote: often plain once it is folded.
+        if !done {
+            for w in TypedSearch.words(name) {
+                guard w.utf8.allSatisfy({ $0 < 128 }) else { return false }
+                let from = all.count; all += w.utf8; words.append(from..<all.count)
+            }
+        }
+        names.append(start..<all.count)
+        return true
     }
 }
 

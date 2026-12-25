@@ -16,8 +16,9 @@ root=${0:A:h}/..; root=${root:A}; w=$root/.build/notch-check; mkdir -p $w/runs
 # BUILT=1 runs what was built last time.
 A=$w/NotchCheck.app
 if [[ -z ${BUILT:-} ]]; then
-rsync -a --delete --exclude .build --exclude main.swift --exclude QAHooks.swift --exclude runs --exclude NotchCheck.app $root/Package.swift $root/Sources $root/Tests $w/
-cp $root/scripts/NotchCheck.swift $w/Sources/Nook/main.swift; cd $w
+# Changed in a copy of its own first. Only what then differs from last time goes to where it is built, so only that is built again.
+mkdir -p $w/next; rsync -a --delete $root/Package.swift $root/Sources $root/Tests $w/next/
+cp $root/scripts/NotchCheck.swift $w/next/Sources/Nook/main.swift; cd $w/next
 sed -i '' 's|FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)\[0\]|URL(fileURLWithPath: FileManager.default.currentDirectoryPath)|' Sources/NookCore/Support.swift
 grep -q 'fileURLWithPath: FileManager.default.currentDirectoryPath' Sources/NookCore/Support.swift
 grep -rl 'NSPasteboard.general' Sources/Nook | xargs sed -i '' 's/NSPasteboard.general/qaPasteboard/g'
@@ -65,6 +66,7 @@ p='Sources/Nook/Notch/NotchStage.swift'; s=open(p).read()
 s=s.replace("    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }\n}\n\nstruct HostedRoot","    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }\n    override func layout() { let t = CACurrentMediaTime(); super.layout(); let k = String(describing: Content.self); qaLayouts[k, default: (0, 0)].0 += 1; qaLayouts[k, default: (0, 0)].1 += CACurrentMediaTime() - t }\n}\n\nstruct HostedRoot",1); assert "qaLayouts" in s
 s=s.replace("    // MARK: Pages\n","    var qaShown: Hosted<PageRoot>? { shown }\n    var qaParts: [(String, NSView)] { [(\"glass\", glass), (\"shade\", shade), (\"pages\", pages), (\"lead\", lead), (\"tail\", tail), (\"dock\", dock), (\"c0\", corners[0]), (\"c1\", corners[1])] }\n    var qaFloor: CGRect { floor.path?.boundingBox ?? .zero }\n    var qaPath: CGPath? { (mask.presentation() ?? mask).path }\n    // MARK: Pages\n",1); open(p,'w').write(s)
 P
+rsync -rc --delete $w/next/Package.swift $w/next/Sources $w/next/Tests $w/; cd $w
 swift build --disable-index-store -c ${CONFIG:-debug} --product Nook -Xswiftc -Xfrontend -Xswiftc -warn-long-expression-type-checking=1200 > build.log 2>&1 || { grep error: build.log | sort -u | head -30; exit 1; }
 mkdir -p $A/Contents/MacOS
 print '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>NotchCheck</string><key>CFBundleIdentifier</key><string>app.nook.NotchCheck</string><key>CFBundleName</key><string>NotchCheck</string><key>CFBundlePackageType</key><string>APPL</string><key>LSUIElement</key><true/><key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict></dict></plist>' > $A/Contents/Info.plist

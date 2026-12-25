@@ -43,8 +43,18 @@ final class SyncHost {
     private(set) var ends: Date?
     /// Someone new is connected, to say so where the code was.
     private(set) var welcomed: String?
+    /// Another of your computers is showing a code, and this one isn't connected to any yet.
+    private(set) var offer: Found?
 
-    @ObservationIgnored var receive: ((String?, Data?) -> Void)?
+    /// What was copied on another device while this one was away. `now`: recent enough to still be what you'd paste.
+    struct Missed { let text: String?, png: Data?, from: String, at: Date, now: Bool }
+    /// The words or the picture, and the device it is from.
+    @ObservationIgnored var receive: ((String?, Data?, String) -> Void)?
+    @ObservationIgnored var missed: (([Missed]) -> Void)?
+    /// The last thing copied while ClipSync was resting or starting.
+    @ObservationIgnored private var held: (text: String?, png: Data?)?
+    @ObservationIgnored private var tries = 0
+    @ObservationIgnored private var began = Date.distantPast
     @ObservationIgnored private var process: Process?
     @ObservationIgnored private var input: FileHandle?
     @ObservationIgnored private var lines = LineReader(limit: 14_000_000)
@@ -86,14 +96,31 @@ final class SyncHost {
     #endif
     var anyoneHere: Bool { devices.contains { $0.here && $0.on } }
     var active: Bool { stage == .on || stage == .starting }
+    /// On, with nothing to pass copies to: easily taken for working.
+    var unconnected: Bool { Self.wanted && stage == .on && devices.isEmpty }
+    /// The first ClipSync, an app of its own. Its copies and these would cross.
+    static var older: NSRunningApplication? {
+        #if PORT
+        nil
+        #else
+        Companion.clipSync.running
+        #endif
+    }
 
     // MARK: On and off
 
     /// With Nook, if you left it on.
     func resume() { if Self.wanted { start() } else if stage == .off || stage == .missing { stage = Self.binary == nil ? .missing : .off } }
 
+    /// The screen is back on: whoever is around is looked for at once.
+    func woke() {
+        guard Self.wanted else { return }
+        if process == nil, stage == .off { start() } else { send(["do": "wake"]) }
+    }
+
     func start(takeOver: Bool = false) {
         guard process == nil else { return }
+        began = .now
         guard let binary = Self.binary else { stage = .missing; return }
         (problem, stage, configured) = (nil, .starting, false)
         lines = LineReader(limit: 14_000_000)
@@ -138,7 +165,7 @@ final class SyncHost {
         try? input?.close()
         leaveNetwork()
         round += 1
-        (process, input, ends, phone, computer, welcomed) = (nil, nil, nil, nil, nil, nil)
+        (process, input, ends, phone, computer, welcomed, offer, held) = (nil, nil, nil, nil, nil, nil, nil, nil)
         devices = devices.map { .init(id: $0.id, name: $0.name, phone: $0.phone, here: false, on: $0.on, files: $0.files) }
         (shelf, known, heardShelf, found, looking) = ([], nil, false, [], false)
         share.rest()
@@ -165,7 +192,13 @@ final class SyncHost {
         // It left without a word: one that doesn't know how to be hosted.
         if before == .starting { stage = .old; return }
         stage = .off
-        problem = "ClipSync stopped. Turn it on again to carry on sharing."
+        if Date.now.timeIntervalSince(began) > 600 { tries = 0 }
+        // It comes back by itself. Only when that keeps failing is it yours to deal with.
+        guard Self.wanted, tries < 3 else { problem = "ClipSync stopped. Turn it on again to carry on sharing."; return }
+        tries += 1
+        DispatchQueue.main.asyncAfter(deadline: .now() + [2, 15, 60][tries - 1]) { [weak self] in
+            MainActor.assumeIsolated { if let self, self.process == nil, self.stage == .off, Self.wanted { self.start() } }
+        }
     }
 
     // MARK: Talking to it
@@ -176,6 +209,11 @@ final class SyncHost {
         // A picture can fill the pipe, and nothing here may wait for that.
         let body = data
         Self.writes.async { try? input.write(contentsOf: body) }
+    }
+    /// A picture takes a moment to encode, so that is done over there too.
+    private func send(png: Data) {
+        guard let input else { return }
+        Self.writes.async { try? input.write(contentsOf: pictureLine(png)) }
     }
     private static let writes = DispatchQueue(label: "nook.clipsync", qos: .userInitiated)
 
@@ -205,6 +243,10 @@ final class SyncHost {
             }
             // Changed while ClipSync was away, or before it was up.
             if Pref.bool(Pref.trayShare) != filesOn { send(["do": "set", "id": "local", "what": "files", "on": !filesOn]) }
+            if !devices.isEmpty {
+                offer = nil
+                if let held { self.held = nil; share(text: held.text, png: held.png) }
+            }
             if phoneOn, wantsPhone { wantsPhone = false; send(["do": "phone-invite"]) }
             used()
         case "phone-invite": withAnimation(Motion.page) { (welcomed, phone) = (nil, Invite(url: text("url").isEmpty ? text("awayURL") : text("url"), away: text("url").isEmpty ? "" : text("awayURL"), until: until())) }
@@ -214,7 +256,23 @@ final class SyncHost {
             Haptic.tick(major: true)
         case "clip":
             used()
-            if text("kind") == "text" { receive?(text("text"), nil) } else { receive?(nil, Data(base64Encoded: text("png"))) }
+            if text("kind") == "text" { receive?(text("text"), nil, text("from")) } else { receive?(nil, Data(base64Encoded: text("png")), text("from")) }
+        case "missed":
+            used()
+            missed?((d["clips"] as? [[String: Any]] ?? []).compactMap { v in
+                let words = v["text"] as? String, png = (v["png"] as? String).flatMap { Data(base64Encoded: $0) }
+                guard words != nil || png != nil, let at = v["at"] as? Double else { return nil }
+                return Missed(text: words, png: png, from: v["from"] as? String ?? "", at: Date(timeIntervalSince1970: at / 1000), now: v["now"] as? Bool ?? false)
+            })
+        case "waiting":
+            guard devices.isEmpty, !text("name").isEmpty, !text("address").isEmpty else { return }
+            let one = Found(name: text("name"), address: text("address"), away: text("via") == "tailscale")
+            offer = one
+            Alerts.clear("clipsync")
+            Alerts.card(.init(symbol: "link", tint: .white, title: "Connect to \(one.name)?", subtitle: "Type the code it is showing, and what you copy on one is on the other.",
+                              actions: [.init(id: "no", title: "Not now"), .init(id: "yes", title: "Type the code", prominent: true)], tag: "clipsync")) { [weak self] in
+                if $0 == "yes" { AppModel.shared.notch.hide(); AppModel.shared.settings.show("clipsync") } else { self?.offer = nil }
+            }
         case "joined": withAnimation(Motion.page) { (welcomed, problem) = (text("name"), nil) }; Haptic.tick(major: true)
         case "nearby":
             let list = (d["computers"] as? [[String: Any]] ?? []).compactMap { v -> Found? in
@@ -245,8 +303,15 @@ final class SyncHost {
     // MARK: What you do
 
     func share(text: String? = nil, png: Data? = nil) {
-        guard stage == .on, !devices.isEmpty else { return }
-        if let text { send(["do": "clip", "text": text]) } else if let png { send(["do": "clip", "png": png.base64EncodedString()]) }
+        guard Self.wanted else { return }
+        // Resting, or on its way: it is woken, and gets the newest of these once it is up.
+        guard stage == .on else {
+            if stage == .off || stage == .starting { held = (text, png) }
+            if stage == .off, process == nil { start() }
+            return
+        }
+        guard !devices.isEmpty else { return }
+        if let text { send(["do": "clip", "text": text]) } else if let png { send(png: png) }
         used()
     }
     func addPhone() {
@@ -353,13 +418,14 @@ final class SyncHost {
         // The last phone gone, so there's no page to keep open for one.
         if d.phone, !devices.contains(where: { $0.phone && $0.id != d.id }) { send(["do": "phone", "on": false]) }
     }
+    func forgetOffer() { offer = nil; Alerts.clear("clipsync") }
     func closeInvite() { withAnimation(Motion.page) { (phone, computer, welcomed, problem) = (nil, nil, nil, nil) } }
 
     // MARK: When it isn't used
 
     func used() {
         rest?.cancel(); rest = nil
-        ends = stage == .on ? OnDemand.ends(after: Pref.int(Pref.clipSyncUnused, 240), inUse: filesOn || anyoneHere || phone != nil || computer != nil, from: .now) : nil
+        ends = stage == .on ? OnDemand.ends(after: Pref.int(Pref.syncRest, 0), inUse: filesOn || anyoneHere || phone != nil || computer != nil, from: .now) : nil
         guard let ends else { return }
         let t = DispatchSource.makeTimerSource(queue: .main)
         t.schedule(wallDeadline: .now() + ends.timeIntervalSinceNow, leeway: .seconds(60))
@@ -401,6 +467,8 @@ struct SyncDevices: View {
             if let problem = host.problem { Label(problem, systemImage: "exclamationmark.triangle.fill").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true).transition(.blurFade) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        // Another computer is showing a code: here is where it goes.
+        .onChange(of: host.offer, initial: true) { _, one in if let one, !joining { (joining, address) = (true, one.address) } }
         .animation(Motion.page, value: host.devices)
         .animation(Motion.page, value: host.problem)
     }
@@ -408,7 +476,7 @@ struct SyncDevices: View {
     private func computer(_ invite: SyncHost.Invite) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("On the other computer").font(.system(size: 15, weight: .semibold))
-            Text("In Nook, open Settings, ClipSync and choose “Join another computer”. This computer shows up there by itself; type in the code. Without Nook, run “clipsync join NAME ADDRESS”.").font(.system(size: 12.5, weight: .medium)).foregroundStyle(.white.opacity(0.8)).fixedSize(horizontal: false, vertical: true)
+            Text("In Nook, open Settings, ClipSync and choose “Join another computer”. If it isn’t connected to anything yet, it asks you by itself. Type in the code. Without Nook, run “clipsync join NAME ADDRESS”.").font(.system(size: 12.5, weight: .medium)).foregroundStyle(.white.opacity(0.8)).fixedSize(horizontal: false, vertical: true)
             fact("Code", invite.code)
             HStack(spacing: 10) { fact(invite.away.isEmpty ? "Address" : "On this network", invite.address); if !invite.away.isEmpty { fact("With Tailscale", invite.away) } }
             HStack {
@@ -460,7 +528,7 @@ struct SyncDevices: View {
                 .onSubmit(joinNow)
             HStack(spacing: 8) {
                 HoodButton(title: "Join", symbol: "checkmark", filled: true, label: true, action: joinNow).disabled(address.isEmpty || code.isEmpty).opacity(address.isEmpty || code.isEmpty ? 0.5 : 1)
-                HoodButton(title: "Cancel", symbol: "xmark", label: true) { withAnimation(Motion.page) { joining = false } }
+                HoodButton(title: "Cancel", symbol: "xmark", label: true) { host.forgetOffer(); address = ""; withAnimation(Motion.page) { joining = false } }
             }
         }
         // Only one there: it is the one you mean.
@@ -471,6 +539,7 @@ struct SyncDevices: View {
         guard !address.isEmpty, !code.isEmpty else { return }
         host.join(address, code: code)
         (code, address) = ("", "")
+        host.forgetOffer()
         withAnimation(Motion.page) { joining = false }
     }
 }

@@ -80,7 +80,7 @@ swift test                    # NookCore logic: parsing, drag scales, timer math
 scripts/build-app.sh --run    # release build → /Applications/Nook.app, signs, relaunches
 scripts/make-signing-cert.sh  # once per Mac: a fixed signing identity, so macOS keeps Nook's permissions across builds
 scripts/energy-check.sh 30    # CPU, idle wakeups and memory at idle (target: 0 wakeups/s)
-scripts/release.sh 1.2.0 "notes"  # build universal, push the app to the dist branch, notes to CHANGELOG.md (apps self-update)
+scripts/release.sh 1.2.0 "notes"  # Mac built here, Windows by GitHub from the same version; both go to the dist branch (apps self-update)
 scripts/parts.txt             # the exact Flick and ClipSync that go inside. To bring in a newer one, change its commit and release Nook
 scripts/flick.sh              # builds the Flick that goes inside (build-app.sh runs it; NOOK_PARTS=clipsync leaves Flick out)
 scripts/install.sh            # what friends run (curl … | bash): installs the newest build from the dist branch
@@ -96,15 +96,22 @@ drawing and everything else Windows has to be asked for. Change the Mac's files 
 
 ```bash
 NOOK_PORT=1 swift build           # the Windows version built on a Mac: run it after any change here
+NOOK_PORT=1 swift test --filter PortTests   # how presses and drags are shared out on Windows
 scripts/windows/words.py          # after changing what Nook says about a Mac, its keys or its apps
 scripts/windows/pretend.sh        # runs it with no Windows at all; also acts out steps you give it
 scripts/windows/build.ps1         # on Windows: builds build\Nook
 scripts/windows/check.ps1         # on Windows: points, types, clicks, reads, quits and comes back, and keeps pictures
+scripts/windows/drags.ps1         # on Windows: drags everything that can be dragged, with a picture while each is held
+scripts/windows/flick.ps1         # on GitHub's PCs only: the real Nook and the real Flick together
+scripts/windows/install-check.ps1 # on GitHub's PCs only: installs with the line, over itself, and takes it off again
 ```
 
-- GitHub builds and checks both kinds of PC on every push (`.github/workflows/windows.yml`), and keeps the app and the pictures.
+- GitHub builds and checks both kinds of PC for every pull request and on `main` (`.github/workflows/windows.yml`), and keeps the app and the pictures.
+  Nook is built once for each; what points and types then runs on machines of its own, side by side.
 - What only Apple has is in `#if !PORT`, or a file left out in `Package.swift` with one of the same name in `Sources/Nook/Windows`.
   Leave the setting out too: never show a switch that does nothing.
+- Windows can deliver a press while Nook is still inside the last one. `tell` in `WindowsHost/src/lib.rs` makes those wait; wrap anything that waits for
+  an answer on purpose in `meanwhile`. Never give the keyboard back or hide a window while a button is down: `holding` and `let_go` in `window.rs`.
 - Ask Windows for things by name with `Windows.call` or `Windows.ask`, and answer in `WindowsHost/src/lib.rs`.
 
 ## Layout
@@ -192,6 +199,8 @@ dropped on the tile), `perform(_:)` (commands inside the app), `start()`, `willT
   reminder at a time follows up, on the days `FirstDays` says. The welcome is `WelcomePage` (what Nook does) and `WelcomeSetup` (setting it up).
 - **The pin** is the only thing that keeps the notch open while you use other apps (`state.pinned`). Clicking inside is `state.held`, which only
   lets the pointer go further before it closes.
+- **What comes out of the top** (the pulled timer, Flick's pill) hangs from `Mouth.on(screen)`: the camera, or the island on a screen
+  without one, as on every PC. Never test for a camera alone, or half the screens get nothing.
 - **Haptics** go through `Haptic.tick`, for things moving under the fingers. A click already taps back, so it gets none.
 - **Keys in the notch.** ← and → always change page. Give a page its own ↑, ↓ and Return with
   `.pageKeys("id", move:enter:)`; without it they scroll its list.

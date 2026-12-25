@@ -393,6 +393,10 @@ final class NotchHost: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard state.open else { return nil }
         let hit = super.hitTest(point)
+        #if PORT
+        // The Mac lets the pointer through wherever nothing is drawn. Windows asks here, and the window is larger than the notch.
+        if hit === self || hit === hood || hit === pages || hit === shade || hit === glass || hit === held { return floor.path?.contains(point) == true ? self : nil }
+        #endif
         return hit === self || hit === hood || hit === pages || hit === shade || hit === glass || hit === held ? self : hit
     }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }

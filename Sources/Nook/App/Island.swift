@@ -118,6 +118,13 @@ final class IslandShelf: NSObject {
 
     /// Hanging from the top edge (the dip), the notch opens out of it the way it opens out of the camera.
     func hangs(on screen: NSScreen) -> Bool { connection(on: screen) == nil && Self.form.attached && screen.nookCutout == nil && frame(on: screen) != nil }
+    /// What a drop comes out of here, on a screen without a camera.
+    func mouth(on screen: NSScreen) -> Mouth? {
+        guard connection(on: screen) == nil, let window = panels.first(where: { $0.screen == screen }) else { return nil }
+        let look = look(for: window), at = look.rect.offsetBy(dx: window.frame.minX, dy: window.frame.minY)
+        let hangs = look.hangs(in: window.frame.size), sag = hangs ? look.sag : 0
+        return Mouth(frame: NSRect(x: at.minX, y: at.minY - sag, width: at.width, height: at.height + sag), kind: hangs ? .hanging : .capsule, sag: sag, busy: look.live)
+    }
     /// How far the middle of the dip bends down, for the notch to start from.
     func sag(on screen: NSScreen) -> CGFloat {
         guard connection(on: screen) == nil, let window = panels.first(where: { $0.screen == screen }) else { return 0 }
@@ -678,7 +685,7 @@ final class IslandBody: NSView {
 
     static func path(_ look: IslandLook, over: Bool, in size: CGSize) -> CGPath {
         let swell: CGFloat = over && Motion.moves && Pref.string(Pref.islandMotion) != "still" ? 1 : 0
-        if look.form.attached && (!look.live || look.rect.maxY >= size.height) {
+        if look.hangs(in: size) {
             var rest = look.rect.size
             rest.width += 8 * swell
             let hood = Hood.at(0, rest: rest, open: rest, restSag: look.sag + 2 * swell)
@@ -714,6 +721,7 @@ struct IslandContent: View {
     let face: IslandFace
     let screen: NSScreen
     private var notch: NotchController { AppModel.shared.notch }
+    @State private var pull = CameraPull()
 
     var body: some View {
         GeometryReader { space in
@@ -743,6 +751,10 @@ struct IslandContent: View {
                 }
             }
             .frame(width: look.live ? look.rect.width : target.width, height: height)
+            // Pressed and pulled down, a timer comes out of it, as it does out of the camera.
+            .highPriorityGesture(DragGesture(minimumDistance: 6, coordinateSpace: .global)
+                .onChanged { pull.dragged(by: $0.translation) }
+                .onEnded { _ in _ = pull.up() })
             .position(x: space.size.width / 2, y: height / 2)
         }
         .font(.system(size: 12, weight: .semibold, design: .rounded))

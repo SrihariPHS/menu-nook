@@ -104,6 +104,15 @@ pub fn windows() -> Vec<(HWND, u32)> {
     let _ = unsafe { EnumWindows(Some(each), LPARAM((&raw mut out) as isize)) };
     out
 }
+/// Flick has no window of the ordinary kind, only its pill and a hidden one it listens on.
+fn flick() -> Option<(HWND, u32)> {
+    unsafe {
+        let h = FindWindowW(w!("Flick.Host"), None).ok()?;
+        let mut pid = 0;
+        GetWindowThreadProcessId(h, Some(&mut pid));
+        (known(&exe(pid)?) == Some("local.srihari.Flick")).then_some((h, pid))
+    }
+}
 /// The program a window belongs to. Store apps live inside a frame that belongs to Windows.
 fn owner(h: HWND, pid: u32) -> u32 {
     if !exe(pid).is_some_and(|e| e.to_ascii_lowercase().ends_with("applicationframehost.exe")) {
@@ -326,6 +335,7 @@ pub fn call(kind: &str, rest: &str, v: &Value) -> Option<Value> {
                 Some(Value::Array(
                     windows()
                         .into_iter()
+                        .chain(flick())
                         .filter_map(|(h, p)| {
                             let p = owner(h, p);
                             if seen.contains(&p) {
@@ -366,7 +376,10 @@ pub fn call(kind: &str, rest: &str, v: &Value) -> Option<Value> {
             }
             (_, "activate" | "close" | "hide") => {
                 let pid = int(v, "id") as u32;
-                let l: Vec<_> = windows().into_iter().filter(|&(h, p)| owner(h, p) == pid).collect();
+                let mut l: Vec<_> = windows().into_iter().filter(|&(h, p)| owner(h, p) == pid).collect();
+                if rest == "close" {
+                    l.extend(flick().filter(|f| f.1 == pid));
+                }
                 for &(h, _) in &l {
                     match rest {
                         "activate" => {
@@ -392,7 +405,7 @@ pub fn call(kind: &str, rest: &str, v: &Value) -> Option<Value> {
                 std::thread::spawn(move || answer(ask, installed()));
                 None
             }
-            (_, "about") => Some(json!({"version": update::VERSION, "windows": system::build(), "name": std::env::var("COMPUTERNAME").unwrap_or_default()})),
+            (_, "about") => Some(json!({"version": update::VERSION, "arch": std::env::consts::ARCH, "windows": system::build(), "name": std::env::var("COMPUTERNAME").unwrap_or_default()})),
             (_, "login") => Some(login(v)),
             (_, "identity") => {
                 let p = shell(text(v, "file"));
@@ -428,6 +441,15 @@ fn register() {
     util::reg_set(root, "Software\\Classes\\nook", "URL Protocol", Some(""));
     util::reg_set(root, "Software\\Classes\\nook\\shell\\open\\command", "", Some(&format!("\"{exe}\" --link \"%1\"")));
     util::reg_set(root, "Software\\Classes\\AppUserModelId\\Nook.App", "DisplayName", Some("Nook"));
+    // In Installed apps, where people look to take something off. Written each time, so the version is right after an update.
+    let Some(home) = Path::new(&*exe).parent().map(|d| d.to_string_lossy().into_owned()) else { return };
+    let placed = std::env::var("LOCALAPPDATA").is_ok_and(|l| home.eq_ignore_ascii_case(&format!("{l}\\Programs\\Nook")));
+    if placed && Path::new(&home).join("Uninstall.ps1").is_file() {
+        let off = format!("powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{home}\\Uninstall.ps1\"");
+        for (name, value) in [("DisplayName", "Nook"), ("DisplayVersion", update::VERSION), ("Publisher", "Nook (open source)"), ("DisplayIcon", &exe), ("InstallLocation", &home), ("UninstallString", &off), ("QuietUninstallString", &off), ("URLInfoAbout", "https://github.com/SrihariPHS/menu-nook")] {
+            util::reg_set(root, "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Nook", name, Some(value));
+        }
+    }
 }
 /// Whether a terminal finds `nook`, and making it so.
 fn terminal(set: bool) -> Value {

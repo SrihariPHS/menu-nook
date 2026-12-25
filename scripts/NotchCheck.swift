@@ -448,13 +448,16 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         for id in Strip.all where Strip.isOn(id) && id != "mirror" {
             notch.reveal(id); await wait(0.45); check("\(id) opens in the notch", notch.isOpen && state.page == id, state.page); notch.hide(animated: false); await wait(0.1)
         }
-        // A question, from being asked to feedback, without leaving the notch.
+        // A question, from being asked to feedback, without leaving the notch. It starts switched off, and asking for one switches it on.
+        check("Speak is off until asked for", !Strip.isOn("speak"))
         let q = speak.question(); speak.ask(q, focus: true); await wait(0.9); check("answering is in the notch", state.page == "speak" && speak.card.session?.prompt.id == q.id && !NSApp.windows.contains { $0.isVisible && $0 is FloatingPanel && $0.title != "Nook Notch" }); fits("answering")
         speak.card.session?.answer = "People who read a lot just know more"; await wait(0.2); notch.hide(); await wait(0.9); notch.select("speak"); await wait(0.8); check("half an answer survives closing", speak.card.session?.answer.hasPrefix("People") == true); fits("answer kept")
         UserDefaults.standard.set(false, forKey: Pref.speakCoach); speak.card.submit(); await wait(0.6); check("saved without a coach", speak.state.history.first?.answer.hasPrefix("People") == true && speak.card.session?.phase == .feedback); fits("feedback"); speak.card.dismiss(); await wait(0.6); check("back to the questions", speak.card.session == nil); fits("speak")
         if let past = speak.state.history.first { speak.review(past); await wait(0.6); check("a past answer opens in the notch", speak.card.session?.record?.id == past.id && state.page == "speak"); speak.card.dismiss() }
         // One arriving by itself waits its hour and never takes over a page.
         notch.hide(animated: false); await wait(0.3); speak.ask(speak.question(), focus: false); await wait(0.8); check("a question arrives quietly", state.page == "ask" && !state.pinned); fits("ask"); speak.answerWaiting(); await wait(0.6); check("and is answered in place", state.page == "speak" && speak.waiting == nil); speak.card.dismiss()
+        Strip.set("speak", false); notch.hide(animated: false); await wait(0.3); model.tool("speak")?.perform(NookCommand(tool: "speak", action: "open")); await wait(0.6); check("Speak opens by name when it was off", notch.isOpen && state.page == "speak", state.page)
+        Strip.set("wisdom", false); notch.hide(animated: false); await wait(0.3); model.tool("wisdom")?.perform(NookCommand(tool: "wisdom", action: "open")); await wait(0.6); check("Quotes too", notch.isOpen && state.page == "wisdom", state.page); notch.hide(animated: false); await wait(0.3)
         // Alerts take turns and give the page back.
         notch.select("plan"); await wait(0.6); var did: [String] = []
         for n in ["first", "second"] { Alerts.card(.init(symbol: "timer", tint: .orange, title: n, subtitle: "5 min timer finished", actions: [.init(id: "snooze", title: "Snooze 5m"), .init(id: "restart", title: "Restart"), .init(id: "done", title: "Done", prominent: true)])) { did.append(n + $0) } }
@@ -689,6 +692,21 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
             let cam = CGRect(x: 230, y: 0, width: 190, height: 32)
             for (n, (x, y, gap, kick, out)) in [(325, 70, 0, 0, 1), (340, 170, 0, 0, 1), (190, 200, 0, 0, 1), (330, 268, 0, 0, 1), (330, 270, 0.12, 0.8, 1), (330, 272, 0.4, 0.3, 1), (330, 274, 0.75, -0.3, 1), (330, 276, 1, 0, 1), (120, 250, 0.3, 0.2, 1), (560, 120, 0, 0, 1), (330, 276, 1, 0, 0.3)].enumerated() as EnumeratedSequence<[(CGFloat, CGFloat, CGFloat, CGFloat, CGFloat)]> {
                 await paint("goo-\(n)", CGSize(width: 650, height: 320), Goo(out: out, gap: gap, kick: kick, at: CGPoint(x: x, y: y), home: 325, camera: cam) { Text("25m").font(.system(size: 23, weight: .semibold, design: .rounded)).foregroundStyle(.orange) }.background(Color(white: 0.6)))
+            }
+        }
+        if wanted("island") {
+            // The same out of each island: the dip, the pill, the dot, one with a timer in it, and the bare edge of the screen.
+            let kinds: [(String, CGRect, Mouth)] = [("dip", CGRect(x: 237, y: 0, width: 176, height: 8), Mouth(frame: .zero, kind: .hanging, sag: 6)), ("pill", CGRect(x: 262, y: 6, width: 126, height: 32), Mouth(frame: .zero, kind: .capsule)),
+                                                    ("dot", CGRect(x: 316, y: 12, width: 18, height: 18), Mouth(frame: .zero, kind: .capsule)), ("busy", CGRect(x: 265, y: 0, width: 120, height: 32), Mouth(frame: .zero, kind: .hanging, busy: true)), ("edge", CGRect(x: 245, y: 0, width: 160, height: 0), Mouth(frame: .zero, kind: .hanging))]
+            for (name, at, mouth) in kinds {
+                for (n, (x, y, gap, out)) in [(325, 60, 0, 1), (400, 150, 0, 1), (330, 270, 0.4, 1), (325, 60, 0, 0.25)].enumerated() as EnumeratedSequence<[(Double, Double, Double, Double)]> {
+                    await paint("island-\(name)-\(n)", CGSize(width: 650, height: 320), Goo(out: out, gap: gap, kick: 0, at: CGPoint(x: x, y: y), home: 325, camera: at, mouth: mouth) { Text("25m").font(.system(size: 23, weight: .semibold, design: .rounded)).foregroundStyle(.orange) }.background(Color(white: 0.6)))
+                }
+            }
+            // Off the dial: the timer's own colour, over the notch it is in.
+            for (n, (x, y, gap, out, fill)) in [(325, 90, 0, 1, Color.orange), (400, 190, 0, 1, .orange), (330, 290, 0.4, 1, .orange), (330, 75, 0, 1, Color(white: 0.36)), (325, 60, 0, 0.3, .orange)].enumerated() as EnumeratedSequence<[(Double, Double, Double, Double, Color)]> {
+                await paint("island-dial-\(n)", CGSize(width: 650, height: 340), Goo(out: out, gap: gap, kick: 0, at: CGPoint(x: x, y: y), home: 325, camera: CGRect(x: 314, y: 39, width: 22, height: 22), mouth: Mouth(frame: .zero, kind: .capsule), fill: fill) {
+                    Text("25m").font(.system(size: 23, weight: .semibold, design: .rounded)).foregroundStyle(.black) }.background(alignment: .top) { Color.black.frame(height: 130) }.background(Color(white: 0.6)))
             }
         }
         if wanted("stack") {
@@ -1022,7 +1040,7 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         }
         check("a sentence is still a to-do first", Finding.find("pick up the timre").first?.kind == .todo || Finding.find("pick up the timre").first?.kind == .line, Finding.find("pick up the timre").map(\.title).joined(separator: ", "))
         // Settings finds the setting itself, with the page it is on.
-        for (typed, want) in [("swipe up", "Swipe up"), ("island", "Island"), ("open at login", "Open Nook at login"), ("clear glas", "Clear glass")] {
+        for (typed, want) in [("swipe up", "Swipe up"), ("island", "Island shape and position"), ("open at login", "Open Nook at login"), ("clear glas", "Clear glass")] {
             let got = SettingsIndex.find(typed); check("Settings: “\(typed)” finds \(want)", got.prefix(3).contains { $0.title == want }, got.prefix(4).map(\.title).joined(separator: ", "))
         }
         check("Settings: a tool by a slip of a key", SettingsIndex.find("timre").first?.title == "Timer", SettingsIndex.find("timre").prefix(3).map(\.title).joined(separator: ", "))
@@ -1053,7 +1071,9 @@ app.run()
     func photo(_ name: String) async { guard let out = ProcessInfo.processInfo.environment["OUT"], let w = Q.win as NSWindow? else { return }; if QAFilm.locked { QAFilm.still(w, to: out + "/share-\(name).png"); return }; let p = Process(); p.executableURL = URL(filePath: "/usr/sbin/screencapture"); p.arguments = ["-x", "-o", "-l\(w.windowNumber)", out + "/share-\(name).png"]; try? p.run(); while p.isRunning { await wait(0.02) } }
     func file(_ name: String, _ bytes: Int) -> URL { let u = URL(fileURLWithPath: here + "/" + name); var data = Data(count: bytes); data.withUnsafeMutableBytes { arc4random_buf($0.baseAddress!, bytes) }; try? data.write(to: u); return u }
     func names() -> [String] { tray.items.files.map(\.lastPathComponent) }
-    d.set("tray", forKey: Pref.notchStrip); host.receive = { _, _ in }
+    d.set("tray", forKey: Pref.notchStrip); let clips = model.tool("clipboard") as! ClipboardTool; Strip.set("clipboard", true); clips.start()
+    func copied() -> [String] { clips.history.clips.compactMap(\.text) }
+    func copy(_ s: String) { qaPasteboard.clearContents(); qaPasteboard.setString(s, forType: .string); clips.check() }
     let plan = file("Plan.pdf", 40_000); tray.items.add([plan]); notch.show(on: screen, takeFocus: true); notch.select("tray"); await wait(0.9); await photo("before")
     check("not shared until asked, and nothing running", !host.sharing && host.stage == .off && !Pref.bool(Pref.trayShare))
     model.handle(URL(string: "nook://tray/share?arg=on")!); await wait(0.5); check("a link only shows the switch", tray.asksToShare && !Pref.bool(Pref.trayShare) && host.stage == .off); await photo("asks")
@@ -1061,7 +1081,8 @@ app.run()
     check("what was in the tray is shared", await until(4) { host.shelf.map(\.name) == ["Plan.pdf"] }, "\(host.shelf.map(\.name))"); check("and still the same file here", tray.items.files == [plan])
     host.addPhone(); check("a phone's code comes up", await until(6) { host.phone?.url.isEmpty == false }, host.problem ?? ""); await wait(0.6); await photo("phone")
     if host.phone?.away.isEmpty == false { check("with one for anywhere", host.phone!.away != host.phone!.url && host.phone!.away.contains("://")); check("which can be chosen", await press("Anywhere")); await wait(0.5); await photo("phone-anywhere") } else { print("note: no Tailscale here, so no code for anywhere") }
-    host.closeInvite(); host.addComputer(); check("a computer's code comes up", await until(4) { host.computer?.code.isEmpty == false }); await wait(0.6); await photo("computer"); host.closeInvite(); await wait(0.4)
+    host.closeInvite(); check("on with nobody to pass copies to, and it knows", host.unconnected); notch.select("clipboard"); await wait(0.9); await photo("unconnected"); check("one press from there", await press("Connect one")); await wait(0.6); await photo("connect"); notch.select("tray"); await wait(0.6)
+    host.addComputer(); check("a computer's code comes up", await until(4) { host.computer?.code.isEmpty == false }); await wait(0.6); await photo("computer"); host.closeInvite(); await wait(0.4)
     // The other computer, joined from here by looking for it.
     there.say(["do": "setup", "name": "Studio"]); check("the other one is up", await until(6) { there.last("status")?["configured"] as? Bool == true }); there.say(["do": "set", "id": "local", "what": "files", "on": true])
     let theirs = file("From Studio.txt", 9_000); there.say(["do": "shelf-add", "paths": [theirs.path]]); _ = await until(3) { (there.last("shelf")?["items"] as? [Any])?.count == 1 }
@@ -1085,6 +1106,14 @@ app.run()
     // Away and back: ClipSync killed, and changes made while it is gone.
     there.stop(); check("notices the other has gone", await until(20) { !host.devices.contains { $0.here } }); if let film = tray.items.files.first(where: { $0.lastPathComponent == "Film.mov" }) { tray.items.remove(film) }
     there.start(); check("a change made while apart arrives", await until(40) { host.devices.contains { $0.here } && !there.items().isEmpty && !there.items().contains { $0["name"] as? String == "Film.mov" } }, "\(there.items().map { $0["name"] ?? "" })")
+    // Copies, there and back, and the ones made while the other computer was asleep.
+    there.say(["do": "clip", "text": "copied on the other one"]); check("a copy comes across and says who from", await until(5) { clips.history.clips.first?.text == "copied on the other one" && clips.history.clips.first?.app == "Studio" } && qaPasteboard.string(forType: .string) == "copied on the other one", "\(clips.history.clips.first.map { "\($0.text ?? "") from \($0.app ?? "")" } ?? "nothing")")
+    copy("copied here"); check("and one goes back", await until(5) { there.last("clip")?["text"] as? String == "copied here" })
+    there.stop(); _ = await until(20) { !host.devices.contains { $0.here } }; copy("while the other slept"); await wait(0.3); there.start()
+    check("it is there when the other wakes", await until(40) { (there.last("missed")?["clips"] as? [[String: Any]])?.last?["text"] as? String == "while the other slept" }, "\(there.last("missed") ?? [:])")
+    host.stop(); await wait(1); there.say(["do": "clip", "text": "first missed"]); await wait(0.1); there.say(["do": "clip", "text": "second missed"]); await wait(0.3); host.woke()
+    check("what this one missed is in its list, in order", await until(30) { Array(copied().prefix(2)) == ["second missed", "first missed"] }, "\(copied().prefix(4))"); check("and the newest is ready to paste", qaPasteboard.string(forType: .string) == "second missed"); check("each only once", Set(copied()).count == copied().count, "\(copied())")
+    host.stop(); await wait(1); copy("this wakes it"); check("copying wakes a resting ClipSync, and still arrives", await until(30) { there.last("clip")?["text"] as? String == "this wakes it" || ((there.last("missed")?["clips"] as? [[String: Any]])?.contains { $0["text"] as? String == "this wakes it" } ?? false) }, "\(host.stage)")
     host.shareTray(false); check("off keeps the tray and stops sharing", await until(4) { !host.sharing && host.shelf.isEmpty } && !names().isEmpty); let kept = names(); tray.items.remove(tray.items.files[0]); await wait(0.6); check("taking one out then changes nothing there", !there.items().isEmpty || kept.isEmpty)
     host.turn(false); check("and disconnecting ends it", await until(4) { host.stage == .off } && !Pref.bool(Pref.syncOn)); there.stop()
 }
@@ -1135,7 +1164,7 @@ app.run()
     check("Deny is in reach under a long list", await press("Deny")); check("and the list goes with the question", await until(1) { link.state.access.isEmpty && link.state.accessLines.isEmpty })
     // Several Flicks in a row. The words in the box stay with the one they were for.
     pill.open(); await wait(0.5); await type("for the first"); _ = await until(1) { link.text == "for the first" }
-    check("+ adds another", await press("New Flick")); check("and opens it, empty", await until(2) { link.state.several && link.state.hue == 1 && link.text.isEmpty && pill.typing }, "\(link.state.row.map(\.id)) “\(link.text)”"); await wait(0.7); await photo("row")
+    check("+ adds another", await press("New Flick")); if env["OUT"] != nil { for i in 0..<5 { await wait(0.04); await photo("bud\(i)") } }; check("and opens it, empty", await until(2) { link.state.several && link.state.hue == 1 && link.text.isEmpty && pill.typing }, "\(link.state.row.map(\.id)) “\(link.text)”"); await wait(0.7); await photo("row")
     await type("slow job"); enter(); check("it works", await until(1) { link.state.working }); await wait(0.6)
     check("back to the first, by its mark", await press("Open Flick 1")); check("with its words", await until(1.5) { link.state.hue == 0 && link.text == "for the first" }, link.text); check("while the other works on beside it", link.state.after.first?.working == true); await wait(0.6); await photo("row-working")
     link.send(["do": "test-ask", "id": "f2"]); check("one that needs you says so", await until(1) { link.state.after.first?.asks == true }); await wait(0.5); await photo("row-asks")
@@ -1161,7 +1190,7 @@ app.run()
     // Unused.
     check("stays open unless asked", link.ends == nil); d.set(15, forKey: Pref.flickUnused); link.doze(); check("the countdown", abs((link.ends?.timeIntervalSinceNow ?? 0) - 900) < 5); pill.open(); await wait(0.5); check("not while you're using it", link.ends == nil); pill.close(); d.set(0, forKey: Pref.flickUnused); link.doze()
     // Turned off here, Flick keeps going in its own window.
-    Strip.set("flick", false); check("turning it off lets go", await until(3) { link.stage == .off } && (try? String(contentsOfFile: env["FLICK_LOG"]!, encoding: .utf8))?.contains("gone") == true && last("quit") == nil); check("and leaves the strip", !NotchController.places.contains { $0.id == "flick" })
+    Strip.set("flick", false); check("turning it off lets go", await until(3) { link.stage == .off && (try? String(contentsOfFile: env["FLICK_LOG"]!, encoding: .utf8))?.contains("gone") == true } && last("quit") == nil); check("and leaves the strip", !NotchController.places.contains { $0.id == "flick" })
     // Flick's own pill pushed up into the notch comes in from where it was let go; pulled down, it goes back.
     let from = CGRect(x: screen.frame.midX - 243, y: screen.visibleFrame.maxY - 76, width: 486, height: 76)
     FlickDock.shared.take(from: from); await wait(0.05)

@@ -430,7 +430,7 @@ final class NotchController: NSObject {
     /// Press the camera and pull: a timer comes away in your hand, length growing as you go down.
     func pullTimer(from point: NSPoint) -> PullDragSession? {
         guard let timer = AppModel.shared.tool("timer") as? TimerTool, let screen = screen ?? NSScreen.screens.first(where: { $0.frame.contains(point) }) else { return nil }
-        let top = screen.nookConnection?.minY ?? screen.visibleFrame.maxY
+        let top = Mouth.on(screen)?.frame.minY ?? screen.visibleFrame.maxY
         // What was open goes back into the camera, so the timer hangs in the clear.
         if state.open, !state.pinned, !state.touring, !Self.quiet.contains(state.page) { hide() }
         return startTimerDrag(timer, from: NSRect(x: point.x - 1, y: min(point.y, top), width: 2, height: 2))

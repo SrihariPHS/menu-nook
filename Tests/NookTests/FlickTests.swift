@@ -29,6 +29,12 @@ import Testing
         #expect(!s.underway && s.active)
     }
 
+    /// Windows can't do everything a Mac can yet, and says so.
+    @Test func whatItLacksIsntOffered() throws {
+        #expect(try state(#"{"title":"Ready","lacks":["capture","pin"]}"#).lacks == ["capture", "pin"])
+        #expect(try state(#"{"title":"Ready"}"#).lacks.isEmpty)
+    }
+
     @Test func anOlderFlickStillReads() throws {
         let busy = try state(#"{"phase":"Opening Mail","busy":true,"question":"open mail","ready":true}"#)
         #expect(!busy.knowsRow && busy.title == "Working…" && busy.words.isEmpty && !busy.takes)
