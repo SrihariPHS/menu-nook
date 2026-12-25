@@ -77,8 +77,10 @@ final class PlanTool: NookTool {
             if settling.contains(item.id) { copy.doneAt = nil }
             return copy
         }
-        let order = Plan.todos(view, now: .now, keepDone: keepDone).map(\.id)
-        return order.compactMap { id in items.first { $0.id == id } }
+        let order = Plan.todos(view, now: .now, keepDone: keepDone)
+        guard !settling.isEmpty else { return order }
+        // As it is, finished or not: only its place is kept.
+        return order.map { item in settling.contains(item.id) ? self.item(item.id) ?? item : item }
     }
 
     var notes: [PlanItem] { Plan.notes(items) }
