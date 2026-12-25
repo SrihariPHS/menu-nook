@@ -140,6 +140,7 @@ pub fn call(what: &str, v: &Value) -> Option<Value> {
                 Some(json!(util::base64(&b)))
             }
             "kinds" => {
+                let Some(_o) = Open::new() else { return Some(json!(["app.nook.busy"])) };
                 let mut k = vec![];
                 // Marked by whoever copied it as not to be kept: passwords, mostly.
                 if [w!("ExcludeClipboardContentFromMonitorProcessing"), w!("Clipboard Viewer Ignore")].iter().any(|n| has(format(*n))) || barred(w!("CanIncludeInClipboardHistory")) {
@@ -160,10 +161,10 @@ pub fn call(what: &str, v: &Value) -> Option<Value> {
         }
     }
 }
-/// There, and set to no.
+/// There, and set to no. The clipboard is open already.
 unsafe fn barred(name: PCWSTR) -> bool {
     let f = format(name);
-    has(f) && Open::new().is_some_and(|_o| read(f).is_some_and(|b| b.len() >= 4 && b[..4] == [0; 4]))
+    has(f) && read(f).is_some_and(|b| b.len() >= 4 && b[..4] == [0; 4])
 }
 /// A picture as other programs expect it on the clipboard.
 fn dib(p: &pictures::Picture) -> Vec<u8> {
