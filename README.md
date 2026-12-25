@@ -184,7 +184,7 @@ a notch get a small floating island instead.
     arrive. Two Macs that only have Nook can also pair directly, and that turns itself off after 4 hours without a copy.
 - **Tandem** puts your other computers and Android phones in windows of Nook's, to see and use, and lets them use this Mac if you say yes.
   Turn it on under Connected apps. There is nothing else to install on this Mac.
-  - **The other device** needs [Tandem](https://github.com/SrihariPHS/tandem) too, or a Nook with Tandem turned on, and both need
+  - **The other device** needs [Tandem](https://github.com/SrihariPHS/tandem) too, or Nook on another Mac with Tandem turned on, and both need
     [Tailscale](https://tailscale.com) signed in to the same account. Nook says which of those is missing.
   - **Nobody gets in unasked.** A new device waits for your yes, and while someone sees this screen their name stays beside the camera
     with **Disconnect** next to it.
