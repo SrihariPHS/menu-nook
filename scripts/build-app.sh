@@ -22,6 +22,9 @@ app=build/Nook.app
 rm -rf $app
 mkdir -p $app/Contents/MacOS $app/Contents/Resources
 cp "$bin" $app/Contents/MacOS/Nook
+# Names only a debugger reads, and more than half of the file. Both are kept here, to make sense of a crash report.
+slim() { mkdir -p build/symbols; cp $1 build/symbols/${1:t}; strip -x $1 2>/dev/null; }
+[[ $config == debug ]] || slim $app/Contents/MacOS/Nook
 cp Resources/Info.plist $app/Contents/Info.plist
 cp -R docs/licenses $app/Contents/Resources/Licenses
 # Version from VERSION; build number from the commit count, so every build is distinct.
@@ -56,6 +59,7 @@ if [[ -x build/tandem ]]; then
   mkdir -p $app/Contents/Helpers
   cp build/tandem $app/Contents/Helpers/tandem
   scripts/tandem-window.sh "${bin:h}/TandemWindow" $app/Contents/Helpers
+  [[ $config == debug ]] || slim $app/Contents/Helpers/Tandem.app/Contents/MacOS/Tandem
   cp build/tandem-licences.txt $app/Contents/Resources/Licenses/Tandem-parts.txt
 fi
 [[ -f Resources/AppIcon.icns ]] && cp Resources/AppIcon.icns $app/Contents/Resources/

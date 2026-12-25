@@ -77,8 +77,11 @@ rsync -rc --delete $w/next/Package.swift $w/next/Sources $w/next/Tests $w/; cd $
 for product in Nook TandemWindow; do swift build --disable-index-store -c ${CONFIG:-debug} --product $product -Xswiftc -Xfrontend -Xswiftc -warn-long-expression-type-checking=1200 > build.log 2>&1 || { grep error: build.log | sort -u | head -30; exit 1; }; done
 mkdir -p $A/Contents/MacOS
 print '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>NotchCheck</string><key>CFBundleIdentifier</key><string>app.nook.NotchCheck</string><key>CFBundleName</key><string>NotchCheck</string><key>CFBundlePackageType</key><string>APPL</string><key>LSUIElement</key><true/></dict></plist>' > $A/Contents/Info.plist
-cp .build/${CONFIG:-debug}/Nook $A/Contents/MacOS/NotchCheck; codesign --force --sign - $A 2>/dev/null
-$root/scripts/tandem-window.sh .build/${CONFIG:-debug}/TandemWindow $w/window app.nook.NotchCheck.tandem-window; codesign --force --sign - $w/window/Tandem.app 2>/dev/null
+cp .build/${CONFIG:-debug}/Nook $A/Contents/MacOS/NotchCheck;
+# A release is checked without the names build-app.sh takes out, as people get it.
+slim() { [[ ${CONFIG:-debug} == debug ]] || strip -x $1 2>/dev/null; }; slim $A/Contents/MacOS/NotchCheck
+codesign --force --sign - $A 2>/dev/null
+$root/scripts/tandem-window.sh .build/${CONFIG:-debug}/TandemWindow $w/window app.nook.NotchCheck.tandem-window; slim $w/window/Tandem.app/Contents/MacOS/Tandem; codesign --force --sign - $w/window/Tandem.app 2>/dev/null
 fi; cd $w
 # Stands in for another app's menu.
 print 'import AppKit
