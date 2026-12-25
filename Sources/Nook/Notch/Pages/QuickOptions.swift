@@ -84,7 +84,7 @@ struct QuickOptions: View {
         case "speak": if let tool = AppModel.shared.tool(id) as? SpeakTool { Often("Ask me through the day", on: Pref.speakSchedule, every: Pref.speakEvery, [30, 60, 120, 180], set: tool.setSchedule, changed: tool.syncSchedule) }
         case "wisdom": if let tool = AppModel.shared.tool(id) as? WisdomTool { Often("Show one through the day", on: Pref.wisdomSchedule, every: Pref.wisdomEvery, [30, 60, 120, 240], set: tool.setSchedule, changed: tool.syncSchedule) }
         case "flick": Rest("Quit Flick when unused for", Pref.flickUnused) { FlickLink.shared.doze() }
-        case "minicast": Rest("Turn off when unused for", Pref.tandemUnused) { TandemService.shared.rest() }
+        case "minicast": Rest("Rest when unused for", Pref.tandemUnused) { TandemService.shared.rest() }
         case "menubar": ChoicePicker("Hide them again", key: Pref.menuBarRehide, RehideMode.self)
         default: EmptyView()
         }
