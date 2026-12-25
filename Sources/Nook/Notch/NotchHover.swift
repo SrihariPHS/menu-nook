@@ -6,6 +6,16 @@ extension View {
     func notchHover(_ action: @escaping @MainActor (Bool) -> Void) -> some View {
         background { NotchPointerRegion(action: action).accessibilityHidden(true) }
     }
+    /// For a list that Return picks from: the pointer chooses a row by moving to it. One that turns up under a pointer left lying there
+    /// while you type is not a choice, and Return must still take the best answer.
+    func notchPicks(_ pick: @escaping @MainActor () -> Void) -> some View { notchHover { if $0, Lying.moved { pick() } } }
+}
+
+/// Where the pointer lay at the last key press.
+@MainActor enum Lying {
+    private static var at: NSPoint?
+    static func typed() { at = NSEvent.mouseLocation }
+    static var moved: Bool { NSEvent.mouseLocation != at }
 }
 
 private struct NotchPointerRegion: NSViewRepresentable {

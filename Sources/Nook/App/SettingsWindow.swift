@@ -512,7 +512,7 @@ struct SettingsIndex: Identifiable {
         .init(title: "Clipboard history", words: "copy paste maccy keep number clips nine", section: "clipboard"),
         .init(title: "Copy between this Mac, your phone and other computers", words: "clipsync share phone iphone android windows linux hub pair qr code clipboard universal tailscale", section: "clipsync"),
         .init(title: "The same tray on all your devices", words: "clipsync share files shelf send phone iphone android computer sync airdrop tailscale", section: "tray"),
-        .init(title: "Versions of Flick and ClipSync", words: "update updates included inside", section: "general"),
+        .init(title: "Versions of Flick, ClipSync and Tandem", words: "update updates included inside", section: "general"),
         .init(title: "Floating videos and subtitles", words: "player captions ads corner picture in picture pip", section: "float"),
         .init(title: "X filters and sign-in", words: "twitter instagram whatsapp sites feeds reposts", section: "feeds"),
         .init(title: "Awake rules and closed lid", words: "sleep caffeine amphetamine battery charging display downloading", section: "awake"),
@@ -523,7 +523,7 @@ struct SettingsIndex: Identifiable {
         .init(title: "Copy words or a colour from the screen", words: "ocr text picture screenshot eyedropper color paste numbers", section: "clipboard"),
         .init(title: "Study sessions", words: "pomodoro focus break rounds subject", section: "timer"),
         .init(title: "Messages, people and mail", words: "inbox chats whatsapp telegram instagram imessage text unread reply favourites contacts full disk access gmail", section: "inbox"),
-        .init(title: "Tandem, and when it turns off", words: "phone android mirror screen viewer minicast computer remote battery auto unused", section: "tandem"),
+        .init(title: "Tandem: use your other computers here, and this Mac from them", words: "phone android iphone screen viewer minicast computer remote control tailscale rest unused", section: "tandem"),
         .init(title: "Flick in the notch, and when it quits", words: "voice talk control computer use agent codex claude ask assistant pill below left", section: "flick"),
         .init(title: "Hide other apps’ menu bar icons", words: "bartender ice hidden divider", section: "menubar"),
     ]

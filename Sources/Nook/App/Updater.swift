@@ -27,6 +27,7 @@ final class Updater {
         var all: [(String, String)] = []
         if let flick = FlickLink.inside.flatMap({ Bundle(url: $0) }) { all.append(("Flick", flick.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")) }
         if SyncHost.inside != nil { all.append(("ClipSync", Bundle.main.object(forInfoDictionaryKey: "NookClipSync") as? String ?? "")) }
+        if TandemService.inside != nil { all.append(("Tandem", Bundle.main.object(forInfoDictionaryKey: "NookTandem") as? String ?? "")) }
         return all
     }()
 
@@ -120,11 +121,15 @@ final class Updater {
             throw error
         }
         status = "Updated to \(release.version). Restarting…"
-        relaunch(here)
+        relaunch(here, clearing: dir)
     }
 
+    /// In one step, so nothing ever sees half a Nook. `replaceItemAt` lets macOS list the app while it is still taking the old one apart, and
+    /// then it won't open what it listed. The old one is left where the new one was, to be cleared once this has quit.
     private func swap(_ app: URL, into here: URL) throws {
-        if FileManager.default.fileExists(atPath: here.path) {
+        if renamex_np(app.path, here.path, UInt32(RENAME_SWAP)) == 0 {
+            // In place already.
+        } else if FileManager.default.fileExists(atPath: here.path) {
             _ = try FileManager.default.replaceItemAt(here, withItemAt: app)
         } else {
             try FileManager.default.createDirectory(at: here.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -148,11 +153,14 @@ final class Updater {
     /// Quits Nook and opens it again.
     func restart() { relaunch(Bundle.main.bundleURL) }
 
-    /// A tiny shell waits for this process to quit, then opens the new copy.
-    private func relaunch(_ app: URL) {
+    /// A tiny shell waits for this process to quit, then opens the new copy. macOS is asked to list the app afresh first: it won't open one
+    /// that isn't what it listed. And `open` says all is well even then, so it looks for itself, and tries again.
+    private func relaunch(_ app: URL, clearing used: URL? = nil) {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/sh")
-        p.arguments = ["-c", "while kill -0 \(ProcessInfo.processInfo.processIdentifier) 2>/dev/null; do sleep 0.2; done; open \"$0\"", app.path]
+        p.arguments = ["-c", "while kill -0 \(ProcessInfo.processInfo.processIdentifier) 2>/dev/null; do sleep 0.2; done; [ -n \"$2\" ] && rm -rf \"$2\"; for i in 1 2 3 4 5; do \"$3\" -f \"$0\"; open \"$0\"; sleep 2; pgrep -qf \"$1\" && exit; done",
+                       app.path, "^(/private)?" + NSRegularExpression.escapedPattern(for: app.path) + "/Contents/MacOS/", used?.path ?? "",
+                       "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"]
         try? p.run()
         NSApp.terminate(nil)
     }

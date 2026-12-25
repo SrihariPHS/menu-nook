@@ -63,6 +63,7 @@ final class AppModel {
     func startIfNeeded() {
         guard !started else { return }
         started = true
+        Strip.carryOver()
         tools.forEach { $0.start() }
         status.install()
         hotkeys.install()

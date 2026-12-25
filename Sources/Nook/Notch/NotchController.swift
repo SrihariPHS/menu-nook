@@ -804,6 +804,7 @@ final class NotchController: NSObject {
     // MARK: Keys
 
     private func key(_ event: NSEvent) -> Bool {
+        Lying.typed()
         let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
         let field = panel?.firstResponder as? NSTextView
         if field?.hasMarkedText() == true { return false }

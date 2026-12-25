@@ -302,102 +302,67 @@ struct WhisperPage: View {
 
 struct TandemPage: View {
     @State private var service = TandemService.shared
-    @State private var installed = TandemService.installed
+    @AppStorage(Pref.tandemOn) private var on = false
 
     var body: some View {
         VStack(spacing: 12) {
             HStack(spacing: 14) {
-                if let icon = AppArt.icon(Companion.tandem.identifier) { ArtIcon(image: icon, size: 48).frame(width: 60).saturation(service.state == .off ? 0 : 1).opacity(service.state == .off ? 0.7 : 1) }
-                else { Image(systemName: "macbook.and.iphone").font(.system(size: 30, weight: .medium)).frame(width: 60) }
+                Glyph(service.watching.isEmpty ? "macbook.and.iphone" : "eye.fill").font(.system(size: 29, weight: .medium)).frame(width: 60).opacity(on ? 1 : 0.7)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.system(size: 20, weight: .semibold)).contentTransition(.opacity)
-                    Text(service.problem ?? detail).font(.system(size: 12.5, weight: .medium)).foregroundStyle(.white.opacity(service.problem == nil ? 0.78 : 1)).lineLimit(2).contentTransition(.opacity)
+                    Text(detail).font(.system(size: 12.5, weight: .medium)).foregroundStyle(.white.opacity(service.problem == nil ? 0.78 : 1)).lineLimit(3).fixedSize(horizontal: false, vertical: true).contentTransition(.opacity)
                 }
                 Spacer(minLength: 8)
-                if installed {
-                    if service.always, service.state != .off { HoodButton(title: "Only when I need it", symbol: "leaf", label: true) { Task { await service.startAtLogin(false) } } }
-                    HoodButton(title: service.state == .on || service.state == .stopping ? "Turn off" : "Turn on", symbol: "power", filled: service.state != .on, label: true) {
-                        Task { if service.state == .on { await service.turnOff() } else { await service.turnOn() } }
-                    }
-                    .disabled(service.state == .starting || service.state == .stopping)
-                }
+                if on, !service.sessions.isEmpty { HoodButton(title: "Disconnect", symbol: "stop.fill", filled: true, label: true) { service.disconnect() } }
+                else if on, let trouble = service.trouble { HoodButton(title: trouble.button, symbol: "arrow.up.right", filled: true, label: true, action: trouble.act) }
+                if on || TandemService.here { HoodButton(title: on ? "Turn off" : "Turn on", symbol: "power", filled: !on, label: true) { on ? service.turn(false) : ConnectedApp.tandem.connect() } }
+                else { HoodButton(title: "How to get it", symbol: "arrow.up.right", label: true) { NSWorkspace.shared.open(ConnectedApp.tandem.page) } }
             }
             let devices = service.devices.prefix(6)
-            if installed, !devices.isEmpty {
+            if on, !devices.isEmpty {
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10) {
                     ForEach(devices) { d in
-                        BigTile(title: d.name, detail: d.detail) { service.open(d) } icon: { Glyph(d.symbol).font(.system(size: 19, weight: .medium)) }
-                            .help(d.status?.isEmpty == false ? d.status! : service.state == .on ? "Show \(d.name) in a window" : "Turn Tandem on and show \(d.name)")
+                        BigTile(title: d.name, detail: d.detail) { service.show(d) } icon: { Glyph(d.symbol).font(.system(size: 19, weight: .medium)) }
+                            .opacity(d.ready ? 1 : 0.6).help(d.ready ? "Show \(d.name) in a window" : d.detail)
                     }
                 }
                 .privacySensitive().transition(.blurFade)
             }
-            HStack(spacing: 10) {
-                if installed { BigTile(title: "Add a device", detail: "Set one up") { service.add() } icon: { Image(systemName: "plus").font(.system(size: 19, weight: .semibold)) } }
-                BigTile(title: "Settings", detail: installed ? "When it turns off" : "Tandem and MiniCast") { AppModel.shared.notch.hide(); AppModel.shared.settings.show("minicast") } icon: { Image(systemName: "gearshape.fill").font(.system(size: 19, weight: .medium)) }
+            if on {
+                HStack(spacing: 10) {
+                    BigTile(title: "Add a device", detail: "And what each may do here") { service.show(nil) } icon: { Glyph("plus").font(.system(size: 19, weight: .semibold)) }
+                    BigTile(title: "Settings", detail: "What the other device needs") { AppModel.shared.notch.hide(); AppModel.shared.settings.show("tandem") } icon: { Glyph("gearshape.fill").font(.system(size: 19, weight: .medium)) }
+                }
+                .transition(.blurFade)
             }
         }
         .frame(width: 560)
+        .animation(Motion.page, value: on)
         .animation(Motion.page, value: service.devices)
         .animation(Motion.page, value: service.state)
-        .task { installed = TandemService.installed; service.problem = nil; await service.look() }
+        // Looks when you do, and not again until you come back.
+        .task { service.resume(); await service.find() }
     }
 
     private var title: String {
-        guard installed else { return "Tandem isn’t on this Mac" }
-        return switch service.state { case .off: "Tandem is off"; case .starting: "Turning on…"; case .on: "Tandem is on"; case .stopping: "Turning off…" }
+        guard on else { return TandemService.here ? "Tandem is off" : "Tandem isn’t on this Mac" }
+        if !service.watching.isEmpty { return service.watching.formatted(.list(type: .and)) + " can see this screen" }
+        return switch service.state { case .off: "Tandem stopped"; case .starting: "Turning on…"; case .on: "Tandem is on"; case .resting: "Tandem is resting" }
     }
     private var detail: String {
-        guard installed else { return "It shows your phone and other computers on this one." }
+        guard on else { return "Use your other computers and Android phones here, and this Mac from any of them. While it’s off, nothing of it runs." }
+        if let problem = service.problem { return problem }
+        if let trouble = service.trouble { return trouble.text }
         switch service.state {
-        case .off, .stopping: return service.devices.isEmpty ? "It uses no battery until you turn it on." : "It uses no battery. Choose a device to turn it on."
+        case .off: return "It will try again by itself."
         case .starting: return "This takes a moment."
+        case .resting: return "Your other devices can’t reach this Mac until you open one here."
         case .on:
-            if service.always { return "It starts when you log in and runs all day." }
-            if TandemScreen.any { return "It stays on while a screen is open." }
-            return service.ends.map { "Turns off at \($0.formatted(date: .omitted, time: .shortened)) if you don’t use it." } ?? "It stays on until you turn it off."
+            if !service.watching.isEmpty { return "Disconnect them here at any time." }
+            if service.byApp { return "The Tandem app is open and does the work. Quit it, and Nook takes over." }
+            if !service.open { return "This Mac lets nobody in at the moment. You can still use the others." }
+            return service.devices.isEmpty ? "Add a phone or another computer to begin." : service.ends.map { "Rests at \($0.formatted(date: .omitted, time: .shortened)) if it isn’t used." } ?? "Choose a device to see it here."
         }
-    }
-}
-
-/// What Tandem says it knows about. Asked once each time the page opens, with Tandem's own command.
-nonisolated struct TandemDevice: Codable, Identifiable, Equatable {
-    let id: String, kind: String, name: String
-    var os: String?, via: String?, status: String?
-    /// It's this Mac.
-    var here: Bool?
-    private enum CodingKeys: String, CodingKey { case id, kind, name, os, via, status, here = "self" }
-
-    var symbol: String { kind == "phone" ? "smartphone" : name.localizedCaseInsensitiveContains("mini") ? "macmini" : name.localizedCaseInsensitiveContains("book") ? "laptopcomputer" : "desktopcomputer" }
-    var detail: String {
-        if status?.isEmpty == false { return "Needs setting up in Tandem" }
-        if kind == "phone" { return via.map { "Phone, through \($0)" } ?? "Phone" }
-        return ["mac": "Mac", "linux": "Linux computer", "windows": "Windows computer"][os ?? ""] ?? "Computer"
-    }
-    var ready: Bool { status?.isEmpty != false }
-
-    /// The ones it knew last time, so you can choose one while Tandem is off.
-    static var remembered: [TandemDevice] {
-        get { (UserDefaults.standard.data(forKey: Pref.tandemSeen)).flatMap { try? JSONDecoder().decode([TandemDevice].self, from: $0) } ?? [] }
-        set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: Pref.tandemSeen) }
-    }
-
-    @concurrent static func all() async -> [TandemDevice]? {
-        guard await TandemService.port == 48480, let app = await Companion.tandem.url else { return nil }
-        let process = Process(), out = Pipe()
-        process.executableURL = app.appending(path: "Contents/MacOS/tandem-node")
-        process.arguments = ["devices"]
-        process.standardOutput = out
-        process.standardError = FileHandle.nullDevice
-        guard (try? process.run()) != nil else { return nil }
-        let stop = DispatchWorkItem { process.terminate() }
-        DispatchQueue.global().asyncAfter(deadline: .now() + 6, execute: stop)
-        let data = out.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        stop.cancel()
-        guard let found = (try? JSONDecoder().decode([TandemDevice].self, from: data))?.filter({ $0.here != true }) else { return nil }
-        remembered = found
-        return found
     }
 }
 

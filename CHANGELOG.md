@@ -4,11 +4,19 @@ Install or update: `curl -fsSL https://raw.githubusercontent.com/SrihariPHS/menu
 
 ## Next
 
-Flick and ClipSync are part of Nook now: one download, one version, one update.
+Flick, ClipSync and Tandem are part of Nook on a Mac now: one download, one version, one update. (On Windows, Flick and ClipSync.)
 
+- On a Mac, Tandem is built in. Turn it on and your other computers and Android phones open in windows of Nook's, to see and use, and they can use this Mac if you say yes. There is nothing else to install here; the other device needs Tandem, or Nook on another Mac, and both need Tailscale.
+- Off means off. With ClipSync and Tandem off, no program of theirs is running and no port is open, and Nook wakes no more often than if you had never turned them on. That is measured, after using them in many different ways, by a check that fails if anything is left behind.
+- ClipSync and Tandem are one switch each, in Settings and on their pages. Turning one off puts back what turning it on changed.
+- While someone sees this Mac's screen through Tandem, their name is beside the camera with a button to disconnect them. A new device that asks to come in shows a card.
+- If you have the Tandem app too, they share devices and settings, and never get in each other's way.
+- Nook keeps up when it holds a lot. With 500 to-dos, Plan opens in about a fifth of the time and takes far less memory. Typing and searching the clipboard answer sooner with long lists and long copies.
+- A large picture copied on another device no longer freezes Nook while it arrives.
+- On Windows, a copy is kept even if another program is using the clipboard at that moment.
 - Flick comes inside Nook on Apple silicon Macs. Connect it in Settings and it opens; there is nothing else to install, and it is updated when Nook is. An update waits while Flick is working and opens it again afterwards. If you have Flick by itself, it keeps working, or press "Use the one in Nook".
 - Flick in the notch looks and works like Flick's own pill: the same rows, controls and approvals, steps as they happen, and + for another Flick beside it. Each keeps its own words and its own work, and a mark shows when one is done or needs you.
-- The same tray on all your devices. Open the tray, press "Share with your devices" and turn it on: a file you put in is on your other computers and on your phone's page, and theirs appear in yours, with who they came from. Take one out and it goes everywhere; undo brings it back. Files go straight between your devices, encrypted, however large.
+- The same tray on all your devices. Open the tray, press "Share with your devices" and turn it on: a file you put in is on your other computers and on your phone's page, and theirs appear in yours, with who they came from. Take one out and it goes everywhere; undo brings it back. Files go straight between your devices, encrypted, up to 1 GB each.
 - ClipSync works away from home over Tailscale. Nook finds the computer that is showing a code, on your network or on Tailscale, and the phone's code has an "Anywhere" choice.
 - Joining another computer keeps what you were paired with until the new one has said yes, so a wrong code costs nothing.
 - `nook tray` lists, adds and takes out files, and `nook version --json` says which Flick and ClipSync are inside.
@@ -24,8 +32,13 @@ Flick and ClipSync are part of Nook now: one download, one version, one update.
 - ClipSync keeps going while Nook is open. It used to stop for good after four hours without a copy, and nothing said so. It starts again by itself if it stops, and you can still have it rest under Settings.
 - The Clipboard page says when no other computer is connected and connects one from there. A computer showing a code is offered to your others by name.
 - Settings says "Not finished" or "No device yet" for an app that isn't set up, instead of "Connected", and brings Flick's own setup to the front when it still needs you.
+- Speaking questions and quotes through the day are off until you turn them on. If you never touched those settings, they stop with this update: turn them on again on the Speak and Quotes pages. If you had chosen them yourself, they carry on.
 - `nook speak now` and `nook wisdom open` switch the tool on when it is off. On a new Nook they did nothing.
 - Searching Settings puts a setting with that name before pages that only mention it.
+- Return takes the best answer when the pointer happens to be lying where another one turns up, on Type anything and on the Clipboard page. It could search the web instead of opening the tool you typed.
+- Text copied straight after a picture stays the newest, in the list and on your other devices. The picture used to end up on top.
+- Nook no longer crashes when the clipboard is hidden while ClipSync is still sharing it.
+- After an update, Nook makes sure it has really opened again.
 
 ## 2.0.0 · 2026-12-20
 

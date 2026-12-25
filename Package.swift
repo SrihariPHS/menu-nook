@@ -52,7 +52,14 @@ if !port {
         .executableTarget(
             name: "Nook",
             dependencies: ["NookCore", "ClipSyncCore"],
-            exclude: ["Windows"],
+            exclude: ["Windows", "Tools/MiniCast/TandemScreen.swift"],
+            swiftSettings: [.defaultIsolation(MainActor.self)]
+        ),
+        // Tandem's windows, in a program that ends with the last of them (scripts/tandem-window.sh puts it together).
+        .executableTarget(
+            name: "TandemWindow",
+            dependencies: ["NookCore"],
+            path: "Sources", sources: ["TandemWindow", "Nook/Tools/MiniCast/TandemScreen.swift"],
             swiftSettings: [.defaultIsolation(MainActor.self)]
         ),
     ]

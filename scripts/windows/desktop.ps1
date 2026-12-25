@@ -26,6 +26,7 @@ public static class Machine {
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr h, System.Text.StringBuilder s, int n);
   [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] static extern void keybd_event(byte k, byte scan, uint f, IntPtr e);
   [DllImport("user32.dll")] static extern void mouse_event(uint f, int x, int y, uint d, IntPtr e);
   public static string InFront() { var h = GetForegroundWindow(); var c = new System.Text.StringBuilder(200); var t = new System.Text.StringBuilder(200); GetClassNameW(h, c, 200); GetWindowTextW(h, t, 200); return c + " '" + t + "'"; }
   /// A click on an empty part of the desktop, as whoever sits at it would have done something by now. Until then Windows can keep
@@ -38,6 +39,9 @@ public static class Machine {
       while ((h = FindWindowExW(IntPtr.Zero, h, k, null)) != IntPtr.Zero) { var s = new System.Text.StringBuilder(200); GetWindowTextW(h, s, 200); var t = s.ToString();
         if (k == "#32770" ? t == "System Properties" || t == "Performance Options" : t.EndsWith("wsl.exe")) { Shut(h); n++; }
         else if (k != "#32770" && h == front) { ShowWindow(h, 7); n++; } } }
+    // The Start menu, left open by the machine: Escape is how anybody would put it away.
+    var kind = new System.Text.StringBuilder(200); var name = new System.Text.StringBuilder(200); GetClassNameW(front, kind, 200); GetWindowTextW(front, name, 200);
+    if (kind.ToString() == "Windows.UI.Core.CoreWindow" && (name.ToString() == "Search" || name.ToString() == "Start")) { keybd_event(27, 0, 0, IntPtr.Zero); keybd_event(27, 0, 2, IntPtr.Zero); n++; }
     return n; }
 }
 '@

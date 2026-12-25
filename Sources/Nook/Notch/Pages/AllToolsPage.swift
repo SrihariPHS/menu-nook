@@ -173,7 +173,7 @@ private struct FoundRow: View {
             .contentShape(.rect)
         }
         .buttonStyle(SoftPress(scale: 0.985))
-        .notchHover { if $0 { over() } }
+        .notchPicks(over)
         .accessibilityAddTraits(lit ? .isSelected : [])
     }
 }

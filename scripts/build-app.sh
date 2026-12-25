@@ -15,19 +15,24 @@ for a in "$@"; do
   esac
 done
 
-swift build -c $config $archs --product Nook
+for product in Nook TandemWindow; do swift build -c $config $archs --product $product; done
 bin="$(swift build -c $config $archs --show-bin-path)/Nook"
 app=build/Nook.app
 
 rm -rf $app
 mkdir -p $app/Contents/MacOS $app/Contents/Resources
 cp "$bin" $app/Contents/MacOS/Nook
+# Names only a debugger reads, and more than half of the file. Both are kept here, to make sense of a crash report.
+slim() { mkdir -p build/symbols; cp $1 build/symbols/${1:t}; strip -x $1 2>/dev/null; }
+[[ $config == debug ]] || slim $app/Contents/MacOS/Nook
 cp Resources/Info.plist $app/Contents/Info.plist
 cp -R docs/licenses $app/Contents/Resources/Licenses
 # Version from VERSION; build number from the commit count, so every build is distinct.
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $(<VERSION)" $app/Contents/Info.plist
-# Which ClipSync is inside, for Settings and `nook version --json`.
-/usr/libexec/PlistBuddy -c "Add :NookClipSync string $(awk '$1 == "clipsync" { print substr($3, 1, 7) }' scripts/parts.txt)" $app/Contents/Info.plist
+# Which ClipSync and Tandem are inside, for Settings and `nook version --json`.
+for part in ClipSync Tandem; do
+  /usr/libexec/PlistBuddy -c "Add :Nook$part string $(awk -v p=${(L)part} '$1 == p { print substr($3, 1, 7) }' scripts/parts.txt)" $app/Contents/Info.plist
+done
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $(git rev-list --count HEAD 2>/dev/null || echo 1)" $app/Contents/Info.plist
 # Signed as "Nook Developer" when this Mac has that certificate (scripts/make-signing-cert.sh):
 # the same identity every build, so macOS keeps Nook's permissions (Accessibility, camera)
@@ -36,7 +41,7 @@ cp -R docs/licenses $app/Contents/Resources/Licenses
 # hardened runtime and a timestamp, so release.sh can notarize and downloads open without a warning.
 devid=$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/"Developer ID Application:/ { print $2; exit }')
 identity=$(security find-identity -p codesigning 2>/dev/null | awk '/"Nook Developer"/ { print $2; exit }')
-# Flick and ClipSync come inside, so there is nothing to install for them and they are updated with Nook.
+# Flick, ClipSync and Tandem come inside, so there is nothing to install for them and they are updated with Nook.
 FLICK_SIGN=${identity:--} scripts/flick.sh
 if [[ -d build/Flick.app ]]; then
   mkdir -p $app/Contents/Helpers
@@ -49,12 +54,20 @@ if [[ -x build/clipsync ]]; then
   cp build/clipsync $app/Contents/Helpers/clipsync
   cp build/clipsync-licences.txt $app/Contents/Resources/Licenses/ClipSync-parts.txt
 fi
+scripts/tandem.sh ${archs:+--universal}
+if [[ -x build/tandem ]]; then
+  mkdir -p $app/Contents/Helpers
+  cp build/tandem $app/Contents/Helpers/tandem
+  scripts/tandem-window.sh "${bin:h}/TandemWindow" $app/Contents/Helpers
+  [[ $config == debug ]] || slim $app/Contents/Helpers/Tandem.app/Contents/MacOS/Tandem
+  cp build/tandem-licences.txt $app/Contents/Resources/Licenses/Tandem-parts.txt
+fi
 [[ -f Resources/AppIcon.icns ]] && cp Resources/AppIcon.icns $app/Contents/Resources/
 [[ -f AGENTS.md ]] && cp AGENTS.md $app/Contents/Resources/
 # What is inside is signed first. Flick keeps the signature it was built with, so macOS remembers what you allowed it.
-helper=$app/Contents/Helpers/clipsync
+helpers=($app/Contents/Helpers/(clipsync|tandem)(N)) window=$app/Contents/Helpers/Tandem.app
 if [[ -n $devid ]]; then
-  [[ -f $helper ]] && codesign --force --sign "$devid" --options runtime --timestamp --identifier app.nook.Nook.clipsync $helper
+  for helper in $helpers; do codesign --force --sign "$devid" --options runtime --timestamp --identifier app.nook.Nook.${helper:t} $helper; done
   if [[ -d $app/Contents/Helpers/Flick.app ]]; then
     flick=$app/Contents/Helpers/Flick.app
     find $flick/Contents -type f \( -name '*.dylib' -o -name '*.so' -o -perm +111 \) -print0 | while IFS= read -r -d '' f; do
@@ -62,9 +75,11 @@ if [[ -n $devid ]]; then
     done
     codesign --force --sign "$devid" --options runtime --timestamp --entitlements Resources/Flick.entitlements $flick
   fi
+  [[ -d $window ]] && codesign --force --sign "$devid" --options runtime --timestamp $window
   codesign --force --sign "$devid" --options runtime --timestamp --entitlements Resources/Nook.entitlements $app
 else
-  [[ -f $helper ]] && codesign --force --sign "${identity:--}" --timestamp=none --identifier app.nook.Nook.clipsync $helper
+  for helper in $helpers; do codesign --force --sign "${identity:--}" --timestamp=none --identifier app.nook.Nook.${helper:t} $helper; done
+  [[ -d $window ]] && codesign --force --sign "${identity:--}" --timestamp=none $window
   codesign --force --sign "${identity:--}" --timestamp=none $app
 fi
 

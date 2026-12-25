@@ -5,6 +5,15 @@ let qaPasteboard = NSPasteboard.withUniqueName()
 /// How often each part of the notch was laid out, and how long that took.
 @MainActor var qaLayouts: [String: (Int, Double)] = [:]
 @MainActor var qaPointer = NSPoint(x: 5, y: 5)
+/// What would have opened in your browser.
+@MainActor var qaOpened: [URL] = []
+/// The pointer comes to be over whatever is at `p`, as macOS says it: also when that has just turned up under it.
+@MainActor func qaEnter(_ p: NSPoint, in window: NSWindow) {
+    let event = NSEvent.enterExitEvent(with: .mouseEntered, location: window.convertPoint(fromScreen: p), modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil)!
+    func each(_ v: NSView) { v.subviews.forEach(each)
+        if String(reflecting: type(of: v)).contains("NotchPointerRegion"), v.window === window, v.convert(v.bounds, to: nil).contains(window.convertPoint(fromScreen: p)) { v.mouseEntered(with: event) } }
+    if let c = window.contentView { each(c) }
+}
 struct QAProbe: ViewModifier {
     final class Item { var frame = CGRect.zero, presses = 0, label = "", visible = true, enabled = true, order = 0 }
     @MainActor static var appeared = 0

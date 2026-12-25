@@ -144,20 +144,41 @@ final class ClipboardTool: NookTool {
             clip = Clip(files: urls.map(\.path), app: app?.localizedName, bundle: app?.bundleIdentifier, at: .now)
         } else if let text = pb.string(forType: .string) {
             guard !text.isEmpty, text.utf8.count <= ClipHistory.longest else { return }
-            if !remote { ClipSession.shared.share(text: text); SyncHost.shared.share(text: text) }
-            clip = Clip(text: text, app: remote ? device ?? "ClipSync" : app?.localizedName, bundle: app?.bundleIdentifier, at: .now)
+            let made = Clip(text: text, app: remote ? device ?? "ClipSync" : app?.localizedName, bundle: app?.bundleIdentifier, at: .now)
+            return inTurn { [self] in
+                if !remote { ClipSession.shared.share(text: text); SyncHost.shared.share(text: text) }
+                keep(made)
+            }
         } else if let raw = pb.data(forType: .png) ?? pb.data(forType: .tiff) {
             let isPNG = types.contains(.png), name = UUID().uuidString + ".png", file = Self.imageFolder.appendingPathComponent(name)
             let made = Clip(image: name, app: remote ? device ?? "ClipSync" : app?.localizedName, bundle: app?.bundleIdentifier, at: .now)
             // A big screenshot takes a while to turn into a file, so that happens out of your way.
-            Task {
+            let before = turn, mine = UUID()
+            turnID = mine
+            turn = Task {
+                await before?.value
+                defer { if turnID == mine { turn = nil } }
                 guard let png = await Self.keep(raw, isPNG: isPNG, at: file) else { return }
                 if !remote { ClipSession.shared.share(png: png); SyncHost.shared.share(png: png) }
                 keep(made)
             }
             return
         }
-        if let clip { keep(clip) }
+        if let clip { inTurn { [self] in keep(clip) } }
+    }
+
+    /// The picture still being saved. What is copied after it waits, or it would be listed and sent on as the older of the two.
+    @ObservationIgnored private var turn: Task<Void, Never>?
+    @ObservationIgnored private var turnID = UUID()
+    private func inTurn(_ work: @escaping @MainActor () -> Void) {
+        guard let before = turn else { return work() }
+        let mine = UUID()
+        turnID = mine
+        turn = Task {
+            await before.value
+            work()
+            if turnID == mine { turn = nil }
+        }
     }
 
     /// Which of your devices a copy is coming in from.

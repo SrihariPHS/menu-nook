@@ -134,7 +134,7 @@ struct ClipboardPage: View {
             ScrollView {
                 LazyVStack(spacing: 3) {
                     ForEach(clips) { clip in
-                        ClipRow(clip: clip, on: clip.id == current?.id, chosen: several.contains(clip.id), hover: { if $0 { selected = clip.id } }) {
+                        ClipRow(clip: clip, on: clip.id == current?.id, chosen: several.contains(clip.id), hover: { selected = clip.id }) {
                             if NSEvent.modifierFlags.contains(.command) { pick(clip.id) } else if several.isEmpty { copy(clip) } else { several = [] }
                         }
                             .id(clip.id)
@@ -202,7 +202,7 @@ private struct Setting: View {
 private struct ClipRow: View {
     let clip: Clip
     let on: Bool, chosen: Bool
-    let hover: (Bool) -> Void
+    let hover: () -> Void
     let action: () -> Void
     var body: some View {
         Press(action: action) {
@@ -218,7 +218,7 @@ private struct ClipRow: View {
             .contentShape(.rect)
         }
         .buttonStyle(SoftPress(scale: 0.98))
-        .notchHover { hover($0) }
+        .notchPicks(hover)
         .privacySensitive()
     }
 }

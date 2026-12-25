@@ -388,6 +388,7 @@ struct ClosedSettings: View {
                 case .awake: Hint("Shows while Awake is keeping this Mac from sleeping.")
                 case .unread: Hint("The numbers from Messages, WhatsApp and other chat apps that are open. Checked when you switch apps.")
                 case .flick: Hint("Shows while Flick is working, listening, or waiting for your answer.")
+                case .watched: Hint("Shows while another device sees this Mac’s screen through Tandem. Press it to disconnect them.")
                 case .question: Hint("A speaking question you haven’t answered waits here for an hour.")
                 }
             }
@@ -450,6 +451,7 @@ private struct LivePreview: View {
             case .question: [LiveItem(id: "question", kind: kind, title: "A question", text: "Question", symbol: kind.symbol)]
             case .unread: [LiveItem(id: "unread", kind: kind, title: "3 unread", text: "3", symbol: kind.symbol)]
             case .flick: [LiveItem(id: "flick", kind: kind, title: "Flick", text: "Working", symbol: kind.symbol)]
+            case .watched: [LiveItem(id: "watched", kind: kind, title: "Phone can see this screen", text: "Phone", symbol: kind.symbol)]
             case .awake: [LiveItem(id: "awake", kind: kind, title: "Awake", text: "2h", symbol: "cup.and.heat.waves.fill")]
             }
         }

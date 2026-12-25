@@ -115,13 +115,16 @@ final class SyncHost {
     /// The screen is back on: whoever is around is looked for at once.
     func woke() {
         guard Self.wanted else { return }
-        if process == nil, stage == .off { start() } else { send(["do": "wake"]) }
+        // Another ClipSync had them: it may have been closed since.
+        if process == nil, stage == .off || stage == .busy { start() } else { send(["do": "wake"]) }
     }
 
     func start(takeOver: Bool = false) {
         guard process == nil else { return }
-        began = .now
         guard let binary = Self.binary else { stage = .missing; return }
+        // Turned off a moment ago, and that one is still letting go.
+        if Helpers.wait("clipsync", then: { [weak self] in self?.start(takeOver: takeOver) }) { (problem, stage) = (nil, .starting); return }
+        began = .now
         (problem, stage, configured) = (nil, .starting, false)
         lines = LineReader(limit: 14_000_000)
         round += 1
@@ -161,8 +164,8 @@ final class SyncHost {
 
     func stop() {
         rest?.cancel(); rest = nil
-        // Closing its input is how it is told to go; it saves and leaves by itself.
-        try? input?.close()
+        // It saves and leaves by itself.
+        if let process { Helpers.leave("clipsync", process, input) } else { Helpers.wait("clipsync", then: nil) }
         leaveNetwork()
         round += 1
         (process, input, ends, phone, computer, welcomed, offer, held) = (nil, nil, nil, nil, nil, nil, nil, nil)
@@ -173,10 +176,23 @@ final class SyncHost {
     }
 
     func turn(_ on: Bool) {
-        UserDefaults.standard.set(on, forKey: Pref.syncOn)
-        // The clipboard history is what notices a copy.
-        if on, !Strip.isOn("clipboard") { Strip.set("clipboard", true) }
-        if on { start() } else { UserDefaults.standard.set(false, forKey: Pref.trayShare); stop() }
+        let d = UserDefaults.standard
+        guard !on else {
+            d.set(true, forKey: Pref.syncOn)
+            // The clipboard history is what notices a copy.
+            if !Strip.isOn("clipboard") { Strip.set("clipboard", true); d.set(true, forKey: Pref.syncClipboard) }
+            if Pref.bool(Pref.syncKept) { d.set(false, forKey: Pref.syncKept); d.set(true, forKey: Pref.clipSyncKeep); ClipSession.shared.resume() }
+            return start()
+        }
+        // Stopped before anything is saved: Clipboard hears of every setting that changes, and stops what it finds running.
+        // The pairing between two Nooks goes too, and so does a history that was only on for this.
+        tries = 0
+        stop()
+        ClipSession.shared.stop()
+        d.set(false, forKey: Pref.syncOn)
+        d.set(false, forKey: Pref.trayShare)
+        if Pref.bool(Pref.clipSyncKeep) { d.set(false, forKey: Pref.clipSyncKeep); d.set(true, forKey: Pref.syncKept) }
+        if Pref.bool(Pref.syncClipboard) { d.set(false, forKey: Pref.syncClipboard); Strip.set("clipboard", false) }
     }
 
     private func ended(_ code: Int32, _ mine: Int) {
