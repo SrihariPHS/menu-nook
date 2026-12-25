@@ -15,6 +15,8 @@ struct Tray {
     items: FileTray,
     store: Store<FileTray>,
     failed: bool,
+    /// There was no list to read when Nook started, or it couldn't be read.
+    lost: bool,
     /// Who it is shared with is showing, in its place under the files.
     asks: bool,
 }
@@ -23,12 +25,20 @@ thread_local! {
         items: FileTray::default(),
         store: Store::named(&crate::folder(), "tray"),
         failed: false,
+        lost: false,
         asks: false,
     });
 }
 
 pub fn start() {
-    T.with_borrow_mut(|t| t.items = t.store.load().value().unwrap_or_default());
+    T.with_borrow_mut(|t| {
+        let kept = t.store.load().value();
+        t.lost = kept.is_none();
+        t.items = kept.unwrap_or_default();
+    });
+}
+pub fn lost() -> bool {
+    T.with_borrow(|t| t.lost)
 }
 pub fn look<R>(f: impl FnOnce(&FileTray) -> R) -> R {
     T.with_borrow(|t| f(&t.items))

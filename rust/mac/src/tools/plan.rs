@@ -133,6 +133,10 @@ pub fn make(title: &str, kind: Kind, at: Option<Date>) -> Option<Uuid> {
     changed(at.is_some());
     Some(id)
 }
+/// Something here leads back to the file with this name.
+pub fn is_about(name: &str) -> bool {
+    with(|p| p.items.iter().filter_map(|i| i.about.as_ref()?.url.as_ref()).any(|u| u.contains(name)))
+}
 fn edit(id: Uuid, change: impl FnOnce(&mut PlanItem)) -> Option<bool> {
     with(|p| {
         let i = p.items.iter_mut().find(|i| i.id == id)?;
@@ -163,13 +167,12 @@ pub fn toggle_done(id: Uuid) {
     });
     update(id, |i| i.toggle_done(Date::now()));
     // One finished by its reminder's alert has nothing left to tell of.
-    if !was.is_done() {
-        if let Some(t) = timer::linked(id) {
-            timer::stop(t.id);
-        }
-        sync();
-        reschedule();
+    if let Some(t) = timer::linked(id).filter(|_| !was.is_done()) {
+        timer::stop(t.id);
     }
+    // Opened again, its reminder is still to come.
+    sync();
+    reschedule();
     app::after(0.5, move || {
         let over = with(|p| p.settling.get(&id) == Some(&mine) && p.settling.remove(&id).is_some());
         if over {

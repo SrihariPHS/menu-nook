@@ -4,7 +4,7 @@
 //! often in Low Power Mode, hardly at all while nobody is at the keyboard, and never while the screen sleeps. What was
 //! copied is read only when that number moves. Or, by choice, only when you switch apps, with no timer at all.
 
-use super::{plan, sync, words};
+use super::{plan, sync, tray, words};
 use crate::{app, ax, clip, notch::notch, pages, prefs};
 use nook_core::{
     Command, Date, Uuid,
@@ -41,6 +41,8 @@ struct Clips {
     /// older of the two.
     saving: bool,
     waiting: VecDeque<Box<dyn FnOnce()>>,
+    /// Moves on when the history is cleared or turned off, so a picture still being saved then isn't kept after all.
+    era: u64,
 }
 thread_local! {
     static C: RefCell<Clips> = RefCell::new(Clips {
@@ -58,6 +60,7 @@ thread_local! {
         unsaved: false,
         saving: false,
         waiting: VecDeque::new(),
+        era: 0,
     });
 }
 fn with<R>(f: impl FnOnce(&mut Clips) -> R) -> R {
@@ -236,7 +239,11 @@ pub fn check() {
     let (clip, to) = (from(Clip::image(&name, now)), pictures().join(&name));
     // A big screenshot takes a while to turn into a file, so that happens out of your way.
     in_turn(move || {
-        with(|c| c.saving = true);
+        let era = with(|c| {
+            c.saving = true;
+            c.era
+        });
+        let made = to.clone();
         app::aside(
             move || {
                 let made = if is_png { Some(raw) } else { png_of(&raw) };
@@ -244,8 +251,10 @@ pub fn check() {
                 made.filter(|m| fs::write(&to, m).is_ok())
             },
             move |kept| {
-                if let Some(png) = kept {
-                    sync::share_picture(&png);
+                if with(|c| c.era) != era {
+                    let _ = fs::remove_file(&made);
+                } else if let Some(png) = kept {
+                    sync::share_picture(png);
                     keep(clip);
                     read_pictures();
                 }
@@ -263,6 +272,12 @@ fn take_turns() {
     while let Some(work) = with(|c| if c.saving { None } else { c.waiting.pop_front() }) {
         work();
     }
+}
+fn forget_waiting() {
+    with(|c| {
+        c.era += 1;
+        c.waiting.clear();
+    });
 }
 /// Nook is quitting: what waits for a picture is kept without it.
 pub fn quit() {
@@ -400,8 +415,13 @@ fn keep(clip: Clip) {
 }
 fn forget_pictures(gone: &[Clip]) {
     for name in gone.iter().filter_map(|c| c.image.as_ref()) {
+        // Put in the tray, or what a reminder is about, it is wanted for longer than the history.
+        let file = pictures().join(name).to_string_lossy().into_owned();
+        if tray::files().contains(&nook_core::tray::standard(&file)) || plan::is_about(name) {
+            continue;
+        }
         // Already gone is as good as gone.
-        let _ = fs::remove_file(pictures().join(name));
+        let _ = fs::remove_file(file);
     }
 }
 fn changed() {
@@ -545,6 +565,7 @@ pub fn delete(id: Uuid) {
 }
 /// Keeps pinned clips.
 pub fn clear() {
+    forget_waiting();
     remove("Cleared", |c| !c.pinned);
 }
 fn remove(said: &str, which: impl Fn(&Clip) -> bool) {
@@ -581,6 +602,13 @@ pub fn perform(c: &Command) {
     match c.action.to_lowercase().as_str() {
         a @ ("on" | "off") => {
             prefs::set_bool("clipboard.show", a == "on");
+            if a == "off" {
+                forget_waiting();
+                // It is the history that notices what to share.
+                if sync::wanted() {
+                    sync::turn(false);
+                }
+            }
             rearm();
             notch().refresh(true);
         }

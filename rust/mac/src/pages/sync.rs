@@ -170,6 +170,7 @@ pub fn devices(l: &Look, wide: f64) -> Node {
         if let Some(hub) = l.devices.iter().find(|d| l.joined && !d.phone) {
             buttons.push(hood_text(format!("Add phones on {}", hub.name), 12.0).ink(white(0.74)));
         }
+        buttons.push(HoodButton::new("Turn ClipSync off", "power").node(|| sync::turn(false)));
         all.push(row(8.0, buttons).key("add"));
     }
     if let Some(p) = &l.problem {

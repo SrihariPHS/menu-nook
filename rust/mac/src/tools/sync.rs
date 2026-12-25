@@ -99,12 +99,33 @@ pub struct Look {
     pub welcomed: Option<String>,
 }
 
+/// What goes down the pipe. A picture is turned into words on the way, off the main thread.
+enum Out {
+    Line(Vec<u8>),
+    Picture(Vec<u8>),
+}
+enum Copied {
+    Words(String),
+    Picture(Vec<u8>),
+}
+
 struct Host {
     look: Look,
     phone_on: bool,
     wants_phone: bool,
     /// Closing this is how it is told to go; it saves and leaves by itself.
-    input: Option<mpsc::Sender<Vec<u8>>>,
+    input: Option<mpsc::Sender<Out>>,
+    /// The program itself, by its number and its round. It stays here until it has really gone, so there are never two.
+    process: Option<(i32, u64)>,
+    /// It has been told to go.
+    going: bool,
+    /// Wanted again before the last one had gone, and whether to take over. Only the newest wish counts.
+    next: Option<bool>,
+    /// How often it has stopped by itself lately, and when it last started.
+    tries: usize,
+    began: Date,
+    /// Copied while it was resting or starting: the newest is sent once it is up.
+    held: Option<Copied>,
     /// Which start this is, so a word from an earlier one isn't heard.
     round: u64,
     share: TrayShare,
@@ -124,6 +145,12 @@ thread_local! {
         phone_on: false,
         wants_phone: false,
         input: None,
+        process: None,
+        going: false,
+        next: None,
+        tries: 0,
+        began: Date::DISTANT_PAST,
+        held: None,
         round: 0,
         share: TrayShare::default(),
         kept: Store::named(&crate::folder(), "tray-share"),
@@ -189,7 +216,12 @@ pub fn resume() {
 }
 
 pub fn start(take_over: bool) {
-    if with(|h| h.input.is_some()) {
+    if with(|h| h.process.is_some()) {
+        // Turned off a moment ago, and that one is still letting go of its port and its files.
+        if with(|h| h.going) {
+            with(|h| (h.next, h.look.problem, h.look.stage) = (Some(take_over), None, Stage::Starting));
+            changed();
+        }
         return;
     }
     let Some(program) = binary() else {
@@ -197,11 +229,14 @@ pub fn start(take_over: bool) {
         return changed();
     };
     let round = with(|h| {
-        if h.share == TrayShare::default() {
+        // When the tray itself was lost, so is what was shared from it: the shelf puts the files back. Kept, it would read
+        // as everything having been taken out here, and take it off every other device.
+        if h.share == TrayShare::default() && !tray::lost() {
             h.share = h.kept.load().value().unwrap_or_default();
         }
         (h.look.problem, h.look.stage) = (None, Stage::Starting);
         h.round += 1;
+        h.began = Date::now();
         h.round
     });
     let mut run = process::Command::new(program);
@@ -215,11 +250,16 @@ pub fn start(take_over: bool) {
             return changed();
         }
     };
-    let (send, receive) = mpsc::channel::<Vec<u8>>();
+    let id = child.id() as i32;
+    let (send, receive) = mpsc::channel::<Out>();
     if let Some(mut to) = child.stdin.take() {
         // A picture can fill the pipe, and nothing on the page may wait for that.
         thread::spawn(move || {
-            for line in receive {
+            for what in receive {
+                let line = match what {
+                    Out::Line(l) => l,
+                    Out::Picture(p) => picture_line(&p),
+                };
                 if to.write_all(&line).is_err() {
                     break;
                 }
@@ -238,17 +278,38 @@ pub fn start(take_over: bool) {
                 }
             }
         }
+        // Nothing more will come, or nothing that makes sense. It may not know that yet.
+        app::on_main(move || leave(round));
         let code = child.wait().ok().and_then(|s| s.code()).unwrap_or(-1);
         app::on_main(move || ended(code, round));
     });
     with(|h| {
         h.input = Some(send);
+        (h.process, h.going) = (Some((id, round)), false);
         // At home, out, and back: it tries again as soon as there is a new way through, and rarely otherwise.
         h.network = app::Network::watch(|| app::soon("clipsync wake", 1.0, || tell(json!({"do": "wake"}))));
     });
     changed();
 }
 
+/// Closing its input tells it to go. One that doesn't listen is ended.
+fn leave(round: u64) {
+    if !with(|h| h.process.is_some_and(|p| p.1 == round) && !std::mem::replace(&mut h.going, true)) {
+        return;
+    }
+    with(|h| h.input = None);
+    unsafe extern "C" {
+        safe fn kill(pid: i32, signal: i32) -> i32;
+    }
+    for (wait, signal) in [(3.0, 15), (5.0, 9)] {
+        app::after(wait, move || {
+            // Its number is only its own for as long as it is here.
+            if let Some((id, _)) = with(|h| h.process).filter(|p| p.1 == round) {
+                kill(id, signal);
+            }
+        });
+    }
+}
 fn clear(h: &mut Host) {
     (h.input, h.network, h.rest) = (None, None, None);
     (h.look.phone, h.look.computer) = (None, None);
@@ -259,8 +320,12 @@ fn clear(h: &mut Host) {
     h.share.rest();
 }
 pub fn stop() {
+    if let Some((_, round)) = with(|h| h.process) {
+        leave(round);
+    }
     let any = with(|h| {
-        let any = h.input.is_some();
+        let any = h.process.is_some() && !h.going || h.next.is_some();
+        (h.next, h.held) = (None, None);
         clear(h);
         h.round += 1;
         h.look.welcomed = None;
@@ -277,14 +342,32 @@ pub fn turn(on: bool) {
         // The clipboard history is what notices a copy.
         if !clipboard::on() {
             prefs::set_bool("clipboard.show", true);
+            prefs::set_bool("clipsync.clipboard", true);
+            clipboard::rearm();
         }
         start(false);
     } else {
         prefs::set_bool("tray.share", false);
+        with(|h| h.tries = 0);
         stop();
+        // A history that was only on for this goes too.
+        if prefs::bool("clipsync.clipboard") {
+            prefs::set_bool("clipsync.clipboard", false);
+            prefs::set_bool("clipboard.show", false);
+            clipboard::rearm();
+        }
     }
 }
 fn ended(code: i32, round: u64) {
+    let next = with(|h| {
+        if h.process.is_some_and(|p| p.1 == round) {
+            (h.process, h.going) = (None, false);
+        }
+        if h.process.is_none() { h.next.take() } else { None }
+    });
+    if let Some(take_over) = next {
+        return start(take_over);
+    }
     if with(|h| h.round) != round {
         return;
     }
@@ -298,7 +381,20 @@ fn ended(code: i32, round: u64) {
             h.look.stage = Stage::Old;
         } else {
             h.look.stage = Stage::Off;
-            h.look.problem = Some("ClipSync stopped. Turn it on again to carry on sharing.".into());
+            if Date::now().since(h.began) > 600.0 {
+                h.tries = 0;
+            }
+            // It comes back by itself. Only when that keeps failing is it yours to deal with.
+            if let Some(wait) = [2.0, 15.0, 60.0].get(h.tries).filter(|_| wanted()) {
+                h.tries += 1;
+                app::soon("clipsync again", *wait, || {
+                    if wanted() && stage() == Stage::Off {
+                        start(false);
+                    }
+                });
+            } else {
+                h.look.problem = Some("ClipSync stopped. Turn it on again to carry on sharing.".into());
+            }
         }
     });
     changed();
@@ -312,7 +408,7 @@ fn tell(what: Value) {
     with(|h| {
         if let Some(i) = &h.input {
             // It has gone, and `ended` says so.
-            let _ = i.send(line);
+            let _ = i.send(Out::Line(line));
         }
     });
 }
@@ -358,6 +454,9 @@ fn took(d: &Value) {
             // Changed while ClipSync was away, or before it was up.
             if prefs::bool("tray.share") != on("shelf") {
                 tell(json!({"do": "set", "id": "local", "what": "files", "on": !on("shelf")}));
+            }
+            if let Some(copied) = with(|h| if h.look.devices.is_empty() { None } else { h.held.take() }) {
+                share(copied);
             }
             if invites {
                 tell(json!({"do": "phone-invite"}));
@@ -465,21 +564,46 @@ fn unpack(words: &str) -> Option<Vec<u8>> {
 
 // What you do.
 
-fn shares_copies() -> bool {
-    with(|h| h.look.stage == Stage::On && !h.look.devices.is_empty())
+fn share(what: Copied) {
+    if !wanted() {
+        return;
+    }
+    // Resting, or on its way: it is woken, and gets the newest of these once it is up.
+    let now = stage();
+    if now != Stage::On {
+        if matches!(now, Stage::Off | Stage::Starting) {
+            with(|h| h.held = Some(what));
+        }
+        if now == Stage::Off {
+            start(false);
+        }
+        return;
+    }
+    if with(|h| h.look.devices.is_empty()) {
+        return;
+    }
+    match what {
+        Copied::Words(w) => tell(json!({"do": "clip", "text": w})),
+        Copied::Picture(p) => with(|h| {
+            if let Some(i) = &h.input {
+                // It has gone, and `ended` says so.
+                let _ = i.send(Out::Picture(p));
+            }
+        }),
+    }
+    used();
+}
+fn picture_line(png: &[u8]) -> Vec<u8> {
+    let data = NSData::with_bytes(png).base64EncodedStringWithOptions(NSDataBase64EncodingOptions::empty());
+    let mut line = json!({"do": "clip", "png": data.to_string()}).to_string().into_bytes();
+    line.push(b'\n');
+    line
 }
 pub fn share_text(words: &str) {
-    if shares_copies() {
-        tell(json!({"do": "clip", "text": words}));
-        used();
-    }
+    share(Copied::Words(words.into()));
 }
-pub fn share_picture(png: &[u8]) {
-    if shares_copies() {
-        let data = NSData::with_bytes(png).base64EncodedStringWithOptions(NSDataBase64EncodingOptions::empty());
-        tell(json!({"do": "clip", "png": data.to_string()}));
-        used();
-    }
+pub fn share_picture(png: Vec<u8>) {
+    share(Copied::Picture(png));
 }
 pub fn add_phone() {
     let on = with(|h| {

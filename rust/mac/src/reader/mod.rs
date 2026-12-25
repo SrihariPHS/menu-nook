@@ -569,7 +569,9 @@ pub fn toggle_bookmark() {
 /// The words chosen on the page become a line in Quotes, with the book and the page they came from.
 pub fn keep_words() {
     let Some((words, page)) = pages().and_then(|p| p.selected()) else { return objc2_app_kit::NSBeep() };
-    wisdom::add(&words, &look(|l| l.title.clone()), page.map(|p| p + 1));
+    if !wisdom::add(&words, &look(|l| l.title.clone()), page.map(|p| p + 1)) {
+        return objc2_app_kit::NSBeep();
+    }
     app::tick(true);
     app::announce("Kept in Quotes");
     change(|l| l.kept = true);

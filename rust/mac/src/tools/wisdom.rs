@@ -5,13 +5,16 @@ use nook_core::{
     wisdom::{Line, Origin, WisdomState, clean, key},
 };
 
-/// False: it was there already, or there was nothing in it.
+/// Whether it is kept now, just added or there already.
 pub fn add(text: &str, source: &str, page: Option<i64>) -> bool {
     let text = clean(text);
     let store = Store::<WisdomState>::named(&crate::folder(), "wisdom");
     let mut state = store.load().value().unwrap_or_default();
-    if text.is_empty() || state.saved.iter().any(|l| key(&l.text) == key(&text)) {
+    if text.is_empty() {
         return false;
+    }
+    if state.saved.iter().any(|l| key(&l.text) == key(&text)) {
+        return true;
     }
     let source = if source.is_empty() { "You" } else { source };
     state.saved.insert(0, Line::new(&text, source, page, Origin::Saved));
