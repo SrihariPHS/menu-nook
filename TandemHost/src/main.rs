@@ -126,6 +126,16 @@ async fn tell(host: Arc<Host>) {
     }
 }
 
+/// Checks can have macOS say no. What is released can't be told to.
+#[cfg(feature = "test-screen")]
+fn refused() -> bool {
+    std::env::var_os("TANDEM_TEST_REFUSED").is_some()
+}
+#[cfg(not(feature = "test-screen"))]
+fn refused() -> bool {
+    false
+}
+
 fn state(host: &Host) -> Value {
     let status = host.tailnet.status();
     json!({
@@ -138,7 +148,7 @@ fn state(host: &Host) -> Value {
             Some(Err(Problem::Stopped)) => "stopped",
         },
         "address": host.address().map(|a| a.to_string()),
-        "screen": screen::allowed(), "input": input::allowed(),
+        "screen": screen::allowed() && !refused(), "input": input::allowed(),
         "allowed": host.store.grants().len(),
         "sessions": host.sessions().iter().map(|s| json!({"id": s.id, "name": s.name, "viewing": s.viewing})).collect::<Vec<_>>(),
         "asking": host.pairing.waiting().iter().map(|r| json!({"id": r.id, "name": r.name})).collect::<Vec<_>>(),

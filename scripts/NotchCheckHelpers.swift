@@ -13,6 +13,14 @@ import WebKit
     return Task { while !Task.isCancelled { for w in NSApp.windows where w.alphaValue > 0.02 { w.alphaValue = 0.01; w.ignoresMouseEvents = true }; try? await Task.sleep(for: .milliseconds(16)) } }
 }
 
+/// As when the Mac sleeps: this Nook and all it has started stand still at once, then all go on and hear that the screen is back.
+@MainActor func nap(_ seconds: Int, leaving: pid_t? = nil) async {
+    let all = ([getpid()] + Mine.children().filter { $0 != leaving }).map(String.init).joined(separator: " ")
+    let p = Process(); p.executableURL = URL(filePath: "/bin/sh"); p.arguments = ["-c", "sleep 0.3; kill -STOP \(all); sleep \(seconds); kill -CONT \(all)"]; try? p.run()
+    let t = Date(); _ = await until(Double(seconds) + 15) { Date().timeIntervalSince(t) > Double(seconds) && !p.isRunning }
+    NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didWakeNotification, object: NSWorkspace.shared); NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.screensDidWakeNotification, object: NSWorkspace.shared)
+}
+
 /// Everything this copy of Nook has started that is still there, and what each has used.
 @MainActor enum Mine {
     struct Use { var cpu = 0.0, wakes = 0.0, energy = 0.0, memory = 0.0 }
@@ -162,6 +170,14 @@ import WebKit
         service.turn(false); await wait(0.6); check("off leaves the app alone", TandemService.listening && theirs?.isTerminated == false && service.state == .off); service.turn(true); check("on uses it again", await until(8) { service.state == .on && service.byApp })
         theirs?.terminate(); check("the app quits, and Nook takes over", await until(12) { service.state == .on && !service.byApp && helpers() == 1 }, "\(service.state) by app \(service.byApp), \(helpers()) running, app gone \(theirs?.isTerminated ?? true) \(service.problem ?? "")")
     } else { check("a stand-in for the Tandem app", false) }
+
+    // Asleep and awake.
+    let before = helper(); await nap(8); check("after a sleep it is there, the same one, and answers", await until(10) { service.state == .on && helper() == before && helper() != nil } && TandemService.listening && service.problem == nil, "\(service.state) \(service.problem ?? "")"); let still = await asker.ask("api/hello"); check("and knows itself", still?["id"] as? String != nil)
+
+    // macOS says no to recording the screen: said where the switch is, and gone once it is allowed.
+    service.turn(false); _ = await until(4) { helpers() == 0 }; setenv("TANDEM_TEST_REFUSED", "1", 1); service.turn(true)
+    check("refused, it says so and offers the way", await until(10) { service.state == .on && service.trouble?.button == "Allow it" }, "\(service.state) \(service.trouble?.text ?? "nothing")"); check("and is not shown as working", ConnectedApp.tandem.state == .waiting)
+    service.turn(false); _ = await until(4) { helpers() == 0 }; unsetenv("TANDEM_TEST_REFUSED"); service.turn(true); check("allowed, it is gone", await until(10) { service.state == .on && service.tailscale == "ok" } && service.trouble == nil, service.trouble?.text ?? "")
 
     // Its address taken by something that isn't Tandem.
     service.turn(false); _ = await until(4) { helpers() == 0 }

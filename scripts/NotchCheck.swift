@@ -1165,6 +1165,10 @@ app.run()
     there.freeze(true); await wait(0.5); let t = CACurrentMediaTime(); copy("sent into nothing"); check("a device that vanished never holds Nook up", CACurrentMediaTime() - t < 0.1); await wait(3); there.freeze(false)
     check("and has it when it is back", await until(40) { there.last("clip")?["text"] as? String == "sent into nothing" || ((there.last("missed")?["clips"] as? [[String: Any]])?.contains { $0["text"] as? String == "sent into nothing" } ?? false) }, "\(there.last("clip") ?? [:])")
 
+    // This Mac sleeps and the other doesn't.
+    await nap(8, leaving: there.pid); check("after a sleep the other computer is there again", await until(40) { host.stage == .on && mine() == 1 && host.devices.contains { $0.here } }, "\(host.stage) \(host.devices)")
+    copy("copied after a sleep"); check("and copies go over", await until(15) { there.last("clip")?["text"] as? String == "copied after a sleep" }, "\(there.last("clip") ?? [:])")
+
     host.turn(false); _ = await until(4) { mine() == 0 }
     let own = Peer(tool: env["NOOK_CLIPSYNC"]!, home: env["CLIPSYNC_DIR"]!); _ = await until(5) { own.last("status") != nil }
     host.turn(true); check("a ClipSync run by itself is left alone, and said", await until(8) { host.stage == .busy }, "\(host.stage)")
