@@ -5,12 +5,13 @@
 #   scripts/upgrade-check.sh <Nook.zip people have> <the new Nook.app>
 #   ROUNDS=8 scripts/upgrade-check.sh …      then eight more updates in a row, each closed and opened again first, as people do
 #   SIGN="Nook Developer" …                  signed as the real one is; otherwise by nobody
+#   ID=app.nook.UpgradeCheck2 …               a name of its own, to run beside another. macOS remembers names, so use the same few again
 # Both are copies with another name, a home of their own and an update server on this Mac. They can't open your Nook, Flick, ClipSync
 # or Tandem data: macOS stops them (sandbox-exec), whatever they try. Two minutes or so. Nothing opens over your work.
 set -euo pipefail
 old=${1:?Usage: scripts/upgrade-check.sh <old Nook.zip> <new Nook.app>} new=${2:?}
 old=${old:A} new=${new:A} here=${0:A:h}
-w=$(mktemp -d ${TMPDIR:-/tmp}/nook-upgrade.XXXXXX); w=${w:A}; id=app.nook.UpgradeCheck$$ sign=${SIGN:--} bad=0 good=0
+w=$(mktemp -d ${TMPDIR:-/tmp}/nook-upgrade.XXXXXX); w=${w:A}; id=${ID:-app.nook.UpgradeCheck} sign=${SIGN:--} bad=0 good=0
 # macOS says some of its paths with /private in front and some without.
 ours() { pgrep -f "${w#/private}/" 2>/dev/null || true }
 read port tandem sync <<< $(python3 -I -c 'import socket; a=[socket.socket() for _ in "123"]; [s.bind(("127.0.0.1", 0)) for s in a]; print(*[s.getsockname()[1] for s in a])')
@@ -20,6 +21,7 @@ trap done_ EXIT; trap 'exit 130' INT TERM
 pref() { defaults "$@" }
 check() { if [[ $2 == 1 ]]; then (( ++good )); print "ok   $1"; else (( ++bad )); print "FAIL $1 ${3:-}"; fi }
 until_() { local n=$1; shift; for i in {1..$((n * 5))}; do "$@" && return 0; perl -e 'select(undef,undef,undef,.2)'; done; return 1 }
+print "In ${w:t}, from $(date +%T)"   # to find it in macOS's log
 # One that was stopped halfway may have left its settings.
 defaults delete $id >/dev/null 2>&1 || true
 mkdir -p $w/home/Library/{"Application Support",Preferences} $w/serve $w/apps $w/sync $w/tandem
