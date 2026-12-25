@@ -24,6 +24,13 @@ public static class Machine {
   [DllImport("user32.dll")] static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int how);
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr h, System.Text.StringBuilder s, int n);
+  [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] static extern void mouse_event(uint f, int x, int y, uint d, IntPtr e);
+  public static string InFront() { var h = GetForegroundWindow(); var c = new System.Text.StringBuilder(200); var t = new System.Text.StringBuilder(200); GetClassNameW(h, c, 200); GetWindowTextW(h, t, 200); return c + " '" + t + "'"; }
+  /// A click on an empty part of the desktop, as whoever sits at it would have done something by now. Until then Windows can keep
+  /// the keyboard with a window nobody sees.
+  public static void Touch(int x, int y) { SetCursorPos(x, y); System.Threading.Thread.Sleep(60); mouse_event(2, 0, 0, 0, IntPtr.Zero); System.Threading.Thread.Sleep(60); mouse_event(4, 0, 0, 0, IntPtr.Zero); System.Threading.Thread.Sleep(300); }
   static bool Shut(IntPtr h) { PostMessageW(h, 16, IntPtr.Zero, IntPtr.Zero); return true; }
   public static int Clear() {
     int n = 0; var front = GetForegroundWindow();

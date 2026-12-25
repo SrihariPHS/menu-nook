@@ -58,8 +58,16 @@ function Button($name) {
     foreach ($b in $all) { try { $b.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); return $true } catch {} }
     $false
 }
-# Does what brings the pill out. If one of the machine's own windows has the keyboard instead, that goes and it is done again; anything else is a finding.
-function Front([scriptblock]$how) { foreach ($k in 1..4) { if ([Machine]::Clear()) { Write-Host 'Closed a window of the machine''s own'; Wait 1 }; & $how; if ((Procs Nook).Id -contains [Look]::Front() -or -not [Machine]::Clear()) { return }; Write-Host 'That was in the way'; Wait 1 } }
+# Does what brings the pill out, on a desktop somebody has touched. If one of the machine's own windows has the keyboard instead, that
+# goes and it is done again; anything else is a finding.
+function Front([scriptblock]$how) {
+    foreach ($k in 1..4) {
+        if ([Machine]::Clear()) { Write-Host 'Closed a window of the machine''s own'; Wait 1 }
+        [Machine]::Touch(500, 900); & $how; Write-Host "In front: $([Machine]::InFront())"
+        if ((Procs Nook).Id -contains [Look]::Front() -or -not [Machine]::Clear()) { return }
+        Write-Host 'That was in the way'; Wait 1
+    }
+}
 function Quit($what) { if ($what -eq 'Nook') { [Look]::CloseNook() } else { [Look]::CloseFlick() }; foreach ($k in 1..40) { if (-not (Procs $what)) { return }; Wait 0.2 }; Check "$what quits when asked" $false }
 
 try {
