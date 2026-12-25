@@ -101,7 +101,9 @@ offer $now $w/1/Nook.app; touch $w/cut; try; rm $w/cut; check "it is cut short: 
 offer 9.9.9 $w/1/Nook.app; try; check "it isn't the version that was promised: still $was" $(whole $was && [[ $(pid) == $first ]] && print 1 || print 0)
 offer $was; try VERSION; check "nothing newer: nothing happens" $(whole $was && [[ $(pid) == $first ]] && print 1 || print 0)
 
-# The real one.
+# The real one, from a Nook that has been closed and opened a few times, as everybody's has.
+quit() { local p=$(pid); [[ -n $p ]] || return 0; kill $p; until_ 10 eval "! kill -0 $p 2>/dev/null" }
+for i in 1 2 3; do quit; open -g $app; until_ 15 up || true; perl -e 'sleep 2'; done; first=$(pid)
 offer $now $w/1/Nook.app; tell update/
 new_one() { local p=$(pid); [[ -n $p && $p != $first && $(version $app) == $now ]] }
 zmodload zsh/datetime; t=$EPOCHREALTIME
@@ -128,7 +130,6 @@ check "nothing of Flick, ClipSync or Tandem runs until it is turned on" $([[ $(k
 # On, and then the update after this one.
 $app/Contents/Helpers/clipsync version >/dev/null 2>&1 || true
 CLIPSYNC_DIR=$w/sync $app/Contents/Helpers/clipsync init Mine 127.0.0.1:$sync >/dev/null 2>&1 || true
-quit() { local p=$(pid); [[ -n $p ]] || return 0; kill $p; until_ 10 eval "! kill -0 $p 2>/dev/null" }
 quit; check "quitting leaves nothing" $([[ $(kids) == 0 ]] && print 1 || print 0)
 pref write $id tandem.on -bool YES; pref write $id clipsync.on -bool YES; pref write $id clipboard.show -bool YES; pref write $id clipboard.watch switching
 open -g $app; who() { python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["id"], d.get("adminToken") or d.get("admin_token"))' $w/tandem/tandem.json }
