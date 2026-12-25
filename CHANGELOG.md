@@ -2,7 +2,7 @@
 
 Install or update: `curl -fsSL https://raw.githubusercontent.com/SrihariPHS/menu-nook/main/scripts/install.sh | bash`
 
-## Next
+## 2.1.0 · 2026-12-26
 
 Flick, ClipSync and Tandem are part of Nook on a Mac now: one download, one version, one update. (On Windows, Flick and ClipSync.)
 
