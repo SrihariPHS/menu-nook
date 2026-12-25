@@ -99,7 +99,7 @@ fn files(folder: &str) -> bool {
     all.sort();
     for p in all.iter().filter(|p| p.extension().is_some_and(|e| e == "json")) {
         let name = p.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-        let got = match name.trim_end_matches("-empty") {
+        let got = match name.strip_suffix("-empty").unwrap_or(&name) {
             "timer" => same::<Vec<nook_core::timer::NookTimer>>(p),
             "study" => same::<nook_core::timer::StudyLog>(p),
             "plan" => same::<plan::PlanState>(p),
@@ -115,7 +115,8 @@ fn files(folder: &str) -> bool {
             "share" => same::<nook_core::share::TrayShare>(p),
             "weather" => same::<sky::Saved>(p),
             _ => {
-                println!("{name}: not read");
+                println!("{name}: unknown state file");
+                good = false;
                 continue;
             }
         };
@@ -124,6 +125,7 @@ fn files(folder: &str) -> bool {
         read += 1;
     }
     // Nothing to compare isn't the same as nothing wrong.
+    println!("{read} recognised state files");
     good && read > 0
 }
 
