@@ -145,6 +145,12 @@ fn step(s: &str) -> f64 {
             }
         }
         // Another app copies something: `copy words hello`, `copy secret …`, `copy file /path` or `copy picture /path`.
+        // A picture, and words right behind it: `copy both /path words`.
+        "copy" if rest.starts_with("both ") => {
+            let (path, words) = rest[5..].split_once(' ').unwrap_or_default();
+            step(&format!("copy picture {path}"));
+            step(&format!("copy words {words}"));
+        }
         "copy" => {
             let (kind, what) = rest.split_once(' ').unwrap_or((rest, ""));
             let b = crate::clip::board();

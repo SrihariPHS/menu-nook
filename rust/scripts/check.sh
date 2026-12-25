@@ -120,7 +120,7 @@ check "clipboard on Home" "copy words red; copy words blue; open; wait 0.3; word
 check "clipboard finds a picture by its words" "open; page clipboard; wait 0.6; shot $run/seen.png; copy picture $run/seen.png; wait 3; type pinned; wait 0.3; words" "last 200 \| Image \| .*Copy the words in it"
 check "clipboard ignores a pointer lying still" "copy words red one; copy words red two; copy words blue; open; page clipboard; wait 0.4; point red two; wait 0.2; type red; wait 0.3; key return; copied" "on the clipboard: red two"
 check "clipboard picks where the pointer moves" "copy words red one; copy words red two; copy words blue; open; page clipboard; wait 0.4; type red; wait 0.3; point red one; wait 0.2; key return; copied" "on the clipboard: red one"
-check "clipboard keeps the order of a picture" "open; wait 0.6; shot $run/first.png; copy picture $run/first.png; copy words after it; wait 1; page clipboard; wait 0.3; words" "last 200 \\| after it \\| Image \\| "
+check "clipboard keeps the order of a picture" "open; wait 0.6; shot $run/first.png; copy both $run/first.png after it; wait 1; page clipboard; wait 0.3; words" "last 200 \\| after it \\| Image \\| "
 set=("clipboard.after -string stay")
 check "clipboard stays open" "copy words red; open; page clipboard; wait 0.3; press red; wait 0.2; state; words" "open=true" "Copied"
 check "clipboard turned off and on" "link clipboard off; copy words red; link clipboard on; copy words blue; open; page clipboard; wait 0.3; words" "last 200 \| blue \| blue \| "
