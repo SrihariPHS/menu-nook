@@ -30,9 +30,20 @@ var good = 0, bad = 0
         try? p.run(); (process, input) = (p, to.fileHandleForWriting)
     }
     func say(_ d: [String: Any]) { try? input?.write(contentsOf: JSONSerialization.data(withJSONObject: d) + Data([10])) }
+    /// A picture is more than a pipe holds, so somebody has to wait while it is read. Here it isn't the main thread.
+    func say(png: Data) { guard let input else { return }; DispatchQueue.global().async { try? input.write(contentsOf: pictureLine(png)) } }
     func last(_ event: String) -> [String: Any]? { said[event] }
     func items() -> [[String: Any]] { said["shelf"]?["items"] as? [[String: Any]] ?? [] }
     func stop() { try? input?.close(); process?.waitUntilExit(); said = [:] }
+}
+/// The longest anything else on the main thread had to wait, in milliseconds: what is felt as a freeze.
+@MainActor final class Pulse {
+    private var last = CACurrentMediaTime(), worst = 0.0, timer: DispatchSourceTimer?
+    init() { let t = DispatchSource.makeTimerSource(queue: .main); t.schedule(deadline: .now(), repeating: .milliseconds(1), leeway: .nanoseconds(0)); t.setEventHandler { [weak self] in MainActor.assumeIsolated { self?.beat() } }; t.resume(); timer = t }
+    private func beat() { let now = CACurrentMediaTime(); worst = max(worst, now - last); last = now }
+    func start() { beat(); worst = 0 }
+    func ms() -> Double { beat(); return worst * 1000 }
+    func stop() { timer?.cancel(); timer = nil }
 }
 @MainActor func check(_ name: String, _ ok: Bool, _ more: @autoclosure () -> String = "") { if ok { good += 1 } else { bad += 1; print("FAIL", name, more()); fflush(stdout) } }
 final class Delegate: NSObject, NSApplicationDelegate {
@@ -913,6 +924,37 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         }
         }
         await part()
+    case "long":
+        func part() async {
+        // Somebody with a lot in Nook: how long it is held up, and that nothing is out of reach.
+        let pulse = Pulse(), many = Int(ProcessInfo.processInfo.environment["MANY"] ?? "") ?? 500
+        func mb() -> Double { Double(Procs.usage(getpid())?.memory ?? 0) / 1_048_576 }
+        func held(_ what: String, _ after: Double = 0.7, _ body: () async -> Void) async -> Double { pulse.start(); await body(); await wait(after); let ms = pulse.ms(); print(String(format: "%@: held up for %.0f ms, %.0f MB", what, ms, mb())); fflush(stdout); return ms }
+        func press(_ code: UInt16) async -> Double { pulse.start(); key(code); await wait(0.06); return pulse.ms() }
+        func middle(_ v: [Double]) -> Double { v.sorted()[v.count / 2] }
+        notch.select("home"); await wait(1)
+        for i in 0..<many { plan.add("To-do number \(i)", kind: .todo, parse: false) }
+        await wait(1.5)
+        _ = await held("Plan opens with \(many)", 1.2) { notch.select("plan") }; fits("long plan")
+        func scroller(_ v: NSView) -> NSScrollView? { (v as? NSScrollView).flatMap { $0.documentView.map { $0.frame.height > 400 } == true ? $0 : nil } ?? v.subviews.lazy.compactMap(scroller).first }
+        guard let list = scroller(Q.host) else { check("the list scrolls", false); return }
+        var steps: [Double] = []; for _ in 0..<40 { steps.append(await press(125)) }; print(String(format: "arrow down: %.0f ms in the middle, %.0f at worst", middle(steps), steps.max()!))
+        check("the arrows bring the list along", list.contentView.bounds.minY > 600, "\(list.contentView.bounds)")
+        var typed: [Double] = []; for c in "water the plants" { pulse.start(); key(0, String(c)); await wait(0.06); typed.append(pulse.ms()) }; print(String(format: "a letter in Plan: %.0f ms in the middle, %.0f at worst", middle(typed), typed.max()!))
+        await wait(0.4); UserDefaults.standard.set("", forKey: Pref.planDraft)
+        var ticks: [Double] = []; for i in 0..<5 { let id = plan.todos[3 + i].id; ticks.append(await held("tick", 0.9) { plan.toggleDone(id) }) }; print(String(format: "a tick: %.0f ms in the middle", middle(ticks)))
+        // Type anything.
+        notch.select("home"); await wait(0.8); for line in ["safari", "calendar", "call mum tomorrow 4pm"] {
+            notch.select("all"); await wait(0.8); var each: [Double] = []; for c in line { pulse.start(); key(0, String(c)); await wait(0.09); each.append(pulse.ms()) }
+            check("every letter of \(line) arrives", state.query == line, state.query); print(String(format: "typing “%@”: %.0f ms a letter in the middle, %.0f at worst", line, middle(each), each.max()!)); state.query = ""; await wait(0.4) }
+        // Long things copied.
+        let prose = "The quick brown fox jumps over a lazy dog, and then it rests — because it’s tired.\n"
+        for i in 0..<150 { qaPasteboard.clearContents(); qaPasteboard.setString("\(i) " + String(repeating: prose, count: i % 15 == 0 ? 11_000 : 40), forType: .string); clips.check() }
+        await wait(1.5); _ = await held("Clipboard opens with 150, ten of them long", 1) { notch.select("clipboard") }
+        var search: [Double] = []; for c in "zebra" { pulse.start(); key(0, String(c)); await wait(0.15); search.append(pulse.ms()) }; print("a letter in Clipboard: " + search.map { String(format: "%.0f", $0) }.joined(separator: ", ") + " ms")
+        pulse.stop()
+        }
+        await part()
     case "strip":
         func part() async {
         // Tools moved along the strip by hand, and the timer pulled until it comes away.
@@ -1109,6 +1151,19 @@ app.run()
     // Copies, there and back, and the ones made while the other computer was asleep.
     there.say(["do": "clip", "text": "copied on the other one"]); check("a copy comes across and says who from", await until(5) { clips.history.clips.first?.text == "copied on the other one" && clips.history.clips.first?.app == "Studio" } && qaPasteboard.string(forType: .string) == "copied on the other one", "\(clips.history.clips.first.map { "\($0.text ?? "") from \($0.app ?? "")" } ?? "nothing")")
     copy("copied here"); check("and one goes back", await until(5) { there.last("clip")?["text"] as? String == "copied here" })
+    // Pictures: several megabytes in one line, both ways, and nothing in Nook waits for one.
+    func noise(_ side: Int) -> Data { let r = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: side, pixelsHigh: side, bitsPerSample: 8, samplesPerPixel: 3, hasAlpha: false, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: side * 3, bitsPerPixel: 24)!; arc4random_buf(r.bitmapData!, side * side * 3); return r.representation(using: .png, properties: [:])! }
+    func kept() -> Data? { clips.history.clips.first?.image.flatMap { try? Data(contentsOf: ClipboardTool.imageFolder.appendingPathComponent($0)) } }
+    let pulse = Pulse()
+    for side in [300, 1580] {
+        let png = noise(side), size = String(format: "%.1f MB", Double(png.count) / 1e6); await wait(0.5); pulse.start(); let t = CACurrentMediaTime(); there.say(png: png)
+        let came = await until(30) { kept() == png }, took = CACurrentMediaTime() - t, froze = pulse.ms()
+        check("a \(size) picture comes across whole", came && clips.history.clips.first?.app == "Studio" && qaPasteboard.data(forType: .png) == png, "kept \(kept()?.count ?? 0) of \(png.count)")
+        print(String(format: "%@ in: %.2f s, Nook held up for %.0f ms at most", size, took, froze)); check("and nothing waits for it", froze < 250, "\(froze) ms")
+        let mine = noise(side); await wait(0.5); pulse.start(); let u = CACurrentMediaTime(); qaPasteboard.clearContents(); qaPasteboard.setData(mine, forType: .png); clips.check()
+        await wait(0.02); let sent = pulse.ms(); check("one goes back whole", await until(30) { (there.last("clip")?["png"] as? String).flatMap { Data(base64Encoded: $0) } == mine }); print(String(format: "%@ out: %.2f s, held up for %.0f ms", size, CACurrentMediaTime() - u, sent))
+    }
+    pulse.stop(); copy("after the pictures"); check("and copies still go after them", await until(5) { there.last("clip")?["text"] as? String == "after the pictures" })
     there.stop(); _ = await until(20) { !host.devices.contains { $0.here } }; copy("while the other slept"); await wait(0.3); there.start()
     check("it is there when the other wakes", await until(40) { (there.last("missed")?["clips"] as? [[String: Any]])?.last?["text"] as? String == "while the other slept" }, "\(there.last("missed") ?? [:])")
     host.stop(); await wait(1); there.say(["do": "clip", "text": "first missed"]); await wait(0.1); there.say(["do": "clip", "text": "second missed"]); await wait(0.3); host.woke()

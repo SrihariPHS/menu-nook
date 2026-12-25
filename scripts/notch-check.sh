@@ -8,6 +8,7 @@
 #   CONFIG=release PARTS=cost scripts/notch-check.sh    CPU as the app you install would use it
 #   MINUTES=10 SECS=800 PARTS=web scripts/notch-check.sh   what open and put-away websites use (online)
 #   TANDEM_WEB=~/Projects/Tandem/node/web PARTS=tandem scripts/notch-check.sh   Tandem's windows, with a stand-in (needs ffmpeg)
+#   CONFIG=release PARTS=long scripts/notch-check.sh    how long Nook holds things up with 500 to-dos and a full clipboard (MANY=2000)
 #   PARTS=flick scripts/notch-check.sh      Flick's pill, with a stand-in for Flick
 #   PARTS=share scripts/notch-check.sh      the shared tray, with two real ClipSyncs in the run's own folder
 #   OUT=/tmp/pages PARTS=draw scripts/notch-check.sh    draws each page to a file
