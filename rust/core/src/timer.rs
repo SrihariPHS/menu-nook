@@ -149,7 +149,7 @@ impl StudyLog {
         out
     }
     pub fn total(&self, day: Date, cal: &Calendar) -> f64 {
-        self.day(day, cal).iter().map(|d| d.1).sum()
+        self.entries.iter().filter(|e| cal.same_day(e.at, day)).map(|e| e.seconds).sum()
     }
 }
 
@@ -265,14 +265,17 @@ impl NookTimer {
         let fired = self.end_date.unwrap_or(now);
         self.finished_at = Some(fired);
         self.paused_remaining = None;
-        if let Some(every) = self.repeat_every.filter(|e| *e > 0.0) {
+        // Nothing shorter than a second can be typed; from a damaged file it would ring without end.
+        if let Some(every) = self.repeat_every.filter(|e| *e >= 1.0) {
             let missed = (now.since(fired) / every).floor().max(0.0);
             self.end_date = Some(fired + (missed + 1.0) * every);
             self.duration = every;
             return true;
         }
         if let Some(daily) = self.daily {
-            let next = cal.next_clock(now, daily.hour, daily.minute);
+            // It can be dealt with a moment early, along with another timer. That mustn't make it ring twice.
+            let from = if (0.0..1.0).contains(&fired.since(now)) { fired } else { now };
+            let next = cal.next_clock(from, daily.hour, daily.minute);
             self.end_date = Some(next);
             self.duration = next.since(fired);
             return true;

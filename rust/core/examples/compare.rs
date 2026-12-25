@@ -93,8 +93,9 @@ fn same<T: Serialize + DeserializeOwned>(path: &Path) -> Result<(), String> {
 }
 
 fn files(folder: &str) -> bool {
-    let mut good = true;
-    let mut all: Vec<_> = fs::read_dir(folder).into_iter().flatten().flatten().map(|e| e.path()).collect();
+    let (mut good, mut read) = (true, 0);
+    let mut all: Vec<_> =
+        fs::read_dir(folder).expect("the folder of files").map(|e| e.expect("a file").path()).collect();
     all.sort();
     for p in all.iter().filter(|p| p.extension().is_some_and(|e| e == "json")) {
         let name = p.file_stem().unwrap_or_default().to_string_lossy().into_owned();
@@ -120,8 +121,10 @@ fn files(folder: &str) -> bool {
         };
         println!("{name}: {}", got.as_ref().map_or_else(Clone::clone, |()| "the same".into()));
         good &= got.is_ok();
+        read += 1;
     }
-    good
+    // Nothing to compare isn't the same as nothing wrong.
+    good && read > 0
 }
 
 fn tables(cal: &Calendar) {

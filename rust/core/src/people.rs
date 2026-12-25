@@ -105,16 +105,16 @@ impl Service {
 #[serde(rename_all = "camelCase")]
 pub struct Person {
     pub id: Uuid,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::json::or_default")]
     pub name: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::json::or_default")]
     pub service: Service,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::json::or_default")]
     pub handle: String,
     /// Kept until it is sent or cleared, through quits and restarts.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::json::or_default")]
     pub draft: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::json::or_default")]
     pub files: Vec<String>,
     /// The last thing handed to another app, so it can be put back if it didn't go.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -125,10 +125,13 @@ pub struct Person {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chat: Option<String>,
     /// A favourite. Someone you're only answering stays just until you have.
-    #[serde(default = "yes")]
+    #[serde(default = "yes", deserialize_with = "or_yes")]
     pub kept: bool,
 }
 
+fn or_yes<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    Ok(Option::deserialize(d)?.unwrap_or(true))
+}
 fn yes() -> bool {
     true
 }

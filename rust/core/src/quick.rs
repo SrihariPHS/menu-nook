@@ -70,8 +70,9 @@ pub fn parse(raw: &str, tools: &[(String, String)], people: &[Person], now: Date
     // "25m tea", "timer 25m", "3:30pm call". A bare number is a count in a sentence, not a length.
     let asked = after(text, &["timer "]);
     let timed = asked.unwrap_or(text);
-    if let Some((input, name)) = TimeInput::parse_leading(timed)
-        && (asked.is_some() || (timed.starts_with(char::is_numeric) && !bare_number(timed, &name)))
+    if (asked.is_some() || timed.starts_with(char::is_numeric))
+        && let Some((input, name)) = TimeInput::parse_leading(timed)
+        && (asked.is_some() || !bare_number(timed, &name))
     {
         return Some(Quick::Timer(input, name));
     }

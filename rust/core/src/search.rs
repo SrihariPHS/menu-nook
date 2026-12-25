@@ -195,6 +195,8 @@ impl Habits {
     /// The same letters, or the most of them that were typed before, so it doesn't lose its place as you type.
     pub fn choice(&self, typed: &str) -> Option<&str> {
         let mut key = Self::key(typed);
+        let longest = self.order.iter().map(String::len).max().unwrap_or(0);
+        key.truncate(key.floor_char_boundary(longest));
         while !key.is_empty() {
             if let Some(id) = self.picks.get(&key) {
                 return Some(id);

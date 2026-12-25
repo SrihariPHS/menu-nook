@@ -48,7 +48,8 @@ impl TimeInput {
     /// reads as a time; the rest is the name.
     pub fn parse_leading(raw: &str) -> Option<(TimeInput, String)> {
         let words: Vec<&str> = raw.split_whitespace().collect();
-        (1..=words.len()).rev().find_map(|k| Some((Self::parse(&words[..k].join(" "))?, words[k..].join(" "))))
+        // No time takes more words than this, and a pasted page has thousands.
+        (1..=words.len().min(16)).rev().find_map(|k| Some((Self::parse(&words[..k].join(" "))?, words[k..].join(" "))))
     }
 
     /// The moment this points at, seen from `now`.

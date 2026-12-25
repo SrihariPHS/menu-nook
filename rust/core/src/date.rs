@@ -72,9 +72,20 @@ impl Sub<f64> for Date {
     }
 }
 
+thread_local! {
+    static SECONDS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+/// Dates written inside `f` leave out the fractions of a second.
+pub(crate) fn to_the_second<R>(f: impl FnOnce() -> R) -> R {
+    let was = SECONDS.replace(true);
+    let out = f();
+    SECONDS.set(was);
+    out
+}
+
 impl Serialize for Date {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        s.serialize_str(&self.iso())
+        s.serialize_str(&if SECONDS.get() { self.iso_seconds() } else { self.iso() })
     }
 }
 

@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeSet, HashSet},
     fs, io,
     path::{Path, PathBuf},
 };
@@ -115,8 +115,9 @@ impl FileTray {
     fn put(&mut self, incoming: impl IntoIterator<Item = String>) {
         let mut files: Vec<String> = Vec::new();
         let had = std::mem::take(&mut self.files);
+        let mut seen = HashSet::new();
         for f in incoming.into_iter().chain(had) {
-            if !files.contains(&f) {
+            if seen.insert(f.clone()) {
                 files.push(f);
             }
         }
@@ -126,7 +127,7 @@ impl FileTray {
         }
         // A new drop can put back some or all of what was last taken out, all by itself.
         if let Some(r) = &mut self.removal {
-            r.files.retain(|f| !self.files.contains(f));
+            r.files.retain(|f| !seen.contains(f));
             if r.files.is_empty() {
                 self.removal = None;
             }

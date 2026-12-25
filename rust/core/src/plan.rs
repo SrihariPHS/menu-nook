@@ -6,10 +6,6 @@ use crate::{
 };
 use serde::{Deserialize, Deserializer, Serialize};
 
-fn yes_no_default<'de, D: Deserializer<'de>, T: Deserialize<'de> + Default>(d: D) -> Result<T, D::Error> {
-    Ok(Option::<T>::deserialize(d)?.unwrap_or_default())
-}
-
 /// A field that can't be read is left out instead of losing the whole file.
 fn if_readable<'de, D: Deserializer<'de>>(d: D) -> Result<Option<PlanAbout>, D::Error> {
     Ok(serde_json::Value::deserialize(d).ok().and_then(|v| serde_json::from_value(v).ok()))
@@ -120,17 +116,17 @@ pub struct PlanItem {
 #[serde(rename_all = "camelCase")]
 struct RawItem {
     id: Uuid,
-    #[serde(default, deserialize_with = "yes_no_default")]
+    #[serde(default, deserialize_with = "crate::json::or_default")]
     kind: Kind,
-    #[serde(default, deserialize_with = "yes_no_default")]
+    #[serde(default, deserialize_with = "crate::json::or_default")]
     title: String,
-    #[serde(default, deserialize_with = "yes_no_default")]
+    #[serde(default, deserialize_with = "crate::json::or_default")]
     body: String,
-    #[serde(default, deserialize_with = "yes_no_default")]
+    #[serde(default, deserialize_with = "crate::json::or_default")]
     steps: Vec<PlanStep>,
     remind_at: Option<Date>,
     done_at: Option<Date>,
-    #[serde(default, deserialize_with = "yes_no_default")]
+    #[serde(default, deserialize_with = "crate::json::or_default")]
     pinned: bool,
     remember: Option<usize>,
     notified: Option<Date>,
@@ -241,7 +237,7 @@ impl PlanItem {
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct PlanState {
-    #[serde(default, deserialize_with = "yes_no_default")]
+    #[serde(default, deserialize_with = "crate::json::or_default")]
     pub items: Vec<PlanItem>,
 }
 

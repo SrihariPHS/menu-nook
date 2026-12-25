@@ -18,7 +18,7 @@ use objc2_app_kit::{
     NSPasteboardTypeString, NSPasteboardTypeTIFF, NSPasteboardWriting,
 };
 use objc2_foundation::{NSArray, NSData, NSDictionary, NSProcessInfo, NSString, NSURL};
-use std::{cell::RefCell, fs, path::PathBuf, rc::Rc};
+use std::{cell::RefCell, collections::VecDeque, fs, path::PathBuf, rc::Rc};
 
 struct Clips {
     history: ClipHistory,
@@ -37,6 +37,10 @@ struct Clips {
     watched: bool,
     reading: bool,
     unsaved: bool,
+    /// A picture is still being saved. What is copied after it waits its turn here, or it would be listed and sent on as the
+    /// older of the two.
+    saving: bool,
+    waiting: VecDeque<Box<dyn FnOnce()>>,
 }
 thread_local! {
     static C: RefCell<Clips> = RefCell::new(Clips {
@@ -52,6 +56,8 @@ thread_local! {
         watched: false,
         reading: false,
         unsaved: false,
+        saving: false,
+        waiting: VecDeque::new(),
     });
 }
 fn with<R>(f: impl FnOnce(&mut Clips) -> R) -> R {
@@ -210,13 +216,17 @@ pub fn check() {
     if has(file) {
         let files = files_on(&board);
         if !files.is_empty() {
-            return keep(from(Clip::files(files, now)));
+            let clip = from(Clip::files(files, now));
+            return in_turn(move || keep(clip));
         }
     }
     if let Some(text) = board.stringForType(words).map(|s| s.to_string()) {
         if !text.is_empty() && text.len() <= LONGEST {
-            sync::share_text(&text);
-            keep(from(Clip::text(&text, now)));
+            let clip = from(Clip::text(&text, now));
+            in_turn(move || {
+                sync::share_text(&text);
+                keep(clip);
+            });
         }
         return;
     }
@@ -225,27 +235,48 @@ pub fn check() {
     let name = format!("{}.png", Uuid::new());
     let (clip, to) = (from(Clip::image(&name, now)), pictures().join(&name));
     // A big screenshot takes a while to turn into a file, so that happens out of your way.
-    app::aside(
-        move || {
-            let made = if is_png { Some(raw) } else { png_of(&raw) };
-            let _ = fs::create_dir_all(pictures());
-            made.filter(|m| fs::write(&to, m).is_ok())
-        },
-        move |kept| {
-            if let Some(png) = kept {
-                sync::share_picture(&png);
-                keep(clip);
-                read_pictures();
-            }
-        },
-    );
+    in_turn(move || {
+        with(|c| c.saving = true);
+        app::aside(
+            move || {
+                let made = if is_png { Some(raw) } else { png_of(&raw) };
+                let _ = fs::create_dir_all(pictures());
+                made.filter(|m| fs::write(&to, m).is_ok())
+            },
+            move |kept| {
+                if let Some(png) = kept {
+                    sync::share_picture(&png);
+                    keep(clip);
+                    read_pictures();
+                }
+                with(|c| c.saving = false);
+                take_turns();
+            },
+        );
+    });
+}
+fn in_turn(work: impl FnOnce() + 'static) {
+    with(|c| c.waiting.push_back(Box::new(work)));
+    take_turns();
+}
+fn take_turns() {
+    while let Some(work) = with(|c| if c.saving { None } else { c.waiting.pop_front() }) {
+        work();
+    }
+}
+/// Nook is quitting: what waits for a picture is kept without it.
+pub fn quit() {
+    while let Some(work) = with(|c| c.waiting.pop_front()) {
+        work();
+    }
+    save();
 }
 /// A copy from another of your devices.
 pub enum Sent {
     Text(String),
     Png(Vec<u8>),
 }
-pub fn from_away(what: Sent) {
+pub fn from_away(what: Sent, from: &str) {
     if !on() {
         return;
     }
@@ -270,7 +301,67 @@ pub fn from_away(what: Sent) {
         _ => return,
     };
     with(|c| c.seen = b.changeCount());
-    keep(Clip { app: Some("ClipSync".into()), ..clip });
+    let clip = Clip { app: Some(device(from)), ..clip };
+    in_turn(move || keep(clip));
+}
+fn device(from: &str) -> String {
+    if from.is_empty() { "ClipSync".into() } else { from.into() }
+}
+
+/// Something copied on another device while this one was asleep or away.
+pub struct Missed {
+    pub what: Sent,
+    pub from: String,
+    pub at: Date,
+    /// The newest, which belongs on the clipboard too.
+    pub now: bool,
+}
+/// All of it goes in the list, in its place, and the newest on the clipboard too, unless something was copied here since.
+pub fn catch_up(missed: Vec<Missed>) {
+    if !on() {
+        return;
+    }
+    check();
+    for m in missed {
+        if m.now && with(|c| c.history.clips.iter().all(|x| x.last < m.at)) {
+            from_away(m.what, &m.from);
+            continue;
+        }
+        let from = Some(device(&m.from));
+        match m.what {
+            Sent::Text(t) if !t.is_empty() && t.len() <= LONGEST => insert(Clip { app: from, ..Clip::text(&t, m.at) }),
+            Sent::Png(png) if real_picture(&png) => {
+                let name = format!("{}.png", Uuid::new());
+                let clip = Clip { app: from, ..Clip::image(&name, m.at) };
+                let near = |x: &&Clip| x.last.since(m.at).abs() < 86_400.0;
+                let beside: Vec<PathBuf> = with(|c| {
+                    let names = c.history.clips.iter().filter(near).filter_map(|x| x.image.as_ref());
+                    names.map(|n| pictures().join(n)).collect()
+                });
+                app::aside(
+                    move || {
+                        let here = |f: &PathBuf| {
+                            fs::metadata(f).is_ok_and(|m| m.len() == png.len() as u64)
+                                && fs::read(f).is_ok_and(|d| d == png)
+                        };
+                        let _ = fs::create_dir_all(pictures());
+                        !beside.iter().any(here) && fs::write(pictures().join(&name), &png).is_ok()
+                    },
+                    move |new| {
+                        if new {
+                            insert(clip);
+                        }
+                    },
+                );
+            }
+            _ => {}
+        }
+    }
+}
+fn insert(clip: Clip) {
+    let gone = with(|c| c.history.insert(clip, keeps()));
+    forget_pictures(&gone);
+    changed();
 }
 /// A picture of a size a screen could have made, that can be read.
 fn real_picture(png: &[u8]) -> bool {

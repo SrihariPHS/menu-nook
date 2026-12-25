@@ -711,3 +711,58 @@ fn days_are_the_places_own() {
     let places = sky::Place::parse(br#"{"results":[{"name":"Sydney","latitude":-33.86785,"longitude":151.20732,"country":"Australia","admin1":"New South Wales"}]}"#);
     assert_eq!((places[0].latitude, places[0].region.as_str()), (-33.87, "New South Wales, Australia"));
 }
+
+#[test]
+fn missed_copies_go_in_at_their_own_time() {
+    let mut h = ClipHistory::default();
+    h.add(Clip::text("old", NOW), 10);
+    h.add(Clip::text("new", NOW + 100.0), 10);
+    assert!(h.insert(Clip::text("between", NOW + 50.0), 10).is_empty());
+    let texts = |h: &ClipHistory| h.clips.iter().map(|c| c.text.clone().unwrap()).collect::<Vec<_>>();
+    assert_eq!(texts(&h), ["new", "between", "old"]);
+    // Here already: neither moved nor counted again.
+    let before = h.clone();
+    h.insert(Clip::text("old", NOW + 60.0), 10);
+    assert_eq!(h, before);
+    // Full: the oldest goes, which can be the one that came late.
+    assert_eq!(h.insert(Clip::text("oldest", NOW + -50.0), 3)[0].text.as_deref(), Some("oldest"));
+    assert_eq!(h.clips.len(), 3);
+}
+
+#[test]
+fn letters_written_two_ways_are_the_same() {
+    let mut h = ClipHistory::default();
+    h.add(Clip::text("Caf\u{e9}", NOW), 10);
+    h.add(Clip::text("Cafe\u{301}", NOW + 1.0), 10);
+    assert_eq!((h.clips.len(), h.clips[0].count), (1, 2));
+    h.add(Clip::text("Cafe", NOW + 2.0), 10);
+    h.add(Clip::text("Stra\u{df}e", NOW + 3.0), 10);
+    assert_eq!(h.matching("CAFE\u{301}").len(), 1);
+    assert_eq!(h.matching("STRASSE").len(), 1);
+}
+
+#[test]
+fn a_picture_in_small_pieces_arrives_whole() {
+    let mut line: Vec<u8> = (0..2_700_000u32).map(|i| b'a' + (i * 31 % 26) as u8).collect();
+    let whole = line.clone();
+    line.extend(b"\n{}\n");
+    for size in [1, 7, 1000, 65_536] {
+        let mut r = Lines::new(14_000_000);
+        let got: Vec<Vec<u8>> = line.chunks(size).flat_map(|c| r.add(c).unwrap()).collect();
+        assert!(got.len() == 2 && got[0] == whole && got[1] == b"{}");
+    }
+    let mut r = Lines::new(4);
+    assert_eq!(r.add(b"123456789\n1234"), Some(vec![b"123456789".to_vec()]));
+    assert_eq!(r.add(b"5"), None);
+}
+
+#[test]
+fn null_is_the_same_as_nothing() {
+    let w: nook_core::wisdom::WisdomState = serde_json::from_str(r#"{"saved":null,"hidden":null}"#).unwrap();
+    assert!(w.hidden.is_empty());
+    let id = nook_core::Uuid::new();
+    let p: nook_core::people::Person =
+        serde_json::from_str(&format!(r#"{{"id":"{id}","draft":null,"kept":null}}"#)).unwrap();
+    assert!(p.kept && p.draft.is_empty());
+    assert!(serde_json::from_str::<nook_core::speak::SpeakState>(r#"{"asked":null}"#).is_ok());
+}

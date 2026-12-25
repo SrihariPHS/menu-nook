@@ -2,7 +2,8 @@
 
 use crate::{Date, Uuid};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use unicode_normalization::UnicodeNormalization;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Clip {
@@ -67,8 +68,23 @@ impl Clip {
     }
     /// The same thing, whatever the app or time.
     pub fn same(&self, other: &Clip) -> bool {
-        self.text == other.text && self.files == other.files && self.image.is_none() && other.image.is_none()
+        same_words(self.text.as_deref(), other.text.as_deref())
+            && self.files == other.files
+            && self.image.is_none()
+            && other.image.is_none()
     }
+}
+
+/// é can be one letter or an e with an accent after it. They read the same, so they are.
+fn same_words(a: Option<&str>, b: Option<&str>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => a == b || !(a.is_ascii() || b.is_ascii()) && a.nfd().eq(b.nfd()),
+        _ => a == b,
+    }
+}
+/// Letters as they are compared when searching: small, ß as ss, and accents written one way.
+fn plain(text: &str) -> String {
+    if text.is_ascii() { text.to_ascii_lowercase() } else { text.to_lowercase().replace('ß', "ss").nfc().collect() }
 }
 
 /// A path's file name.
@@ -98,6 +114,20 @@ impl ClipHistory {
             None => clip,
         };
         self.clips.insert(0, new);
+        self.trim(keep)
+    }
+
+    /// Something copied a while ago on another device goes in at its own time. What is here already stays as it is.
+    pub fn insert(&mut self, clip: Clip, keep: usize) -> Vec<Clip> {
+        if self.clips.iter().any(|c| c.same(&clip)) {
+            return Vec::new();
+        }
+        let at = self.clips.iter().position(|c| c.last <= clip.last).unwrap_or(self.clips.len());
+        self.clips.insert(at, clip);
+        self.trim(keep)
+    }
+
+    fn trim(&mut self, keep: usize) -> Vec<Clip> {
         let mut dropped = Vec::new();
         while self.clips.len() > keep
             && let Some(i) = self.clips.iter().rposition(|c| !c.pinned)
@@ -113,8 +143,8 @@ impl ClipHistory {
     }
 
     pub fn matching(&self, query: &str) -> Vec<&Clip> {
-        let q = query.trim().to_lowercase();
-        let has = |t: &str| t.to_lowercase().contains(&q);
+        let q = plain(query.trim());
+        let has = |t: &str| plain(t).contains(&q);
         self.ordered()
             .into_iter()
             .filter(|c| {
@@ -142,6 +172,7 @@ impl ClipHistory {
 
     /// Several as one, in the order you copied them. Nothing when there is no text among them.
     pub fn joined(&self, ids: &[Uuid]) -> Option<String> {
+        let ids: HashSet<&Uuid> = ids.iter().collect();
         let mut chosen: Vec<&Clip> = self.clips.iter().filter(|c| ids.contains(&c.id)).collect();
         chosen.sort_by(|a, b| a.last.0.total_cmp(&b.last.0));
         let words = |c: &Clip| {

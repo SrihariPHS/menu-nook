@@ -77,6 +77,6 @@ pub fn save() {
     plan::save();
     crate::reader::save();
     book::save();
-    clipboard::save();
+    clipboard::quit();
     sync::stop();
 }

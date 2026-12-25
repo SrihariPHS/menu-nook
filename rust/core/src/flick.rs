@@ -310,16 +310,17 @@ impl Lines {
     }
     /// Nothing once a line is longer than anything real.
     pub fn add(&mut self, bytes: &[u8]) -> Option<Vec<Vec<u8>>> {
-        self.waiting.extend_from_slice(bytes);
         let mut out = Vec::new();
-        let mut from = 0;
-        while let Some(n) = self.waiting[from..].iter().position(|b| *b == b'\n') {
-            if n > 0 {
-                out.push(self.waiting[from..from + n].to_vec());
+        // Only what is new is looked through: a picture comes in thousands of pieces.
+        let mut rest = bytes;
+        while let Some(n) = rest.iter().position(|b| *b == b'\n') {
+            self.waiting.extend_from_slice(&rest[..n]);
+            if !self.waiting.is_empty() {
+                out.push(std::mem::take(&mut self.waiting));
             }
-            from += n + 1;
+            rest = &rest[n + 1..];
         }
-        self.waiting.drain(..from);
+        self.waiting.extend_from_slice(rest);
         (self.waiting.len() <= self.limit).then_some(out)
     }
 }

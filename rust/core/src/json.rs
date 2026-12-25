@@ -2,13 +2,18 @@
 //! the two apps can take turns with the same folder and an agent can read either's.
 
 use crate::Date;
-use serde::{Serialize, de::DeserializeOwned};
+use serde::{Deserialize, Deserializer, Serialize, de::DeserializeOwned};
 use serde_json::{Value, ser::Formatter};
 use std::{
     fs, io,
     marker::PhantomData,
     path::{Path, PathBuf},
 };
+
+/// `null` is the same as not being there, as it is in Swift.
+pub fn or_default<'de, D: Deserializer<'de>, T: Deserialize<'de> + Default>(d: D) -> Result<T, D::Error> {
+    Ok(Option::<T>::deserialize(d)?.unwrap_or_default())
+}
 
 pub enum Loaded<T> {
     Missing,
@@ -42,9 +47,15 @@ impl<T: Serialize + DeserializeOwned> Store<T> {
     }
 
     pub fn load(&self) -> Loaded<T> {
-        let Ok(data) = fs::read(&self.path) else { return Loaded::Missing };
-        if let Ok(value) = serde_json::from_slice(&data) {
-            return Loaded::Value(value);
+        match fs::read(&self.path) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Loaded::Missing,
+            // There, but it can't be opened. Starting fresh would save over it, so it is moved aside like a damaged one.
+            Err(_) => {}
+            Ok(data) => {
+                if let Ok(value) = serde_json::from_slice(&data) {
+                    return Loaded::Value(value);
+                }
+            }
         }
         let aside = self.path.with_extension(format!("corrupt-{}.json", Date::now().0 as i64));
         // If it can't even be moved, saving will replace it, exactly as if it had been.
@@ -86,21 +97,8 @@ pub fn text<T: Serialize + ?Sized>(value: &T) -> String {
 
 /// The same, with dates to the second, as `--json` prints them.
 pub fn text_with_seconds<T: Serialize + ?Sized>(value: &T) -> String {
-    fn walk(v: &mut Value) {
-        match v {
-            Value::String(s) if s.len() == 24 && s.ends_with('Z') => {
-                if let Some(d) = Date::parse(s) {
-                    *s = d.iso_seconds();
-                }
-            }
-            Value::Array(a) => a.iter_mut().for_each(walk),
-            Value::Object(o) => o.values_mut().for_each(walk),
-            _ => {}
-        }
-    }
-    let mut value = serde_json::to_value(value).unwrap_or(Value::Null);
-    walk(&mut value);
-    text(&value)
+    // Asked of the dates themselves: words you copied can look just like one, and those stay as they are.
+    crate::date::to_the_second(|| text(value))
 }
 
 struct Swift {
@@ -166,9 +164,18 @@ impl Formatter for Swift {
         self.any = true;
         Ok(())
     }
-    /// A whole number has no ".0".
+    /// A whole number has no ".0", and very small and very large ones have a power.
     fn write_f64<W: ?Sized + io::Write>(&mut self, w: &mut W, v: f64) -> io::Result<()> {
-        if v == v.trunc() && v.abs() < 1e16 { write!(w, "{v:.0}") } else { write!(w, "{v}") }
+        if v == v.trunc() && v.abs() < 1e16 {
+            write!(w, "{v:.0}")
+        } else if (1e-4..1e16).contains(&v.abs()) {
+            write!(w, "{v}")
+        } else {
+            // 1e-05 and 1.5e+20
+            let text = format!("{v:e}");
+            let (digits, power) = text.split_once('e').unwrap_or((&text, "0"));
+            write!(w, "{digits}e{:+03}", power.parse::<i32>().unwrap_or(0))
+        }
     }
     fn write_string_fragment<W: ?Sized + io::Write>(&mut self, w: &mut W, s: &str) -> io::Result<()> {
         let mut rest = s;

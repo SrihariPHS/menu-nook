@@ -388,11 +388,28 @@ fn took(d: &Value) {
         "clip" => {
             used();
             if d["kind"] == "text" {
-                clipboard::from_away(clipboard::Sent::Text(text("text")));
+                clipboard::from_away(clipboard::Sent::Text(text("text")), &text("from"));
             } else if let Some(png) = unpack(&text("png")) {
-                clipboard::from_away(clipboard::Sent::Png(png));
+                clipboard::from_away(clipboard::Sent::Png(png), &text("from"));
             }
             return;
+        }
+        "missed" => {
+            used();
+            let one = |v: &Value| {
+                let what = match v["text"].as_str() {
+                    Some(t) => clipboard::Sent::Text(t.into()),
+                    None => clipboard::Sent::Png(unpack(v["png"].as_str()?)?),
+                };
+                let from = v["from"].as_str().unwrap_or_default().into();
+                Some(clipboard::Missed {
+                    what,
+                    from,
+                    at: Date(v["at"].as_f64()? / 1000.0),
+                    now: v["now"].as_bool().unwrap_or(false),
+                })
+            };
+            return clipboard::catch_up(d["clips"].as_array().into_iter().flatten().filter_map(one).collect());
         }
         "nearby" => {
             let one = |v: &Value| {

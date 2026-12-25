@@ -102,10 +102,10 @@ impl Answer {
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct SpeakState {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::json::or_default")]
     pub history: Vec<Answer>,
     /// When each question was last asked, so they take turns.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::json::or_default")]
     pub asked: BTreeMap<String, Date>,
 }
 

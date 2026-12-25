@@ -181,15 +181,13 @@ fn study_moves_itself_along() {
     assert_eq!(StudyPlan::parse("50/10 x3").0, StudyPlan::new(3000.0, 600.0, 3));
     assert_eq!(StudyPlan::parse("6x history").0.rounds, 6);
     let mut t = NookTimer { study: Some(plan), ..NookTimer::new("", 1500.0, NOW) };
-    let labels: Vec<String> = (0..4)
-        .map(|_| {
-            let label = t.study.unwrap().label();
-            let end = t.end_date.unwrap_or(NOW);
-            t.finish(end, &Calendar::utc());
-            label
-        })
-        .collect();
-    assert_eq!(labels[..3], ["Round 1 of 2", "Break", "Round 2 of 2"]);
+    for label in ["Break", "Round 2 of 2"] {
+        assert!(t.finish(t.end_date.unwrap(), &Calendar::utc()));
+        assert_eq!(t.study.unwrap().label(), label);
+    }
+    assert_eq!((t.duration, t.end_date), (1500.0, Some(NOW + 3300.0)));
+    assert!(!t.finish(NOW + 3300.0, &Calendar::utc()));
+    assert_eq!(t.state(), State::Finished);
     // Away through the end: it waits at the next part.
     let mut t = NookTimer { study: Some(plan), ..NookTimer::new("", 1500.0, NOW) };
     assert!(t.finish(NOW + 5000.0, &Calendar::utc()));
@@ -320,4 +318,68 @@ fn a_file_that_cannot_be_read_is_moved_aside() {
     assert!(!store.path.exists() && moved.exists());
     assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn dealt_with_a_moment_early_a_daily_timer_rings_once() {
+    let cal = Calendar::utc();
+    let nine = cal.next_clock(NOW, 9, 0);
+    let daily = ClockTime { hour: 9, minute: 0 };
+    for early in [0.0, 0.03, 0.05] {
+        let mut t = NookTimer { daily: Some(daily), end_date: Some(nine), ..NookTimer::new("", 60.0, NOW) };
+        assert!(t.finish(nine + -early, &cal));
+        assert_eq!(t.end_date, Some(nine + 86_400.0));
+    }
+}
+
+#[test]
+fn a_damaged_repeat_rings_once() {
+    for every in [1e-12, 0.0, -5.0, 0.5] {
+        let mut t = NookTimer { repeat_every: Some(every), ..NookTimer::new("", 60.0, NOW) };
+        assert!(!t.finish(NOW + 60.0, &Calendar::utc()));
+        assert_eq!(t.state(), State::Finished);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_that_cannot_be_opened_is_not_saved_over() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("nook-{}", nook_core::Uuid::new()));
+    let store: Store<Vec<NookTimer>> = Store::named(&dir, "timer");
+    store.save(&vec![NookTimer::new("tea", 60.0, NOW)]).unwrap();
+    let was = std::fs::read(&store.path).unwrap();
+    std::fs::set_permissions(&store.path, std::fs::Permissions::from_mode(0o0)).unwrap();
+    // Whoever may read everything (root, in some containers) simply reads it.
+    if std::fs::read(&store.path).is_err() {
+        let Loaded::Corrupt(aside) = store.load() else { panic!("expected it to be moved") };
+        store.save(&vec![]).unwrap();
+        std::fs::set_permissions(&aside, std::fs::Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(std::fs::read(&aside).unwrap(), was);
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn only_dates_lose_their_fractions() {
+    let clip = nook_core::clip::Clip::text("2026-12-26T10:15:30.987Z", NOW + 0.5);
+    let out = nook_core::json::text_with_seconds(&clip);
+    assert!(out.contains("\"2026-12-26T10:15:30.987Z\""), "{out}");
+    assert!(out.contains(&format!("\"{}\"", NOW.iso_seconds())), "{out}");
+    assert!(nook_core::json::text(&clip).contains(".500Z"));
+}
+
+#[test]
+fn numbers_come_back_exactly() {
+    for n in ["1.0000000000000007", "0.1", "123456.78900000001", "5e-324"] {
+        assert_eq!(serde_json::from_str::<f64>(n).unwrap().to_bits(), n.parse::<f64>().unwrap().to_bits());
+    }
+}
+
+/// As Swift 6.2's `JSONEncoder` writes them.
+#[test]
+fn small_and_large_numbers_are_written_as_swift_does() {
+    let as_text = |v: f64| nook_core::json::text(&v);
+    let all = [0.0, 0.5, 0.0001, 0.00001, 1.25e-7, -3e-10, 1e15, 1.5e20].map(as_text);
+    assert_eq!(all, ["0", "0.5", "0.0001", "1e-05", "1.25e-07", "-3e-10", "1000000000000000", "1.5e+20"]);
 }

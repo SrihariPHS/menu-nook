@@ -38,15 +38,15 @@ impl Line {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct WisdomState {
     /// Lines you kept: typed, or selected in the reader.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::json::or_default")]
     pub saved: Vec<Line>,
     /// Lines found in pages you've read, up to a limit.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::json::or_default")]
     pub found: Vec<Line>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::json::or_default")]
     pub shown: BTreeMap<String, Date>,
     /// "Not for me": never shown again.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::json::or_default")]
     pub hidden: BTreeSet<String>,
 }
 
