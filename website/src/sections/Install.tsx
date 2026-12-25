@@ -33,7 +33,7 @@ const faq = [
   {
     id: "clipsync",
     title: "What do I need to copy between my devices?",
-    description: "On a Mac, nothing more: ClipSync is inside Nook, off until you turn it on in Settings. A phone needs no app, only its camera to scan the code. Another Mac needs Nook, and a Windows or Linux computer needs ClipSync.",
+    description: "Nothing more: ClipSync is inside Nook, off until you turn it on in Settings. A phone needs no app, only its camera to scan the code. Another Mac or a Windows PC needs Nook, and a Linux computer needs ClipSync.",
   },
   {
     id: "line",

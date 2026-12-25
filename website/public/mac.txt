@@ -28,6 +28,8 @@ else
 fi
 
 pkill -x Nook 2>/dev/null && sleep 0.5 || true
+# The Flick inside goes with the Nook it came in. One you installed yourself is left alone.
+pkill -f "^$dest/Contents/Helpers/Flick.app/" 2>/dev/null && sleep 0.5 || true
 mkdir -p "$(dirname "$dest")"
 rm -rf "${dest:?}"
 ditto "$work/Nook.app" "$dest"
