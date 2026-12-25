@@ -288,7 +288,8 @@ struct PlanPage: View {
         let rows = rows()
         return ScrollViewReader { reader in
             ScrollView {
-                VStack(alignment: .leading, spacing: 2) {
+                // Only the rows in sight are made: hundreds at once took a third of a second and 120 MB.
+                LazyVStack(alignment: .leading, spacing: 2) {
                     if let empty { Text(empty).font(.system(size: 13, weight: .medium)).foregroundStyle(.white.opacity(0.7)).padding(.horizontal, 10).padding(.vertical, 8) }
                     rows
                 }
@@ -297,7 +298,8 @@ struct PlanPage: View {
                 .animation(Motion.layout, value: showsDone)
             }
             .scrollBounceBehavior(.basedOnSize).scrollIndicators(.never)
-            .onChange(of: picked) { if let picked { withAnimation(Motion.page) { reader.scrollTo(picked) } } }
+            // At once, as in Clipboard: animated, a list this lazy stops a row short of the one you're on.
+            .onChange(of: picked) { if let picked { reader.scrollTo(picked) } }
             .onAppear { if let id = tool.expanded { reader.scrollTo(id, anchor: .top) } }
         }
         .frame(minHeight: 150, maxHeight: Self.tall, alignment: .top).fixedSize(horizontal: false, vertical: true)
@@ -309,7 +311,8 @@ struct PlanPage: View {
 
     @ViewBuilder private func todoRows(_ todos: [PlanItem]) -> some View {
         let end = Calendar.current.startOfDay(for: .now).addingTimeInterval(86_400)
-        let today = todos.filter { $0.remindAt.map { $0 < end } ?? false }, rest = todos.filter { item in !today.contains { $0.id == item.id } }
+        let isToday = { (item: PlanItem) in item.remindAt.map { $0 < end } ?? false }
+        let today = todos.filter(isToday), rest = todos.filter { !isToday($0) }
         let events = tool.links.agenda
         if !today.isEmpty || !events.isEmpty {
             heading("Today")
