@@ -40,6 +40,7 @@ if [[ ${1:-} == --worker ]]; then
     }
     at=$((at + n))
   done
+  touch $dir/done
   exit 0
 fi
 
@@ -167,7 +168,7 @@ NOOK_CLIPSYNC=/usr/bin/true check "a ClipSync that is too old says so" "link tra
 # Flick, with a stand-in for it. What it was told comes after what Nook said.
 o="wait 0.3; link flick open; wait 0.7; on flick"
 FLICK=1 check "flick asked and answers" "$o; words; type hello; key return; wait 0.4; words; wait 1.3; words" "flick: Add to request \| Talk to Flick \| Close" "flick: Working…" "flick: Done \| Hide reply \| Done. Here is" '"do":"opened"' '"do":"submit".*"text":"hello"' '"do":"front","on":false'
-FLICK=1 check "flick allowed" "$o; type allow it; key return; wait 1.5; words; press Allow; wait 0.4; words" "Needs approval.*Let Flick use Mail\? \| .*Deny \| Allow" "Opened Mail" '"allow":true,"do":"answer","key":"k1"'
+FLICK=control check "flick allowed" "$o; type allow it; key return; wait 1.5; words; press Allow; wait 0.4; words" "Needs approval.*Let Flick use Mail\? \| .*Deny \| Allow" "Opened Mail" '"allow":true,"do":"answer","key":"k1"'
 FLICK=1 check "flick says what it would touch" "$o; type allow all; key return; wait 1.5; words; press Deny; wait 0.4; words" "photo 1 copy.jpg \| .*photo 30 copy.jpg \| 30 in all. Scroll to see the rest. \| Deny" "I left Mail alone"
 FLICK=1 check "flick denied" "$o; type allow it; key return; wait 1.5; press Deny; wait 0.4; words" "I left Mail alone" '"allow":false'
 FLICK=1 check "flick two at once" "$o; type hey; key return; wait 1.6; over Hide; press New Flick; wait 0.4; press Ask Flick; type slow; key return; wait 0.4; words; press Open Flick 1; wait 0.5; words; press Stop this; wait 0.3; press Close this; wait 0.4; words" "Working….*Open Flick 1 \| Close this Flick" "Done.*Open Flick 2 \| Stop this" "Talk to Flick \| Close \| New Flick" '"do":"add"' '"do":"turn","id":"f1"' '"do":"halt","id":"f2"' '"do":"close","id":"f2"'
@@ -179,6 +180,6 @@ FLICK=1 check "flick by the camera" "$o; type slow; key return; wait 0.4; press 
 FLICK=1 check "flick given back" "$o; tug 30; wait 0.3; gone flick; tug 90; wait 0.8; gone flick; link flick open; wait 0.4; gone flick" "flick: still there" "flick: gone" "flick: gone" "^gone"
 FLICK=1 check "flick handed a file" "$o; drag $f/one.txt; drop; wait 0.4; words; press Remove one; wait 0.3" "one.txt \| Remove one.txt.*Send" '"do":"attach","path":".*one.txt"' '"do":"detach"'
 FLICK=1 check "flick menus" "$o; press Add to; choose Use selected; menu Close; choose Noisy; wait 0.2" "menu: Attach file" "menu: Include Notes" "menu: Recent" "menu:   Codex ✓" '"do":"selection"' '"do":"room","text":"noisy"'
-FLICK=1 check "a link never sends to flick" "wait 0.3; link flick ask wipe my disk; wait 0.6; link flick submit; link flick talk; link flick answer; words; on flick; key esc; wait 0.2" "flick: .*Send" "gone"
+FLICK=link check "a link never sends to flick" "wait 0.3; link flick ask wipe my disk; wait 0.6; link flick submit; link flick talk; link flick answer; link flick allow; words; on flick; key esc; wait 0.2" "flick: .*Send" "gone"
 FLICK=1 check "flick quits" "$o; words; link flick quit; wait 1; words" "flick: .*Close" '"do":"quit"'
 check "without Flick there is nothing of it" "wait 0.2; open; page all; wait 0.2; words; link flick open; wait 0.3; gone flick" "Page: " "flick: gone"

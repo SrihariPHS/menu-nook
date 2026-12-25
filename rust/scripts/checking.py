@@ -1,4 +1,5 @@
 """Build and identify the one program allowed to act out checks."""
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -17,6 +18,27 @@ def build():
         if probe.returncode or probe.stdout != b"Nook check\n":
             raise SystemExit(f"Refusing to run {app}: not a checking build")
     return app
+
+
+def check_link(path):
+    # Only showing the window and filling in a draft are safe from a link.
+    lines = path.read_text().splitlines()
+    if not lines or lines[-1] != "gone":
+        raise ValueError("incomplete Flick log")
+    messages = [json.loads(line) for line in lines[:-1] if line != "gone"]
+    if not messages or messages[0] != {"do": "hello", "version": 2}:
+        raise ValueError("missing Flick hello")
+    for m in messages:
+        if not isinstance(m, dict):
+            raise ValueError("invalid Flick request")
+        if m in ({"do": "hello", "version": 2}, {"do": "opened"}, {"do": "front", "on": True},
+                 {"do": "front", "on": False}):
+            continue
+        if (set(m) == {"do", "text", "number"} and m["do"] == "draft"
+                and isinstance(m["text"], str) and type(m["number"]) is int):
+            continue
+        return m
+    return None
 
 
 def run_checks(folder):
@@ -59,6 +81,19 @@ def run_checks(folder):
                     pass
                 await asyncio.wait_for(p.wait(), 5)
                 subprocess.run(["defaults", "delete", mine], capture_output=True, timeout=5)
+        if not code and not (directory / "done").exists():
+            print("worker exited without a result")
+            code = 1
+        if not code and env.get("FLICK") in ("link", "control"):
+            try:
+                sent = check_link(directory / "told")
+                if env["FLICK"] == "link" and sent is not None:
+                    raise ValueError(f"unexpected Flick request from a link: {sent}")
+                if env["FLICK"] == "control" and (not sent or sent.get("do") != "submit"):
+                    raise ValueError("missed a real Flick submission")
+            except (ValueError, OSError) as error:
+                print(error, flush=True)
+                code = 1
         if code:
             print("WRONG", args[0], flush=True)
             for path in (directory / "log", directory / "said"):
