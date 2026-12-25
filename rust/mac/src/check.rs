@@ -131,6 +131,12 @@ fn step(s: &str) -> f64 {
             let (code, c) = codes.iter().find(|k| k.0 == name).map_or((0, name), |k| (k.1, k.2));
             key(code, c, mods);
         }
+        // The pointer moves onto a thing, by name, and stays there.
+        "point" => {
+            if let Some(p) = find(rest) {
+                mouse(NSEventType::MouseMoved, p);
+            }
+        }
         "press" => press(rest, false),
         // A link, as `nook …` would send it.
         "link" => {

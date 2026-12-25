@@ -53,8 +53,13 @@ State files are the same bytes: a file the Swift app wrote, read and written aga
 
 ## Where it differs on purpose
 
-- “4 a.m.” and “4 p.m.” are times. Swift trips over the full stops.
-- “+61 412…”, “1e3” and “0x10” are not lengths of time.
+- “4 a.m.” and “4 p.m.” are times. Swift trips over the full stops. So “3pm a.m.” and “0 a.m.” are not times, where Swift
+  takes the first part and leaves “a.m.” in the words.
+- A number with a + in front (“+5”, “+61 412…”), “1e3”, “0x10” and “0 x3” are not lengths of time.
+- A site's name is shown in small letters, and as it was typed: “münchen.de”, not “xn--mnchen-3ya.de”.
+- A sum never comes to “-0”.
+- A quote with a Turkish “İ” in it is compared without the loose dot Swift keeps.
+- On macOS 27, “zoom.us/j/1” without “https://” isn't taken for a meeting. The system adds that there for Swift.
 - The quote of the day changes at midnight where you are. In Swift it changes at midnight in Greenwich.
 
 ## Not ported yet from the core

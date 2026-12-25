@@ -69,6 +69,7 @@ check "esc goes back, then closes" "open; wait 0.3; page all; type abc; key esc;
 check "arrows change page" "open; wait 0.3; key right; wait 0.2; state; key left; wait 0.2; state" "page=timer" "page=home"
 check "numbers open pages" "open; wait 0.3; key cmd+1; state; key cmd+f; state" "page=home" "page=all"
 check "opened and closed in a hurry" "open; close; open; wait 0.1; close; open; wait 0.7; state; close; wait 0.6; state" "open=true" "open=false"
+check "closed twice" "open; page timer; wait 0.4; close; wait 0.05; close; wait 1; state" "open=false page=home"
 set=("appearance.motion -string reduced")
 check "with reduced motion" "open; wait 0.4; page all; wait 0.2; state; close; wait 0.4; state" "open=true page=all" "open=false"
 
@@ -117,6 +118,9 @@ check "clipboard several together" "copy words red; copy words blue; open; page 
 check "clipboard copied another way" "copy words red apple; open; page clipboard; wait 0.3; menu red; choose UPPER; copied" "on the clipboard: RED APPLE"
 check "clipboard on Home" "copy words red; copy words blue; open; wait 0.3; words; press Copy blue; copied; wait 0.2; words" "Copy blue" "on the clipboard: blue" "Open Clipboard, Copied"
 check "clipboard finds a picture by its words" "open; page clipboard; wait 0.6; shot $run/seen.png; copy picture $run/seen.png; wait 3; type pinned; wait 0.3; words" "last 200 \| Image \| .*Copy the words in it"
+check "clipboard ignores a pointer lying still" "copy words red one; copy words red two; copy words blue; open; page clipboard; wait 0.4; point red two; wait 0.2; type red; wait 0.3; key return; copied" "on the clipboard: red two"
+check "clipboard picks where the pointer moves" "copy words red one; copy words red two; copy words blue; open; page clipboard; wait 0.4; type red; wait 0.3; point red one; wait 0.2; key return; copied" "on the clipboard: red one"
+check "clipboard keeps the order of a picture" "open; wait 0.6; shot $run/first.png; copy picture $run/first.png; copy words after it; wait 1; page clipboard; wait 0.3; words" "last 200 \\| after it \\| Image \\| "
 set=("clipboard.after -string stay")
 check "clipboard stays open" "copy words red; open; page clipboard; wait 0.3; press red; wait 0.2; state; words" "open=true" "Copied"
 check "clipboard turned off and on" "link clipboard off; copy words red; link clipboard on; copy words blue; open; page clipboard; wait 0.3; words" "last 200 \| blue \| blue \| "

@@ -51,6 +51,9 @@ clock("25m 4 a.m.", "25m 4 a.m.@-", "25m@1796317200000", quick=False)
 clock("pages, pages, x.com 5 a.m.", "pages, pages, x.com 5 a.m.@-", "pages, pages, x.com@1796320800000")
 clock("5 a.m. the Sam", "5 a.m. the Sam@-", "the Sam@1796320800000")
 
+for line in (Path(__file__).parent / "differences.tsv").read_text().splitlines()[1:]:
+    meant.add(tuple(line.split("\t")))
+
 questions = rows("lines", [1] * 6539)
 widths = [len(names)] * len(questions)
 a, b = rows("a", widths), rows("b", widths)
