@@ -3,6 +3,7 @@ import { Reveal } from "@/components/site/Reveal"
 const points = [
   ["It won't slow you down", "Leave it open all day. Your other apps have the computer to themselves."],
   ["It won't drain your battery", "When you're not using Nook, it does next to nothing."],
+  ["Off is off", "Turn off ClipSync or Tandem and nothing of theirs keeps running. Nook is as quiet as if you'd never turned them on."],
 ]
 
 /** What Nook costs while it's closed. The 0% was measured with it closed and no timers, on a Mac and on Windows 11. */

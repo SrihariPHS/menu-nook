@@ -595,10 +595,10 @@ export function ClipSyncPage() {
         <span className="mr-2 text-[12px] font-semibold text-white/80" aria-hidden>{on ? "On" : "Off"}</span>
         <Switch checked={on} onCheckedChange={turn} ariaLabel="ClipSync" className="[&_[role=switch]]:data-[state=checked]:bg-[#30d158] [&_[role=switch]>div]:bg-white" />
       </TitleRow>
-      <Well className="flex items-center gap-5 p-4" radius={22} lit={on}>
+      <Well className={cn("flex items-center", compact ? "gap-3.5 p-3" : "gap-5 p-4")} radius={22} lit={on}>
         <div className="relative grid shrink-0 place-items-center text-center">
           <motion.div initial={false} animate={{ opacity: on ? 1 : 0.16, scale: on || reduce ? 1 : 0.94, filter: on ? "blur(0px)" : "blur(5px)" }} transition={{ type: "spring", visualDuration: 0.35, bounce: 0.1 }} aria-hidden={!on}>
-            <ExampleCode size={compact ? 104 : 132} />
+            <ExampleCode size={compact ? 84 : 132} />
           </motion.div>
           <div className="mt-1.5 text-[11px] font-semibold text-white/55">Example code</div>
         </div>
@@ -807,7 +807,7 @@ export function TandemWindow() {
         )}
       </AnimatePresence>
       <div className="ui mt-2.5 flex justify-center">
-        <LensPicker label="Device" value={device} onChange={setDevice} className="bg-black/35" options={[{ value: "phone", label: "Phone" }, { value: "mac", label: "Studio Mac" }, { value: "off", label: "Off" }]} />
+        <LensPicker label="Device" value={device} onChange={setDevice} className="bg-black/35" options={[{ value: "phone", label: "Phone" }, { value: "mac", label: "Mac" }, { value: "off", label: "Off" }]} />
       </div>
     </motion.div>
   )
