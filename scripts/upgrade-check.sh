@@ -9,9 +9,10 @@ set -euo pipefail
 old=${1:?Usage: scripts/upgrade-check.sh <old Nook.zip> <new Nook.app>} new=${2:?}
 old=${old:A} new=${new:A} here=${0:A:h}
 w=$(mktemp -d ${TMPDIR:-/tmp}/nook-upgrade.XXXXXX); w=${w:A}; port=48990 id=app.nook.UpgradeCheck bad=0 good=0
-ours() { pgrep -f "$w/" 2>/dev/null || true }
-done_() { local p; for p in $(ours); do kill $p 2>/dev/null || true; done; for i in {1..30}; do [[ -z $(ours) ]] && break; perl -e 'select(undef,undef,undef,.2)'; done; for p in $(ours); do kill -9 $p 2>/dev/null || true; done; defaults delete $id >/dev/null 2>&1 || true; [[ -n ${KEEP:-} ]] && print "Kept: $w" || rm -rf "${w:?}"; }
-trap done_ EXIT
+# macOS says some of its paths with /private in front and some without.
+ours() { pgrep -f "${w#/private}/" 2>/dev/null || true }
+done_() { local p; kill ${server:-} 2>/dev/null || true; for p in $(ours); do kill $p 2>/dev/null || true; done; for i in {1..30}; do [[ -z $(ours) ]] && break; perl -e 'select(undef,undef,undef,.2)'; done; for p in $(ours); do kill -9 $p 2>/dev/null || true; done; defaults delete $id >/dev/null 2>&1 || true; [[ -n ${KEEP:-} ]] && print "Kept: $w" || rm -rf "${w:?}"; }
+trap done_ EXIT; trap 'exit 130' INT TERM
 # Settings go by the name of the app, so these are its own too, and are taken away afterwards.
 pref() { defaults "$@" }
 check() { if [[ $2 == 1 ]]; then (( ++good )); print "ok   $1"; else (( ++bad )); print "FAIL $1 ${3:-}"; fi }
@@ -36,11 +37,13 @@ copy() { local from=$1 to=$2 version=${3:-}; ditto $from $to; local plist=$to/Co
 import sys
 p, port = sys.argv[1:]; b = open(p, "rb").read(); was = b"https://raw.githubusercontent.com/SrihariPHS/menu-nook/dist/"
 now = b"http://127.0.0.1:" + port.encode() + b"/"; now += b"x" * (len(was) - len(now) - 1) + b"/"
-n = b.count(was); assert n and len(now) == len(was), "no update address found in it"; open(p, "wb").write(b.replace(was, now))
+n = b.count(was); assert n and len(now) == len(was), "no update address found in it"; b = b.replace(was, now)
+# Your own Tandem may be open, and then a Nook leaves the work to it. This one never sees it.
+open(p, "wb").write(b.replace(b"com.srihari.tandem.desktop", b"app.nook.no-such-tandem-ap"))
 P
-  codesign --force --sign - $to 2>/dev/null; }
+  codesign --force --sign - $to/Contents/MacOS/Nook 2>/dev/null; codesign --force --sign - $to 2>/dev/null; codesign --verify --deep --strict $to; }
 version() { plutil -extract CFBundleShortVersionString raw $1/Contents/Info.plist }
-offer() { rm -f $w/serve/*; print $1 > $w/serve/VERSION; [[ -n ${2:-} ]] && ditto -c -k --keepParent $2 $w/serve/Nook.zip; return 0 }
+offer() { rm -f $w/serve/*(N); print $1 > $w/serve/VERSION; [[ -n ${2:-} ]] && ditto -c -k --keepParent $2 $w/serve/Nook.zip; return 0 }
 python3 -I -c '
 import http.server, os, sys
 class H(http.server.BaseHTTPRequestHandler):
@@ -57,9 +60,9 @@ mkdir $w/old; ditto -x -k $old $w/old; was=$(version $w/old/Nook.app) now=$(vers
 copy $w/old/Nook.app $app; mkdir $w/1 $w/2; copy $new $w/1/Nook.app $now; copy $new $w/2/Nook.app $now.1
 nook() { $app/Contents/MacOS/Guard "$@" 2>/dev/null }
 tell() { open -g -a $app "nook://$1" }
-pid() { pgrep -f "^$app/Contents/MacOS/Nook" | head -1 }
+pid() { pgrep -f "^(/private)?${app#/private}/Contents/MacOS/Nook" | head -1 }
 up() { [[ -n $(pid) ]] }
-pref write $id onboarded -bool YES; pref write $id updates.lastCheck -float 9999999999; pref write $id clipboard.show -bool NO; pref write $id notch.scale -float 1.07; pref write $id tandem.unused -int 15
+pref write $id onboarded -bool YES; pref write $id updates.lastCheck -float 9999999999; pref write $id clipboard.show -bool NO; pref write $id notch.scale -float 1.07; pref write $id tandem.unused -int 15; pref write $id speak.schedule -bool YES
 open -g $app; until_ 15 up || { print "The old Nook didn't open."; exit 1; }; perl -e 'sleep 2'
 lsof -p $(pid) 2>/dev/null | grep -q "$real/Nook/" && { print "It has your data open. Stopped."; exit 1; }
 print "%PDF-1.4
@@ -95,11 +98,24 @@ offer $now $w/1/Nook.app; tell update/
 new_one() { local p=$(pid); [[ -n $p && $p != $first && $(version $app) == $now ]] }
 zmodload zsh/datetime; t=$EPOCHREALTIME
 until_ 40 new_one && ok=1 || ok=0; check "$was updates itself to $now and opens again" $ok "$(version $app)"; printf "     in %.1f s\n" $(( EPOCHREALTIME - t )); perl -e 'sleep 3'
-check "one Nook, whole" $(whole $now && [[ $(pgrep -f "^$app/Contents/MacOS/Nook" | wc -l) -eq 1 ]] && print 1 || print 0)
+check "one Nook, whole" $(whole $now && [[ $(pgrep -f "^(/private)?${app#/private}/Contents/MacOS/Nook" | wc -l) -eq 1 ]] && print 1 || print 0)
+# Quotes through the day came by themselves until 2.0, and are asked for now. Nobody chose them here, so that timer goes, and nothing else.
+# The questions were chosen, so they stay.
+python3 -I - $w/before $was <<'P'
+import json, sys
+p, was = sys.argv[1:]; out = []
+for line in open(p, encoding="utf8"):
+    if line.startswith("timer list ") and was.startswith("2.0"):
+        t = json.loads(line[11:]); left = [x for x in t if x["name"] != "A line of wisdom"]; assert len(left) == len(t) - 1 and any(x["name"] == "Speaking practice" for x in t), t
+        line = "timer list " + json.dumps(left, sort_keys=True, ensure_ascii=False) + "\n"
+    out.append(line)
+open(p, "w", encoding="utf8").writelines(out)
+P
 check "everything in it is as it was" $(same && print 1 || print 0) "$(diff $w/before $w/after | cut -c1-600)"
 check "the settings too" $([[ $(pref read $id notch.scale) == 1.07 && $(pref read $id tandem.unused) == 15 && $(pref read $id clipboard.show) == 0 ]] && print 1 || print 0)
-kids() { pgrep -f "^$app/Contents/Helpers/" | wc -l | tr -d ' ' }
-check "nothing of Flick, ClipSync or Tandem runs until it is turned on" $([[ $(kids) == 0 ]] && ! lsof -nP -a -p $(pid) -i 2>/dev/null | grep -q LISTEN && print 1 || print 0) "$(pgrep -fl "^$app/Contents/Helpers/")"
+helpers() { pgrep $@ -f "${app#/private}/Contents/Helpers/" || true }
+kids() { helpers | wc -l | tr -d ' ' }
+check "nothing of Flick, ClipSync or Tandem runs until it is turned on" $([[ $(kids) == 0 ]] && ! lsof -nP -a -p $(pid) -i 2>/dev/null | grep -q LISTEN && print 1 || print 0) "$(helpers -l)"
 
 # On, and then the update after this one.
 $app/Contents/Helpers/clipsync version >/dev/null 2>&1 || true
@@ -109,11 +125,11 @@ quit; check "quitting leaves nothing" $([[ $(kids) == 0 ]] && print 1 || print 0
 pref write $id tandem.on -bool YES; pref write $id clipsync.on -bool YES; pref write $id clipboard.show -bool YES; pref write $id clipboard.watch switching
 open -g $app; who() { python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["id"], d.get("adminToken") or d.get("admin_token"))' $w/tandem/tandem.json }
 two() { [[ $(kids) == 2 ]] && nc -z 127.0.0.1 48991 2>/dev/null }
-until_ 20 two && ok=1 || ok=0; check "both on: a program each" $ok "$(pgrep -fl "^$app/Contents/Helpers/")"
-first=$(pid); before=$(pgrep -f "^$app/Contents/Helpers/" | sort | xargs); mac=$(who); now=$now.1
+until_ 20 two && ok=1 || ok=0; check "both on: a program each" $ok "$(helpers -l)"
+first=$(pid); before=$(helpers | sort | xargs); mac=$(who); now=$now.1
 offer $now $w/2/Nook.app; tell update/; until_ 40 new_one && until_ 20 two && ok=1 || ok=0
-check "updated to $now with both on, and both are on again" $ok "$(version $app) $(pgrep -fl "^$app/Contents/Helpers/")"
-check "as new programs, the old ones gone" $([[ -z $(comm -12 <(print -l ${=before} | sort) <(pgrep -f "^$app/Contents/Helpers/" | sort)) ]] && print 1 || print 0)
+check "updated to $now with both on, and both are on again" $ok "$(version $app) $(helpers -l)"
+check "as new programs, the old ones gone" $([[ -z $(comm -12 <(print -l ${=before} | sort) <(helpers | sort)) ]] && print 1 || print 0)
 check "Tandem is the same Mac to your other devices" $([[ -n $mac && $(who) == $mac ]] && print 1 || print 0)
 check "and everything is still there" $(same && print 1 || print 0) "$(diff $w/before $w/after | cut -c1-600)"
 quit; until_ 8 eval '[[ $(kids) == 0 ]]' && ok=1 || ok=0; check "quit: no program is left" $ok

@@ -209,6 +209,13 @@ enum Strip {
     static var shown: [String] { picks.filter(isOn) }
     private static func save(_ new: [String]) { UserDefaults.standard.set(new.isEmpty ? "none" : new.joined(separator: ","), forKey: Pref.notchStripPicks) }
 
+    /// Until 2.0, Speak and Quotes were on unless put away. Now they are off until wanted, and someone who had chosen when they come
+    /// has said so already.
+    static func carryOver() {
+        let d = UserDefaults.standard, away = Arrange.list(Pref.string(Pref.notchStripHidden))
+        for (id, show, often) in [("speak", Pref.speakShow, Pref.speakSchedule), ("wisdom", Pref.wisdomShow, Pref.wisdomSchedule)] where d.object(forKey: show) == nil && Pref.bool(often) && !away.contains(id) { d.set(true, forKey: show) }
+    }
+
     static func isOn(_ id: String) -> Bool { switches[id].map(Pref.bool) ?? !Arrange.list(Pref.string(Pref.notchStripHidden)).contains(id) }
     /// Can be opened. A tool with no switch of its own still answers its shortcut when it is off.
     static func reachable(_ id: String) -> Bool { switches[id].map(Pref.bool) ?? all.contains(id) }

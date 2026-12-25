@@ -29,6 +29,7 @@ Flick, ClipSync and Tandem are part of Nook on a Mac now: one download, one vers
 - ClipSync keeps going while Nook is open. It used to stop for good after four hours without a copy, and nothing said so. It starts again by itself if it stops, and you can still have it rest under Settings.
 - The Clipboard page says when no other computer is connected and connects one from there. A computer showing a code is offered to your others by name.
 - Settings says "Not finished" or "No device yet" for an app that isn't set up, instead of "Connected", and brings Flick's own setup to the front when it still needs you.
+- Speaking questions and quotes through the day are off until you turn them on. If you never touched those settings, they stop with this update: turn them on again on the Speak and Quotes pages. If you had chosen them yourself, they carry on.
 - `nook speak now` and `nook wisdom open` switch the tool on when it is off. On a new Nook they did nothing.
 - Searching Settings puts a setting with that name before pages that only mention it.
 

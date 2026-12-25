@@ -80,12 +80,13 @@ swift test                    # NookCore logic: parsing, drag scales, timer math
 scripts/build-app.sh --run    # release build → /Applications/Nook.app, signs, relaunches
 scripts/make-signing-cert.sh  # once per Mac: a fixed signing identity, so macOS keeps Nook's permissions across builds
 scripts/energy-check.sh 30    # CPU, idle wakeups and memory at idle (target: 0 wakeups/s)
-scripts/release.sh 1.2.0 "notes"  # Mac built here, Windows by GitHub from the same version; both go to the dist branch (apps self-update)
+scripts/release.sh 1.2.0 --ready   # makes a release and leaves it in build/dist to be tried; --publish sends exactly that. Mac built here, Windows by GitHub from the same version; both go to the dist branch (apps self-update)
 scripts/parts.txt             # the exact Flick, ClipSync and Tandem that go inside. To bring in a newer one, change its commit and release Nook
 scripts/flick.sh              # builds the Flick that goes inside (build-app.sh runs it; NOOK_PARTS=clipsync leaves Flick out)
 scripts/tandem.sh             # builds the Tandem that goes inside, from TandemHost and Tandem's own source; its windows are Sources/TandemWindow
 scripts/install.sh            # what friends run (curl … | bash): installs the newest build from the dist branch
 scripts/notch-check.sh        # presses, swipes, types and times the real notch in an isolated copy; safe to run any time
+scripts/upgrade-check.sh <old Nook.zip> <new Nook.app>  # the published Nook updates itself to a new one, in a box of its own; also bad downloads
 scripts/off-check.sh          # ClipSync and Tandem: never on, on, and off after real use, measured. Fails if anything is left; --planted proves it would
 scripts/float-check.sh        # floating windows, typing, drops and the island (ONLY="pages island" for parts of it)
 scripts/frame-check.sh        # frame-by-frame: the notch opening and the reader's zoom (fails on jumps, clipping, choppiness)
