@@ -35,6 +35,11 @@ var good = 0, bad = 0
     func last(_ event: String) -> [String: Any]? { said[event] }
     func items() -> [[String: Any]] { said["shelf"]?["items"] as? [[String: Any]] ?? [] }
     func stop() { try? input?.close(); process?.waitUntilExit(); said = [:] }
+    var pid: pid_t? { process.flatMap { $0.isRunning ? $0.processIdentifier : nil } }
+    /// Ended on the spot, as when its battery runs out.
+    func drop() { if let pid { kill(pid, SIGKILL) }; process?.waitUntilExit(); said = [:] }
+    /// Gone without a word, as when its Wi-Fi drops, and back.
+    func freeze(_ on: Bool) { if let process { kill(process.processIdentifier, on ? SIGSTOP : SIGCONT) } }
 }
 /// The longest anything else on the main thread had to wait, in milliseconds: what is felt as a freeze.
 @MainActor final class Pulse {
@@ -114,7 +119,7 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         check("\(where_): page in place", abs(Q.host.qaOffset) < 0.5, "offset \(Q.host.qaOffset)")
     }
     // The live items never need the keyboard, so that part can run while someone is typing.
-    if !["memory", "live", "wings", "hand", "paint", "logic", "web"].contains(part) { notch.show(on: screen, takeFocus: true); await wait(1.2) }
+    if !["memory", "live", "wings", "hand", "paint", "logic", "web", "off"].contains(part), part != "tandem" || ProcessInfo.processInfo.environment["OUT"] != nil { notch.show(on: screen, takeFocus: true); await wait(1.2) }
     // A longer strip than a new Nook has, so more of it is tried.
     if part != "settings", !filming, ProcessInfo.processInfo.environment["DEMO"] == nil { UserDefaults.standard.set("timer,plan,clipboard,book,media,float,awake,stats,inbox,minicast", forKey: Pref.notchStripPicks) }
     let ids = NotchController.places.map(\.id)
@@ -552,48 +557,8 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         check("swipe closes when switched on", !state.open)
         }
         await part()
-    case "tandem":
-        func part() async {
-        // Tandem's window from off to off: the real web files, a made-up phone and computer, a test picture.
-        let d = UserDefaults.standard; d.set(48590, forKey: Pref.tandemPort)
-        let service = TandemService.shared, log = { (try? String(contentsOfFile: ProcessInfo.processInfo.environment["TANDEM_LOG"]!, encoding: .utf8)) ?? "" }
-        let desk = TandemDevice(id: "screen:desk", kind: "screen", name: "Desk", os: "linux"), phone = TandemDevice(id: "phone:p1", kind: "phone", name: "Pixel", os: "android", via: "USB")
-        TandemDevice.remembered = [desk, phone, TandemDevice(id: "screen:old", kind: "screen", name: "Old laptop", os: "mac", status: "Update Tandem there.")]
-        func until(_ s: Double, _ yes: () async -> Bool) async -> Bool { let t = CACurrentMediaTime(); while CACurrentMediaTime() - t < s { if await yes() { return true }; await wait(0.05) }; return false }
-        func js(_ id: String, _ code: String) async -> Any? { try? await TandemScreen.screen(id)?.page?.evaluateJavaScript(code) }
-        func photo(_ name: String, _ w: NSWindow) async { guard let out = ProcessInfo.processInfo.environment["OUT"] else { return }; let p = Process(); p.executableURL = URL(filePath: "/usr/sbin/screencapture"); p.arguments = ["-x", "-l\(w.windowNumber)", out + "/tandem-\(name).png"]; try? p.run(); while p.isRunning { await wait(0.02) } }
-        await service.look(); check("off to begin with", service.state == .off && service.ends == nil)
-        notch.select("minicast"); await wait(1); await photo("page-off", Q.win)
-        let began = CACurrentMediaTime(); service.open(desk)
-        check("choosing a device turns it on", await until(8) { service.state == .on }, "\(service.state) \(service.problem ?? "")")
-        let shown = await until(8) { await js(desk.id, "viewer.gotKey && document.querySelector('#veil').classList.contains('gone')") as? Bool == true }
-        check("its screen appears", shown, log()); print(String(format: "from off to a picture: %.1f s, decoding by %@", CACurrentMediaTime() - began, await js(desk.id, "useWebCodecs ? 'WebCodecs' : 'MediaSource'") as? String ?? "?"))
-        check("the notch makes way", !state.open); check("it stays on while open", service.ends == nil)
-        if let w = TandemScreen.window(desk.id) {
-            await wait(0.8); let s = w.contentLayoutRect.size; check("the window has the screen's shape", abs(s.width / s.height - 1.6) < 0.02, "\(s)"); await photo("desk", w)
-            check("nothing of the website shows", await js(desk.id, "['#bar','#home','#login'].every(q => getComputedStyle(document.querySelector(q)).display === 'none') && (!document.querySelector('#startup') || getComputedStyle(document.querySelector('#startup')).display === 'none') && Math.abs(viewer.el.getBoundingClientRect().width - innerWidth) < 3") as? Bool == true)
-            func press(_ code: UInt16, _ chars: String, _ mods: NSEvent.ModifierFlags = []) { for type in [NSEvent.EventType.keyDown, .keyUp] { w.sendEvent(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: mods, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, characters: chars, charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code)!) } }
-            w.makeKey(); press(0, "a"); check("typing reaches it", await until(2) { log().contains("got 2400000000000000" + "0161") }, String(log().suffix(200)))
-            press(53, "\u{1b}"); check("so does Escape", await until(2) { log().contains("got 240035") }, String(log().suffix(200)))
-            w.setFrame(NSRect(x: w.frame.minX, y: w.frame.minY, width: w.frame.width * 0.7, height: w.frame.height * 0.7), display: true); await wait(0.4)
-            check("the picture follows the window", await js(desk.id, "(r => Math.min(Math.abs(r.width - innerWidth), Math.abs(r.height - innerHeight)) < 3 && r.width < innerWidth + 3 && r.height < innerHeight + 3)(viewer.el.getBoundingClientRect())") as? Bool == true)
-        }
-        service.open(phone); check("two at once", await until(8) { await js(phone.id, "viewer.gotKey") as? Bool == true })
-        if let w = TandemScreen.window(phone.id) {
-            await wait(0.8); let s = w.contentLayoutRect.size; check("a phone's window is tall", abs(s.height / s.width - 1200.0 / 540) < 0.03, "\(s)"); await photo("phone", w)
-            _ = await js(phone.id, "setSize(1200, 540)"); await wait(0.8); let t = w.contentLayoutRect.size; check("and turns when the phone does", abs(t.width / t.height - 1200.0 / 540) < 0.03, "\(t)")
-        }
-        service.add(); check("adding a device opens here too", await until(6) { await js("", "document.querySelector('#add').open") as? Bool == true }); if let w = TandemScreen.window("") { await wait(0.5); await photo("add", w); _ = await js("", "document.querySelector('#add').close()"); check("and closes when done", await until(2) { TandemScreen.window("") == nil }) }
-        await service.expire(); check("it doesn't stop under an open screen", service.state == .on && TandemScreen.any)
-        TandemScreen.window(desk.id)?.performClose(nil); check("closing ends the stream", await until(3) { log().contains("closed screen:desk") }); check("still on for the phone", service.ends == nil)
-        TandemScreen.window(phone.id)?.performClose(nil); await wait(0.3); let left = service.ends?.timeIntervalSinceNow ?? 0; check("then the countdown starts", !TandemScreen.any && abs(left - 300) < 5, "\(left)")
-        notch.select("minicast"); await wait(1); await photo("page-on", Q.win)
-        d.set(0, forKey: Pref.tandemUnused); service.rest(); check("never means never", service.ends == nil); d.set(15, forKey: Pref.tandemUnused); service.rest()
-        await service.expire(); check("unused, it turns itself off", service.state == .off && service.ends == nil && service.problem == nil, "\(service.state) \(service.problem ?? "")")
-        check("and nothing is left running", await until(3) { !Procs.all().contains { Procs.path($0).contains("ython") && Procs.responsible($0) == Procs.responsible(getpid()) && Procs.started($0) ?? 0 > UInt64((Date().timeIntervalSince1970 - 60) * 1e6) && kill($0, 0) == 0 && TandemService.listening } })
-        _ = await service.turnOn(); check("and on again", service.state == .on); await service.turnOff(); check("and off by hand", service.state == .off && !TandemService.listening)
-        }
-        await part()
+    case "tandem": await checkTandem(model, notch)
+    case "off": await checkOff(model, notch)
     case "flick": await checkFlick(model, notch, on: screen)
     case "hub":
         func part() async {
@@ -811,7 +776,7 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         }
         if wanted("sharing") {
             UserDefaults.standard.set(true, forKey: Pref.clipSyncKeep)
-            TandemDevice.remembered = [TandemDevice(id: "a", kind: "screen", name: "Desk", os: "linux"), TandemDevice(id: "b", kind: "phone", name: "Pixel", os: "android", via: "USB")]
+            TandemDevice.remembered = [TandemDevice(id: "a", name: "Desk", os: "linux"), TandemDevice(id: "b", name: "Pixel", os: "android")]
             for (name, view) in [("sharing-clip", AnyView(Form { Section { SyncControls(way: .hub) } }.formStyle(.grouped))), ("sharing-tandem", model.tool("minicast")!.settings()), ("sharing-page", AnyView(TandemPage()))] { await paint(name, CGSize(width: name == "sharing-page" ? 620 : 560, height: name == "sharing-tandem" ? 760 : 420), view) }
         }
         if wanted("arrange") { await paint("arrange", CGSize(width: 680, height: 390), ArrangeHome(state: state)) }
@@ -1170,7 +1135,45 @@ app.run()
     check("what this one missed is in its list, in order", await until(30) { Array(copied().prefix(2)) == ["second missed", "first missed"] }, "\(copied().prefix(4))"); check("and the newest is ready to paste", qaPasteboard.string(forType: .string) == "second missed"); check("each only once", Set(copied()).count == copied().count, "\(copied())")
     host.stop(); await wait(1); copy("this wakes it"); check("copying wakes a resting ClipSync, and still arrives", await until(30) { there.last("clip")?["text"] as? String == "this wakes it" || ((there.last("missed")?["clips"] as? [[String: Any]])?.contains { $0["text"] as? String == "this wakes it" } ?? false) }, "\(host.stage)")
     host.shareTray(false); check("off keeps the tray and stops sharing", await until(4) { !host.sharing && host.shelf.isEmpty } && !names().isEmpty); let kept = names(); tray.items.remove(tray.items.files[0]); await wait(0.6); check("taking one out then changes nothing there", !there.items().isEmpty || kept.isEmpty)
-    host.turn(false); check("and disconnecting ends it", await until(4) { host.stage == .off } && !Pref.bool(Pref.syncOn)); there.stop()
+    host.turn(false); check("and disconnecting ends it", await until(4) { host.stage == .off } && !Pref.bool(Pref.syncOn))
+    await checkRough(host, there, tray, copy, names); there.stop()
+}
+/// Switched fast, quit in the middle of a file, next to a ClipSync run by hand, and a device that vanishes without a goodbye.
+@MainActor func checkRough(_ host: SyncHost, _ there: Peer, _ tray: NotchController.Tray, _ copy: (String) -> Void, _ names: () -> [String]) async {
+    let env = ProcessInfo.processInfo.environment, here = FileManager.default.currentDirectoryPath
+    func mine() -> Int { Mine.names(Mine.children()).filter { $0 == "clipsync" }.count - 1 }
+    for i in 0..<21 { i % 2 == 0 ? ConnectedApp.clipsync.connect() : ConnectedApp.clipsync.disconnect(); await wait([0, 0.01, 0.05, 0.15][i % 4]) }
+    check("switched twenty times fast, it ends on with one program", await until(12) { host.stage == .on && mine() == 1 }, "\(host.stage) \(mine()) \(host.problem ?? "")")
+    check("still paired", await until(20) { host.devices.contains { $0.here } }, "\(host.devices)")
+    for i in 0..<21 { i % 2 == 1 ? ConnectedApp.clipsync.connect() : ConnectedApp.clipsync.disconnect(); await wait([0, 0.01, 0.05, 0.15][i % 4]) }
+    check("or off with none", await until(8) { host.stage == .off && mine() == 0 }, "\(host.stage) \(mine())")
+
+    host.shareTray(true); check("on again, still paired", await until(20) { host.sharing && host.devices.contains { $0.here } }, "\(host.stage)")
+    let big = URL(filePath: here + "/Long.bin"), size: UInt64 = 1_000_000_000
+    FileManager.default.createFile(atPath: big.path, contents: nil); if let h = try? FileHandle(forWritingTo: big) { try? h.truncate(atOffset: size); try? h.close() }
+    there.say(["do": "shelf-add", "paths": [big.path]])
+    check("a long file is on its way", await until(10) { host.shelf.contains { $0.name == "Long.bin" } }); await wait(0.15); let early = names().contains("Long.bin")
+    host.stop(); check("quitting in the middle leaves no half file in the tray", early || !names().contains("Long.bin")); check("and no program", await until(6) { mine() == 0 })
+    print("quit with the file \(early ? "already here" : "partly here")")
+    host.start(); check("opened again, all of it arrives", await until(60) { names().contains("Long.bin") }, "\(names()) \(host.shelf.map(\.name))")
+    if let got = tray.items.files.first(where: { $0.lastPathComponent == "Long.bin" }) { check("whole", (try? got.resourceValues(forKeys: [.fileSizeKey]).fileSize) == Int(size)) }
+
+    // ClipSync takes a gigabyte a file. More stays here, and says why.
+    let huge = URL(filePath: here + "/Huge.bin"); FileManager.default.createFile(atPath: huge.path, contents: nil); if let h = try? FileHandle(forWritingTo: huge) { try? h.truncate(atOffset: 1_500_000_000); try? h.close() }
+    tray.items.add([huge]); check("a file too big for it stays here, and says why", await until(10) { host.alone(huge)?.isEmpty == false } && names().contains("Huge.bin") && !there.items().contains { $0["name"] as? String == "Huge.bin" }, host.alone(huge) ?? "nothing said"); print("too big: \(host.alone(huge) ?? "")"); tray.items.remove(huge)
+
+    there.freeze(true); await wait(0.5); let t = CACurrentMediaTime(); copy("sent into nothing"); check("a device that vanished never holds Nook up", CACurrentMediaTime() - t < 0.1); await wait(3); there.freeze(false)
+    check("and has it when it is back", await until(40) { there.last("clip")?["text"] as? String == "sent into nothing" || ((there.last("missed")?["clips"] as? [[String: Any]])?.contains { $0["text"] as? String == "sent into nothing" } ?? false) }, "\(there.last("clip") ?? [:])")
+
+    // This Mac sleeps and the other doesn't.
+    await nap(8, leaving: there.pid); check("after a sleep the other computer is there again", await until(40) { host.stage == .on && mine() == 1 && host.devices.contains { $0.here } }, "\(host.stage) \(host.devices)")
+    copy("copied after a sleep"); check("and copies go over", await until(15) { there.last("clip")?["text"] as? String == "copied after a sleep" }, "\(there.last("clip") ?? [:])")
+
+    host.turn(false); _ = await until(4) { mine() == 0 }
+    let own = Peer(tool: env["NOOK_CLIPSYNC"]!, home: env["CLIPSYNC_DIR"]!); _ = await until(5) { own.last("status") != nil }
+    host.turn(true); check("a ClipSync run by itself is left alone, and said", await until(8) { host.stage == .busy }, "\(host.stage)")
+    own.stop(); host.woke(); check("once that has gone, Nook does it", await until(10) { host.stage == .on }, "\(host.stage)")
+    host.turn(false); check("and off leaves none", await until(6) { mine() == 0 && host.stage == .off }, "\(host.stage) \(mine())")
 }
 
 @MainActor func checkFlick(_ model: AppModel, _ notch: NotchController, on screen: NSScreen) async {

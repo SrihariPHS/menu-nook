@@ -209,6 +209,13 @@ enum Strip {
     static var shown: [String] { picks.filter(isOn) }
     private static func save(_ new: [String]) { UserDefaults.standard.set(new.isEmpty ? "none" : new.joined(separator: ","), forKey: Pref.notchStripPicks) }
 
+    /// Until 2.0, Speak and Quotes were on unless put away. Now they are off until wanted, and someone who had chosen when they come
+    /// has said so already.
+    static func carryOver() {
+        let d = UserDefaults.standard, away = Arrange.list(Pref.string(Pref.notchStripHidden))
+        for (id, show, often) in [("speak", Pref.speakShow, Pref.speakSchedule), ("wisdom", Pref.wisdomShow, Pref.wisdomSchedule)] where d.object(forKey: show) == nil && Pref.bool(often) && !away.contains(id) { d.set(true, forKey: show) }
+    }
+
     static func isOn(_ id: String) -> Bool { switches[id].map(Pref.bool) ?? !Arrange.list(Pref.string(Pref.notchStripHidden)).contains(id) }
     /// Can be opened. A tool with no switch of its own still answers its shortcut when it is off.
     static func reachable(_ id: String) -> Bool { switches[id].map(Pref.bool) ?? all.contains(id) }
@@ -226,6 +233,8 @@ enum Strip {
     static func set(_ id: String, _ on: Bool) {
         guard isOn(id) != on else { return }
         let d = UserDefaults.standard
+        // Chosen by hand from here on, whatever ClipSync did with it.
+        if id == "clipboard" { d.set(false, forKey: Pref.syncClipboard) }
         // You asked for these by connecting them, so they come where you can see them.
         if on, connected.contains(id) { save(picks.filter { $0 != id } + [id]) }
         if let key = switches[id] { d.set(on, forKey: key) } else {
@@ -238,7 +247,9 @@ enum Strip {
             if !on { d.set(was, forKey: paused); set(false) } else if d.bool(forKey: paused) { d.removeObject(forKey: paused); set(true) }
         }
         // Newer than the list you may have saved.
-        if id == "flick", on, !LiveKind.list().contains(.flick) { d.set((LiveKind.list() + [.flick]).map(\.rawValue).joined(separator: ","), forKey: Pref.liveKinds) }
+        for (tool, kind) in [("flick", LiveKind.flick), ("minicast", .watched)] where id == tool && on && !LiveKind.list().contains(kind) {
+            d.set((LiveKind.list() + [kind]).map(\.rawValue).joined(separator: ","), forKey: Pref.liveKinds)
+        }
         if id == "speak", let tool = model.tool(id) as? SpeakTool { schedule(Pref.bool(Pref.speakSchedule), tool.setSchedule) }
         if id == "wisdom", let tool = model.tool(id) as? WisdomTool { schedule(Pref.bool(Pref.wisdomSchedule), tool.setSchedule) }
     }
@@ -276,7 +287,7 @@ enum Strip {
         case "speak": "Asks a question now and then to answer out loud. Off, it stops asking."
         case "wisdom": "Shows a quote now and then. Off, it stops appearing."
         case "flick": "Control this Mac by talking or typing. Needs the separate Flick app."
-        case "minicast": "Your phone and other computers in a window here. Needs the separate Tandem app."
+        case "minicast": "See and use your other computers here, and this Mac from them or your phone."
         case "menubar": "Hides other apps’ menu bar icons until you want them."
         case "clean": "Locks the keyboard for a minute so you can wipe it."
         default: ""

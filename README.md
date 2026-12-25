@@ -8,7 +8,7 @@ Paste this into Terminal:
 curl -fsSL https://raw.githubusercontent.com/SrihariPHS/menu-nook/main/scripts/install.sh | bash
 ```
 
-macOS 26 or later. Nook opens from the camera and updates itself. Flick (on Apple silicon) and ClipSync come with it. Connect them in Settings when you want them.
+macOS 26 or later. Nook opens from the camera and updates itself. Flick (on Apple silicon), ClipSync and Tandem come with it, all off until you turn them on in Settings.
 
 ## Nook for Windows
 
@@ -169,10 +169,10 @@ a notch get a small floating island instead.
   Closed-lid operation is optional. Review the system-wide permission in Settings → Awake before
   setting it up. Regular sessions work without installing the closed-lid helper.
 - **Music** shows what is playing in Music or Spotify, with the volume. Use the gear to show only one of them.
-- **ClipSync** shares what you copy, and the files in your tray, with your phone and other computers. Connect it under Connected apps.
+- **ClipSync** shares what you copy, and the files in your tray, with your phone and other computers. It is built in: turn it on under Connected apps.
   - **The same tray everywhere.** Open the tray, press **Share with your devices** and turn it on. A file you put in is on your other
     computers and your phone's page too, and what they add appears in yours. Taking one out takes it out everywhere, ⌘Z
-    brings it back, and the original never moves. Files go straight between your devices, as large as you like. Folders stay where they are.
+    brings it back, and the original never moves. Files go straight between your devices, up to 1 GB each. Folders stay where they are.
   - **At home and away.** On the same network there is nothing to set up. With [Tailscale](https://tailscale.com) on both, it works from
     anywhere: Nook finds a computer that is showing a code on either, and the phone's code has an **Anywhere** choice.
   - **A phone** needs nothing installed. Scan the code with its camera and a page opens with the newest copy on it, and
@@ -180,11 +180,17 @@ a notch get a small floating island instead.
     network or the same Tailscale, and a phone only lets a page use its clipboard when you tap.
   - Macs, Windows and Linux computers join with a one-time code. Copies are encrypted, and ones marked as private
     by password managers are never sent.
-  - Sharing copies turns itself off after 4 hours without one; with the tray shared it stays on, so files can arrive. Two Macs running Nook can also pair directly.
-- **Tandem** shows your phone or another computer in its own Nook window, with no browser. It is off, and uses no battery,
-  until you turn it on or choose a device. It turns itself off after 5 minutes without a screen open; choose 15 minutes, 1 hour, 4 hours
-  or never in its settings. **Add a device** sets up another one. Needs the separate Tandem app.
-  If Tandem starts when you log in, **Only when I need it** changes that.
+  - It waits quietly while no device is around, or can rest after a while if you choose that; with the tray shared it stays on, so files can
+    arrive. Two Macs that only have Nook can also pair directly, and that turns itself off after 4 hours without a copy.
+- **Tandem** puts your other computers and Android phones in windows of Nook's, to see and use, and lets them use this Mac if you say yes.
+  Turn it on under Connected apps. There is nothing else to install on this Mac.
+  - **The other device** needs [Tandem](https://github.com/SrihariPHS/tandem) too, or a Nook with Tandem turned on, and both need
+    [Tailscale](https://tailscale.com) signed in to the same account. Nook says which of those is missing.
+  - **Nobody gets in unasked.** A new device waits for your yes, and while someone sees this screen their name stays beside the camera
+    with **Disconnect** next to it.
+  - **Off is off.** Turned off, there is no program, no open port, no timer and no screen being read, and Nook wakes no
+    more often than if you had never turned it on. `scripts/off-check.sh` measures that, and fails if anything is left. It can also rest by itself once unused.
+  - If you have the Tandem app, the two share their devices and settings. While the app is open it does the work and Nook steps aside.
 - **Flick** controls this Mac by talking or typing. Connect it under **Connected apps** and its pill comes out of the notch
   when you call it or it has something to say: ask, talk, attach a file, see what it's doing, stop it. It is only as big as
   what it has to say, and goes back in when it's done. Press + for another Flick beside it, and each keeps its own words and its
@@ -200,10 +206,9 @@ a notch get a small floating island instead.
   look. Shows you as others see you on a call (or flipped, in Settings). The small save button keeps a
   photo; drag the photo, or the mirror itself, anywhere to drop one there.
 
-**Connected apps.** Flick, ClipSync and Tandem each work by themselves. Flick and ClipSync come inside Nook, so there is nothing
-to install: one download, one version, one update. They do nothing until you connect them. An update waits if Flick is
-in the middle of something, and opens it again afterwards. If Nook finds one you installed yourself it asks once whether to connect it. Disconnecting
-leaves the app as it was.
+**Connected apps.** Flick, ClipSync and Tandem come inside Nook: one download, one version, one update. Each is one switch, and does
+nothing until you turn it on. An update waits if Flick is in the middle of something, and opens it again afterwards. If you
+have one of them by itself, it keeps working and Nook doesn't get in its way.
 
 Settings (⌘,) is one window with a sidebar and a search. Every setting is there.
 
@@ -264,12 +269,12 @@ nook float corner top-right 1  # top-left, top-right, bottom-left or bottom-righ
 nook awake status --json
 nook clipboard sync --json    # reports ClipSync status without reading clipboard history
 nook clipboard sync on        # connect to the computer Nook is paired with; also off
-nook tandem on                # also off, status --json, devices --json, add, app
+nook tandem on                # also off, status --json, devices --json, add, disconnect
 nook tandem open "Pixel"      # that phone or computer in its own window
-nook tandem unused 1h         # turn off after this long without use; 5m, never
+nook tandem unused 1h         # rest after this long without use; 15m, never
 nook flick on                 # show Flick in the notch; off, status --json, stop, quit, unused 1h
 nook flick ask open my downloads  # fills Flick's box; you press Return
-nook version --json           # Nook, and the Flick and ClipSync inside it
+nook version --json           # Nook, and the Flick, ClipSync and Tandem inside it
 nook help
 ```
 

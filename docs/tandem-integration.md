@@ -1,53 +1,23 @@
-# What Nook asks of Tandem
+# Tandem in Nook
 
-A request to pass to Tandem. Nook has not changed any Tandem code.
+## How it works now
 
-**Who does what.** Tandem finds, pairs and talks to devices, holds every permission on the phone, and
-decides what may leave it. Nook only draws: a row of devices, a battery, a message beside the camera,
-a box to reply in. Nook never talks to a phone, never runs adb, and never keeps Tandem's keys.
+Nook has Tandem's own host inside (`TandemHost`, built from Tandem's source at the commit in `scripts/parts.txt`) and
+runs it while the switch is on. No Tandem code is changed for it.
 
-**Off until asked for, on both sides.** Tandem has a switch, "Share with Nook on this Mac". Nook has
-"Show my phone in the notch". Nothing below happens unless both are on, and turning either off stops
-it at once. With Tandem missing or off, Nook looks exactly as it does today.
+- **One switch.** On, Nook starts `Contents/Helpers/tandem` and hears from it over a pipe: ready, who is connected, who is asking, whether
+  Tailscale is there. Off, it closes the pipe and the program ends. It also ends if Nook does.
+- **Its windows** are a small app of their own, `Contents/Helpers/Tandem.app` (`Sources/TandemWindow`), started for the first window and gone with the last.
+  Shown inside Nook, the web view left its own programs behind for a minute or two after the window closed, and Nook itself waking 20 to 50 times a minute.
+- **Next to the Tandem app.** Both use the same settings folder and the same port, so only one can run. The app you open yourself always
+  wins: Nook steps aside when it opens, uses the one that is running, and takes over again when it quits.
+- **Off is measured**: `scripts/off-check.sh`.
 
-## What is there now
+What follows are wishes for later, a request to pass to Tandem. None of it is there yet. **Who does what:** Tandem finds, pairs and talks
+to devices, holds every permission on the phone, and decides what may leave it. Nook only draws. Nothing below may happen unless it is
+turned on in both.
 
-Read from Tandem's source and its installed app on 19 December 2026.
-
-| | Now | Missing |
-|---|---|---|
-| Devices | `tandem-node devices` prints JSON: `id`, `kind` (screen, phone), `name`, `os`, `via`, `self`, `status` | whether each one is reachable now |
-| Opening one | the list at `http://localhost:48480` | a link to one device |
-| Battery | `tandemctl companion …` and adb, when asked | a value without starting adb; a change event |
-| Notifications | `PhoneNotificationListener.active()` returns package, title, text, time when asked | a push when one arrives or goes, a stable key, replies |
-| Sharing | not exposed | started and ended |
-
-## What Nook does by itself now
-
-- **Off means off.** Nook starts Tandem's node when someone turns it on or chooses a device, and stops it after 15 minutes
-  without a screen open (or 1 hour, 4 hours, never). If a login job exists, Nook uses `launchctl` on that job, the same way
-  Tandem's own Computer Access switch does, and leaves it disabled for the next login. It never stops it while another
-  device is connected.
-- **No browser.** A device opens in a Nook window that loads Tandem's own page from `localhost`, hides everything but the
-  picture, and calls `openViewer(device)`. The window takes the screen's shape; a phone's buttons sit in its title bar.
-
-That works without any change to Tandem, but it leans on names inside `app.js` (`info`, `openViewer`, `viewer`, `fit`,
-`setSize`, `send`, `MSG.nav`). Section 1 would make it safe.
-
-## 1. Small things that would help most
-
-1. **A page for one device:** `http://localhost:48480/?device=<id>&embed=1` shows only the picture, with no bars, and posts
-   `{"size":[w,h]}` and `{"state":"live|connecting|failed","message":"…"}` to `window.webkit?.messageHandlers?.tandem` when it exists.
-   `?add=1&embed=1` does the same for adding a device. Nook then needs none of those names.
-2. **A quieter node.** It wakes the Mac about 2.6 times a second with nothing connected (27,249 wake-ups in 2 h 54 min on
-   19 December). With nothing open it should wait on its sockets and wake for nothing.
-3. **Leave adb as it was.** The node starts adb to look for phones and adb then stays. Stop it on exit if the node started it.
-4. **`tandem-node devices` on another port:** it always asks 48480. Read the port from `-web` or the config.
-5. **Links, for other apps:** register `tandem://device/<id>`, `tandem://devices` and `tandem://settings/nook`. `<id>` is the `id` from
-   `tandem-node devices`, percent-encoded. A link only opens or shows. It must never pair, share, send or change a setting, because any
-   web page can open one.
-
-## 2. One stream of events
+## 1. One stream of events
 
 A Unix socket at `~/Library/Application Support/Tandem/nook.sock`, file mode `0600`, served by the Tandem app while the
 switch is on. Newline-separated JSON, UTF-8. Nook connects when its own switch is on, then sleeps until
@@ -77,7 +47,7 @@ Nook opens with what it wants. Tandem answers with what it allows, then one `sna
 - Unknown fields and types are ignored. A breaking change raises `version`.
 - If the socket closes, Nook tries again when Tandem launches or the Mac wakes, not on a timer.
 
-## 3. Phone notifications
+## 2. Phone notifications
 
 Only for apps the person ticks in Tandem. None are ticked to begin with.
 
@@ -96,7 +66,7 @@ On the phone: `onNotificationPosted` and `onNotificationRemoved` push, with `Sta
 Send at most 4 KB a message, no pictures at first, and keep nothing on disk on the Mac. If more than 20 arrive in ten
 seconds, send `{"type":"notifications-busy","app":"…","count":34}` instead. Nook keeps them in memory only, at most 50, and forgets them when the notch is quit or the switch goes off.
 
-## 4. Replies
+## 3. Replies
 
 Android lets a listener answer through the notification's own `RemoteInput`, so this works for WhatsApp, Messages,
 Telegram, Messenger, Instagram and most others without their own access. `replies` is true only when the notification
@@ -113,24 +83,3 @@ prove the message was delivered, so Nook will say "Given to WhatsApp", not "Sent
 queued or sent later, because an answer that arrives an hour late is worse than none; Nook keeps the words.
 
 Also `{"do":"dismiss","key":…}` and `{"do":"open","key":…}`, which opens the notification on the phone and mirrors it.
-
-## 5. From the command line
-
-For scripts and for Nook's own checks: `tandem-node devices` gains `state` and `battery`, and
-`tandem-node events` prints the stream above, under the same switch.
-
-## iPhone
-
-An iPhone gives none of this to another app: no notification listener, no replies. Nook would show an iPhone as a
-device and nothing more. Apple's own iPhone Mirroring covers the rest.
-
-## Done when
-
-1. Both switches off: no socket, no process, no extra wake-ups on the Mac or the phone.
-2. `?device=<id>&embed=1` shows the right device from a cold start, and an unknown id says so. With nothing open the node wakes less than once a minute.
-3. Unplugging, locking, sleeping either end, or quitting Tandem mid-share leaves no stale device or sharing mark in Nook.
-4. Another app connecting to the socket gets nothing.
-5. An hour idle with a phone connected adds no measurable CPU on the Mac; the phone's battery use stays under 1% a day.
-6. A reply to a cleared notification returns `gone` and never reaches another chat.
-
-Best built in that order: the small things, then devices and battery, then sharing, then notifications, then replies. Each is useful by itself.

@@ -50,13 +50,13 @@ nook say 25m tea                  # anything you could type in the notch: a time
 nook weather set Sydney           # weather on Home (off by default); also open, off, list --json
 nook clean                        # lock the keyboard for a minute to wipe it; nook clean off
 nook awake on 2h                  # keep the Mac awake; also off, toggle, status --json
-nook tandem on                    # Tandem (your phone and other computers in Nook windows); also off, open <device>, add, devices|status --json, unused 1h
+nook tandem on                    # Tandem (your phone and other computers in Nook windows); also off, open <device>, add, disconnect, devices|status --json, unused 1h
 nook flick on                     # Flick in the notch (off by default); also off, open, stop, quit, status --json, unused 1h, ask <words> (fills the box, never sends)
 nook tour                         # the welcome tour
 nook tips now                     # the next reminder about something not set up; also on, off (they stop by themselves after a few days)
 nook tray add ~/Downloads/a.pdf   # files in the tray; also list --json, remove <name>, clear
 nook tray share                   # shows the switch that shares the tray through ClipSync (a link can't turn it on); share off
-nook update                       # install the newest version now, with the Flick and ClipSync inside it; nook version --json
+nook update                       # install the newest version now, with the Flick, ClipSync and Tandem inside it; nook version --json
 nook settings timer               # open a Settings window page (energy: battery, CPU and memory switches); `nook notch settings` is the open page's own few
 ```
 
@@ -80,11 +80,14 @@ swift test                    # NookCore logic: parsing, drag scales, timer math
 scripts/build-app.sh --run    # release build → /Applications/Nook.app, signs, relaunches
 scripts/make-signing-cert.sh  # once per Mac: a fixed signing identity, so macOS keeps Nook's permissions across builds
 scripts/energy-check.sh 30    # CPU, idle wakeups and memory at idle (target: 0 wakeups/s)
-scripts/release.sh 1.2.0 "notes"  # Mac built here, Windows by GitHub from the same version; both go to the dist branch (apps self-update)
-scripts/parts.txt             # the exact Flick and ClipSync that go inside. To bring in a newer one, change its commit and release Nook
+scripts/release.sh 1.2.0 --ready   # makes a release and leaves it in build/dist to be tried; --publish sends exactly that. Mac built here, Windows by GitHub from the same version; both go to the dist branch (apps self-update)
+scripts/parts.txt             # the exact Flick, ClipSync and Tandem that go inside. To bring in a newer one, change its commit and release Nook
 scripts/flick.sh              # builds the Flick that goes inside (build-app.sh runs it; NOOK_PARTS=clipsync leaves Flick out)
+scripts/tandem.sh             # builds the Tandem that goes inside, from TandemHost and Tandem's own source; its windows are Sources/TandemWindow
 scripts/install.sh            # what friends run (curl … | bash): installs the newest build from the dist branch
 scripts/notch-check.sh        # presses, swipes, types and times the real notch in an isolated copy; safe to run any time
+scripts/upgrade-check.sh <old Nook.zip> <new Nook.app>  # the published Nook updates itself to a new one, in a box of its own; also bad downloads
+scripts/off-check.sh          # ClipSync and Tandem: never on, on, and off after real use, measured. Fails if anything is left; --planted proves it would
 scripts/float-check.sh        # floating windows, typing, drops and the island (ONLY="pages island" for parts of it)
 scripts/frame-check.sh        # frame-by-frame: the notch opening and the reader's zoom (fails on jumps, clipping, choppiness)
 ```
@@ -185,9 +188,9 @@ dropped on the tile), `perform(_:)` (commands inside the app), `start()`, `willT
   the page you are on, using the same keys. Never a setting that is only there.
 - **The strip stays short.** `Strip.usual` is what a new Nook shows. A new tool goes under Type anything, not in the strip.
 - **Taking something away can be undone.** Call `notch.removed("Deleted") { put it back }`, and throw files out only in its `gone:`.
-- **Connected apps** (`Connected.swift`) work alone first. Flick and ClipSync also come inside Nook (`Contents/Helpers`, from `scripts/parts.txt`), so they are never installed or updated by hand;
-  `Updater.parts` says which are there, and an update waits while `FlickLink.busy`. Nook asks once, installs only when Install is pressed, and puts things back on
-  Disconnect. Nothing a `nook://` link can reach may install or connect one.
+- **Connected apps** (`Connected.swift`): Flick, ClipSync and Tandem come inside Nook (`Contents/Helpers`, from `scripts/parts.txt`), so they are never installed or
+  updated by hand. `Updater.parts` says which are there, and an update waits while `FlickLink.busy`. ClipSync and Tandem are one switch each (`isSwitch`), and
+  turning one off puts back whatever turning it on changed. Nothing a `nook://` link can reach may be the first to turn one on.
 - **Other pages keep their keyboard to themselves.** Pages stay alive while hidden, so a field that takes focus by itself must use `Types`,
   which checks `\.pageID`.
 - **Beside the camera** comes from `LiveCenter` (`Notch/Live.swift`): add a `LiveKind` and its case in `make(_:)`, with the next
@@ -212,8 +215,12 @@ dropped on the tile), `perform(_:)` (commands inside the app), `start()`, `willT
   draws a dark rim). Colour is for meaning, such as the timer's orange.
 - **Never claim more than happened.** `Chats` hands a message to another app and says so; only Messages can send for Nook, and only once
   that's turned on. New places to write go in `MessageService` (`NookCore/People.swift`) with their links and what they carry.
-- **Anything that runs outside Nook is off until asked for and stops by itself.** Follow `TandemService`: started by choosing to use it,
-  stopped by one timer once unused (`OnDemand`), left as it was found. Show other apps' pages in a window of Nook's, never in a browser.
+- **Anything that runs outside Nook is off until asked for, and off means nothing is left.** Start and end programs through `Helpers`: closing their input ends
+  them, so they also go if Nook stops, and one that doesn't listen is killed. Run `scripts/off-check.sh` after touching ClipSync, Tandem or `Helpers`.
+  Show other apps' pages in a window of Nook's, never in a browser.
+- **Tandem** (`TandemService`) runs Tandem's own host from `TandemHost` and follows it over a pipe. The Tandem app has the same settings and address: while it is
+  open Nook steps aside (`stepAside`), and takes over when it quits. Its windows are a program of their own (`Sources/TandemWindow`, `TandemWindows` in Nook),
+  because a web view leaves memory and wakeups behind in whatever opened it. `PARTS=tandem scripts/notch-check.sh` runs all of it with a made-up screen.
 - **The tray is the shared shelf.** `SyncHost` runs ClipSync and hears its shelf; `TrayShare` (`NookCore`) compares the two and says what to add, take
   off or bring back, so it can be asked at any time and comes out right after a restart or a day apart. Change that, with a test, rather than
   sending from a page. `PARTS=share scripts/notch-check.sh` runs it with two real ClipSyncs.

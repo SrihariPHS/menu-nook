@@ -1,9 +1,9 @@
 #!/bin/zsh
 # Prints the folder with the source of one of the apps inside Nook, fetching the version in parts.txt first.
-# Usage: scripts/part.sh clipsync|flick   (CLIPSYNC_SOURCE or FLICK_SOURCE to use a folder of your own instead)
+# Usage: scripts/part.sh clipsync|flick|tandem   (CLIPSYNC_SOURCE, FLICK_SOURCE or TANDEM_SOURCE to use a folder of your own instead)
 set -euo pipefail
 cd "${0:A:h}/.."
-name=${1:?Usage: scripts/part.sh clipsync|flick}
+name=${1:?Usage: scripts/part.sh clipsync|flick|tandem}
 own=${(U)name}_SOURCE
 if [[ -n ${(P)own:-} ]]; then print -r -- ${${(P)own}:A}; exit 0; fi
 read -r _ url commit < <(grep "^$name " scripts/parts.txt)

@@ -27,6 +27,7 @@ final class Updater {
         var all: [(String, String)] = []
         if let flick = FlickLink.inside.flatMap({ Bundle(url: $0) }) { all.append(("Flick", flick.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")) }
         if SyncHost.inside != nil { all.append(("ClipSync", Bundle.main.object(forInfoDictionaryKey: "NookClipSync") as? String ?? "")) }
+        if TandemService.inside != nil { all.append(("Tandem", Bundle.main.object(forInfoDictionaryKey: "NookTandem") as? String ?? "")) }
         return all
     }()
 
