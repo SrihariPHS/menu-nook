@@ -2,10 +2,10 @@ name: Rust
 # Pull requests, and what lands on main: once for each change, not once for the push and again for the request.
 on:
   pull_request:
-    paths: ["rust/**", ".github/workflows/rust.yml"]
+    paths: ["rust/**", "Sources/NookCore/**", ".github/workflows/rust.yml"]
   push:
     branches: [main]
-    paths: ["rust/**", ".github/workflows/rust.yml"]
+    paths: ["rust/**", "Sources/NookCore/**", ".github/workflows/rust.yml"]
 permissions:
   contents: read
 concurrency:
