@@ -18,7 +18,13 @@ use objc2_app_kit::{
     NSPasteboardTypeString, NSPasteboardTypeTIFF, NSPasteboardWriting,
 };
 use objc2_foundation::{NSArray, NSData, NSDictionary, NSProcessInfo, NSString, NSURL};
-use std::{cell::RefCell, collections::VecDeque, fs, path::PathBuf, rc::Rc};
+use std::{
+    cell::RefCell,
+    collections::VecDeque,
+    fs,
+    path::{Path, PathBuf},
+    rc::Rc,
+};
 
 struct Clips {
     history: ClipHistory,
@@ -73,6 +79,10 @@ pub fn on() -> bool {
 /// Where pictures are kept, beside the history.
 pub fn pictures() -> PathBuf {
     crate::folder().join("Clipboard")
+}
+/// Where one is. Only its own name counts, so a file from elsewhere can't lead out of the folder.
+fn picture(name: &str) -> PathBuf {
+    pictures().join(Path::new(name).file_name().unwrap_or_default())
 }
 pub fn keeps() -> usize {
     keep_named(&prefs::string("clipboard.keep"))
@@ -351,7 +361,7 @@ pub fn catch_up(missed: Vec<Missed>) {
                 let near = |x: &&Clip| x.last.since(m.at).abs() < 86_400.0;
                 let beside: Vec<PathBuf> = with(|c| {
                     let names = c.history.clips.iter().filter(near).filter_map(|x| x.image.as_ref());
-                    names.map(|n| pictures().join(n)).collect()
+                    names.map(|n| picture(n)).collect()
                 });
                 app::aside(
                     move || {
@@ -416,7 +426,7 @@ fn keep(clip: Clip) {
 fn forget_pictures(gone: &[Clip]) {
     for name in gone.iter().filter_map(|c| c.image.as_ref()) {
         // Put in the tray, or what a reminder is about, it is wanted for longer than the history.
-        let file = pictures().join(name).to_string_lossy().into_owned();
+        let file = picture(name).to_string_lossy().into_owned();
         if tray::files().contains(&nook_core::tray::standard(&file)) || plan::is_about(name) {
             continue;
         }
@@ -440,7 +450,7 @@ fn read_pictures() {
         next
     });
     let Some((id, image)) = next else { return };
-    words::read(pictures().join(image), move |found| {
+    words::read(picture(&image), move |found| {
         with(|c| {
             c.reading = false;
             if let Some(x) = c.history.clips.iter_mut().find(|x| x.id == id) {
@@ -479,7 +489,7 @@ pub fn symbol(c: &Clip) -> &'static str {
 }
 /// The files it stands for: its own, or its picture.
 pub fn paths(c: &Clip) -> Vec<String> {
-    let picture = c.image.as_ref().map(|i| vec![pictures().join(i).to_string_lossy().into_owned()]);
+    let picture = c.image.as_ref().map(|i| vec![picture(i).to_string_lossy().into_owned()]);
     c.files.clone().or(picture).unwrap_or_default()
 }
 
@@ -511,10 +521,10 @@ pub fn put_words(words: &str) {
 }
 /// Puts it back (it moves to the top), then closes the notch or pastes, as chosen.
 pub fn copy(c: &Clip) {
-    let after = prefs::string("clipboard.after");
-    if after == "paste" {
-        return paste(c);
-    }
+    if prefs::string("clipboard.after") == "paste" { paste(c) } else { copy_only(c) }
+}
+/// Without pasting it, whatever was chosen: a link in a web page can ask for this, and must not have it typed there.
+fn copy_only(c: &Clip) {
     put(c);
     with(|x| {
         if let Some(i) = x.history.clips.iter().position(|y| y.id == c.id) {
@@ -524,7 +534,7 @@ pub fn copy(c: &Clip) {
         }
     });
     changed();
-    if after == "close" {
+    if prefs::string("clipboard.after") != "stay" {
         notch().hide(true);
     } else {
         notch().confirm("Copied", "checkmark");
@@ -621,7 +631,7 @@ pub fn perform(c: &Command) {
             let n = c.first().and_then(|n| n.parse::<usize>().ok()).unwrap_or(0);
             let clip = with(|c| c.history.ordered().get(n.wrapping_sub(1)).map(|c| (*c).clone()));
             if let Some(c) = clip {
-                copy(&c);
+                copy_only(&c);
             }
         }
         "clear" => clear(),

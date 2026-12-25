@@ -93,8 +93,20 @@ pub fn running() -> Option<Retained<NSRunningApplication>> {
     }
     IDS.iter().find_map(|id| {
         let all = NSRunningApplication::runningApplicationsWithBundleIdentifier(&NSString::from_str(id));
-        all.iter().find(|a| !a.isTerminated())
+        all.iter().find(|a| !a.isTerminated() && !belongs_elsewhere(a))
     })
+}
+/// Inside another app, such as the Nook you have: that one looks after it, and it isn't ours to use or to quit.
+fn belongs_elsewhere(a: &NSRunningApplication) -> bool {
+    let at = a.bundleURL().and_then(|u| u.path()).map(|p| PathBuf::from(p.to_string()));
+    at.is_some_and(|p| within(&p) && Some(&p) != inside().as_ref())
+}
+fn taken() -> bool {
+    !pretend()
+        && IDS.iter().any(|id| {
+            let all = NSRunningApplication::runningApplicationsWithBundleIdentifier(&NSString::from_str(id));
+            all.iter().any(|a| !a.isTerminated() && belongs_elsewhere(&a))
+        })
 }
 fn within(app: &Path) -> bool {
     app.to_string_lossy().contains(".app/Contents/Helpers/")
@@ -217,7 +229,8 @@ pub fn find() {
     if !wanted() || with(|l| l.line.is_some()) {
         return;
     }
-    if !pretend() && running().is_none() || socket().is_none() {
+    // They all answer at the same place, so with someone else's open there is no telling whose it would be.
+    if !pretend() && running().is_none() || taken() || socket().is_none() {
         return enter(if path().is_some() { Stage::Off } else { Stage::Missing });
     }
     let round = with(|l| {
@@ -243,7 +256,7 @@ fn reach(round: u64) {
 }
 
 pub fn turn_on() {
-    match path().filter(|_| running().is_none()) {
+    match path().filter(|_| running().is_none() && !taken()) {
         Some(app) => open(&app),
         None => find(),
     }

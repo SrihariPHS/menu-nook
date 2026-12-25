@@ -407,6 +407,8 @@ define_class!(
         }
         #[unsafe(method(application:openURLs:))]
         fn open(&self, _app: &NSApplication, urls: &NSArray<NSURL>) {
+            // A link that opens Nook can come before it has read what it keeps, and must not be saved over that.
+            started();
             for u in urls {
                 let text = u.absoluteString().map(|s| s.to_string()).unwrap_or_default();
                 if let Some(c) = Command::from_scheme(&text, "nook").or_else(|| Command::from_scheme(&text, "nook-rust")) {
@@ -433,6 +435,10 @@ define_class!(
 );
 
 fn started() {
+    thread_local!(static DONE: Cell<bool> = const { Cell::new(false) });
+    if DONE.replace(true) {
+        return;
+    }
     crate::tools::start();
     // SAFETY: constants that live as long as AppKit.
     unsafe {

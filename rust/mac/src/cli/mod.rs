@@ -90,6 +90,7 @@ fn open_notch(cmd: &Command) -> Reply {
         ["", "show", "open", "toggle", "home", "all", "task", "note", "today"].contains(&a) || strip::made(a).is_some()
     };
     match cmd.action.as_str() {
+        _ if !cmd.args.is_empty() => wrong("Usage: nook notch [show|toggle|close|home|<tool>]"),
         "close" => done("Closed."),
         a if known(a) => done("Opened in the notch."),
         _ => {

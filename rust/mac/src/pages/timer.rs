@@ -222,6 +222,7 @@ pub fn added(id: Uuid) {
     });
 }
 pub fn rest() {
+    app::never("dial");
     dial(|d| (d.another, d.settling, d.held) = (false, None, None));
 }
 

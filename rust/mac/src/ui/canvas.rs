@@ -328,10 +328,14 @@ impl Canvas {
         });
         self.size = Size::new(size.width * scale, size.height * scale);
         self.arrange_fields();
+        self.tell_voice();
+        self.size
+    }
+    /// What VoiceOver finds, where it is now.
+    fn tell_voice(&self) {
         let mut said = Vec::new();
         self.speak(&self.live, Point::default(), &mut said);
         *self.view.ivars().said.borrow_mut() = said;
-        self.size
     }
 
     fn put(
@@ -593,8 +597,37 @@ impl Canvas {
             let s = self.scale;
             let r = Rect::new(o.x + f.rect.x * s, o.y + (f.rect.y - up) * s, f.rect.width * s, f.rect.height * s);
             // Its own margin either side of the words, taken back.
-            f.view.setFrame(cgr(Rect::new(r.x - 2.0, r.y, r.width + 4.0, r.height + 1.0)));
+            let r = Rect::new(r.x - 2.0, r.y, r.width + 4.0, r.height + 1.0);
+            f.view.setFrame(cgr(r));
+            // It isn't inside its list's layer, so it is cut off where the list ends by hand.
+            let window = f.list.and_then(|l| Self::window(&self.live, Point::default(), l));
+            let (top, end) =
+                window.map_or((r.y, r.max_y()), |w| ((o.y + w.y * s).max(r.y), (o.y + w.max_y() * s).min(r.max_y())));
+            f.view.setHidden(end - top < 1.0);
+            f.view.setWantsLayer(true);
+            let Some(l) = f.view.layer() else { continue };
+            let mask = (end - top < r.height - 0.5).then(|| {
+                let m = CALayer::new();
+                let y = if l.contentsAreFlipped() { top - r.y } else { r.max_y() - end };
+                m.setFrame(cgr(Rect::new(0.0, y, r.width, (end - top).max(0.0))));
+                m.setBackgroundColor(Some(&cg(crate::ui::white(1.0))));
+                m
+            });
+            // SAFETY: a layer of its own, in no other tree.
+            unsafe { l.setMask(mask.as_deref()) };
         }
+    }
+
+    /// Where a list can be seen, on the page.
+    fn window(all: &[Live], origin: Point, id: &str) -> Option<Rect> {
+        all.iter().find_map(|l| {
+            let r = l.rect.moved(origin.x, origin.y);
+            if l.node.scroll == Some(id) { Some(r) } else { Self::window(&l.kids, Point::new(r.x, r.y), id) }
+        })
+    }
+    /// The caret is in a field whose name starts like this.
+    pub fn writes_in(&self, start: &str) -> bool {
+        self.fields.iter().any(|f| f.id.starts_with(start) && f.view.currentEditor().is_some())
     }
 
     /// Gives a field the keyboard, with the caret after what is there.
@@ -737,6 +770,7 @@ impl Canvas {
             motion::arrive(&inner, "position.y", -from, -to, Spring { duration: 0.24, bounce: 0.0 }, 0.0, "scroll");
         }
         self.arrange_fields();
+        self.tell_voice();
         true
     }
     /// How far down a list is.

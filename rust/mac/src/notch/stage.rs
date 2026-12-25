@@ -296,6 +296,10 @@ impl Stage {
         }
     }
 
+    pub fn rewind(&mut self, list: &'static str) {
+        self.made.iter_mut().for_each(|(_, c)| c.rewind(list));
+    }
+
     /// The notch has shut: nothing may tick while it waits to be opened again.
     pub fn rest(&mut self) {
         if let Some(c) = self.page_ref() {
@@ -344,7 +348,10 @@ impl Stage {
             }
         }
         self.place();
-        self.leaving += 1;
+        // Its own number among all there have been: another screen's notch must not end this one's motion.
+        thread_local!(static MOVES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) });
+        MOVES.set(MOVES.get() + 1);
+        self.leaving = MOVES.get();
         let Some(spring) = spring else {
             self.stop();
             self.settles = 0.0;

@@ -113,6 +113,8 @@ pub struct Notch {
     away: Cell<bool>,
     own_menu: Cell<bool>,
     last: RefCell<Option<String>>,
+    /// Where the pointer lay at the last key press.
+    lying: Cell<Option<Point>>,
 }
 
 thread_local! {
@@ -126,6 +128,7 @@ pub fn notch() -> &'static Notch {
 
 /// What fields tell: which one, its words, and whether Return was pressed.
 fn typed(id: &'static str, words: String, enter: bool) {
+    notch().lying.set(Some(app::pointer()));
     pages::typed(id, words, enter);
 }
 
@@ -199,7 +202,13 @@ impl Notch {
             away: Cell::default(),
             own_menu: Cell::default(),
             last: RefCell::default(),
+            lying: Cell::default(),
         }
+    }
+    /// For a list that Return picks from: the pointer chooses a row by moving to it. One that turns up under a pointer left
+    /// lying there while you type is not a choice.
+    pub fn pointer_chose(&self) -> bool {
+        self.lying.get() != Some(app::pointer())
     }
 
     pub fn is_open(&self) -> bool {
@@ -306,6 +315,13 @@ impl Notch {
                     notch().refresh(false);
                 }
             });
+        }
+    }
+
+    /// These lists start from their top the next time, whichever page they are on.
+    pub fn rewind(&self, list: &'static str) {
+        if let Some(s) = self.stage.borrow_mut().as_mut() {
+            s.rewind(list);
         }
     }
 
@@ -870,6 +886,7 @@ impl Notch {
     }
 
     pub fn key(&self, e: &NSEvent) -> bool {
+        self.lying.set(Some(app::pointer()));
         let flags = held(e.modifierFlags());
         let field = self.field();
         if field.as_ref().is_some_and(|f| objc2_app_kit::NSTextInputClient::hasMarkedText(&**f)) {
@@ -921,6 +938,10 @@ impl Notch {
             return pages::command(&page, &letters, empty);
         }
         let enter = code == 36 || code == 76;
+        // Joining another computer has fields of its own, and Return there is theirs.
+        if self.with(Part::Page, |c| c.writes_in("sync ")) == Some(true) && (enter || code == 125 || code == 126) {
+            return false;
+        }
         if flags.is_empty() && empty {
             if (123..=126).contains(&code) {
                 self.arrow(code);
@@ -1394,6 +1415,9 @@ impl Notch {
         if !kept {
             self.later(5.0, || notch().hide_if_outside(false));
         }
+        if !was {
+            pages::turned(&self.page());
+        }
         pages::opened();
         self.ready_to_type();
         self.listen(0.3);
@@ -1507,6 +1531,15 @@ impl Notch {
         if self.is_open() {
             println!("closing: {}", std::panic::Location::caller());
         }
+        if !self.is_open() {
+            self.cancel_hover();
+            // On its way out already, and what ends that is waiting for its moment. Asked to go at once, it does.
+            if !animated && self.panel().is_some_and(|p| p.isVisible()) {
+                self.token.set(self.token.get() + 1);
+                self.shut();
+            }
+            return;
+        }
         self.token.set(self.token.get() + 1);
         self.cancel_hover();
         app::unwatch(self.clicks.take());
@@ -1514,9 +1547,6 @@ impl Notch {
         hotkeys::escape(None);
         *self.fingers.borrow_mut() = Fingers::default();
         *self.down.borrow_mut() = None;
-        if !self.is_open() {
-            return;
-        }
         self.notice.set(self.notice.get() + 1);
         {
             let mut s = self.state.borrow_mut();
@@ -1575,6 +1605,8 @@ impl Notch {
         pages::shut();
         self.cover();
         self.retire_later(12.0);
+        // Something may have begun or ended while it was open.
+        self.show_live();
     }
 
     /// Lets go of the window and everything in it.
@@ -1614,10 +1646,11 @@ impl Notch {
     /// What there is to show while closed has changed.
     pub fn show_live(&self) {
         // One may be needed, or no longer, on a screen where it only comes for something.
-        if prefs::string("notch.island") != "always" {
+        let when = prefs::string("notch.island");
+        if when != "always" {
             let has = self.islands.borrow().iter().any(|i| !i.on_camera());
             let bare = NSScreen::screens(self.mtm).iter().any(|s| cutout(&s).is_none());
-            if bare && has != crate::live::now().is_some() && !self.is_open() {
+            if bare && has != (when != "never" && crate::live::now().is_some()) && !self.is_open() {
                 return self.place_islands();
             }
         }

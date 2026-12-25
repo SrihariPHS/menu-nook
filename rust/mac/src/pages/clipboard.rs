@@ -133,6 +133,8 @@ pub fn scrolled_list() {
     }
 }
 pub fn rest() {
+    app::never("clip wheel");
+    notch().rewind("clips");
     PAGE.take();
     WHEEL.with_borrow_mut(|w| w.settling = None);
     PICTURE.take();
@@ -319,7 +321,7 @@ fn list(clips: &[Clip], on: Uuid) -> Node {
                 }
             })
             .over(move |on| {
-                if on && with(|p| p.selected.replace(id)) != Some(id) {
+                if on && notch().pointer_chose() && with(|p| p.selected.replace(id)) != Some(id) {
                     notch().refresh(false);
                 }
             })

@@ -51,6 +51,7 @@ impl Island {
         let camera = cutout(screen);
         let r = match camera {
             Some(c) => Rect { x: c.x - WING, width: c.width + 2.0 * WING, ..c },
+            None if prefs::string("notch.island") == "never" => return None,
             None if prefs::string("notch.island") != "always" && crate::live::now().is_none() => return None,
             None => {
                 let at = prefs::double("notch.islandPosition");

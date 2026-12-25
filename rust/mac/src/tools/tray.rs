@@ -89,13 +89,13 @@ pub fn receive(paths: Vec<String>) {
     notch().confirm(if n == 1 { "Added to the tray".into() } else { format!("{n} files added") }, "tray.fill");
 }
 
-/// What a link can do here can all be put back, and none of it sends anything anywhere.
+/// What a link can do here can all be put back. It never shares the tray: only one you share already changes elsewhere.
 pub fn perform(c: &Command) {
     match c.action.to_lowercase().as_str() {
         "add" => receive(c.args.iter().filter(|p| Path::new(p).exists()).cloned().collect()),
         "remove" => change(|t| c.args.iter().for_each(|f| t.remove(f))),
         "clear" => change(FileTray::clear),
-        "share" if c.first() == Some("off") => sync::share_tray(false),
+        "share" if c.first().is_some_and(|a| a.eq_ignore_ascii_case("off")) => sync::share_tray(false),
         // Web pages can open links, so this only shows the switch. You press it.
         "share" => {
             ask_to_share(sync::there());

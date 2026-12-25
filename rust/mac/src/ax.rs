@@ -1,11 +1,13 @@
 //! Reading other apps' windows, for which macOS asks you once (Accessibility). Nook only reads, and only when asked to.
 
-use objc2_core_foundation::{CFRetained, CFString, CFType, Type};
+use objc2_core_foundation::{CFRetained, CFString, CFType};
 use std::{ffi::c_void, ptr::NonNull};
 
 #[link(name = "ApplicationServices", kind = "framework")]
 unsafe extern "C" {
     fn AXIsProcessTrusted() -> bool;
+    fn AXUIElementGetTypeID() -> usize;
+    fn CFGetTypeID(value: &CFType) -> usize;
     fn AXUIElementCreateApplication(pid: i32) -> *mut c_void;
     fn AXUIElementSetMessagingTimeout(element: &CFType, seconds: f32) -> i32;
     fn AXUIElementCopyAttributeValue(element: &CFType, name: &CFString, value: *mut *const CFType) -> i32;
@@ -45,7 +47,9 @@ impl Element {
     /// Another element, such as its window with the keyboard.
     pub fn part(&self, name: &str) -> Option<Element> {
         let v = self.read(name)?;
-        (v.retain().downcast::<CFString>().is_err()).then_some(Element(v))
+        // SAFETY: both only say what kind of thing something is.
+        let is_one = unsafe { CFGetTypeID(&v) == AXUIElementGetTypeID() };
+        is_one.then_some(Element(v))
     }
 }
 

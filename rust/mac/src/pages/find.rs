@@ -423,7 +423,7 @@ fn results(query: &str, picked: Option<String>, failed: Option<String>) -> Node 
             line.press(0.985, move || take(&f))
                 .over(move |on| {
                     let n = notch();
-                    if on && n.state.borrow().picked.as_ref() != Some(&over_id) {
+                    if on && n.pointer_chose() && n.state.borrow().picked.as_ref() != Some(&over_id) {
                         n.state.borrow_mut().picked = Some(over_id.clone());
                         n.refresh(false);
                     }
