@@ -4,53 +4,58 @@
 #   rust/scripts/check.sh              everything
 #   ONLY=typing rust/scripts/check.sh  the ones with this in their name
 #   OUT=/tmp/pages rust/scripts/check.sh   keeps a picture of each page too
-set -uo pipefail
+set -euo pipefail
 cd ${0:A:h}/..
-cargo build -q -p nook --features check || exit 1
-run=$(mktemp -d); trap "rm -rf $run" EXIT
+if [[ ${1:-} == --worker ]]; then
+  shift
+  dir=$1 mine=$2 app=$3 name=$4 steps=$5; shift 5
+  export NOOK_DATA=$dir/data NOOK_PREFS=$mine
+  for s in "${(@f)SETTINGS}"; do
+    if [[ -n $s ]]; then defaults write $mine ${=s}; fi
+  done
+  [[ -n ${OUT:-} ]] && steps+="; shot $OUT/${name// /-}.png"
+  if [[ -n ${FLICK:-} ]]; then
+    export FLICK_NOTCH_SOCKET=$dir/flick
+    python3 ../scripts/flick-standin.py $dir/flick $dir/told &
+    flick=$!
+    defaults write $mine flick.show -bool true
+    zmodload zsh/zselect
+    until [[ -S $dir/flick ]]; do
+      kill -0 $flick
+      (( SECONDS < 5 )) || { print "No Flick socket"; exit 1 }
+      zselect -t 5 || :
+    done
+  fi
+  NOOK_STEPS="$steps; quit" "$app" --check-run > $dir/said 2>&1
+  if [[ -n ${THEN:-} ]]; then
+    NOOK_STEPS="$THEN; quit" "$app" --check-run >> $dir/said 2>&1
+  fi
+  if [[ -n ${FLICK:-} ]]; then
+    cat $dir/told >> $dir/said
+  fi
+  at=1
+  for want; do
+    n=$(awk -v start=$at 'NR >= start {print}' $dir/said | grep -nE -- "$want" | sed -n '1s/:.*//p') || {
+      print "never said: $want"; exit 1
+    }
+    at=$((at + n))
+  done
+  exit 0
+fi
+
+if [[ ${1:-} != --cases ]]; then
+  exec python3 -B scripts/checking.py
+fi
+run=$2
 [[ -n ${OUT:-} ]] && mkdir -p $OUT
-# With the display asleep there is nowhere for a notch to be.
-caffeinate -u -t 5 & caffeinate -d -w $$ &
-# Settings for the next check, as "key type value".
 typeset -a set=()
-typeset -i n=0 at=0
-busy() { local all=($run/<->(N/)) over=($run/*/{good,bad}(N)); print $(( $#all - $#over )) }
-check() { # name, steps, then what must be said, in order. $FROM names an earlier check whose files it starts with.
-  local name=$1 me=$((n++))
-  [[ $name == *${ONLY:-}* ]] || { set=(); return }
-  # A few at a time, each with settings, files and a pasteboard of its own.
-  while (( $(busy) >= ${AT_ONCE:-6} )); do sleep 0.05; done
-  mkdir -p $run/$me; act $me "$@" &
+check() {
+  if [[ $1 == *${ONLY:-}* ]]; then
+    printf '%s\0' "$#" "${(F)set}" "${THEN:-}" "${FLICK:-}" "${NOOK_CLIPSYNC:-}" "$@" >> $run/cases
+  fi
   set=()
 }
-act() {
-  local me=$1 name=$2 steps=$3 dir=$run/$1; shift 3
-  local mine=app.nook.check.$$.$me
-  for s in $set; do defaults write $mine ${=s}; done
-  [[ -n ${OUT:-} ]] && steps+="; shot $OUT/${name// /-}.png"
-  if [[ -n ${FLICK:-} ]]; then # with a stand-in for Flick, which notes what it is told
-    export FLICK_NOTCH_SOCKET=$dir/flick
-    python3 ../scripts/flick-standin.py $dir/flick $dir/told & local flick=$!
-    defaults write $mine flick.show -bool true
-    while [[ ! -S $dir/flick ]]; do sleep 0.05; done
-  fi
-  NOOK_DATA=$dir/data NOOK_PREFS=$mine NOOK_STEPS="$steps; quit" target/debug/Nook > $dir/said 2>&1 &
-  local p=$!
-  ( sleep 25; kill -9 $p ) 2>/dev/null & local guard=$!
-  wait $p; local code=$?; pkill -P $guard 2>/dev/null; kill $guard 2>/dev/null
-  if [[ -n ${THEN:-} ]]; then # and again with what it left
-    NOOK_DATA=$dir/data NOOK_PREFS=$mine NOOK_STEPS="$THEN; quit" target/debug/Nook >> $dir/said 2>&1 || code=$?
-  fi
-  [[ -n ${flick:-} ]] && { kill $flick 2>/dev/null; cat $dir/told >> $dir/said }
-  local at=1 n why=""
-  (( code == 0 )) || why="it stopped with $code"
-  for want; do
-    n=$(tail -n +$at $dir/said | grep -nE -m1 -- "$want" | cut -d: -f1)
-    [[ -n $n ]] && at=$((at + n)) || { why+="${why:+, and }never said: $want"; break }
-  done
-  defaults delete $mine 2>/dev/null
-  if [[ -z $why ]]; then print "ok    $name"; touch $dir/good; else print "WRONG $name: $why\n$(sed 's/^/        /' $dir/said)"; touch $dir/bad; fi
-}
+: > $run/cases
 
 check "opens under the pointer" "hover; wait 0.9; state; words" "open=true page=home" "Good (morning|afternoon|evening|night)" "Home \| .*All tools"
 check "closes when it leaves" "hover; wait 0.9; state; away; wait 0.9; state" "open=true" "open=false"
@@ -132,7 +137,7 @@ check "book switched while reading" "link book add $b/dune.pdf 6; link book add 
 check "book taken off and put back" "link book add $b/dune.pdf; open; wait 0.3; menu Read Dune; choose Remove; wait 0.3; words; press Undo; wait 0.4; words" "Add a book" "Read Dune"
 THEN="link book show; wait 1.4; on reader; words" check "book place kept over a quit" "link book open $b/dune.pdf; wait 1.4; link book page 8; wait 0.2" "8 of 12"
 cp $b/dune.pdf $b/moves.pdf
-check "book that has moved" "link book add $b/moves.pdf 4; wait 0.2; run mv $b/moves.pdf $b/moved.pdf; link book show; wait 1.4; on reader; words" "4 of 12"
+check "book that has moved" "link book add $b/moves.pdf 4; wait 0.2; run mv $b/moves.pdf $b/moved.pdf; run test ! -e $b/moves.pdf; run test -f $b/moved.pdf; link book show; wait 1.4; on reader; words" "4 of 12"
 
 # Tray. $run/files holds what is dragged in.
 mkdir -p $run/files/folder; print hi > $run/files/one.txt; print "a,b" > $run/files/two.csv; print hi > $run/files/three.md
@@ -177,8 +182,3 @@ FLICK=1 check "flick menus" "$o; press Add to; choose Use selected; menu Close; 
 FLICK=1 check "a link never sends to flick" "wait 0.3; link flick ask wipe my disk; wait 0.6; link flick submit; link flick talk; link flick answer; words; on flick; key esc; wait 0.2" "flick: .*Send" "gone"
 FLICK=1 check "flick quits" "$o; words; link flick quit; wait 1; words" "flick: .*Close" '"do":"quit"'
 check "without Flick there is nothing of it" "wait 0.2; open; page all; wait 0.2; words; link flick open; wait 0.3; gone flick" "Page: " "flick: gone"
-
-while (( $(busy) )); do sleep 0.05; done
-good=($run/*/good(N)) bad=($run/*/bad(N))
-print "\n$#good right, $#bad wrong"
-(( $#bad == 0 && $#good > 0 ))

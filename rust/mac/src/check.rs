@@ -42,6 +42,11 @@ fn run(mut steps: std::vec::IntoIter<String>) {
     after(wait, move || run(steps));
 }
 
+fn fail(message: &str) -> ! {
+    eprintln!("{message}");
+    std::process::exit(1);
+}
+
 fn step(s: &str) -> f64 {
     let (what, rest) = s.split_once(' ').unwrap_or((s, ""));
     let n = notch();
@@ -198,8 +203,9 @@ fn step(s: &str) -> f64 {
         // Something happens outside Nook: `run mv /a /b`.
         "run" => {
             let mut words = rest.split(' ');
-            if let Some(what) = words.next() {
-                let _ = Command::new(what).args(words).status();
+            let what = words.next().unwrap_or_default();
+            if !Command::new(what).args(words).status().is_ok_and(|s| s.success()) {
+                fail(&format!("command failed: {rest}"));
             }
         }
         // Right-clicks a thing by name, then picks from its menu.
@@ -219,7 +225,7 @@ fn step(s: &str) -> f64 {
             }
         }
         "quit" => NSApplication::sharedApplication(app::mtm()).terminate(None),
-        _ => println!("unknown step: {s}"),
+        _ => fail(&format!("unknown step: {s}")),
     }
     0.05
 }
@@ -336,10 +342,10 @@ fn shot(path: &str) {
         .filter(|w| w.isVisible())
         .map(|w| w.windowNumber())
         .or_else(|| n.islands.borrow().first().and_then(|i| i.view().window()).map(|w| w.windowNumber()));
-    let Some(number) = number else { return println!("nothing to picture") };
+    let Some(number) = number else { fail("nothing to picture") };
     let done = Command::new("/usr/sbin/screencapture").args(["-x", "-o", &format!("-l{number}"), path]).status();
-    if !done.is_ok_and(|s| s.success()) {
-        println!("no picture");
+    if !done.is_ok_and(|s| s.success()) || !std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() > 0) {
+        fail(&format!("no picture: {path}"));
     }
 }
 

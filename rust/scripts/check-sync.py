@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
 """Two computers sharing copies and the tray: Nook in Rust on one side, ClipSync's own program on the other.
 
-    rust/scripts/check-sync.py <clipsync>      after scripts/check.sh has built the checking copy
+    rust/scripts/check-sync.py <clipsync>
 
 Both keep their pairings in a folder of their own and only listen on this Mac, so nobody's real ClipSync, clipboard or
 devices are touched."""
 
 import json, os, queue, shutil, subprocess, sys, tempfile, threading, time
 
+sys.dont_write_bytecode = True
+from checking import build
+
+app = build()
 tool = os.path.abspath(sys.argv[1])
-root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 run = tempfile.mkdtemp()
 mine = f"app.nook.check.sync.{os.getpid()}"
 good, bad = 0, 0
@@ -83,7 +86,7 @@ link tray add {run}/files/from-desk.txt; wait 0.3; press Share with; wait 0.3; p
 wait 2.5; words; key down; key delete; wait 1.5; words
 press Share the tray, On; wait 0.6; words; shot {run}/tray.png; link clipboard off; wait 0.6"""
 env = dict(here, NOOK_CLIPSYNC=tool, NOOK_DATA=f"{run}/data", NOOK_PREFS=mine, NOOK_STEPS=steps.replace("\n", "; ") + "; quit")
-nook = subprocess.Popen([f"{root}/target/debug/Nook"], env=env, stdout=subprocess.PIPE, text=True)
+nook = subprocess.Popen([app, "--check-run"], env=env, stdout=subprocess.PIPE, text=True)
 near = Lines(nook)
 page = lambda *all: near.until(lambda l: l.startswith("Page: ") and all[0] in l) or ""
 
