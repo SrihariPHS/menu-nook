@@ -8,15 +8,18 @@
 set -euo pipefail
 old=${1:?Usage: scripts/upgrade-check.sh <old Nook.zip> <new Nook.app>} new=${2:?}
 old=${old:A} new=${new:A} here=${0:A:h}
-w=$(mktemp -d ${TMPDIR:-/tmp}/nook-upgrade.XXXXXX); w=${w:A}; port=48990 id=app.nook.UpgradeCheck bad=0 good=0
+w=$(mktemp -d ${TMPDIR:-/tmp}/nook-upgrade.XXXXXX); w=${w:A}; id=app.nook.UpgradeCheck bad=0 good=0
 # macOS says some of its paths with /private in front and some without.
 ours() { pgrep -f "${w#/private}/" 2>/dev/null || true }
+port=$(python3 -I -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
 done_() { local p; kill ${server:-} 2>/dev/null || true; for p in $(ours); do kill $p 2>/dev/null || true; done; for i in {1..30}; do [[ -z $(ours) ]] && break; perl -e 'select(undef,undef,undef,.2)'; done; for p in $(ours); do kill -9 $p 2>/dev/null || true; done; defaults delete $id >/dev/null 2>&1 || true; [[ -n ${KEEP:-} ]] && print "Kept: $w" || rm -rf "${w:?}"; }
 trap done_ EXIT; trap 'exit 130' INT TERM
 # Settings go by the name of the app, so these are its own too, and are taken away afterwards.
 pref() { defaults "$@" }
 check() { if [[ $2 == 1 ]]; then (( ++good )); print "ok   $1"; else (( ++bad )); print "FAIL $1 ${3:-}"; fi }
 until_() { local n=$1; shift; for i in {1..$((n * 5))}; do "$@" && return 0; perl -e 'select(undef,undef,undef,.2)'; done; return 1 }
+# One that was stopped halfway may have left its settings.
+defaults delete $id >/dev/null 2>&1 || true
 mkdir -p $w/home/Library/{"Application Support",Preferences} $w/serve $w/apps $w/sync $w/tandem
 real=$HOME/Library/"Application Support"
 print "(version 1)(allow default)(deny file-read* file-write* (subpath \"$real/Nook\") (subpath \"$real/Flick\") (subpath \"$real/ClipSync-v2\") (subpath \"$real/Tandem 2\") (literal \"$HOME/Library/Preferences/app.nook.Nook.plist\"))" > $w/walls
@@ -54,6 +57,7 @@ class H(http.server.BaseHTTPRequestHandler):
         d = open(f, "rb").read(); self.send_response(200); self.send_header("Content-Length", str(len(d))); self.end_headers()
         self.wfile.write(d[:len(d) // 3] if os.path.exists(sys.argv[1] + "/cut") and f.endswith("zip") else d)
 http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[2])), H).serve_forever()' $w $port & server=$!; disown
+until_ 5 nc -z 127.0.0.1 $port 2>/dev/null || { print "The update server didn't start."; exit 1; }
 
 app=$w/apps/Nook.app
 mkdir $w/old; ditto -x -k $old $w/old; was=$(version $w/old/Nook.app) now=$(version $new); [[ $now != $was ]] || now=$was.1
@@ -120,7 +124,7 @@ check "nothing of Flick, ClipSync or Tandem runs until it is turned on" $([[ $(k
 # On, and then the update after this one.
 $app/Contents/Helpers/clipsync version >/dev/null 2>&1 || true
 CLIPSYNC_DIR=$w/sync $app/Contents/Helpers/clipsync init Mine 127.0.0.1:48992 >/dev/null 2>&1 || true
-quit() { local p=$(pid); kill $p; until_ 10 eval "! kill -0 $p 2>/dev/null" }
+quit() { local p=$(pid); [[ -n $p ]] || return 0; kill $p; until_ 10 eval "! kill -0 $p 2>/dev/null" }
 quit; check "quitting leaves nothing" $([[ $(kids) == 0 ]] && print 1 || print 0)
 pref write $id tandem.on -bool YES; pref write $id clipsync.on -bool YES; pref write $id clipboard.show -bool YES; pref write $id clipboard.watch switching
 open -g $app; who() { python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["id"], d.get("adminToken") or d.get("admin_token"))' $w/tandem/tandem.json }
@@ -133,4 +137,8 @@ check "as new programs, the old ones gone" $([[ -z $(comm -12 <(print -l ${=befo
 check "Tandem is the same Mac to your other devices" $([[ -n $mac && $(who) == $mac ]] && print 1 || print 0)
 check "and everything is still there" $(same && print 1 || print 0) "$(diff $w/before $w/after | cut -c1-600)"
 quit; until_ 8 eval '[[ $(kids) == 0 ]]' && ok=1 || ok=0; check "quit: no program is left" $ok
+# 2.0.0 went round in circles here until it crashed, each time it opened: the clipboard hidden while its copies were still being shared.
+pref write $id clipsync.on -bool YES; pref write $id clipboard.show -bool NO; open -g $app; until_ 15 up || true; first=$(pid); perl -e 'sleep 5'
+check "opened with the clipboard hidden but shared: it stays open, and the sharing ends" $([[ -n $first && $(pid) == $first && -z $(pgrep -f "${app#/private}/Contents/Helpers/clipsync") ]] && print 1 || print 0) "$first $(pid) $(helpers -l)"
+quit; until_ 8 eval '[[ $(kids) == 0 ]]' || true
 print "ok $good  failed $bad"; (( bad == 0 ))

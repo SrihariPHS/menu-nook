@@ -55,10 +55,14 @@ param($file, $got)
 Add-Type -AssemblyName System.Windows.Forms
 $f = [Windows.Forms.Form]@{ Text = 'Another program'; StartPosition = 'Manual'; Left = 300; Top = 600; Width = 400; Height = 200; TopMost = $true; AllowDrop = $true }
 $f.Add_MouseDown({ 'yes' | Set-Content "$got.pressed"; $l = [Collections.Specialized.StringCollection]::new(); [void]$l.Add($file); $d = [Windows.Forms.DataObject]::new(); $d.SetFileDropList($l); [void]$f.DoDragDrop($d, 'Copy') })
+$f.Add_QueryContinueDrag({ 'yes' | Set-Content "$got.carried" })
 $f.Add_DragEnter({ $_.Effect = 'Copy' }); $f.Add_DragDrop({ $_.Data.GetFileDropList() -join ';' | Set-Content $got }); [Windows.Forms.Application]::Run($f)
 '@ | Set-Content $program
     $other = Start-Process pwsh -PassThru -NoNewWindow -ArgumentList '-NoProfile', '-STA', '-File', $program, $file, $got -RedirectStandardError "$Out\other.txt"
-    Wait 3; Take 500 720; Pull 500 720 900 300; Pull 900 300 $mid 4; Wait 1.2; See 'file-over-nook'; Pull $mid 4 ($mid - 60) 110; Wait 0.6; See 'file-over-a-place'; Leave; Wait 1; See 'file-dropped'
+    Wait 3; Take 500 720; Pull 500 720 900 300
+    # The first drag of a slow PC takes a while to begin, and until then there is no file to notice.
+    foreach ($k in 1..40) { if (Test-Path "$got.carried") { break }; Go 900 300; Wait 0.25 }; Check 'Another program carries a file' (Test-Path "$got.carried"); Write-Host "It began after $k looks"
+    Pull 900 300 $mid 4; Wait 1.2; See 'file-over-nook'; Pull $mid 4 ($mid - 60) 110; Wait 0.6; See 'file-over-a-place'; Leave; Wait 1; See 'file-dropped'
     Until 'A file dropped on Nook is kept' { (Ask tray list) -match 'Notes' } { Ask tray list }
     if ((Ask tray list) -notmatch 'Notes') { [void](Ask tray add $file) }
     [void](Ask notch tray); Wait 1.6; See 'tray'

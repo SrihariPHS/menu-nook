@@ -149,11 +149,13 @@ final class Updater {
     /// Quits Nook and opens it again.
     func restart() { relaunch(Bundle.main.bundleURL) }
 
-    /// A tiny shell waits for this process to quit, then opens the new copy.
+    /// A tiny shell waits for this process to quit, then opens the new copy. Now and then macOS refuses one that has only just landed,
+    /// and `open` says all is well, so it looks for itself and tries again.
     private func relaunch(_ app: URL) {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/sh")
-        p.arguments = ["-c", "while kill -0 \(ProcessInfo.processInfo.processIdentifier) 2>/dev/null; do sleep 0.2; done; open \"$0\"", app.path]
+        p.arguments = ["-c", "while kill -0 \(ProcessInfo.processInfo.processIdentifier) 2>/dev/null; do sleep 0.2; done; for i in 1 2 3 4 5; do open \"$0\"; sleep 2; pgrep -qf \"$1\" && exit; done",
+                       app.path, "^(/private)?" + NSRegularExpression.escapedPattern(for: app.path) + "/Contents/MacOS/"]
         try? p.run()
         NSApp.terminate(nil)
     }
