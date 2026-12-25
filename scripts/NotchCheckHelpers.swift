@@ -17,13 +17,30 @@ import WebKit
 @MainActor enum Mine {
     struct Use { var cpu = 0.0, wakes = 0.0, energy = 0.0, memory = 0.0 }
     private static let began = Double(Procs.started(getpid()) ?? 0) / 1e6
+    /// macOS doesn't say which of several checks a web page's programs were started for. So when several run at once (ALONE is a file they share),
+    /// only one at a time may show a page, and what started in its turn is its own.
+    private static var turns: [(from: Double, to: Double)] = [], door: Int32 = -1
+    static func takeTurn() async {
+        guard let file = ProcessInfo.processInfo.environment["ALONE"], door < 0 else { return }
+        door = open(file, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+        while flock(door, LOCK_EX | LOCK_NB) != 0 { await wait(0.2) }
+        turns.append((Date().timeIntervalSince1970, .infinity))
+    }
+    static func endTurn() { guard door >= 0 else { return }; turns[turns.count - 1].to = Date().timeIntervalSince1970; close(door); door = -1 }
+    private static func inTurn(_ pid: pid_t) -> Bool {
+        guard ProcessInfo.processInfo.environment["ALONE"] != nil else { return true }
+        let t = Double(Procs.started(pid) ?? 0) / 1e6; return turns.contains { t >= $0.from && t <= $0.to }
+    }
     static func parent(_ pid: pid_t) -> pid_t { var i = proc_bsdinfo(); return proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &i, Int32(MemoryLayout<proc_bsdinfo>.size)) > 0 ? pid_t(i.pbi_ppid) : 0 }
-    /// Its own children, theirs, and WebKit's, which macOS starts on its behalf.
+    /// The folder it works in, which it keeps when whoever started it has gone. Every run has one of its own.
+    static func folder(_ pid: pid_t) -> String { var i = proc_vnodepathinfo(); guard proc_pidinfo(pid, PROC_PIDVNODEPATHINFO, 0, &i, Int32(MemoryLayout<proc_vnodepathinfo>.size)) > 0 else { return "" }; return withUnsafeBytes(of: &i.pvi_cdir.vip_path) { String(cString: $0.bindMemory(to: CChar.self).baseAddress!) } }
+    /// Its own children, theirs, WebKit's, which macOS starts on its behalf, and any that have lost their parent.
     static func children() -> [pid_t] {
-        let all = Procs.all(), me = getpid(), who = [me, Procs.responsible(me)]
+        let all = Procs.all(), me = getpid(), who = [me, Procs.responsible(me)], home = folder(me)
         var mine: Set<pid_t> = [me], more = true
         while more { more = false; for p in all where !mine.contains(p) && mine.contains(parent(p)) { mine.insert(p); more = true } }
-        for p in all where Procs.path(p).contains("com.apple.WebKit") && who.contains(Procs.responsible(p)) && Double(Procs.started(p) ?? 0) / 1e6 > began { mine.insert(p) }
+        for p in all where Procs.path(p).contains("com.apple.WebKit") && inTurn(p) && who.contains(Procs.responsible(p)) && Double(Procs.started(p) ?? 0) / 1e6 > began { mine.insert(p) }
+        for p in all where !mine.contains(p) && Double(Procs.started(p) ?? 0) / 1e6 > began && folder(p) == home { mine.insert(p) }
         mine.remove(me)
         return mine.sorted()
     }
@@ -162,10 +179,16 @@ import WebKit
     _ = state
 }
 
+/// The same numbers every time for the same seed, so what went wrong can be done again.
+struct Dice: RandomNumberGenerator { var s: UInt64; mutating func next() -> UInt64 { s &+= 0x9E3779B97F4A7C15; var z = s; z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9; z = (z ^ (z >> 27)) &* 0x94D049BB133111EB; return z ^ (z >> 31) } }
+
 /// What is there when both are off, on, and off again after being used. One state a run, so none sees what another left.
+/// Seed 1 is always the same plain day: copies, a file, the screen seen. Every other seed is a different one, in a different order,
+/// with awkward words and files, programs that die, a device that vanishes, and off pressed at a bad moment.
 @MainActor func checkOff(_ model: AppModel, _ notch: NotchController) async {
     let env = ProcessInfo.processInfo.environment, phase = env["PHASE"] ?? "never", secs = Double(env["WINDOW"] ?? "") ?? 45, here = FileManager.default.currentDirectoryPath, tool = env["NOOK_CLIPSYNC"]!
     let clips = model.tool("clipboard") as! ClipboardTool, d = UserDefaults.standard, sync = SyncHost.shared, tandem = TandemService.shared, asker = Asker()
+    let seed = UInt64(env["SEED"] ?? "") ?? 1; var dice = Dice(s: seed), story: [String] = []
     let hush = unseen()
     // Nothing else of Nook's runs, so all that is seen is theirs. Clipboard is off as well: ClipSync has to put that back too.
     d.setVolatileDomain(dom.merging([Pref.clipboardWatch: ClipboardWatch.often.rawValue, Pref.statsShow: false]) { $1 }, forName: UserDefaults.argumentDomain)
@@ -173,6 +196,8 @@ import WebKit
     // Using them opens the notch and shows a card. So does Nook without them, and here every state does it once, or that would be counted as theirs.
     notch.select("timer"); await wait(1.5); Alerts.card(.init(symbol: "bell", tint: .white, title: "A card", subtitle: "As anything of Nook's may show", actions: [.init(id: "ok", title: "OK", prominent: true)], tag: "off")) { _ in }
     await wait(1.5); Alerts.clear("off"); notch.hide(); await wait(1)
+    func theirsRunning() -> [pid_t] { let not = other?.pid; return Mine.children().filter { p in p != not && Mine.names([p]).contains { $0.lowercased().hasPrefix("tandem") || $0 == "clipsync" } } }
+    func one(_ name: String) -> pid_t? { theirsRunning().first { Mine.names([$0]).first?.hasPrefix(name) == true } }
     var other: Peer?
     if phase != "never" {
         func ready(_ folder: String, _ name: String, _ port: String) { let p = Process(); p.executableURL = URL(filePath: tool); p.arguments = ["init", name, "127.0.0.1:" + port]; p.environment = ["CLIPSYNC_DIR": folder, "HOME": NSHomeDirectory(), "PATH": "/usr/bin:/bin"]; p.standardOutput = FileHandle.nullDevice; try? p.run(); p.waitUntilExit() }
@@ -183,42 +208,80 @@ import WebKit
         _ = await until(6) { peer.last("status")?["configured"] as? Bool == true }; peer.say(["do": "invite"]); _ = await until(5) { peer.last("invite") != nil }
         if let i = peer.last("invite"), let code = i["code"] as? String { sync.join("127.0.0.1:" + env["PORT_B"]!, code: code) }
         check("ClipSync has a device", await until(12) { sync.devices.contains { $0.here } }, "\(sync.problem ?? "") \(peer.last("invite") ?? [:])")
+        var n = 0
         func copy(_ s: String) { qaPasteboard.clearContents(); qaPasteboard.setString(s, forType: .string); clips.check() }
-        copy("from here"); check("a copy goes over", await until(5) { peer.last("clip")?["text"] as? String == "from here" }); peer.say(["do": "clip", "text": "from there"]); check("and one comes back", await until(5) { clips.history.clips.first?.text == "from there" })
+        func words() -> String { n += 1; return "\(n) " + ["plain words", "é, ü, 日本語, עברית and 👩‍👩‍👧‍👦", "two\nlines\tand a tab", String(repeating: "long ", count: 30_000), "{\"json\": \"\\u0000\"}", "x"].randomElement(using: &dice)! }
+        func noise(_ side: Int) -> Data { let r = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: side, pixelsHigh: side, bitsPerSample: 8, samplesPerPixel: 3, hasAlpha: false, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: side * 3, bitsPerPixel: 24)!; arc4random_buf(r.bitmapData!, side * side * 3); return r.representation(using: .png, properties: [:])! }
+        func file(_ size: Int) -> URL { n += 1; let f = URL(filePath: here + "/" + ["Plan \(n).bin", "Résumé – 日本 (\(n)).bin", ".hidden\(n)", "no ending \(n)"].randomElement(using: &dice)!); FileManager.default.createFile(atPath: f.path, contents: nil); if let h = try? FileHandle(forWritingTo: f) { try? h.write(contentsOf: Data("start".utf8)); try? h.truncate(atOffset: UInt64(size)); try? h.close() }; return f }
+        func back() async -> Bool { await until(45) { sync.stage == .on && sync.devices.contains { $0.here } } }
+        func shared() { peer.say(["do": "set", "id": "local", "what": "files", "on": true]); sync.shareTray(true) }
+        func step(_ what: String) async {
+            story.append(what); let was = bad
+            switch what {
+            case "copy": let s = words(); copy(s); check("a copy goes over", await until(8) { peer.last("clip")?["text"] as? String == s }, String(s.prefix(30)))
+            case "paste": let s = words(); peer.say(["do": "clip", "text": s]); check("and one comes back", await until(8) { clips.history.clips.first?.text == s }, String(s.prefix(30)))
+            case "picture": let png = noise([40, 300, 1200].randomElement(using: &dice)!); peer.say(png: png); check("a picture comes", await until(20) { qaPasteboard.data(forType: .png) == png }, "\(png.count)")
+            case "file": shared(); let f = file([5, 70_000, 5_000_000, 40_000_000].randomElement(using: &dice)!); notch.tray.items.add([f]); check("a file goes over", await until(25) { peer.items().contains { $0["name"] as? String == f.lastPathComponent && $0["here"] as? Bool == true } }, "\(f.lastPathComponent) \(peer.items().map { $0["name"] ?? "" }) refused: \(sync.alone(f) ?? "no")")
+            case "screen":
+                await Mine.takeTurn()
+                check("reaches Tailscale", await until(10) { tandem.tailscale == "ok" }, tandem.tailscale); let view = await asker.see(); check("the screen is seen", await asker.picture(view)); check("by a device Nook knows of", await until(4) { !tandem.watching.isEmpty })
+                await wait(Double.random(in: 1...6, using: &dice)); print("while it is seen:", Mine.names(Mine.children()).sorted().joined(separator: ", "))
+                if seed != 1, Bool.random(using: &dice) { story.append("closed"); TandemWindows.shared.closeAll(); _ = await until(8) { tandem.watching.isEmpty } }
+            case "off and on": for _ in 0..<Int.random(in: 2...9, using: &dice) { ConnectedApp.tandem.disconnect(); ConnectedApp.clipsync.disconnect(); await wait([0, 0.02, 0.3, 1].randomElement(using: &dice)!); ConnectedApp.clipsync.connect(); ConnectedApp.tandem.connect(); await wait([0, 0.02, 0.3, 1].randomElement(using: &dice)!) }; let on = await until(10) { tandem.state == .on }; check("on again, both", await back() && on, "\(sync.stage) \(tandem.state)")
+            case "both die": for name in ["clipsync", "tandem"] { if let p = one(name) { kill(p, SIGKILL) } }; _ = await until(3) { one("clipsync") == nil || one("tandem") == nil }; let on = await until(15) { tandem.state == .on && one("tandem") != nil }; check("both come back", await back() && on, "\(sync.stage) \(tandem.state)")
+            case "device vanishes": if Bool.random(using: &dice) { peer.drop(); await wait(Double.random(in: 0.2...4, using: &dice)); peer.start() } else { peer.freeze(true); await wait(Double.random(in: 1...8, using: &dice)); peer.freeze(false) }; check("and is back", await back())
+            case "rests": TandemWindows.shared.closeAll(); check("nobody is left", await until(12) { tandem.sessions.isEmpty && !TandemWindows.shared.any }, "\(tandem.sessions)"); tandem.expire(); check("Tandem rests", await until(8) { tandem.state == .resting && one("tandem") == nil }, "\(tandem.state)"); tandem.resume(); check("and wakes", await until(10) { tandem.state == .on })
+            default: check("a step called \(what)", false)
+            }
+            if bad != was { story.append("(that failed)") }
+        }
+        if phase == "on" { await step("copy"); await step("paste") }
         if phase == "after" {
-            let use = env["USE"] ?? "tray screen"
-            // Used for real: a file through the tray, this Mac's made-up screen seen for a while, a file sent to it.
-            if use.contains("tray") { peer.say(["do": "set", "id": "local", "what": "files", "on": true]); sync.shareTray(true); let file = URL(filePath: here + "/Plan.bin"); try? Data(count: 5_000_000).write(to: file); notch.tray.items.add([file])
-            check("a file goes over", await until(12) { peer.items().contains { $0["name"] as? String == "Plan.bin" && $0["here"] as? Bool == true } }, "\(peer.items())") }
-            if use.contains("screen") { check("reaches Tailscale", await until(10) { tandem.tailscale == "ok" }, tandem.tailscale); let view = await asker.see(); check("the screen is seen", await asker.picture(view)); check("by a device Nook knows of", await until(4) { !tandem.watching.isEmpty })
-            await wait(4)
-            print("while it is seen:", Mine.names(Mine.children()).sorted().joined(separator: ", ")) }
+            let plain = ["copy", "paste", "file", "screen"], all = plain + ["picture", "off and on", "both die", "device vanishes", "rests"]
+            let steps = env["USE"]?.split(separator: ",").map(String.init) ?? (seed == 1 ? plain : Array((all.shuffled(using: &dice) + ["copy", "screen", "file", "paste"].shuffled(using: &dice)).prefix(Int.random(in: 4...12, using: &dice))))
+            for s in steps { await step(s) }
+            // And off, not always at a good moment.
+            let how = env["END"] ?? (seed == 1 ? "calm" : ["calm", "device gone first", "frozen", "in the middle of a file", "just killed", "on and off"].randomElement(using: &dice)!); story.append("off: " + how)
+            switch how {
+            case "device gone first": peer.stop()
+            case "frozen": for p in theirsRunning() { kill(p, SIGSTOP) }
+            case "in the middle of a file": shared(); _ = await until(5) { sync.sharing }; notch.tray.items.add([file(900_000_000)]); await wait(Double.random(in: 0...0.4, using: &dice))
+            case "just killed": for p in theirsRunning() { kill(p, SIGKILL) }; await wait([0, 0.05, 0.5].randomElement(using: &dice)!)
+            case "on and off": for _ in 0..<7 { ConnectedApp.clipsync.disconnect(); ConnectedApp.tandem.disconnect(); await wait([0, 0.01, 0.1].randomElement(using: &dice)!); ConnectedApp.clipsync.connect(); ConnectedApp.tandem.connect() }
+            default: break
+            }
+            let off = [ConnectedApp.clipsync, .tandem].shuffled(using: &dice); off[0].disconnect(); await wait([0, 0.05, 2].randomElement(using: &dice)!); off[1].disconnect()
+            let t = CACurrentMediaTime(), gone = await until(12) { theirsRunning().isEmpty }; print(String(format: "both programs gone %.0f ms after off", (CACurrentMediaTime() - t) * 1000))
+            check("both programs go", gone, "\(Mine.names(theirsRunning()))"); Mine.endTurn()
             peer.stop(); other = nil
-            ConnectedApp.clipsync.disconnect(); ConnectedApp.tandem.disconnect()
-            let t = CACurrentMediaTime(); _ = await until(4) { !Mine.names(Mine.children()).contains { $0.lowercased().hasPrefix("tandem") || $0 == "clipsync" } }; print(String(format: "both programs gone %.0f ms after off", (CACurrentMediaTime() - t) * 1000))
-            check("Clipboard is as it was", !Strip.isOn("clipboard"))
+            check("Clipboard is as it was", !Strip.isOn("clipboard")); check("and both switches are off", !Pref.bool(Pref.syncOn) && !Pref.bool(Pref.tandemOn) && sync.stage == .off && tandem.state == .off, "\(sync.stage) \(tandem.state)")
         }
     }
     // Left behind on purpose, to see that this notices.
     var kept: [Any] = []
     switch env["PLANT"] {
     case "process": let p = Process(); p.executableURL = URL(filePath: env["NOOK_TANDEM"]!); let i = Pipe(); (p.standardInput, p.standardOutput, p.standardError) = (i, FileHandle.nullDevice, FileHandle.nullDevice); try? p.run(); kept = [p, i]
+    // Whoever started it has gone, so it is nobody's child any more.
+    case "orphan": let p = Process(); p.executableURL = URL(filePath: "/bin/sh"); p.arguments = ["-c", "(sleep 600 | \"$NOOK_TANDEM\" >/dev/null 2>&1) &"]; (p.standardOutput, p.standardError) = (FileHandle.nullDevice, FileHandle.nullDevice); try? p.run(); p.waitUntilExit()
     case "port": let s = socket(AF_INET, SOCK_STREAM, 0); var to = sockaddr_in(); (to.sin_family, to.sin_addr.s_addr) = (sa_family_t(AF_INET), inet_addr("127.0.0.1")); _ = withUnsafePointer(to: &to) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(s, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }; listen(s, 1)
-    case "timer": let t = DispatchSource.makeTimerSource(queue: .main); t.schedule(deadline: .now(), repeating: 1); t.setEventHandler { _ = qaPasteboard.changeCount }; t.resume(); kept = [t]
-    case "window": let w = WKWebView(frame: .init(x: 0, y: 0, width: 300, height: 300)); w.loadHTMLString("<p>left open", baseURL: nil); kept = [w]
+    // As a device is found on the network: nobody is connected, it only answers.
+    case "advert": let s = socket(AF_INET, SOCK_DGRAM, 0); var to = sockaddr_in(); to.sin_family = sa_family_t(AF_INET); _ = withUnsafePointer(to: &to) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(s, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }
+    case "timer", "slow timer": let t = DispatchSource.makeTimerSource(queue: .main); t.schedule(deadline: .now(), repeating: env["PLANT"] == "timer" ? 1 : 4); t.setEventHandler { _ = qaPasteboard.changeCount }; t.resume(); kept = [t]
+    case "memory": var b = [UInt8](repeating: 0, count: 14_000_000); arc4random_buf(&b, b.count); kept = [b]
+    case "window": await Mine.takeTurn(); let w = WKWebView(frame: .init(x: 0, y: 0, width: 300, height: 300)); w.loadHTMLString("<p>left open", baseURL: nil); kept = [w]
     default: break
     }
     await wait(2); hush?.cancel(); await wait(13)
     // The other computer is not part of what this Mac spends.
-    let theirs = other.map { _ in Mine.children().filter { Procs.path($0) == URL(filePath: tool).resolvingSymlinksInPath().path } }.map { $0.suffix(1) } ?? []
-    let pids = [getpid()] + Mine.children().filter { !theirs.contains($0) }, before = pids.map(Mine.use)
+    let not = other?.pid, pids = [getpid()] + Mine.children().filter { $0 != not }, before = pids.map(Mine.use)
     await wait(secs)
     if env["SAMPLE"] != nil { let p = Process(); p.executableURL = URL(filePath: "/usr/bin/sample"); p.arguments = ["\(getpid())", "12", "1", "-file", env["SAMPLE"]!]; try? p.run(); while p.isRunning { await wait(0.5) } }
-    let after = pids.map(Mine.use), now = Mine.children().filter { !theirs.contains($0) }, k = 60 / secs
+    let after = pids.map(Mine.use), now = Mine.children().filter { $0 != not }, k = 60 / secs
     var rows: [[String: Any]] = []
     for (i, p) in pids.enumerated() { rows.append(["name": i == 0 ? "Nook" : Mine.names([p]).first ?? "?", "cpu": (after[i].cpu - before[i].cpu) * k, "wakes": (after[i].wakes - before[i].wakes) * k, "energy": (after[i].energy - before[i].energy) * k, "memory": after[i].memory]) }
-    let all: [String: Any] = ["phase": phase, "programs": Mine.names(now).sorted(), "ports": Mine.ports([getpid()] + now), "rows": rows]
+    let all: [String: Any] = ["phase": phase, "seed": Int(seed), "story": story, "failed": bad, "seconds": secs, "programs": Mine.names(now).sorted(), "ports": Mine.ports([getpid()] + now), "rows": rows]
     if let data = try? JSONSerialization.data(withJSONObject: all, options: .sortedKeys) { print("MEASURED " + String(decoding: data, as: UTF8.self)) }
     withExtendedLifetime(kept) {}
     other?.stop(); if phase == "on" { ConnectedApp.clipsync.disconnect(); ConnectedApp.tandem.disconnect(); await wait(0.5) }
+    if env["PLANT"] != nil { for p in Mine.children() { kill(p, SIGKILL) } }
 }

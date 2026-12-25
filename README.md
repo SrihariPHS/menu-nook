@@ -180,7 +180,8 @@ a notch get a small floating island instead.
     network or the same Tailscale, and a phone only lets a page use its clipboard when you tap.
   - Macs, Windows and Linux computers join with a one-time code. Copies are encrypted, and ones marked as private
     by password managers are never sent.
-  - Sharing copies turns itself off after 4 hours without one; with the tray shared it stays on, so files can arrive. Two Macs running Nook can also pair directly.
+  - It waits quietly while no device is around, or can rest after a while if you choose that; with the tray shared it stays on, so files can
+    arrive. Two Macs that only have Nook can also pair directly, and that turns itself off after 4 hours without a copy.
 - **Tandem** puts your other computers and Android phones in windows of Nook's, to see and use, and lets them use this Mac if you say yes.
   Turn it on under Connected apps. There is nothing else to install on this Mac.
   - **The other device** needs [Tandem](https://github.com/SrihariPHS/tandem) too, or a Nook with Tandem turned on, and both need

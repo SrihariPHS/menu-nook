@@ -35,6 +35,9 @@ var good = 0, bad = 0
     func last(_ event: String) -> [String: Any]? { said[event] }
     func items() -> [[String: Any]] { said["shelf"]?["items"] as? [[String: Any]] ?? [] }
     func stop() { try? input?.close(); process?.waitUntilExit(); said = [:] }
+    var pid: pid_t? { process.flatMap { $0.isRunning ? $0.processIdentifier : nil } }
+    /// Ended on the spot, as when its battery runs out.
+    func drop() { if let pid { kill(pid, SIGKILL) }; process?.waitUntilExit(); said = [:] }
     /// Gone without a word, as when its Wi-Fi drops, and back.
     func freeze(_ on: Bool) { if let process { kill(process.processIdentifier, on ? SIGSTOP : SIGCONT) } }
 }

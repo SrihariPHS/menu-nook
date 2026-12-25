@@ -49,8 +49,9 @@ if any(r["programs"] or r["ports"] for r in never):
 
 if planted:
     missed = 0
-    for name in ("process", "port", "timer", "window"):
-        said = wrong(load(name), never)
+    for name in ("process", "orphan", "port", "advert", "timer", "slow timer", "memory", "window"):
+        runs = load(name)
+        said = wrong(runs, never)
         missed += not said
         print(f"left behind on purpose, a {name}: " + ("NOTICED: " + "; ".join(said) if said else "MISSED"))
     sys.exit(1 if missed else 0)
@@ -65,10 +66,15 @@ for key, name, unit, _ in KINDS:
 for state in ("never", "on", "after"):
     runs = load(state)
     print(f"{state}: programs {sorted({p for r in runs for p in r['programs']}) or 'none'}, ports {len({p for r in runs for p in r['ports']}) or 'none'}, runs {len(runs)}")
+for run in load("after"):
+    print(f"  seed {run['seed']}: {', '.join(run['story'])} -> " + ", ".join(f"{total(run, k):.1f} {u}" for k, _, u, _ in KINDS))
 on = load("on")
 for name in sorted({row["name"] for r in on for row in r["rows"]}):
     rows = [row for r in on for row in r["rows"] if row["name"] == name]
     print(f"  on, {name}: " + ", ".join(f"{statistics.median(row[k] for row in rows):.1f} {u}" for k, _, u, _ in KINDS))
 said = wrong(load("after"), never)
+said += [f"{r['phase']} seed {r['seed']}: {r['failed']} went wrong on the way" for r in never + on + load("after") if r["failed"]]
+if not load("after") or not on:
+    said.append("a state was never measured")
 print("OFF IS OFF" if not said else "NOT OFF: " + "; ".join(said))
 sys.exit(1 if said else 0)
