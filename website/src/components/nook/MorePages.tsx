@@ -613,7 +613,7 @@ export function ClipSyncPage() {
           ))}
         </div>
       </Well>
-      <Aside>Turns itself off after 4 hours without a copy.</Aside>
+      <Aside>Off until you turn it on. It can rest by itself when no device is around.</Aside>
     </div>
   )
 }
@@ -758,45 +758,56 @@ export function VideoWindow() {
   )
 }
 
-/** Tandem: another device's screen in a window of Nook's, no browser. */
+/** Tandem: another device's screen in a window of Nook's, no browser. Off, there's nothing there at all, which is the point. */
 export function TandemWindow() {
   const { width, height, compact } = useScreen()
-  const [device, setDevice] = useState<"phone" | "mac">("phone")
-  const w = device === "phone" ? 220 : Math.min(compact ? width - 40 : 440, width - 40)
+  const [device, setDevice] = useState<"phone" | "mac" | "off">("phone")
+  const w = device === "phone" ? 220 : device === "off" ? Math.min(300, width - 40) : Math.min(compact ? width - 40 : 440, width - 40)
   const time = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).replace(/\s?[AP]M/i, "")
   return (
     <motion.div layout className="absolute left-1/2 top-3 -translate-x-1/2" style={{ width: w }} transition={{ type: "spring", visualDuration: 0.45, bounce: 0.12 }}>
-      <NookWindow
-        title={device === "phone" ? "Phone" : "Studio Mac"}
-        className="relative"
-        bar={<><span className="size-1.5 rounded-full bg-[#30d158]" />Connected</>}
-        style={{ height: Math.min(height - 30 - 70, device === "phone" ? 400 : 300) }}
-      >
-        <div className="flex h-full items-center justify-center bg-[#0f1013] p-2.5">
-          <AnimatePresence mode="popLayout" initial={false}>
-            {device === "phone" ? (
-              <motion.div key="phone" {...blurSwap} className="relative aspect-[9/19.5] h-full overflow-hidden rounded-[26px] shadow-[inset_0_0_0_3px_#000]" style={{ background: "linear-gradient(170deg,#4a6fb0,#ebcdbd)" }}>
-                <div className="absolute left-1/2 top-2 h-4 w-14 -translate-x-1/2 rounded-full bg-black" />
-                <div className="tabular mt-10 text-center text-[40px] font-semibold leading-none">{time}</div>
-                <div className="mx-4 mt-6 grid grid-cols-4 gap-2.5">
-                  {Array.from({ length: 12 }, (_, i) => <span key={i} className="aspect-square rounded-[9px] bg-white/30" />)}
-                </div>
-                <div className="absolute inset-x-3 bottom-3 grid grid-cols-4 gap-2.5 rounded-[18px] bg-white/25 p-2">
-                  {Array.from({ length: 4 }, (_, i) => <span key={i} className="aspect-square rounded-[9px] bg-white/50" />)}
-                </div>
-              </motion.div>
-            ) : (
-              <motion.div key="mac" {...blurSwap} className="relative h-full w-full overflow-hidden rounded-[8px]" style={{ background: "linear-gradient(170deg,#2f4f7f,#c9a9b6)" }}>
-                <div className="h-4 bg-black/20" />
-                <div className="absolute left-6 top-9 h-[55%] w-[55%] rounded-[8px] bg-white/80 shadow-lg" />
-                <div className="absolute right-6 top-14 h-[45%] w-[35%] rounded-[8px] bg-white/60 shadow-lg" />
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </div>
-      </NookWindow>
+      <AnimatePresence mode="popLayout" initial={false}>
+        {device === "off" ? (
+          <motion.p key="off" {...blurSwap} className="ui rounded-[20px] bg-black/45 px-5 py-4 text-center text-[14px] font-medium leading-relaxed">
+            <span className="block text-[16px] font-semibold">Tandem is off</span>
+            <span className="text-white/80">Nothing of it is running.</span>
+          </motion.p>
+        ) : (
+          <motion.div key="window" {...blurSwap}>
+          <NookWindow
+            title={device === "phone" ? "Phone" : "Studio Mac"}
+            className="relative"
+            bar={<><span className="size-1.5 rounded-full bg-[#30d158]" />Connected</>}
+            style={{ height: Math.min(height - 30 - 70, device === "phone" ? 400 : 300) }}
+          >
+            <div className="flex h-full items-center justify-center bg-[#0f1013] p-2.5">
+              <AnimatePresence mode="popLayout" initial={false}>
+                {device === "phone" ? (
+                  <motion.div key="phone" {...blurSwap} className="relative aspect-[9/19.5] h-full overflow-hidden rounded-[26px] shadow-[inset_0_0_0_3px_#000]" style={{ background: "linear-gradient(170deg,#4a6fb0,#ebcdbd)" }}>
+                    <div className="absolute left-1/2 top-2 h-4 w-14 -translate-x-1/2 rounded-full bg-black" />
+                    <div className="tabular mt-10 text-center text-[40px] font-semibold leading-none">{time}</div>
+                    <div className="mx-4 mt-6 grid grid-cols-4 gap-2.5">
+                      {Array.from({ length: 12 }, (_, i) => <span key={i} className="aspect-square rounded-[9px] bg-white/30" />)}
+                    </div>
+                    <div className="absolute inset-x-3 bottom-3 grid grid-cols-4 gap-2.5 rounded-[18px] bg-white/25 p-2">
+                      {Array.from({ length: 4 }, (_, i) => <span key={i} className="aspect-square rounded-[9px] bg-white/50" />)}
+                    </div>
+                  </motion.div>
+                ) : (
+                  <motion.div key="mac" {...blurSwap} className="relative h-full w-full overflow-hidden rounded-[8px]" style={{ background: "linear-gradient(170deg,#2f4f7f,#c9a9b6)" }}>
+                    <div className="h-4 bg-black/20" />
+                    <div className="absolute left-6 top-9 h-[55%] w-[55%] rounded-[8px] bg-white/80 shadow-lg" />
+                    <div className="absolute right-6 top-14 h-[45%] w-[35%] rounded-[8px] bg-white/60 shadow-lg" />
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+          </NookWindow>
+          </motion.div>
+        )}
+      </AnimatePresence>
       <div className="ui mt-2.5 flex justify-center">
-        <LensPicker label="Device" value={device} onChange={setDevice} className="bg-black/35" options={[{ value: "phone", label: "Phone" }, { value: "mac", label: "Studio Mac" }]} />
+        <LensPicker label="Device" value={device} onChange={setDevice} className="bg-black/35" options={[{ value: "phone", label: "Phone" }, { value: "mac", label: "Studio Mac" }, { value: "off", label: "Off" }]} />
       </div>
     </motion.div>
   )

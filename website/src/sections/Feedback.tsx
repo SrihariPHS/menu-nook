@@ -12,8 +12,9 @@ const news = [
   "Now the same Nook on Windows: the same pages, look and typing as on a Mac.",
   "Type as soon as it opens: an app, a site, a timer, a reminder or a sum, with the answer shown first.",
   "On a Mac without a notch, a Dynamic Island in the menu bar: a dip, a pill or a dot.",
-  "Flick's pill comes out of the camera, and Tandem shows your phone in a window of Nook's.",
-  "Copy between your Mac and your phone with ClipSync, now built in.",
+  "On a Mac, Tandem is built in: your other computers and Android phones, in a window of Nook's.",
+  "ClipSync is built in too. Turn it on, and copy between your Mac and your phone.",
+  "Turn either one off and nothing of it keeps running.",
   "Under 40 MB of memory with any page open, and half the processor time when you swipe.",
 ]
 
