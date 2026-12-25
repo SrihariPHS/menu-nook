@@ -13,8 +13,8 @@ enum Helpers {
         try? input?.close()
         // It may have gone before anyone was listening.
         guard process.isRunning else { return gone(name, id) }
-        for (after, end) in [(3.0, SIGTERM), (5.0, SIGKILL)] {
-            DispatchQueue.main.asyncAfter(deadline: .now() + after) { MainActor.assumeIsolated { if leaving[name] === one, process.isRunning { stop(process, end) } } }
+        for (after, hard) in [(3.0, false), (5.0, true)] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + after) { MainActor.assumeIsolated { if leaving[name] === one, process.isRunning { stop(process, hard: hard) } } }
         }
     }
     private static func gone(_ name: String, _ id: ObjectIdentifier) {
@@ -22,11 +22,11 @@ enum Helpers {
         leaving[name] = nil
         one.next?()
     }
-    private static func stop(_ p: Process, _ how: Int32) {
+    private static func stop(_ p: Process, hard: Bool) {
         #if PORT
         p.terminate()
         #else
-        kill(p.processIdentifier, how)
+        kill(p.processIdentifier, hard ? SIGKILL : SIGTERM)
         #endif
     }
 
