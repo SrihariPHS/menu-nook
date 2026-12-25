@@ -31,6 +31,11 @@ const faq = [
     description: "Only what a tool needs, when you first use it. Mirror asks for the camera. Syncing Plan with Apple Reminders and Calendar is off until you turn it on.",
   },
   {
+    id: "clipsync",
+    title: "What do I need to copy between my devices?",
+    description: "On a Mac, nothing more: ClipSync is inside Nook, off until you turn it on in Settings. A phone needs no app, only its camera to scan the code. Another Mac needs Nook, and a Windows or Linux computer needs ClipSync.",
+  },
+  {
     id: "line",
     title: "What does the line do?",
     description: "It downloads Nook from its page on GitHub, puts it with your apps and opens it. Run it again to update. Some work computers may still block it.",

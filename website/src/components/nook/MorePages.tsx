@@ -6,6 +6,7 @@ import {
 } from "lucide-react"
 import { HoodButton, LensPicker, LevelLines, Press, TitleRow, Well, blurSwap, usePageBox } from "./kit"
 import { useScreen } from "@/components/site/MiniNook"
+import { Switch } from "@/components/motion/switch"
 import { nook, say } from "@/nook/store"
 import { isCalm } from "@/nook/calm"
 import { cn } from "@/lib/utils"
@@ -569,20 +570,47 @@ function ExampleCode({ size = 132 }: { size?: number }) {
   )
 }
 
+/** Off as Nook comes. It turns itself on once here, to show that's all there is to it, unless you get there first. */
 export function ClipSyncPage() {
-  const { width } = usePageBox()
+  const { width, compact } = usePageBox()
+  const { visible } = useScreen()
+  const reduce = useReducedMotion()
+  const [on, setOn] = useState(!!reduce)
+  const shown = useRef(!!reduce)
+  useEffect(() => {
+    if (shown.current || !visible) return
+    const t = window.setTimeout(() => {
+      shown.current = true
+      setOn(true)
+    }, 1300)
+    return () => clearTimeout(t)
+  }, [visible])
+  const turn = (v: boolean) => {
+    shown.current = true
+    setOn(v)
+  }
   return (
     <div className="ui px-5 pb-5 text-white" style={{ width }}>
-      <TitleRow title="ClipSync"><span className="flex items-center gap-1.5 text-[12px] font-semibold"><span className="size-2 rounded-full bg-[#30d158]" />Sharing</span></TitleRow>
-      <Well className="flex items-center gap-5 p-4" radius={22}>
-        <div className="shrink-0 text-center">
-          <ExampleCode />
+      <TitleRow title="ClipSync">
+        <span className="mr-2 text-[12px] font-semibold text-white/80" aria-hidden>{on ? "On" : "Off"}</span>
+        <Switch checked={on} onCheckedChange={turn} ariaLabel="ClipSync" className="[&_[role=switch]]:data-[state=checked]:bg-[#30d158] [&_[role=switch]>div]:bg-white" />
+      </TitleRow>
+      <Well className="flex items-center gap-5 p-4" radius={22} lit={on}>
+        <div className="relative grid shrink-0 place-items-center text-center">
+          <motion.div initial={false} animate={{ opacity: on ? 1 : 0.16, scale: on || reduce ? 1 : 0.94, filter: on ? "blur(0px)" : "blur(5px)" }} transition={{ type: "spring", visualDuration: 0.35, bounce: 0.1 }} aria-hidden={!on}>
+            <ExampleCode size={compact ? 104 : 132} />
+          </motion.div>
           <div className="mt-1.5 text-[11px] font-semibold text-white/55">Example code</div>
         </div>
-        <div className="min-w-0 text-[13px] leading-relaxed text-white/75">
-          <p className="text-[16px] font-semibold text-white">Scan it with your phone's camera</p>
-          <p className="mt-1.5">A page opens with the newest copy, and sends back what you paste there. Nothing to install.</p>
-          <p className="mt-1.5">Macs, Windows and Linux join with a one-time code. Copies are encrypted, and passwords are never sent.</p>
+        {/* Both in one place, so switching never moves the page. */}
+        <div className="grid min-w-0 text-[13px] leading-relaxed text-white/75 [&>*]:col-start-1 [&>*]:row-start-1">
+          {[false, true].map((state) => (
+            <motion.div key={String(state)} initial={false} animate={{ opacity: on === state ? 1 : 0, filter: on === state ? "blur(0px)" : "blur(4px)" }} transition={{ duration: 0.2 }} aria-hidden={on !== state} className={on === state ? "" : "pointer-events-none"}>
+              <p className="text-[16px] font-semibold text-white">{state ? "Scan it with your phone's camera" : "One switch, and it's on"}</p>
+              <p className="mt-1.5">{state ? "A page opens with the newest copy, and sends back what you paste there. The phone needs no app." : "ClipSync comes inside Nook on a Mac, so there is nothing else to install."}</p>
+              <p className="mt-1.5">{state ? "Other computers join with a one-time code. Copies are encrypted, and ones a password manager marks as private are never sent." : "Copy here, paste on your phone or another computer, and back."}</p>
+            </motion.div>
+          ))}
         </div>
       </Well>
       <Aside>Turns itself off after 4 hours without a copy.</Aside>

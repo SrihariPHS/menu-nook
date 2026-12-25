@@ -40,7 +40,7 @@ const info: Record<Id, { name: string; icon: typeof Timer; where: Where; body: s
   quotes: { name: "Quotes", icon: Quote, where: "In the notch", body: "A quiet line now and then, from the classics, the books you're reading and lines you keep.", cli: "nook wisdom now", try: "Keep one: it goes to Plan." },
   flick: { name: "Flick", icon: MousePointerClick, where: "Out of the camera", body: "Control the Mac by asking. Flick's pill comes out of the camera, shows what it's doing, and goes back in when it's done.", cli: "nook flick ask tidy my desktop", try: "Pick an example, or type one." },
   tandem: { name: "Tandem", icon: MonitorSmartphone, where: "In a window of its own", body: "Your phone or another computer in a window of Nook's, with no browser. Off until you choose a device, and off again after 5 minutes unused.", cli: "nook tandem open phone", try: "Switch between the phone and the Mac." },
-  clipsync: { name: "ClipSync", icon: ArrowLeftRight, where: "In the notch", body: "Copy on your Mac, paste on your phone, and back. Comes inside Nook, with nothing to install on the phone.", cli: "nook settings clipsync" },
+  clipsync: { name: "ClipSync", icon: ArrowLeftRight, where: "In the notch", body: "Copy on your Mac, paste on your phone, and back. It's already inside Nook on a Mac: turn it on, and scan a code with your phone.", cli: "nook settings clipsync", try: "Turn it off and on." },
 }
 
 const groups: [string, Id[]][] = [
