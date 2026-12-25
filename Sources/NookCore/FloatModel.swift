@@ -110,6 +110,7 @@ public enum FloatURL {
 
     /// Only launch an unambiguous web link on paste. Never send arbitrary clipboard text to search.
     public static func pastedLink(_ raw: String) -> URL? {
+        guard !severalWords(raw) else { return nil }
         let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !s.isEmpty, s.count <= 8192, !s.contains(where: { $0.isWhitespace }),
               !s.contains("\\") else { return nil }
@@ -131,6 +132,19 @@ public enum FloatURL {
                       $0.allSatisfy { $0.isLetter || $0.isNumber || $0 == "-" } }) else { return nil }
         }
         return url
+    }
+
+    /// A plain letter, a space, and a plain letter: never a link, and known at the first space however long the text is.
+    private static func severalWords(_ raw: String) -> Bool {
+        var raw = raw, begun = false
+        return raw.withUTF8 { text in
+            for (i, b) in text.enumerated() {
+                if b == 32 || (9...13).contains(b) {
+                    if begun, i + 1 < text.count, text[i + 1] > 32, text[i + 1] < 127 { return true }
+                } else { begun = b > 32 && b < 127 }
+            }
+            return false
+        }
     }
 
     private static func matches(_ host: String, _ domain: String) -> Bool {
