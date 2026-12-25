@@ -16,6 +16,23 @@ public static class Screens {
   public static string Widen() { var best = new Mode(); bool any = false; for (int i = 0; ; i++) { var m = new Mode { size = (ushort)Marshal.SizeOf(typeof(Mode)) }; if (!EnumDisplaySettingsW(null, i, ref m)) break; if (m.bits == 32 && m.width <= 1920 && m.height <= 1200 && (!any || m.width * m.height > best.width * best.height)) { best = m; any = true; } }
     return any ? best.width + "x" + best.height + ": " + ChangeDisplaySettingsW(ref best, 0) : "no sizes"; }
 }
+/// What GitHub's ARM machines open by themselves, now and then, over whatever is there: System Properties, Performance Options and
+/// a terminal for WSL. Any other terminal in front is only put out of the way, because the runner can be living in it.
+public static class Machine {
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowExW(IntPtr p, IntPtr a, string c, string t);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr h, System.Text.StringBuilder s, int n);
+  [DllImport("user32.dll")] static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int how);
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  static bool Shut(IntPtr h) { PostMessageW(h, 16, IntPtr.Zero, IntPtr.Zero); return true; }
+  public static int Clear() {
+    int n = 0; var front = GetForegroundWindow();
+    foreach (var k in new[] { "CASCADIA_HOSTING_WINDOW_CLASS", "#32770" }) { var h = IntPtr.Zero;
+      while ((h = FindWindowExW(IntPtr.Zero, h, k, null)) != IntPtr.Zero) { var s = new System.Text.StringBuilder(200); GetWindowTextW(h, s, 200); var t = s.ToString();
+        if (k == "#32770" ? t == "System Properties" || t == "Performance Options" : t.EndsWith("wsl.exe")) { Shut(h); n++; }
+        else if (k != "#32770" && h == front) { ShowWindow(h, 7); n++; } } }
+    return n; }
+}
 '@
 Write-Host "Screen $([Screens]::Widen())"
 # GitHub's ARM machines keep opening a "WSL must be updated" window over everything, even minutes later, and it takes the keys being

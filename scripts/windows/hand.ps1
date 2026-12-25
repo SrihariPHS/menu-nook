@@ -38,12 +38,6 @@ public static class Hand {
   static string Name(IntPtr h) { var c = new StringBuilder(200); var t = new StringBuilder(200); GetClassNameW(h, c, 200); GetWindowTextW(h, t, 200); return h + " " + c + " '" + t + "'"; }
   public static string Front() { var h = GetForegroundWindow(); uint p; var g = new G(); g.size = Marshal.SizeOf(typeof(G)); GetGUIThreadInfo(GetWindowThreadProcessId(h, out p), ref g); return "in front " + Name(h) + " of " + p + ", keys go to " + Name(g.focus); }
   public static void Leave(int pid) { var h = IntPtr.Zero; while ((h = FindWindowExW(IntPtr.Zero, h, "NookDesk", null)) != IntPtr.Zero) { uint p; GetWindowThreadProcessId(h, out p); if (p == pid) PostMessageW(h, 16, IntPtr.Zero, IntPtr.Zero); } }
-  /// What GitHub's ARM machines open by themselves, now and then, over whatever is there: a WSL terminal and System Properties.
-  /// Only those windows: the runner can be living in another terminal.
-  public static int Unwanted() {
-    int n = 0; foreach (var k in new[] { new[] { "CASCADIA_HOSTING_WINDOW_CLASS", "wsl.exe" }, new[] { "#32770", "System Properties" } }) { var h = IntPtr.Zero;
-      while ((h = FindWindowExW(IntPtr.Zero, h, k[0], null)) != IntPtr.Zero) { var t = new StringBuilder(200); GetWindowTextW(h, t, 200); if (t.ToString().EndsWith(k[1])) { PostMessageW(h, 16, IntPtr.Zero, IntPtr.Zero); n++; } } }
-    return n; }
   public static void Keys(string s) { foreach (var c in s) { var v = VkKeyScanW(c); if ((v & 256) != 0) Key(16, true); Key((ushort)(v & 255), true); System.Threading.Thread.Sleep(15); Key((ushort)(v & 255), false); if ((v & 256) != 0) Key(16, false); System.Threading.Thread.Sleep(25); } }
   /// As the emoji panel, a pen or dictation writes.
   public static void Type(string s) { foreach (var c in s) { foreach (var up in new[] { 0u, 2u }) { var i = new I { type = 1 }; i.u.k = new K { scan = c, flags = 4 | up }; Go(i); } System.Threading.Thread.Sleep(25); } }
@@ -63,12 +57,14 @@ function Go($x, $y) { [Hand]::Move($x, $y); Wait 0.06; [Hand]::Move($x + 1, $y);
 # Opens the notch. If one of the machine's own windows is in the way, that is closed and it is opened again; anything else is a finding.
 function Open([scriptblock]$how) {
     foreach ($k in 1..4) {
-        if ($env:CI) { Get-Process wsl -ErrorAction Ignore | Stop-Process -Force -ErrorAction Ignore; if ([Hand]::Unwanted()) { Write-Host 'Closed a window of the machine''s own'; Wait 1 } }
+        if ($env:CI) { Get-Process wsl -ErrorAction Ignore | Stop-Process -Force -ErrorAction Ignore; if ([Machine]::Clear()) { Write-Host 'Closed a window of the machine''s own'; Wait 1 } }
         & $how; $f = [Hand]::Front(); Write-Host $f
-        if (-not $env:CI -or $f -match 'NookWindow' -or -not [Hand]::Unwanted()) { return }
+        if (-not $env:CI -or $f -match 'NookWindow' -or -not [Machine]::Clear()) { return }
         Write-Host 'That was in the way'; Wait 1; [void](Ask notch close); Wait 0.9
     }
 }
+# Copies as a program does. PowerShell says nothing when another program has the clipboard open, so it is read back and tried again.
+function Copied($text) { foreach ($k in 1..20) { Set-Clipboard $text; if ((Get-Clipboard -Raw) -eq $text) { return }; Wait 0.1 }; throw "Windows didn't take '$text' on the clipboard" }
 function Click { [Hand]::Down(); Wait 0.06; [Hand]::Up() }
 function Ask {
     # Never waits for ever: an answer that doesn't come is a finding too.

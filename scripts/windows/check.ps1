@@ -53,7 +53,7 @@ try {
     Until 'A to-do typed on Plan' { (Ask plan list --json) -match 'buy milk' } { Ask plan list --json }; See 'to-do-added'
     [void](Ask timer '45m' stretch); Until 'Two timers' { (Timers).Count -ge 2 } { Ask timer list --json }
 
-    Set-Clipboard 'Copied on Windows'; Wait 1.2; Set-Clipboard 'And another'
+    Copied 'Copied on Windows'; Wait 1.2; Copied 'And another'
     Until 'What is copied is kept' { $c = Ask clipboard list --json; $c -match 'Copied on Windows' -and $c -match 'And another' } { Ask clipboard list --json }
     foreach ($page in 'clipboard', 'feeds', 'media', 'all') { [void](Ask notch $page); Wait 1.4; See "page-$page" }
     [void](Ask stats on); [void](Ask notch stats); Wait 5; See 'page-stats'
