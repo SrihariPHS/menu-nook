@@ -1008,7 +1008,7 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
     default:
         func part() async {
         // Real actions, page by page.
-        func tap(_ title: String) async { if let b = QAProbe.live.values.first(where: { $0.label == title && $0.visible }) { await click(CGPoint(x: b.frame.midX, y: b.frame.midY)); await wait(0.3) } else { check("find “\(title)”", false, "\(QAProbe.live.values.map(\.label))") } }
+        func tap(_ title: String) async { if let b = QAProbe.live.values.first(where: { $0.label == title && $0.visible }) { await click(CGPoint(x: b.frame.midX, y: b.frame.midY)); await wait(0.3) } else { check("find “\(title)”", false, "\(QAProbe.live.values.map(\.frame))") } }
         notch.select("timer"); await wait(0.6); await tap("play"); check("play starts", timer.timers.count == 1)
         await tap("Pause"); check("pause", timer.timers.first?.state == .paused); await tap("Resume"); check("resume", timer.timers.first?.state == .running)
         await tap("Add a minute"); check("add minute", (timer.timers.first?.remaining(at: .now) ?? 0) > 1550, "\(timer.timers.first?.remaining(at: .now) ?? 0)"); await tap("Stop"); await wait(0.4); check("stop", timer.timers.isEmpty)
@@ -1041,6 +1041,18 @@ enum Q { @MainActor static var win: NSWindow { NSApp.windows.first { $0.title ==
         notch.select("home"); await wait(0.5); let had = timer.timers.count; for c in "9m eggs" { key(0, String(c)); await wait(0.02) }; await wait(0.4); key(36, "\r"); await wait(0.5); check("Return starts the timer", timer.timers.count == had + 1 && state.page == "home", "\(timer.timers.count) \(state.page) \(state.query) first \(String(describing: Q.win.firstResponder).prefix(90)) tile \(notch.keyTile ?? "-")")
         for c in "6*7" { key(0, String(c)); await wait(0.03) }; await wait(0.3); key(36, "\r"); await wait(0.4); check("a sum is copied", qaPasteboard.string(forType: .string) == "42", qaPasteboard.string(forType: .string) ?? "")
         for c in "cpu" { key(0, String(c)); await wait(0.03) }; await wait(0.3); key(36, "\r"); await wait(0.6); check("a tool opens by another name", state.page == "stats", "\(state.page), found: " + Finding.find("cpu").map(\.title).joined(separator: ", ")); notch.select("home"); await wait(0.4)
+        // A pointer left lying under the notch, where the last answer turns up. Return takes the best answer all the same, and the pointer's once it moves.
+        for moves in [false, true] {
+            notch.select("home"); await wait(0.5); qaOpened = []; for c in "cpu" { key(0, String(c)); await wait(0.03) }; await wait(0.5)
+            let row: CGRect = QAProbe.live.values.map { $0.frame }.filter { (f: CGRect) in f.width > 250 && f.height < 60 }.max { (a: CGRect, b: CGRect) in a.midY < b.midY } ?? .zero
+            let spot = NSPoint(x: Q.win.frame.minX + row.midX, y: Q.win.frame.maxY - row.midY)
+            check("the last answer is there", row.width > 100, "\(QAProbe.live.values.map(\.frame))")
+            if moves { qaPointer = NSPoint(x: spot.x + 3, y: spot.y) } else { qaPointer = spot; Lying.typed() }
+            qaEnter(qaPointer, in: Q.win); await wait(0.2); key(36, "\r"); await wait(0.7)
+            check(moves ? "Return takes the row you moved to" : "Return takes the best answer, not the one under a still pointer", moves ? qaOpened.count == 1 : qaOpened.isEmpty && state.page == "stats", "\(state.page) \(qaOpened)")
+            qaPointer = NSPoint(x: 5, y: 5); if !state.open { notch.show(on: screen); await wait(0.6) }
+        }
+        notch.select("home"); await wait(0.4)
         // Search forgives: a slip, an ending, missing letters. A sentence still becomes a to-do first.
         for (typed, want) in [("timre", "Timer"), ("timers", "Timer"), ("clpbrd", "Clipboard"), ("clipbaord", "Clipboard")] {
             check("“\(typed)” finds \(want)", Finding.find(typed).first?.title == want, Finding.find(typed).map(\.title).joined(separator: ", "))

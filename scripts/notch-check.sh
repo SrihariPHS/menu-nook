@@ -40,6 +40,8 @@ sed -i '' 's/"app.nook.Nook.clipsync"/"app.nook.NotchCheck.clipsync"/' Sources/N
 # Your own clicks must not let go of what the test is holding.
 sed -i '' 's/if let m = NSEvent.addGlobalMonitorForEvents(matching: held/if false, let m = NSEvent.addGlobalMonitorForEvents(matching: held/' Sources/Nook/Notch/LiveHand.swift
 sed -i '' 's/static let takesRealEscape = true/static let takesRealEscape = false/' Sources/Nook/App/Hotkeys.swift
+# A search never opens your browser.
+sed -i '' 's/NSWorkspace.shared.open(url)/qaOpened.append(url)/' Sources/Nook/Notch/Pages/AllToolsPage.swift; grep -q 'qaOpened.append(url)' Sources/Nook/Notch/Pages/AllToolsPage.swift
 cp $root/scripts/NotchCheckHooks.swift Sources/Nook/QAHooks.swift; cp $root/scripts/NotchCheckHelpers.swift Sources/Nook/QAHelpers.swift
 python3 - <<'P'
 import re
