@@ -232,8 +232,10 @@ private struct ClipDetail: View {
         VStack(alignment: .leading, spacing: 9) {
             Group {
                 if let text = clip.text {
+                    // Whether it is code is decided by the part you see: a clip can be a megabyte.
+                    let shown = String(text.prefix(4000))
                     ScrollView {
-                        Text(text.prefix(4000)).font(.system(size: 12.5, design: text.contains("{") || text.contains("\n    ") ? .monospaced : .default))
+                        Text(shown).font(.system(size: 12.5, design: shown.contains("{") || shown.contains("\n    ") ? .monospaced : .default))
                             .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
                     }
                     .scrollBounceBehavior(.basedOnSize).scrollIndicators(.never)

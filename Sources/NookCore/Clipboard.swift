@@ -18,6 +18,8 @@ public struct Clip: Codable, Identifiable, Equatable, Sendable {
 
     public init(text: String? = nil, files: [String]? = nil, image: String? = nil, app: String? = nil, bundle: String? = nil, at now: Date) {
         self.text = text
+        // The clipboard's own strings are slow to look through, and this one will be on every key press.
+        self.text?.makeContiguousUTF8()
         self.files = files
         self.image = image
         self.app = app
@@ -82,7 +84,8 @@ public struct ClipHistory: Codable, Equatable, Sendable {
     public func matching(_ query: String) -> [Clip] {
         let q = query.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty else { return ordered }
-        return ordered.filter { ($0.text ?? $0.title).localizedCaseInsensitiveContains(q) || ($0.app ?? "").localizedCaseInsensitiveContains(q) || ($0.words ?? "").localizedCaseInsensitiveContains(q) }
+        let search = TextSearch(q)
+        return ordered.filter { search.finds(in: $0.text ?? $0.title) || $0.app.map(search.finds) ?? false || $0.words.map(search.finds) ?? false }
     }
 
     /// The apps things came from, the most used first.
