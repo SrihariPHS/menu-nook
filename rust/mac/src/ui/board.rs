@@ -3,7 +3,7 @@
 
 use super::{
     canvas::{Canvas, cgr},
-    node::Act,
+    node::{Act, Grab},
 };
 use crate::{
     app,
@@ -52,6 +52,16 @@ pub trait Ears {
         false
     }
     fn drag(&self, _d: Drag) {}
+    /// The pointer came into the window, or left it.
+    fn over(&self, _on: bool) {}
+    /// Fingers on the trackpad, or a wheel. True: it has been dealt with.
+    fn fingers(&self, _e: &NSEvent) -> bool {
+        false
+    }
+    /// There is something else under the board, which gets whatever isn't meant for what is drawn on it.
+    fn clear(&self) -> bool {
+        false
+    }
     fn takes_files(&self) -> bool {
         false
     }
@@ -106,10 +116,13 @@ define_class!(
         }
         #[unsafe(method_id(hitTest:))]
         fn hit(&self, p: CGPoint) -> Option<Retained<NSView>> {
+            // SAFETY: the view it is in, which is alive, and is asked for on its own thread.
+            let q = self.convertPoint_fromView(p, unsafe { self.superview() }.as_deref());
+            let through = self.ivars().ears.clear() && self.find(Point::new(q.x, q.y), |_, _| Some(())).is_none();
             // SAFETY: the superclass's own answer to the same question.
             let hit: Option<Retained<NSView>> = unsafe { msg_send![super(self), hitTest: p] };
             // Fields answer for themselves; everything else is drawn, so it is all this view.
-            hit.map(|v| {
+            hit.filter(|_| !through).map(|v| {
                 let field = v.downcast_ref::<NSTextField>().is_some() || v.downcast_ref::<NSTextView>().is_some();
                 if field { v } else { Retained::from(<Self as AsRef<NSView>>::as_ref(self)) }
             })
@@ -124,6 +137,14 @@ define_class!(
             v.speed.set(Point::default());
             let found = self.find(p, |c, q| c.hit(q));
             if let Some((part, hit)) = found {
+                if hit.press.is_none() && hit.grab == Some(Grab::Window) {
+                    if !cfg!(feature = "check")
+                        && let Some(w) = self.window()
+                    {
+                        w.performWindowDragWithEvent(e);
+                    }
+                    return;
+                }
                 if hit.press.is_some() {
                     self.squeeze(part, &hit.path, true);
                 }
@@ -184,10 +205,12 @@ define_class!(
         }
         #[unsafe(method(mouseEntered:))]
         fn entered(&self, e: &NSEvent) {
+            self.ivars().ears.over(true);
             self.pointer(Some(self.at(e)));
         }
         #[unsafe(method(mouseExited:))]
         fn exited(&self, _e: &NSEvent) {
+            self.ivars().ears.over(false);
             self.pointer(None);
         }
         #[unsafe(method(scrollWheel:))]
@@ -418,7 +441,18 @@ define_class!(
         }
         #[unsafe(method(sendEvent:))]
         fn send(&self, e: &NSEvent) {
-            if e.r#type() != NSEventType::KeyDown || !self.pressed(e) {
+            let taken = match e.r#type() {
+                NSEventType::KeyDown => self.pressed(e),
+                NSEventType::Magnify | NSEventType::SmartMagnify | NSEventType::ScrollWheel => {
+                    self.ivars().ears.fingers(e)
+                }
+                NSEventType::LeftMouseDown | NSEventType::RightMouseDown if self.isResizable() => {
+                    self.ivars().asked.set(true);
+                    false
+                }
+                _ => false,
+            };
+            if !taken {
                 // SAFETY: the superclass's own method, given the event it was sent.
                 let _: () = unsafe { msg_send![super(self), sendEvent: e] };
             }
@@ -428,8 +462,15 @@ define_class!(
 
 impl Slip {
     pub fn new(r: Rect, title: &str, ears: Rc<dyn Ears>) -> Retained<Self> {
+        Self::made(r, title, ears, NSWindowStyleMask::empty())
+    }
+    /// One whose edges can be dragged.
+    pub fn resizable(r: Rect, title: &str, ears: Rc<dyn Ears>) -> Retained<Self> {
+        Self::made(r, title, ears, NSWindowStyleMask::Resizable)
+    }
+    fn made(r: Rect, title: &str, ears: Rc<dyn Ears>, also: NSWindowStyleMask) -> Retained<Self> {
         let this = Self::alloc(app::mtm()).set_ivars(SlipIvars { ears, asked: Cell::default() });
-        let mask = NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel;
+        let mask = NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel | also;
         // SAFETY: NSPanel's own designated initialiser.
         let w: Retained<Self> = unsafe {
             msg_send![super(this), initWithContentRect: cgr(r), styleMask: mask, backing: NSBackingStoreType::Buffered, defer: true]

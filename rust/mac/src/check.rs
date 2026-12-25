@@ -7,10 +7,12 @@ use crate::{
     ui::board::shown,
 };
 use nook_core::Point;
-use objc2::rc::Retained;
-use objc2_app_kit::{NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSPasteboard, NSWindow};
+use objc2::{rc::Retained, sel};
+use objc2_app_kit::{
+    NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSPasteboard, NSTextInputClient, NSTextView, NSWindow,
+};
 use objc2_core_foundation::CGPoint;
-use objc2_foundation::{NSData, NSProcessInfo, NSString};
+use objc2_foundation::{NSData, NSNotFound, NSProcessInfo, NSString};
 use std::{env, process::Command};
 
 thread_local! {
@@ -193,6 +195,13 @@ fn step(s: &str) -> f64 {
             }
         }
         "focus" => n.focus(rest),
+        // Something happens outside Nook: `run mv /a /b`.
+        "run" => {
+            let mut words = rest.split(' ');
+            if let Some(what) = words.next() {
+                let _ = Command::new(what).args(words).status();
+            }
+        }
         // Right-clicks a thing by name, then picks from its menu.
         "menu" => press(rest, true),
         "choose" => {
@@ -232,6 +241,18 @@ fn event(kind: NSEventType, at: Point, w: Option<&NSWindow>) -> Option<Retained<
 fn key(code: u16, c: &str, mods: NSEventModifierFlags) {
     let Some(w) = window() else { return println!("no window for a key") };
     let c = NSString::from_str(c);
+    // macOS keeps made-up keys from a field that hides what is typed, so its editor is told instead.
+    let editor = w.firstResponder().and_then(|r| r.downcast::<NSTextView>().ok());
+    if let Some(t) = editor.filter(|t| t.class().name().to_bytes().starts_with(b"NSSecure")) {
+        // SAFETY: a string is what it takes, and the other is the action Return sends.
+        unsafe {
+            match code {
+                36 => t.doCommandBySelector(sel!(insertNewline:)),
+                _ => t.insertText_replacementRange(&c, objc2_foundation::NSRange::new(NSNotFound as usize, 0)),
+            }
+        }
+        return;
+    }
     let e = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
         NSEventType::KeyDown, CGPoint::ZERO, mods, NSProcessInfo::processInfo().systemUptime(), w.windowNumber(), None, &c, &c, false, code,
     );

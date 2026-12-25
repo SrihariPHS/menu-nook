@@ -26,7 +26,7 @@ fn wrong(message: impl Into<String>) -> Reply {
 }
 
 /// Tools the app itself can be told to do things with. The rest can only be read so far, and say so.
-const APP: &[&str] = &["notch", "say", "timer", "plan", "clipboard", "tray", "flick"];
+const APP: &[&str] = &["notch", "say", "timer", "plan", "book", "clipboard", "tray", "flick"];
 
 pub fn run(args: &[String]) -> u8 {
     let Some(cmd) = Command::from_args(args).filter(|c| !["help", "-h", "--help"].contains(&c.tool.as_str())) else {
@@ -155,7 +155,14 @@ const TOOLS: &[Tool] = &[
         usage: &[
             "nook book [status] [--json]               current book and page",
             "nook book list [--json]                   recent books",
+            "nook book open <file.pdf>                 read a PDF (keeps its place)",
+            "nook book add <file.pdf> [page]           add to the library without opening",
+            "nook book toggle|show|close               show or hide the reader",
+            "nook book page <n>                        jump to a page",
+            "nook book next|prev                       switch to the next book on the shelf (or swipe the tile)",
             "nook book shelf [list] [--json]           the up-to-6 books a swipe moves between",
+            "nook book shelf add|remove <title>        put a book on the shelf, or take it off",
+            "nook book shelf move <title> <1-6>        change its place",
         ],
     },
     Tool {

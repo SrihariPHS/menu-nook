@@ -13,6 +13,7 @@ mod notch;
 #[allow(dead_code)] // Parts for the tools that come next.
 mod pages;
 mod prefs;
+mod reader;
 mod tools;
 #[allow(dead_code)] // As above.
 mod ui;

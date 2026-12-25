@@ -227,6 +227,7 @@ fn blurb(id: &str) -> &'static str {
     match id {
         "timer" => "Countdowns, alarms and study rounds",
         "plan" => "To-dos and notes",
+        "book" => "Reads PDFs and keeps your page",
         "clipboard" => "What you copied",
         "tray" => "Files kept for later",
         "flick" => "Control this Mac by talking or typing",
@@ -237,6 +238,7 @@ fn blurb(id: &str) -> &'static str {
 pub fn also(id: &str) -> &'static [&'static str] {
     match id {
         "clipboard" => &["copied", "paste"],
+        "book" => &["read", "pdf"],
         "plan" => &["todos", "tasks", "notes", "calendar"],
         _ => &[],
     }

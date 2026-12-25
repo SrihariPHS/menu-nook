@@ -14,7 +14,8 @@ use objc2::{
 };
 use objc2_app_kit::{
     NSAccessibility, NSAccessibilityButtonRole, NSAccessibilityElement, NSAccessibilityStaticTextRole, NSControl,
-    NSControlTextEditingDelegate, NSFocusRingType, NSTextField, NSTextFieldDelegate, NSTextView, NSView,
+    NSControlTextEditingDelegate, NSFocusRingType, NSSecureTextField, NSTextField, NSTextFieldDelegate, NSTextView,
+    NSView,
 };
 use objc2_core_foundation::{CFRetained, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{CGColor, CGImage, CGPath};
@@ -534,10 +535,10 @@ impl Canvas {
     }
 
     fn field(&mut self, k: &Kind, rect: Rect, list: Option<&'static str>) {
-        let Kind::Field { id, prompt, text: words, size, lines, ink } = k else { return };
+        let Kind::Field { id, prompt, text: words, size, lines, ink, secret } = k else { return };
         let id = *id;
         let at = self.fields.iter().position(|f| f.id == id).unwrap_or_else(|| {
-            self.fields.push(self.make_field(id));
+            self.fields.push(self.make_field(id, *secret));
             self.fields.len() - 1
         });
         let scale = self.scale;
@@ -564,9 +565,9 @@ impl Canvas {
         }
     }
 
-    fn make_field(&self, id: &'static str) -> Field {
+    fn make_field(&self, id: &'static str, secret: bool) -> Field {
         let mtm = self.view.mtm();
-        let view = NSTextField::new(mtm);
+        let view = if secret { Retained::into_super(NSSecureTextField::new(mtm)) } else { NSTextField::new(mtm) };
         view.setBezeled(false);
         view.setBordered(false);
         view.setDrawsBackground(false);

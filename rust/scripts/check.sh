@@ -116,6 +116,24 @@ check "clipboard stays open" "copy words red; open; page clipboard; wait 0.3; pr
 check "clipboard turned off and on" "link clipboard off; copy words red; link clipboard on; copy words blue; open; page clipboard; wait 0.3; words" "last 200 \| blue \| blue \| "
 THEN="open; page clipboard; wait 0.3; words" check "clipboard kept over a quit" "copy words red; wait 0.1" "last 200 \| red"
 
+# Book. $run/books holds two made here, one that isn't a PDF and one that needs a password ("dune").
+mkdir -p $run/books; python3 scripts/books.py $run/books
+b=$run/books
+check "book opens where you were" "link book add $b/dune.pdf 6; link book show; wait 1.4; on reader; words; key esc; wait 0.8; gone reader" "Dune .*6 of 12 .*50%" "reader: gone"
+check "book turned by its buttons" "link book open $b/dune.pdf; wait 1.4; on reader; key cmd+f; wait 0.2; press Next page; wait 0.7; press Next page; wait 0.7; words; press Previous page; wait 0.7; words" "3 of 12" "2 of 12"
+check "book found by its words" "link book open $b/dune.pdf; wait 1.4; on reader; key cmd+f; wait 0.2; type page 7; key return; wait 0.7; words; type zebra; key return; wait 0.3; words" "7 of 12" "Not found"
+check "book gone to by its number" "link book open $b/dune.pdf; wait 1.4; link book page 9; wait 0.4; on reader; words; link book page 99; wait 0.4; words" "9 of 12" "12 of 12"
+check "book bookmark" "link book open $b/dune.pdf; wait 1.4; on reader; key cmd+d; wait 0.2; words; key cmd+d; wait 0.2; words" "Remove bookmark" "Bookmark this page"
+check "book locked open" "link book open $b/dune.pdf; wait 1.4; on reader; key cmd+l; wait 0.2; words" "Unlock: close on outside click"
+check "book that needs a password" "link book open $b/locked.pdf; wait 1.4; on reader; words; type wrong; key return; wait 0.3; words; type dune; key return; wait 0.6; words" "This PDF is protected.*Unlock" "That password doesn’t open it" "1 of 3"
+check "book that is not one" "link book open $b/bad.pdf; wait 0.6; link book open $b/none.pdf; wait 0.6; open; words" "Couldn't open “bad.pdf”" "Couldn't open “none.pdf”"
+check "book on Home and its shelf" "link book add $b/dune.pdf 6; link book add $b/emma.pdf; open; wait 0.4; words; menu Read Dune; choose Open the Shelf; wait 0.4; words; press Read Emma; wait 1.4; on reader; words" "Read Dune" "Page: Read Dune, 50 percent read \| Read Emma, 20 percent read \| Add a PDF" "Emma .*1 of 5"
+check "book switched while reading" "link book add $b/dune.pdf 6; link book add $b/emma.pdf; link book show; wait 1.4; link book next; wait 0.8; on reader; words; link book prev; wait 0.8; words" "Emma .*1 of 5" "Dune .*6 of 12"
+check "book taken off and put back" "link book add $b/dune.pdf; open; wait 0.3; menu Read Dune; choose Remove; wait 0.3; words; press Undo; wait 0.4; words" "Add a book" "Read Dune"
+THEN="link book show; wait 1.4; on reader; words" check "book place kept over a quit" "link book open $b/dune.pdf; wait 1.4; link book page 8; wait 0.2" "8 of 12"
+cp $b/dune.pdf $b/moves.pdf
+check "book that has moved" "link book add $b/moves.pdf 4; wait 0.2; run mv $b/moves.pdf $b/moved.pdf; link book show; wait 1.4; on reader; words" "4 of 12"
+
 # Tray. $run/files holds what is dragged in.
 mkdir -p $run/files/folder; print hi > $run/files/one.txt; print "a,b" > $run/files/two.csv; print hi > $run/files/three.md
 f=$run/files

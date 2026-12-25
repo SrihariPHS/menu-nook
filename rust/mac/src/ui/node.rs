@@ -64,6 +64,8 @@ pub enum Grab {
     File(String),
     /// Something you copied, to drag into another app.
     Clip(nook_core::Uuid),
+    /// The window it is in.
+    Window,
 }
 
 pub trait Painter {
@@ -116,6 +118,8 @@ pub enum Kind {
         /// How many lines it may grow to.
         lines: usize,
         ink: Ink,
+        /// Dots instead of letters.
+        secret: bool,
     },
 }
 
@@ -313,6 +317,13 @@ impl Node {
     pub fn lines(mut self, n: usize) -> Self {
         if let Kind::Text { lines, .. } | Kind::Field { lines, .. } = &mut self.kind {
             *lines = n;
+        }
+        self
+    }
+    /// For a password.
+    pub fn secret(mut self) -> Self {
+        if let Kind::Field { secret, .. } = &mut self.kind {
+            *secret = true;
         }
         self
     }
@@ -557,7 +568,16 @@ pub fn bars(b: Vec<(Rect, Ink)>) -> Node {
     Node::new(Kind::Bars(b))
 }
 pub fn field(id: &'static str, prompt: impl Into<String>, text: impl Into<String>, size: f64) -> Node {
-    Node::new(Kind::Field { id, prompt: prompt.into(), text: text.into(), size, lines: 1, ink: white(1.0) }).grow()
+    Node::new(Kind::Field {
+        id,
+        prompt: prompt.into(),
+        text: text.into(),
+        size,
+        lines: 1,
+        ink: white(1.0),
+        secret: false,
+    })
+    .grow()
 }
 
 #[cfg(test)]

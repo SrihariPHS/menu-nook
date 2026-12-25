@@ -318,6 +318,22 @@ pub fn on(name: &NSString, act: fn()) {
     let kept = unsafe { centre.addObserverForName_object_queue_usingBlock(Some(name), None, None, &block) };
     std::mem::forget(kept);
 }
+/// The same about one thing only, until it is dropped.
+pub struct Told(Retained<ProtocolObject<dyn NSObjectProtocol>>);
+impl Told {
+    pub fn of(name: &NSString, by: &AnyObject, act: fn()) -> Self {
+        let block = RcBlock::new(move |_: NonNull<NSNotification>| act());
+        let centre = NSNotificationCenter::defaultCenter();
+        // SAFETY: the block takes what such a block is given, and holds nothing.
+        Self(unsafe { centre.addObserverForName_object_queue_usingBlock(Some(name), Some(by), None, &block) })
+    }
+}
+impl Drop for Told {
+    fn drop(&mut self) {
+        // SAFETY: what adding it gave back, taken away once.
+        unsafe { NSNotificationCenter::defaultCenter().removeObserver(self.0.as_ref()) };
+    }
+}
 /// Tells of each app that comes forward, by its bundle id, until it is dropped.
 pub struct Forward(Retained<ProtocolObject<dyn NSObjectProtocol>>);
 impl Forward {
@@ -436,6 +452,7 @@ fn settings_changed() {
     crate::notch::hotkeys::reload();
     crate::tools::clipboard::rearm();
     crate::tools::flick::settings_changed();
+    crate::reader::settings_changed();
     notch().restyle();
 }
 

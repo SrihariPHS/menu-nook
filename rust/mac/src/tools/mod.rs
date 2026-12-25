@@ -1,6 +1,7 @@
 //! The tools: what each knows and does. How they look is in `pages`.
 
 pub mod alerts;
+pub mod book;
 pub mod clipboard;
 pub mod flick;
 pub mod notices;
@@ -9,6 +10,7 @@ pub mod remind;
 pub mod sync;
 pub mod timer;
 pub mod tray;
+pub mod wisdom;
 pub mod words;
 
 use nook_core::Command;
@@ -18,6 +20,7 @@ pub fn badge(id: &str) -> Option<String> {
     match id {
         "timer" => timer::badge(),
         "plan" => plan::badge(),
+        "book" => book::badge(),
         _ => None,
     }
 }
@@ -48,6 +51,7 @@ pub fn perform(c: &Command) {
         }
         ("timer", _) => timer::perform(c),
         ("plan", _) => plan::perform(c),
+        ("book", _) => book::perform(c),
         ("tray", _) => tray::perform(c),
         ("clipboard", _) => clipboard::perform(c),
         ("flick", _) => flick::perform(c),
@@ -60,6 +64,7 @@ pub fn start() {
     notices::start();
     timer::start();
     plan::start();
+    book::start();
     clipboard::start();
     tray::start();
     sync::resume();
@@ -70,6 +75,8 @@ pub fn start() {
 pub fn save() {
     timer::save();
     plan::save();
+    crate::reader::save();
+    book::save();
     clipboard::save();
     sync::stop();
 }

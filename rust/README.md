@@ -23,7 +23,7 @@ It keeps its files in `~/Library/Application Support/NookRust` (`NOOK_DATA` name
 | Tool | State | |
 | --- | --- | --- |
 | Core | Done | All of `NookCore` but the parts listed below |
-| `nook` command | Partly | Everything that reads, `nook notch`, `nook timer`, `nook plan`, `nook clipboard`, `nook tray`, `nook flick` and `nook say` |
+| `nook` command | Partly | Everything that reads, `nook notch`, `nook timer`, `nook plan`, `nook clipboard`, `nook tray`, `nook book`, `nook flick` and `nook say` |
 | The notch | Partly | Opens by pointer, click, shortcut, swipe and command. Tested on a screen without a camera; the gear waits for Settings |
 | Home | Partly | The date and the sky. Each tool brings its tile. Arranging tiles isn't there yet |
 | Typing | Partly | Apps, sums, the web, timers, study, to-dos and notes. Links and people come with their tools |
@@ -31,7 +31,7 @@ It keeps its files in `~/Library/Application Support/NookRust` (`NOOK_DATA` name
 | Plan | Mostly | To-dos, notes, steps, reminders, alerts, “remind me about this”, notes that come back, the Home tile, typed and by command. Not yet: Apple Reminders and Calendar, and a note in a window of its own (its title can be changed in place instead) |
 | Clipboard | Done | History, search, words in pictures, pins, copying several together, words or a colour from the screen, the wheel on Home, dragging out. “Send to” and floating a link come with those tools |
 | Tray | Done | Files dropped on the notch or the island, kept, looked at, copied, dragged out or sent by AirDrop. The same on your other devices, through ClipSync |
-| Book | Partly | Read by command |
+| Book | Done | PDFs in a window that keeps your place: page buttons, swipes and keys, find, go to a page, bookmarks, passwords, zoom, page looks and layouts, locked open. The shelf of six, its tile on Home, swiping between books, files that move, and commands. Words you keep go to Quotes. Its settings are read but have no page yet |
 | Quotes | Partly | Read by command |
 | Speak | Partly | Read by command |
 | Awake | Partly | Read by command |
@@ -44,7 +44,7 @@ It keeps its files in `~/Library/Application Support/NookRust` (`NOOK_DATA` name
 | Music, Stats, Websites, Mirror, Menu bar, Tandem, Clean | Not started | |
 | Settings window, welcome, updates | Not started | |
 
-Next: Book, then the rest of the tools.
+Next: Quotes, then the rest of the tools.
 
 ## Moving between the two apps
 

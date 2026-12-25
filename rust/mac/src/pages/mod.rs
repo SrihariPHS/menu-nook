@@ -1,6 +1,7 @@
 //! What is on each page of the notch, and what typing, keys and fingers do there.
 
 pub mod alert;
+pub mod book;
 pub mod carry;
 pub mod clipboard;
 pub mod drop;
@@ -11,6 +12,7 @@ pub mod line;
 pub mod parts;
 pub mod plan;
 pub mod pull;
+pub mod reader;
 pub mod remind;
 pub mod sync;
 pub mod timer;
@@ -28,6 +30,7 @@ pub fn page(id: &str) -> Node {
         "alert" => alert::page(),
         "timer" => timer::page(),
         "plan" => plan::page(),
+        "book" => book::page(),
         "clipboard" => clipboard::page(),
         "tray" => tray::page(),
         "drop" => drop::page(),
@@ -71,6 +74,7 @@ pub fn step(page: &str, by: i32) -> bool {
         "all" => find::step(by),
         "timer" => timer::step(true, by),
         "plan" => plan::step(by),
+        "book" => book::choose(by),
         "clipboard" => clipboard::step(by),
         "home" if clipboard::under() => clipboard::roll_by(by),
         "home" if home::has("timer") => timer::step(false, by),
@@ -85,6 +89,7 @@ pub fn enter(page: &str) -> bool {
         "all" => find::enter(),
         "timer" => timer::enter(true),
         "plan" => plan::enter(),
+        "book" => book::enter(),
         "clipboard" => clipboard::enter(),
         "home" if clipboard::under() => clipboard::wheel_copy(),
         "home" if home::has("timer") => timer::enter(false),
@@ -123,6 +128,7 @@ pub fn scrolled(g: &Grab, dx: f64, dy: f64, phase: Phase) {
     match g {
         Grab::Dial => timer::scrolled(dx, dy, phase),
         Grab::Swipe("tray") => tray::scrolled(if dx == 0.0 { dy } else { dx }, phase),
+        Grab::Swipe("book") => book::scrolled(dx, dy, phase),
         Grab::Swipe("clip wheel") => clipboard::scrolled(dy, phase),
         _ => {}
     }
@@ -140,14 +146,21 @@ pub fn grabbed(g: &Grab, by: Point) -> bool {
             carry::begin(g);
             return false;
         }
-        Grab::Swipe(_) => return false,
+        Grab::Swipe("book") => return book::hold(by.x, by.y),
+        Grab::Swipe(_) | Grab::Window => return false,
     }
     true
 }
 pub fn grab_moved(_g: &Grab, by: Point, _at: Point) {
+    if book::held() {
+        return book::pulled(by.x);
+    }
     if pull::going() { pull::moved(crate::app::pointer()) } else { timer::drag(by.x) }
 }
-pub fn grab_ended(_g: &Grab, _at: Point) {
+pub fn grab_ended(_g: &Grab, by: Point) {
+    if book::held() {
+        return book::released(by.x);
+    }
     if pull::going() { pull::end() } else { timer::let_go() }
 }
 /// Pulling down from the island. True once something has come out of it.
@@ -204,6 +217,7 @@ pub fn opened() {
 pub fn closing() {
     timer::rest();
     plan::rest();
+    book::rest();
     clipboard::rest();
     tray::rest();
     sync::rest();

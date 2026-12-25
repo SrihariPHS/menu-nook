@@ -327,6 +327,17 @@ impl Notch {
 
     // Where things are, on the screen.
 
+    /// Where something that opens in a window of its own comes from: under the open notch, or the island.
+    pub fn anchor(&self) -> Option<Rect> {
+        if self.is_open() {
+            let (r, strip) = (self.hood_rect()?, self.state.borrow().strip);
+            return Some(Rect::new(r.mid_x() - 23.0, r.max_y() - strip - 40.0, 46.0, 40.0));
+        }
+        let main = NSScreen::mainScreen(self.mtm)?;
+        let islands = self.islands.borrow();
+        islands.iter().find(|i| i.is_on(&main)).or(islands.first()).map(|i| i.target())
+    }
+
     fn hood_rect(&self) -> Option<Rect> {
         let f = rect(self.panel()?.frame());
         let s = self.state.borrow();
@@ -587,6 +598,12 @@ impl Notch {
                 self.reveal("plan", id != "today");
             }
             return;
+        }
+        // A book opens at once. Its shelf is a page beside the others.
+        if id == "book" && crate::tools::book::look(|s| s.current().is_some()) {
+            let from = self.anchor();
+            self.hide(true);
+            return crate::tools::book::click(from);
         }
         self.select(id, keyboard);
         if id == "all" {
@@ -925,6 +942,10 @@ impl Notch {
         if field.is_some() {
             return false;
         }
+        if flags == NSEventModifierFlags::Option && page == "home" && (code == 123 || code == 124) {
+            crate::tools::book::step(if code == 123 { -1 } else { 1 }, true);
+            return true;
+        }
         if flags.is_empty() && pages::key(&page, code, e.isARepeat()) {
             return true;
         }
@@ -1095,7 +1116,10 @@ impl Notch {
                 s.land();
                 self.refresh(true);
             } else if let Some(g) = &d.grab {
-                pages::grab_ended(g, self.place_of(e));
+                {
+                    let p = self.place_of(e);
+                    pages::grab_ended(g, Point::new(p.x - d.from.x, p.y - d.from.y))
+                };
             }
             if !self.pointer_in() {
                 self.left();
@@ -1224,8 +1248,11 @@ impl Notch {
         // Two fingers up put it away, except over something that goes up and down itself.
         let closes = {
             let mut f = self.fingers.borrow_mut();
-            let eligible =
-                prefs::bool("notch.swipeClose") && free && self.can_swipe() && f.list.is_none() && f.grab.is_none();
+            let eligible = prefs::bool("notch.swipeClose") && {
+                // Books only go sideways, so up is still away.
+                let across = f.grab.as_ref().is_none_or(|g| *g == Grab::Swipe("book"));
+                free && self.can_swipe() && f.list.is_none() && across
+            };
             f.upward.update(Self::scrolled(e, eligible), Direction::Up)
         };
         if closes {
@@ -1255,7 +1282,9 @@ impl Notch {
             } else {
                 Phase::Changed
             };
-            pages::scrolled(&g, dx, dy, phase);
+            // Books go with the fingers, whichever way scrolling is set.
+            let turned = g == Grab::Swipe("book") && !e.isDirectionInvertedFromDevice();
+            pages::scrolled(&g, if turned { -dx } else { dx }, dy, phase);
             return true;
         }
         if let Some(m) = moved.filter(|m| m.horizontal) {

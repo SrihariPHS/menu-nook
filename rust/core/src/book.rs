@@ -1,6 +1,6 @@
 //! Everything Nook remembers about your PDFs.
 
-use crate::{Date, Uuid};
+use crate::{Date, Rect, Uuid};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// Bytes, which Swift writes as base64.
@@ -199,5 +199,56 @@ impl BookState {
         let here = self.current_id.and_then(|c| ids.iter().position(|i| *i == c));
         let i = here.map_or(if by > 0 { -1 } else { 0 }, |i| i as i64);
         Some(ids[(i + by).rem_euclid(ids.len() as i64) as usize])
+    }
+}
+
+/// How the reader opens.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Style {
+    /// Where you left it, or in the middle, as Quick Look does.
+    #[default]
+    QuickLook,
+    /// Along the right edge, at full height.
+    Drawer,
+    /// Tall, with the rest of the screen dimmed.
+    Focus,
+}
+impl Style {
+    pub fn named(name: &str) -> Self {
+        match name {
+            "drawer" => Self::Drawer,
+            "focus" => Self::Focus,
+            _ => Self::QuickLook,
+        }
+    }
+
+    /// Where the reader's window goes, with y counted up. `aspect` is how wide what it shows is for its height, `here` what
+    /// is free of the screen it opens on, and `saved` where you left it: it goes back there if that is still on `screens`.
+    pub fn frame(self, aspect: f64, here: Rect, saved: Option<&[f64]>, screens: &[Rect]) -> Rect {
+        match self {
+            Self::QuickLook => {
+                if let Some(&[x, y, width, height]) = saved {
+                    let seen = |s: &Rect| {
+                        let across = s.max_x().min(x + width) - s.x.max(x);
+                        across > 100.0 && s.max_y().min(y + height) > s.y.max(y)
+                    };
+                    if screens.iter().any(seen) {
+                        return Rect::new(x, y, width, height);
+                    }
+                }
+                let h = here.height * 0.8;
+                let w = (here.width * 0.9).min(h * aspect + 24.0);
+                Rect::new(here.mid_x() - w / 2.0, here.mid_y() - h / 2.0, w, h)
+            }
+            Self::Drawer => {
+                let w = (here.width * 0.36).max(420.0).min(here.width - 40.0);
+                Rect::new(here.max_x() - w - 10.0, here.y + 10.0, w, here.height - 20.0)
+            }
+            Self::Focus => {
+                let h = here.height - 40.0;
+                let w = (here.width - 80.0).min(h * aspect + 24.0);
+                Rect::new(here.mid_x() - w / 2.0, here.y + 20.0, w, h)
+            }
+        }
     }
 }

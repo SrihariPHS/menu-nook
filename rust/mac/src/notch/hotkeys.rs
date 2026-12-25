@@ -168,11 +168,12 @@ fn remove(id: u32) {
 type Binding = (&'static str, fn());
 fn bindings() -> Vec<Binding> {
     let mut out: Vec<Binding> = vec![("shortcut.notch", || super::notch().toggle(None, true))];
-    let tools: [Binding; 5] = [
+    let tools: [Binding; 6] = [
         ("timer", || super::notch().reveal("timer", true)),
         ("plan", || super::notch().reveal("plan", true)),
         ("clipboard", || super::notch().flip("clipboard")),
         ("tray", || super::notch().flip("tray")),
+        ("book", crate::tools::book::toggle_from_keyboard),
         ("flick", || super::notch().flip("flick")),
     ];
     let names = [
@@ -180,6 +181,7 @@ fn bindings() -> Vec<Binding> {
         ("plan", "shortcut.plan"),
         ("clipboard", "shortcut.clipboard"),
         ("tray", "shortcut.tray"),
+        ("book", "shortcut.book"),
         ("flick", "shortcut.flick"),
     ];
     for ((id, act), (_, key)) in tools.into_iter().zip(names) {

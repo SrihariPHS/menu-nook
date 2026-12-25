@@ -40,6 +40,7 @@ const USUAL: [&str; 5] = ["timer", "plan", "clipboard", "book", "media"];
 /// The ones that are here so far. What isn't is left out everywhere, rather than shown and dead.
 const HERE: &[Place] = &[
     Place { id: "timer", name: "Timer", symbol: "timer" },
+    Place { id: "book", name: "Book", symbol: "book.closed" },
     Place { id: "plan", name: "Plan", symbol: "checklist" },
     Place { id: "clipboard", name: "Clipboard", symbol: "doc.on.clipboard" },
     Place { id: "tray", name: "Tray", symbol: "tray.fill" },
@@ -239,7 +240,7 @@ fn tile(s: &State, p: &'static Place, number: usize) -> Node {
     }];
     // Something is running or waiting there. Home and VoiceOver say what.
     let badge = crate::tools::badge(p.id);
-    if badge.is_some() {
+    if badge.is_some() && p.id != "book" {
         let dot = over(vec![]).fill(white(1.0)).round(2.5).size(5.0, 5.0).at(Align::Middle, Align::Start);
         face.push(
             dot.shift(if named { 14.0 } else { size.width / 2.0 - 6.0 }, if named { 6.0 } else { 3.0 }).key("badge"),

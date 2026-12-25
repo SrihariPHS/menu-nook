@@ -91,6 +91,14 @@ pub fn forget(key: &str) {
 /// Every setting something reads, and what it is in a new Nook. The same as the Swift app's.
 const USUAL: &[(&str, &str)] = &[
     ("appearance.motion", "bouncy"),
+    ("advanced.readerMemory", "free"),
+    ("book.animateShortcut", "true"),
+    ("book.ghost", "true"),
+    ("book.ghostOpacity", "0.35"),
+    ("book.layout", "continuous"),
+    ("book.pageLook", "original"),
+    ("book.showTimeLeft", "true"),
+    ("book.style", "quickLook"),
     ("clipboard.after", "close"),
     ("clipboard.keep", "medium"),
     ("clipboard.show", "true"),
@@ -135,6 +143,7 @@ const USUAL: &[(&str, &str)] = &[
     ("plan.snoozeMinutes", "10"),
     ("plan.startMinutes", "25"),
     ("plan.upNext", "true"),
+    ("shortcut.book", "11:1572864:B"),
     ("shortcut.notch", "45:1572864:N"),
     ("shortcut.plan", "35:1572864:P"),
     ("shortcut.timer", "17:1572864:T"),

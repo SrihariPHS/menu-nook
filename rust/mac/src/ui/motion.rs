@@ -231,6 +231,20 @@ pub fn beat(layer: &CALayer, after: f64) {
     add(layer, &group, "beat");
 }
 
+/// A small no, from side to side.
+pub fn shake(layer: &CALayer) {
+    if !moves() {
+        return;
+    }
+    let path = NSString::from_str("transform.translation.x");
+    let a = objc2_quartz_core::CAKeyframeAnimation::animationWithKeyPath(Some(&path));
+    let values: Vec<_> = [0.0, -7.0, 7.0, -5.0, 5.0, -2.0, 0.0].map(number).into();
+    // SAFETY: a translation is a number, as each of these is.
+    unsafe { a.setValues(Some(&objc2_foundation::NSArray::from_retained_slice(&values))) };
+    a.setDuration(0.32);
+    add(layer, &a, "shake");
+}
+
 /// Draws something by hand for a moment, with the display: `draw` is told how long it has been. It is for what Core
 /// Animation can't move by itself, only ever right after something was let go of, and it always ends. `Playing` ends it.
 pub fn play(length: f64, draw: impl Fn(f64) + 'static) -> Playing {

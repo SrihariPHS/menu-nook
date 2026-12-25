@@ -773,7 +773,7 @@ fn play(l: &CALayer, paths: &[CFRetained<CGPath>], length: f64) {
     motion::add(l, &a, "path");
 }
 /// From however solid it is now.
-fn fade_to(l: &CALayer, to: f64, wait: f64, length: f64) {
+pub fn fade_to(l: &CALayer, to: f64, wait: f64, length: f64) {
     let from = motion::shown(l).map_or(l.opacity(), |p| p.opacity());
     still(|| l.setOpacity(to as f32));
     motion::fade(l, f64::from(from), to, wait, length);

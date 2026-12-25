@@ -2,7 +2,7 @@
 //! TypedSearchTests, SpeakTests, WisdomTests and the sky's half of HoodTests.
 use nook_core::{
     Calendar, Date, Point, Rect, Uuid,
-    book::{BookRecord, BookState},
+    book::{BookRecord, BookState, Style},
     clip::{Clip, ClipHistory, TextStyle},
     flick::{self, FlickState, Lines},
     search::{self, Habits},
@@ -42,6 +42,27 @@ fn a_book() {
         r.toggle_bookmark(p);
     }
     assert_eq!(r.bookmarks, [4, 30]);
+}
+
+#[test]
+fn where_the_reader_opens() {
+    let screen = Rect::new(0.0, 0.0, 1000.0, 800.0);
+    let at = |s: Style, aspect: f64, saved: Option<&[f64]>| s.frame(aspect, screen, saved, &[screen]);
+    let middle = Rect::new(500.0 - 252.0, 80.0, 504.0, 640.0);
+    assert_eq!(at(Style::QuickLook, 0.75, None), middle);
+    // Back where it was, unless that screen has gone.
+    assert_eq!(at(Style::QuickLook, 0.75, Some(&[10.0, 20.0, 300.0, 400.0])), Rect::new(10.0, 20.0, 300.0, 400.0));
+    for gone in [&[950.0, 20.0, 300.0, 400.0][..], &[10.0, 900.0, 300.0, 400.0], &[1.0, 2.0]] {
+        assert_eq!(at(Style::QuickLook, 0.75, Some(gone)), middle);
+    }
+    // Two pages side by side are never wider than the screen.
+    assert_eq!(at(Style::QuickLook, 1.5, None).width, 900.0);
+    assert_eq!(at(Style::Drawer, 0.75, None), Rect::new(570.0, 10.0, 420.0, 780.0));
+    assert_eq!(at(Style::Focus, 0.75, None), Rect::new(203.0, 20.0, 594.0, 760.0));
+    assert_eq!(
+        [Style::named("drawer"), Style::named("focus"), Style::named("")],
+        [Style::Drawer, Style::Focus, Style::QuickLook]
+    );
 }
 
 fn library(n: i32) -> BookState {
