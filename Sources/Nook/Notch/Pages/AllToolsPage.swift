@@ -267,21 +267,21 @@ struct Finding: Identifiable {
             notch.hide(); NSWorkspace.shared.open(url)
         })
 
-        let chosen = habits.choice(for: typed)
+        let chosen = habits.choice(for: typed), letters = TypedSearch.Typed(typed)
         var named: [(finding: Finding, score: Int)] = []
         func offer(_ f: Finding) {
-            guard let score = TypedSearch.score(typed, name: f.title, also: f.also) else { return }
+            guard let score = letters.score(name: f.title, also: f.also) else { return }
             // A setting by the same name comes after the tool or app you named: "cpu" opens Stats, not its CPU switch.
             named.append((f, f.id == chosen ? 1000 : f.kind == .setting ? min(score, TypedSearch.sure + 20) : score))
         }
-        if Strip.isOn("media"), MusicApp.used.contains(.spotify), TypedSearch.score(typed, name: "Spotify") != nil {
+        if Strip.isOn("media"), MusicApp.used.contains(.spotify), letters.score(name: "Spotify") != nil {
             offer(Finding(kind: .tool, title: "Spotify", detail: "Now playing in Nook", symbol: "music.note", art: MusicApp.spotify.icon) {
                 UserDefaults.standard.set(MusicApp.spotify.rawValue, forKey: Pref.mediaApp)
                 notch.activate("media", keyboard: true)
             })
         }
         for p in NotchController.findable { offer(Finding(kind: .tool, title: p.name, detail: p.id == "sky" ? "The week ahead" : Strip.blurb(p.id), symbol: p.symbol, also: p.words) { notch.activate(p.id, keyboard: true) }) }
-        for app in AppList.shared.apps where TypedSearch.score(typed, name: app.name) != nil { offer(Finding(kind: .app, title: app.name, detail: "App", symbol: "app", art: AppList.shared.icon(app)) { AppList.shared.open(app) }) }
+        for app in AppList.shared.apps where letters.score(name: app.name) != nil { offer(Finding(kind: .app, title: app.name, detail: "App", symbol: "app", art: AppList.shared.icon(app)) { AppList.shared.open(app) }) }
         if Strip.isOn("feeds") {
             for site in FeedSite.allCases {
                 offer(Finding(kind: .site, title: site.name, detail: "In a quick window", symbol: "globe", also: site == .x ? ["twitter"] : [], site: site) { let from = notch.anchor; notch.hide(); (model.tool("float") as? FloatTool)?.showFeed(site, from: from) })
@@ -297,7 +297,7 @@ struct Finding: Identifiable {
             for s in SettingsIndex.find(text).filter({ !$0.isTool }).prefix(3) {
                 let f = Finding(kind: .setting, title: s.title, detail: "Settings, " + s.place, symbol: "gearshape") { model.settings.show(s.section) }
                 // By what it is called. One that only mentions the word is for when nothing else fits.
-                if TypedSearch.score(typed, name: s.title) != nil { offer(f) } else if named.isEmpty { named.append((f, 10)) }
+                if letters.score(name: s.title) != nil { offer(f) } else if named.isEmpty { named.append((f, 10)) }
             }
         }
         let best = named.enumerated().sorted { a, b in
