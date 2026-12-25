@@ -24,7 +24,7 @@ It keeps its files in `~/Library/Application Support/NookRust` (`NOOK_DATA` name
 | --- | --- | --- |
 | Core | Done | All of `NookCore` but the parts listed below |
 | `nook` command | Partly | Everything that reads, `nook notch`, `nook timer`, `nook plan`, `nook clipboard`, `nook tray`, `nook book`, `nook flick` and `nook say` |
-| The notch | Partly | Opens by pointer, click, shortcut, swipe and command. Tested on a screen without a camera; the gear waits for Settings |
+| The notch | Partly | Opens by pointer, click, shortcut, swipe and command. Tested on screens with and without a camera; the gear waits for Settings |
 | Home | Partly | The date and the sky. Each tool brings its tile. Arranging tiles isn't there yet |
 | Typing | Partly | Apps, sums, the web, timers, study, to-dos and notes. Links and people come with their tools |
 | Timer | Done | The dial, typed, pulled down from the notch, repeating, daily, study rounds, alerts, notifications, beside the camera, commands. With a camera, pulling draws a line instead of the Swift app's drop; that is untested on such a Mac. Its settings are read but have no page yet |

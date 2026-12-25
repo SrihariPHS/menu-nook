@@ -94,7 +94,7 @@ pub fn island(look: &IslandLook, over: bool, window: Size) -> CFRetained<CGPath>
     if look.form.attached() && (!look.live || look.rect.max_y() >= window.height) {
         let rest = Size::new(look.rect.width + 8.0 * swell, look.rect.height);
         let h = Hood::at(0.0, rest, rest, Default::default(), 0.0, look.sag + 2.0 * swell);
-        return hood(&h, window.width / 2.0, window.height, false);
+        return hood(&h, look.rect.mid_x(), window.height, false);
     }
     let dot = look.form == nook_core::layout::IslandForm::Dot && !look.live;
     let r = look.rect.inset(if dot { -1.5 } else { -3.0 } * swell, if dot { -1.5 * swell } else { 0.0 });

@@ -107,11 +107,18 @@ impl IslandLook {
         };
         Self { form, rect, sag, live: content.is_some() }
     }
+    /// Over a camera this wide, in the middle of the window: just the camera, or with something either side of it.
+    pub fn camera(window: Size, camera: f64, wings: Option<(f64, f64)>) -> Self {
+        let room = (window.width - camera) / 2.0;
+        let (left, right) = wings.map_or((0.0, 0.0), |(l, r)| (l.min(room), r.min(room)));
+        let rect = Rect::new(room - left, 0.0, left + camera + right, window.height);
+        Self { form: IslandForm::Notch, rect, sag: 0.0, live: wings.is_some() }
+    }
 
     /// Where the pointer opens it: never narrower than a fingertip's worth, and the whole height of its window.
     pub fn target(&self, window: Size) -> Rect {
         let width = self.rect.width.max(72.0).min(window.width);
-        Rect::new((window.width - width) / 2.0, 0.0, width, window.height)
+        Rect::new(self.rect.mid_x() - width / 2.0, 0.0, width, window.height)
     }
 }
 

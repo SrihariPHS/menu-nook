@@ -5,7 +5,7 @@ use crate::{
     notch::{notch, pill},
     prefs,
     tools::{flick, plan, sync, timer, tray},
-    ui::{Kind, Node, ORANGE, Weight, icon, over, row, text},
+    ui::{Kind, Node, ORANGE, Weight, icon, over, row, space, text},
 };
 use nook_core::{
     Date, Uuid, arrange, fmt,
@@ -254,6 +254,10 @@ pub fn changed() {
 
 impl Live {
     fn lead(&self, tall: f64) -> Node {
+        let (mark, words) = self.parts(tall);
+        row(7.0, vec![over(vec![mark]).w(13.0), words])
+    }
+    fn parts(&self, tall: f64) -> (Node, Node) {
         let size = if tall < 26.0 { 12.0 } else { 13.0 };
         let face = |w: &str| text(w, size, Weight::Semibold).font(|f| f.design = crate::ui::Design::Rounded).digits();
         let mark = match self.ring {
@@ -263,7 +267,18 @@ impl Live {
         let wide = face(&self.widest).measure(f64::INFINITY).width;
         let words = face(&self.words);
         let wide = wide.max(words.measure(f64::INFINITY).width);
-        row(7.0, vec![over(vec![mark]).w(13.0), words.w(wide)])
+        (mark, words.w(wide))
+    }
+    /// Either side of a camera: the symbol, and the words. How wide each is comes first.
+    pub fn wings(&self, tall: f64) -> (f64, f64) {
+        let words = self.lead(tall).measure(f64::INFINITY).width - 20.0;
+        ((tall + 4.0).round(), (words + 22.0).ceil())
+    }
+    pub fn around(&self, tall: f64, camera: f64) -> Node {
+        let (left, right) = self.wings(tall);
+        let (mark, words) = self.parts(tall);
+        let in_middle = |n: Node, w: f64| over(vec![n]).size(w, tall);
+        row(0.0, vec![in_middle(mark, left), space(camera), in_middle(words, right)])
     }
     /// How wide the island has to be for it.
     pub fn width(&self, tall: f64) -> f64 {

@@ -1615,8 +1615,9 @@ impl Notch {
     pub fn show_live(&self) {
         // One may be needed, or no longer, on a screen where it only comes for something.
         if prefs::string("notch.island") != "always" {
-            let has = !self.islands.borrow().is_empty();
-            if has != crate::live::now().is_some() && !self.is_open() {
+            let has = self.islands.borrow().iter().any(|i| !i.on_camera());
+            let bare = NSScreen::screens(self.mtm).iter().any(|s| cutout(&s).is_none());
+            if bare && has != crate::live::now().is_some() && !self.is_open() {
                 return self.place_islands();
             }
         }

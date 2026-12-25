@@ -1,4 +1,5 @@
-//! What is there while the notch is closed: on a screen without a camera, the top edge bends down a little in the middle.
+//! What is there while the notch is closed: the camera, with something either side of it when there is something to show;
+//! or on a screen without one, the top edge bends down a little in the middle.
 //! It is the way in, and it shows the one thing that matters now, such as a timer.
 
 use super::{Notch, cutout, notch, panel, rect, shape, stage};
@@ -36,6 +37,9 @@ pub struct Island {
     screen: Retained<NSScreen>,
 }
 
+/// The most there is room for on each side of a camera.
+const WING: f64 = 120.0;
+
 pub fn form() -> IslandForm {
     let id = prefs::string("notch.islandShape");
     IslandForm::ALL.into_iter().find(|f| f.id() == id).unwrap_or_default()
@@ -43,13 +47,16 @@ pub fn form() -> IslandForm {
 
 impl Island {
     pub fn new(mtm: MainThreadMarker, screen: &Retained<NSScreen>) -> Option<Self> {
-        // A camera is its own way in.
-        let live = crate::live::now();
-        if cutout(screen).is_some() || prefs::string("notch.island") != "always" && live.is_none() {
-            return None;
-        }
-        let at = prefs::double("notch.islandPosition");
-        let r = layout::island(rect(screen.frame()), rect(screen.visibleFrame()), form(), false, at)?;
+        // A camera is always the way in. Around it is room for what shows either side.
+        let camera = cutout(screen);
+        let r = match camera {
+            Some(c) => Rect { x: c.x - WING, width: c.width + 2.0 * WING, ..c },
+            None if prefs::string("notch.island") != "always" && crate::live::now().is_none() => return None,
+            None => {
+                let at = prefs::double("notch.islandPosition");
+                layout::island(rect(screen.frame()), rect(screen.visibleFrame()), form(), false, at)?
+            }
+        };
         let mask = NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel;
         // SAFETY: NSPanel's own designated initialiser.
         let panel: Retained<NSPanel> = unsafe {
@@ -57,12 +64,16 @@ impl Island {
         };
         panel::bare(&panel);
         panel.setTitle(ns_string!("Nook Island"));
-        let view = IslandView::new(mtm, r.size(), screen);
+        let view = IslandView::new(mtm, r.size(), screen, camera.map(|c| c.width));
         crate::pages::accept_drops(&view);
         panel.setContentView(Some(&view));
         let me = Self { panel, view, screen: screen.clone() };
         me.show(false);
         Some(me)
+    }
+    /// It is there for as long as its screen is, whatever there is to show.
+    pub fn on_camera(&self) -> bool {
+        self.view.ivars().camera.is_some()
     }
     pub fn is_on(&self, s: &NSScreen) -> bool {
         *self.screen == *s
@@ -98,7 +109,7 @@ impl Island {
     }
     /// It hangs from the top edge of the screen, so the notch does too.
     pub fn hangs(&self) -> bool {
-        form().attached()
+        self.on_camera() || form().attached()
     }
     /// Where the pointer opens it, on the screen.
     pub fn target(&self) -> Rect {
@@ -117,6 +128,8 @@ impl Island {
 
 pub struct IslandIvars {
     screen: Retained<NSScreen>,
+    /// How wide the camera is that it sits around.
+    camera: Option<f64>,
     look: Cell<Option<IslandLook>>,
     over: Cell<bool>,
     surface: RefCell<Option<Surface>>,
@@ -182,7 +195,8 @@ define_class!(
         fn down(&self, e: &NSEvent) {
             let v = self.ivars();
             let p = app::pointer();
-            if e.modifierFlags().contains(NSEventModifierFlags::Option) && !prefs::bool("notch.islandLocked") {
+            let moves = v.camera.is_none() && !prefs::bool("notch.islandLocked");
+            if moves && e.modifierFlags().contains(NSEventModifierFlags::Option) {
                 notch().cancel_hover();
                 v.moving.set(self.window().map(|w| (p.x, w.frame().origin.x)));
             } else {
@@ -267,9 +281,10 @@ define_class!(
 );
 
 impl IslandView {
-    fn new(mtm: MainThreadMarker, size: Size, screen: &Retained<NSScreen>) -> Retained<Self> {
+    fn new(mtm: MainThreadMarker, size: Size, screen: &Retained<NSScreen>, camera: Option<f64>) -> Retained<Self> {
         let ivars = IslandIvars {
             screen: screen.clone(),
+            camera,
             look: Cell::default(),
             over: Cell::default(),
             surface: RefCell::default(),
@@ -351,7 +366,11 @@ impl IslandView {
         let s = self.bounds().size;
         let size = Size::new(s.width, s.height);
         let live = crate::live::now();
-        let look = IslandLook::new(form(), size, live.as_ref().map(|l| l.width(size.height)));
+        let camera = self.ivars().camera;
+        let look = match camera {
+            Some(c) => IslandLook::camera(size, c, live.as_ref().map(|l| l.wings(size.height))),
+            None => IslandLook::new(form(), size, live.as_ref().map(|l| l.width(size.height))),
+        };
         let same = self.ivars().look.replace(Some(look)) == Some(look);
         self.reshape(animated && !same);
         let mut words = self.ivars().words.borrow_mut();
@@ -372,7 +391,7 @@ impl IslandView {
             self.addSubview(&c.view);
             c
         });
-        let page: Node = l.node(size.height).h(size.height);
+        let page: Node = camera.map_or_else(|| l.node(size.height), |c| l.around(size.height, c)).h(size.height);
         canvas.show(page, Point::new(look.rect.x, 0.0), 1.0, animated);
     }
 
@@ -383,7 +402,8 @@ impl IslandView {
         let b = self.bounds().size;
         let still_life = prefs::string("notch.islandMotion") == "still" || !motion::moves();
         let path = shape::island(&look, v.over.get() && !still_life, Size::new(b.width, b.height));
-        let foot = if stage::solid() { 1.0 } else { stage::foot() };
+        // Beside a camera it is as black as the camera.
+        let foot = if stage::solid() || v.camera.is_some() { 1.0 } else { stage::foot() };
         let colors: Vec<_> = [0.0, 0.18, 0.55, 1.0].iter().map(|k| cg(black(1.0 - (1.0 - foot) * k))).collect();
         let colors: Vec<&AnyObject> = colors.iter().map(|c| c.as_ref()).collect();
         let stops = [0.0, 0.3, 0.7, 1.0].map(NSNumber::new_f64);
