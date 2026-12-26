@@ -1,0 +1,54 @@
+name: Rust
+# Pull requests, and what lands on main: once for each change, not once for the push and again for the request.
+on:
+  pull_request:
+    paths: ["rust/**", "Sources/NookCore/**", ".github/workflows/rust.yml"]
+  push:
+    branches: [main]
+    paths: ["rust/**", "Sources/NookCore/**", ".github/workflows/rust.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: rust-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    working-directory: rust
+jobs:
+  # What needs no Mac: how it is written, and everything Nook works out. There is always a Linux machine for it.
+  core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            rust/target
+          key: rust-core-${{ hashFiles('rust/Cargo.lock') }}
+      - run: cargo fmt --check
+      - run: cargo clippy -p nook-core --all-targets -- -D warnings
+      - run: cargo test -p nook-core
+  # An Intel Mac, because the wait for an Apple silicon one is long and sometimes ends in none at all.
+  mac:
+    runs-on: macos-26-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable && rustup target add aarch64-apple-darwin
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            rust/target
+          key: rust-mac-intel-${{ hashFiles('rust/Cargo.lock') }}
+      # The Swift core only builds with a recent compiler.
+      - run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)" && swift --version
+      - run: cargo clippy -p nook --all-targets -- -D warnings
+      - run: cargo clippy -p nook --all-targets --features check -- -D warnings
+      - run: cargo test -p nook
+      # Most Macs are Apple silicon, so it is compiled for them too. An Intel Mac can do that, but can't run it.
+      - run: cargo build -p nook --target aarch64-apple-darwin
+      - run: scripts/compare-core.sh

@@ -1,0 +1,29 @@
+{
+  "people" : [
+    {
+      "chat" : "c",
+      "draft" : "half",
+      "files" : [
+        "\/tmp\/a"
+      ],
+      "handed" : "x",
+      "handedAt" : "2026-12-03T14:00:00.125Z",
+      "handle" : "+61412345678",
+      "id" : "85F80721-4FA6-4702-BE6F-F8DC55A29385",
+      "kept" : true,
+      "name" : "Ana",
+      "service" : "whatsapp"
+    },
+    {
+      "draft" : "",
+      "files" : [
+
+      ],
+      "handle" : "https:\/\/a.b",
+      "id" : "B1A1BAC3-A9C3-4F6A-B772-0BC9B91BD473",
+      "kept" : true,
+      "name" : "Jo",
+      "service" : "link"
+    }
+  ]
+}

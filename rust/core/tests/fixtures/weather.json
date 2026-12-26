@@ -1,0 +1,52 @@
+{
+  "place" : {
+    "latitude" : -33.87,
+    "longitude" : 151.21,
+    "name" : "Sydney",
+    "region" : "New South Wales, Australia"
+  },
+  "report" : {
+    "code" : 2,
+    "days" : [
+      {
+        "amount" : 0.3,
+        "at" : "2026-12-03T14:00:00.000Z",
+        "code" : 61,
+        "high" : 27.1,
+        "low" : 18,
+        "sunrise" : "2026-12-03T19:33:20.000Z",
+        "sunset" : "2026-12-04T09:26:40.000Z"
+      },
+      {
+        "amount" : 0,
+        "at" : "2026-12-04T14:00:00.000Z",
+        "code" : 3,
+        "high" : -0.4,
+        "low" : -3.5,
+        "sunrise" : "2026-12-04T19:33:20.000Z",
+        "sunset" : "2026-12-05T09:26:40.000Z"
+      }
+    ],
+    "fetched" : "2026-12-03T14:00:00.125Z",
+    "high" : 27.1,
+    "hours" : [
+      {
+        "at" : "2026-12-03T14:00:00.000Z",
+        "code" : 0,
+        "rain" : 0,
+        "temperature" : 20
+      },
+      {
+        "at" : "2026-12-03T15:00:00.000Z",
+        "code" : 2,
+        "temperature" : 24.1
+      }
+    ],
+    "humidity" : 80,
+    "low" : 18,
+    "offset" : 36000,
+    "sunrise" : "2026-12-03T19:33:20.000Z",
+    "sunset" : "2026-12-04T09:26:40.000Z",
+    "temperature" : 24.3
+  }
+}

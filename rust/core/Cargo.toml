@@ -1,0 +1,20 @@
+[package]
+name = "nook-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "What Nook does, without any of how it looks: a port of Sources/NookCore."
+
+[lints]
+workspace = true
+
+[dependencies]
+# The state files are JSON, the same ones the Swift app reads and writes.
+serde = { version = "1", features = ["derive"] }
+# Swift writes a number so that it reads back exactly, and so must this.
+serde_json = { version = "1", features = ["float_roundtrip"] }
+# é typed one way or the other is the same letter.
+unicode-normalization = "0.1"
+# Days, weekdays and clock changes in the Mac's own time zone. Reads /usr/share/zoneinfo, so nothing is bundled.
+jiff = { version = "1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
