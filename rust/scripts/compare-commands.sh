@@ -7,6 +7,10 @@ rust=${0:A:h:h}; w=$rust/target/compare; home=$w/home; data="$home/Library/Appli
 swift=${SWIFT:-/Applications/Nook.app/Contents/MacOS/Nook}
 [[ -x $w/swift ]] || $rust/scripts/compare-core.sh > /dev/null
 (cd $rust && cargo build -q -p nook)
+# Settings are found by an app's identifier or, outside an app, by the program's name. Under a name of its own it has none, where
+# the app itself would read yours and answer from those.
+trap "defaults delete NookCompareSwift 2> /dev/null" EXIT
+rm -rf $w/bare; mkdir -p $w/bare; cp $swift $w/bare/NookCompareSwift; swift=$w/bare/NookCompareSwift
 rm -rf $home; mkdir -p $data $home/empty $home/Library/Preferences; $w/swift fixtures $data $(date +%s).25
 python3 - $swift $rust/target/debug/Nook $home $data <<'P'
 import re, subprocess, sys, os, shlex, time, concurrent.futures as f

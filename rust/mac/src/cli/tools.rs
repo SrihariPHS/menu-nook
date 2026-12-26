@@ -761,9 +761,9 @@ pub fn inbox(cmd: &Command) -> Reply {
 
 // Beside the camera
 
-pub const KINDS: [&str; 15] = [
+pub const KINDS: [&str; 16] = [
     "timer", "video", "music", "charging", "reminder", "word", "event", "sound", "sharing", "files", "copied", "awake",
-    "question", "unread", "flick",
+    "question", "unread", "flick", "watched",
 ];
 
 pub fn live(cmd: &Command) -> Reply {
@@ -807,7 +807,7 @@ pub fn live(cmd: &Command) -> Reply {
     if good { done("Done.") } else { wrong(LIVE_USAGE) }
 }
 
-const LIVE_USAGE: &str = "Usage: nook live [list|show <kind>|hide <kind>|shape dot|pill|notch|island notch|dip|pill|dynamic|dot|always|activity|never|lock|unlock|center|still|standard|quick|<-100…100>|side right|left|below [kind]|timers next|all|chosen|dial both|ring|number|fill|icon|morph drip|joined|pop|fade|on|off]\nKinds: timer, video, music, charging, reminder, word, event, sound, sharing, files, copied, awake, question, unread, flick";
+const LIVE_USAGE: &str = "Usage: nook live [list|show <kind>|hide <kind>|shape dot|pill|notch|island notch|dip|pill|dynamic|dot|always|activity|never|lock|unlock|center|still|standard|quick|<-100…100>|side right|left|below [kind]|timers next|all|chosen|dial both|ring|number|fill|icon|morph drip|joined|pop|fade|on|off]\nKinds: timer, video, music, charging, reminder, word, event, sound, sharing, files, copied, awake, question, unread, flick, watched";
 
 // Weather
 
