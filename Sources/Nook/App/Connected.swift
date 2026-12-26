@@ -76,13 +76,23 @@ enum ConnectedApp: String, CaseIterable, Identifiable {
         guard here else { return .missing }
         guard connected else { return .found }
         switch self {
-        case .flick: return FlickLink.shared.stage == .old ? .old : FlickLink.shared.settingUp ? .waiting : .on
+        case .flick: return Self.flickState(stage: FlickLink.shared.stage, settingUp: FlickLink.shared.settingUp)
         case .clipsync: return SyncHost.shared.stage == .old || SyncHost.binary == nil ? .old : SyncHost.shared.unconnected ? .waiting : .on
         case .tandem: return TandemService.shared.trouble != nil || TandemService.shared.state == .off ? .waiting : .on
         }
     }
     /// ClipSync and Tandem are a switch: nothing to install, and nothing left running when they are off.
     var isSwitch: Bool { self != .flick }
+
+    /// A link is connected only after the socket handshake. An app that is still
+    /// opening must not advertise itself as connected.
+    static func flickState(stage: FlickLink.Stage, settingUp: Bool) -> State {
+        switch flickConnectionState(isOn: stage == .on, isOld: stage == .old, isSettingUp: settingUp) {
+        case .old: return .old
+        case .waiting: return .waiting
+        case .on: return .on
+        }
+    }
 
     func connect() {
         switch self {

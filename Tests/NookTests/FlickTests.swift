@@ -3,6 +3,13 @@ import NookCore
 import Testing
 
 @Suite struct FlickTests {
+    @Test func openingFlickIsNotShownAsConnected() {
+        #expect(flickConnectionState(isOn: false, isOld: false, isSettingUp: false) == .waiting)
+        #expect(flickConnectionState(isOn: false, isOld: false, isSettingUp: true) == .waiting)
+        #expect(flickConnectionState(isOn: true, isOld: false, isSettingUp: false) == .on)
+        #expect(flickConnectionState(isOn: false, isOld: true, isSettingUp: false) == .old)
+    }
+
     private func state(_ json: String) throws -> FlickState {
         FlickState(try #require(try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]))
     }
