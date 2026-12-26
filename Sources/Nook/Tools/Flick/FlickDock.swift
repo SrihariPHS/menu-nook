@@ -16,8 +16,8 @@ final class FlickDock {
 
     func start() {
         guard ears.isEmpty else { return }
-        let space = NSWorkspace.shared.notificationCenter
-        for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
+        let space = AppComings.center
+        for name in [AppComings.opened, AppComings.closed] {
             ears.append(space.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
                 guard let id = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier,
                       FlickLink.identifiers.contains(id) else { return }

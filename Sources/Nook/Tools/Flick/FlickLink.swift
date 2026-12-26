@@ -8,10 +8,7 @@ import SwiftUI
 final class FlickLink {
     static let shared = FlickLink()
 
-    enum Stage: Equatable {
-        /// `old` is a Flick from before it could be shown here. `asking` waits for you to allow Nook in Flick.
-        case missing, off, opening, old, asking, refused, on
-    }
+    typealias Stage = FlickStage
     private(set) var stage = Stage.off { didSet { if stage != oldValue { FlickPill.shared.changed() } } }
     /// It is open, on its own first steps.
     private(set) var settingUp = false
@@ -43,7 +40,12 @@ final class FlickLink {
     /// As much as Flick takes at once.
     private static let longest = 20_000
     static let guide = URL(string: "https://github.com/SrihariPHS/Flick")!
-    static var running: NSRunningApplication? { pretend ? nil : identifiers.lazy.compactMap { NSRunningApplication.runningApplications(withBundleIdentifier: $0).first { !$0.isTerminated } }.first }
+    /// Looked up once for each. A lazy list looks twice, and Nook stopped when Flick quit in between.
+    static var running: NSRunningApplication? {
+        guard !pretend else { return nil }
+        for id in identifiers { if let app = NSRunningApplication.runningApplications(withBundleIdentifier: id).first(where: { !$0.isTerminated }) { return app } }
+        return nil
+    }
     /// One you installed yourself, open.
     private static var alone: NSRunningApplication? {
         pretend ? nil : identifiers.lazy.flatMap { NSRunningApplication.runningApplications(withBundleIdentifier: $0) }.first { !$0.isTerminated && $0.bundleURL.map(within) != true }
@@ -84,12 +86,13 @@ final class FlickLink {
         case .off: "Flick is closed"
         case .opening: shared.settingUp ? "Finish setting up Flick" : "Opening Flick…"
         case .old: "Flick needs an update"
+        case .stuck: "Flick isn’t answering"
         case .asking: "Allow Nook in Flick"
         case .refused: "Nook isn’t allowed in Flick"
         case .on: "Flick is open"
         }
     }
-    static var icon: NSImage? { identifiers.lazy.compactMap(AppArt.icon).first }
+    static var icon: NSImage? { for id in identifiers { if let icon = AppArt.icon(id) { return icon } }; return nil }
     private static var path: String {
         ProcessInfo.processInfo.environment["FLICK_NOTCH_SOCKET"] ?? URL.homeDirectory.appending(path: "Library/Application Support/Flick/notch.sock").path
     }
@@ -111,7 +114,7 @@ final class FlickLink {
 
     private func settingsChanged() {
         guard Self.wanted == ears.isEmpty else { return }
-        let space = NSWorkspace.shared.notificationCenter
+        let space = AppComings.center
         guard Self.wanted else {
             // Flick goes back to its own look.
             ears.forEach(space.removeObserver)
@@ -124,9 +127,9 @@ final class FlickLink {
                 MainActor.assumeIsolated { if let self { act(self) } }
             })
         }
-        hear(NSWorkspace.didLaunchApplicationNotification) { $0.find() }
+        hear(AppComings.opened) { $0.find() }
         // Only if none is left: one you opened by itself quits as soon as it has handed over.
-        hear(NSWorkspace.didTerminateApplicationNotification) { if !$0.handing, Self.running == nil { $0.drop(to: .off) } }
+        hear(AppComings.closed) { if !$0.handing, Self.running == nil { $0.drop(to: .off) } }
         find()
     }
 
@@ -138,6 +141,9 @@ final class FlickLink {
         settingUp = false
         guard Self.pretend || Self.running != nil else { stage = Self.url == nil ? .missing : .off; return }
         stage = .opening
+        #if !PORT
+        watchDoor()
+        #endif
         reach(round)
     }
     private func reach(_ mine: Int) {
@@ -152,11 +158,42 @@ final class FlickLink {
             if FlickPill.shared.out { showSetup() }
             return
         }
-        #else
-        guard tries < 5 else { stage = .old; return }
-        #endif
         DispatchQueue.main.asyncAfter(deadline: .now() + [0.3, 0.6, 1.2, 2.4][tries - 1]) { [weak self] in self?.reach(mine) }
+        #else
+        // Given up asking, but still listening: it is joined the moment it opens its line.
+        guard let wait = FlickReach.wait(after: tries - 1, outdated: Self.outdated) else { stage = Self.outdated ? .old : .stuck; return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in self?.reach(mine) }
+        #endif
     }
+    #if !PORT
+    /// The open one is older than the one that comes with Nook.
+    private static var outdated: Bool {
+        func version(_ app: URL?) -> String? { app.flatMap { Bundle(url: $0) }?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String }
+        guard inside != nil, !usingInside else { return false }
+        return FlickReach.outdated(version(running?.bundleURL), than: version(inside) ?? "1")
+    }
+    @ObservationIgnored private var door: DispatchSourceFileSystemObject?
+    /// Flick's line appears in this folder, so it is joined as it appears rather than at the next try.
+    private func watchDoor() {
+        guard door == nil else { return }
+        let folder = Darwin.open(URL(filePath: Self.path).deletingLastPathComponent().path, O_EVTONLY)
+        guard folder >= 0 else { return }
+        let s = DispatchSource.makeFileSystemObjectSource(fileDescriptor: folder, eventMask: .write, queue: .main)
+        s.setEventHandler { [weak self] in
+            // It appears a moment before it is listened to.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) {
+                MainActor.assumeIsolated {
+                    guard let self, self.door != nil, self.fd < 0, !self.handing, Self.wanted, [.opening, .stuck, .old].contains(self.stage), FileManager.default.fileExists(atPath: Self.path) else { return }
+                    _ = self.connect()
+                }
+            }
+        }
+        s.setCancelHandler { close(folder) }
+        s.resume()
+        door = s
+    }
+    private func leaveDoor() { door?.cancel(); door = nil }
+    #endif
 
     /// You opened the Flick you installed yourself. It has asked Nook to show Flick instead and is quitting, and the one
     /// inside Nook takes over. Both keep their settings, sign-in and permissions in the same place.
@@ -219,18 +256,33 @@ final class FlickLink {
         let quiet = NSWorkspace.OpenConfiguration()
         quiet.activates = false
         NSWorkspace.shared.openApplication(at: app, configuration: quiet) { _, error in
-            if error != nil { Task { @MainActor in self.drop(to: .off) } }
+            let failed = error != nil
+            Task { @MainActor in if failed { self.drop(to: .off) } else { self.find() } }
         }
     }
     #endif
     /// Closes the one you installed yourself and opens the one that comes with Nook. Yours stays where it is.
-    func useInside() {
-        guard let app = Self.inside else { return }
+    func useInside() { if let app = Self.inside { swap(for: app) } }
+    /// It is open and doesn't answer: closed and opened again.
+    func restart() { if let app = Self.inside ?? Self.url { swap(for: app) } else { find() } }
+    private func swap(for app: URL) {
+        guard !handing else { return }
         let old = Self.running
+        // Its closing is part of this, not the end of it.
+        handing = true
+        if fd >= 0 { drop(to: .off) }
         old?.terminate()
         stage = .opening
         Task {
-            for _ in 0..<50 where old?.isTerminated == false { try? await Task.sleep(for: .milliseconds(100)) }
+            for _ in 0..<40 where old?.isTerminated == false { try? await Task.sleep(for: .milliseconds(100)) }
+            #if !PORT
+            // macOS would only bring the old one forward instead of opening another.
+            if old?.isTerminated == false {
+                old?.forceTerminate()
+                for _ in 0..<20 where old?.isTerminated == false { try? await Task.sleep(for: .milliseconds(50)) }
+            }
+            #endif
+            handing = false
             open(app)
         }
     }
@@ -259,15 +311,26 @@ final class FlickLink {
 
     // MARK: The line
 
+    /// It has said hello. Hanging up before that means you didn't allow it.
+    @ObservationIgnored private var greeted = false
+    /// Joined. Flick answers at once unless it has to ask you first, and only then is there a question to show.
+    private func meet() {
+        greeted = false
+        let mine = round
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+            if let self, self.round == mine, self.fd >= 0, !self.greeted { self.stage = .asking }
+        }
+    }
+
     #if PORT
     /// The same line, over the pipe Flick opens on Windows. The host checks who is at the other end.
     private func connect() -> Bool {
         guard Windows.values("flick.join").yes("ok") else { return false }
         fd = 1
-        stage = .asking
+        meet()
         ear = Windows.on("flick") { [weak self] v in
             guard let self else { return }
-            if let line = v["line"] as? [String: Any] { hear(line) } else { drop(to: stage == .asking ? .refused : .off) }
+            if let line = v["line"] as? [String: Any] { hear(line) } else { drop(to: greeted ? .off : .refused) }
         }
         return true
     }
@@ -290,8 +353,9 @@ final class FlickLink {
         setsockopt(s, SOL_SOCKET, SO_SNDBUF, &room, socklen_t(MemoryLayout<Int32>.size))
         _ = fcntl(s, F_SETFL, O_NONBLOCK)
         fd = s
+        leaveDoor()
         lines = LineReader()
-        stage = .asking
+        meet()
         let reader = DispatchSource.makeReadSource(fileDescriptor: s, queue: .main)
         reader.setEventHandler { [weak self] in MainActor.assumeIsolated { self?.read() } }
         reader.setCancelHandler { close(s) }
@@ -309,7 +373,7 @@ final class FlickLink {
                 for line in whole { if let d = try? JSONSerialization.jsonObject(with: line) as? [String: Any] { hear(d) } }
             } else if n < 0, errno == EAGAIN || errno == EINTR { return }
             // Hung up before saying hello: you didn't allow it.
-            else { return drop(to: stage == .asking ? .refused : .off) }
+            else { return drop(to: greeted ? .off : .refused) }
         }
     }
     #endif
@@ -322,6 +386,7 @@ final class FlickLink {
         if fd >= 0 { shutdown(fd, SHUT_RDWR) }
         source?.cancel()
         source = nil
+        leaveDoor()
         #endif
         fd = -1
         round += 1
@@ -360,6 +425,7 @@ final class FlickLink {
 
     private func hear(_ d: [String: Any]) {
         if d["hello"] as? String == "flick" {
+            greeted = true
             stage = .on
             // An older Flick has only one to show, and doesn't know this word.
             send(["do": "hello", "version": 2])

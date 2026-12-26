@@ -95,8 +95,8 @@ struct CompanionControls: View {
         }
         .padding(.vertical, 10)
         .onAppear { refresh() }
-        .onReceive(events.publisher(for: NSWorkspace.didLaunchApplicationNotification), perform: appChanged)
-        .onReceive(events.publisher(for: NSWorkspace.didTerminateApplicationNotification), perform: appChanged)
+        .onReceive(AppComings.center.publisher(for: AppComings.opened), perform: appChanged)
+        .onReceive(AppComings.center.publisher(for: AppComings.closed), perform: appChanged)
     }
 
     @ViewBuilder private var actions: some View {

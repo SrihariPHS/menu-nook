@@ -81,8 +81,10 @@ private struct FlickSettings: View {
                     switch link.stage {
                     case .missing: Link("Get Flick", destination: FlickLink.guide)
                     case .on, .asking: Button("Quit Flick") { link.turnOff() }
-                    case .opening: Button("Opening…") {}.disabled(true)
-                    default: if shown { Button(FlickLink.running == nil ? "Open Flick" : "Try again") { link.turnOn() } }
+                    case .opening where !link.settingUp: Button("Opening…") {}.disabled(true)
+                    case .stuck: Button("Open it again") { link.restart() }
+                    case .refused: Button("Ask again") { link.askAgain() }
+                    default: if shown { Button(link.stage == .off ? "Open Flick" : "Try again") { link.turnOn() } }
                     }
                 } label: { Text(shown ? FlickLink.title : "Flick uses its own window") }
                 if FlickLink.inside != nil, FlickLink.running != nil, !FlickLink.usingInside {

@@ -75,7 +75,10 @@ final class FlickPill {
             // Flick notes which app you're in before this takes the keyboard.
             if !typing { link.act("opened") }
             link.seen()
-        } else if link.settingUp { link.showSetup() } else { link.find() }
+        } else if link.settingUp { link.showSetup() }
+        // You asked for Flick, so it opens. Pressing twice for it would be once too many.
+        else if link.stage == .off, FlickLink.url != nil { link.turnOn() }
+        else if link.stage != .opening { link.find() }
         withAnimation(Motion.page) { typing = true }
         show()
         panel?.makeKeyAndOrderFront(nil)

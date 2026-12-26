@@ -33,7 +33,7 @@ struct FlickPillContent: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if link.stage != .on { closed }
+            if link.stage != .on { closed.transition(.opacity) }
             else {
                 if headed { header.transition(.opacity) }
                 if !s.access.isEmpty { asking.transition(.opacity) }
@@ -325,15 +325,18 @@ struct FlickPillContent: View {
 
     private var closed: some View {
         HStack(spacing: 10) {
-            if let icon = FlickLink.icon { ArtIcon(image: icon, size: 26) } else { Image(systemName: "cursorarrow.rays").font(.system(size: 16, weight: .medium)).frame(width: 24) }
+            ArrivingIcon(image: FlickLink.icon, symbol: "cursorarrow.rays", size: 26, coming: link.stage == .opening && !link.settingUp, here: link.stage == .on)
             Text(FlickLink.title).font(.system(size: 14, weight: .semibold)).lineLimit(1).contentTransition(.opacity)
             Spacer(minLength: 10)
             switch link.stage {
             case .off: choice("Open Flick", main: true) { link.turnOn() }
+            case .old where FlickLink.inside != nil: choice("Use the newer one", main: true) { link.useInside() }
             case .missing, .old: choice("Set it up", main: true) { pill.close(); AppModel.shared.settings.show("flick") }
+            case .stuck: choice("Open it again", main: true) { link.restart() }
             case .refused: choice("Ask again", main: true) { link.askAgain() }
             case .opening where link.settingUp: choice("Carry on", main: true) { link.showSetup() }
-            case .opening, .asking, .on: ProgressView().controlSize(.small).padding(.trailing, 4)
+            // The light round its icon says it is coming.
+            case .opening, .asking, .on: EmptyView()
             }
             FlickKey("xmark", "Close") { pill.close() }
         }
