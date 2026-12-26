@@ -303,8 +303,9 @@ final class ClipboardTool: NookTool {
     }
 
     /// Puts a clip back on the clipboard (it moves to the top), then closes the notch if set.
-    func copy(_ clip: Clip) {
-        if ClipboardAfter.current(Pref.clipboardAfter) == .paste { return paste(clip) }
+    func copy(_ clip: Clip, pastes: Bool = true) {
+        let after = ClipboardAfter.current(Pref.clipboardAfter)
+        if after == .paste, pastes { return paste(clip) }
         put(clip)
         if let i = history.clips.firstIndex(where: { $0.id == clip.id }) {
             var next = history
@@ -314,7 +315,7 @@ final class ClipboardTool: NookTool {
             history = next
             saveSoon()
         }
-        if ClipboardAfter.current(Pref.clipboardAfter) == .close { AppModel.shared.notch.putAway() }
+        if after != .stay { AppModel.shared.notch.putAway() }
     }
 
     func togglePin(_ id: UUID) {
@@ -352,7 +353,12 @@ final class ClipboardTool: NookTool {
     }
 
     private func removeImages(_ clips: [Clip]) {
-        for name in clips.compactMap(\.image) { try? FileManager.default.removeItem(at: Self.imageFolder.appendingPathComponent(name)) }
+        let model = AppModel.shared, plan = model.tool("plan") as? PlanTool
+        // Put in the tray, or what a reminder is about, a picture is wanted for longer than the history.
+        func wanted(_ name: String) -> Bool {
+            model.notch.tray.items.files.contains { $0.lastPathComponent == name } || plan?.items.contains { $0.about?.url?.contains(name) == true } == true
+        }
+        for name in clips.compactMap(\.image) where !wanted(name) { try? FileManager.default.removeItem(at: Self.imageFolder.appendingPathComponent(name)) }
     }
 
     private func saveSoon() {
@@ -380,7 +386,8 @@ final class ClipboardTool: NookTool {
             AppModel.shared.notch.reveal(id, typing: true)
         case "copy":
             let all = history.ordered
-            if let n = cmd.args.first.flatMap(Int.init), all.indices.contains(n - 1) { copy(all[n - 1]) }
+            // A web page can open a link that asks for this, and must not have your copy typed into it.
+            if let n = cmd.args.first.flatMap(Int.init), all.indices.contains(n - 1) { copy(all[n - 1], pastes: false) }
         case "clear": clear()
         case "sync":
             let session = ClipSession.shared

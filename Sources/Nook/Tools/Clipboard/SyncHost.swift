@@ -360,6 +360,9 @@ final class SyncHost {
         guard sharing, heardShelf, !me.isEmpty, !settling else { return }
         settling = true
         defer { settling = false }
+        // When the tray itself was lost, so is what was shared from it: the shelf puts the files back. Kept, it would read as
+        // everything having been taken out here, and take it off every other device.
+        if NotchController.Tray.lost { NotchController.Tray.lost = false; share = TrayShare() }
         let before = share
         let steps = share.sync(files: tray.items.files, shelf: shelf, me: me, folder: Self.copies)
         if !steps.drop.isEmpty || !steps.show.isEmpty {

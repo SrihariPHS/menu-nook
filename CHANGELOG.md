@@ -2,6 +2,13 @@
 
 Install or update: `curl -fsSL https://raw.githubusercontent.com/SrihariPHS/menu-nook/main/scripts/install.sh | bash`
 
+## Next
+
+- A link in a web page can no longer have your last copy pasted. With Clipboard set to paste, it could be typed into whatever was in front.
+- A picture you keep in the tray, or have a reminder about, stays when the clipboard history lets go of it.
+- If Nook's own list of what is in the tray is lost, the shared files come back from your other devices instead of being taken off them.
+- A daily timer rings once, even when another timer rings a moment before it.
+
 ## 2.1.0 · 2026-12-26
 
 Flick, ClipSync and Tandem are part of Nook on a Mac now: one download, one version, one update. (On Windows, Flick and ClipSync.)

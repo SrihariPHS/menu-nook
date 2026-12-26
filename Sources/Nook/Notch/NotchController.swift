@@ -103,6 +103,8 @@ final class NotchController: NSObject {
     @Observable final class Tray {
         private let store: JSONStore<FileTray>
         private(set) var saveFailed = false
+        /// There was no list to read when Nook started, or it couldn't be read.
+        static var lost = false
         /// Who it is shared with is showing, in its place under the files.
         var asksToShare = false
         @ObservationIgnored private var changed: Task<Void, Never>?
@@ -118,7 +120,9 @@ final class NotchController: NSObject {
 
         init(store: JSONStore<FileTray> = .appSupport("tray")) {
             self.store = store
-            items = store.load().value ?? FileTray()
+            let kept = store.load().value
+            items = kept ?? FileTray()
+            Self.lost = kept == nil
         }
     }
 

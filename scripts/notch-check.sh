@@ -24,6 +24,8 @@ cp $root/scripts/NotchCheck.swift $w/next/Sources/Nook/main.swift; cd $w/next
 sed -i '' 's|FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)\[0\]|URL(fileURLWithPath: FileManager.default.currentDirectoryPath)|' Sources/NookCore/Support.swift
 grep -q 'fileURLWithPath: FileManager.default.currentDirectoryPath' Sources/NookCore/Support.swift
 grep -rl 'NSPasteboard.general' Sources/Nook | xargs sed -i '' 's/NSPasteboard.general/qaPasteboard/g'
+# A paste is counted, never typed into whatever is in front.
+sed -i '' 's/    static func pressPaste() {/    static var pastes = 0\n    static func pressPaste() {\n        pastes += 1; if true { return }/' Sources/Nook/Tools/Clipboard/ClipboardTool.swift; grep -q 'static var pastes' Sources/Nook/Tools/Clipboard/ClipboardTool.swift
 grep -rl 'NSEvent.mouseLocation' Sources/Nook | grep -v main.swift | xargs sed -i '' 's/NSEvent.mouseLocation/qaPointer/g'
 sed -i '' 's/NSApp.currentEvent?.type == .scrollWheel/(qaScrolling || NSApp.currentEvent?.type == .scrollWheel)/' Sources/Nook/Notch/Dial.swift
 sed -i '' 's/config.websiteDataStore = .default()/config.websiteDataStore = .nonPersistent()/' Sources/Nook/Tools/Float/FloatWeb.swift

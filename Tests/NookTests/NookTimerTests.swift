@@ -66,6 +66,20 @@ struct NookTimerTests {
         #expect(next.timeIntervalSince(fired) == 23 * 3600)
     }
 
+    @Test(arguments: [0, 0.03, 0.05]) func dailyDealtWithEarlyRingsOnce(_ early: Double) throws {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC")!
+        let nine = try #require(cal.date(from: DateComponents(year: 2026, month: 12, day: 26, hour: 9)))
+        var t = NookTimer(endingAt: nine, now: nine - 60, daily: ClockTime(hour: 9, minute: 0))
+        let more = t.finish(at: nine - early, calendar: cal)
+        #expect(more && t.endDate == nine + 86400)
+    }
+    @Test(arguments: [1e-12, 0, -5, 0.5]) func damagedRepeatRingsOnce(_ every: Double) {
+        var t = NookTimer(name: "", duration: 60, start: t0, repeatEvery: every)
+        let more = t.finish(at: t0 + 60)
+        #expect(!more && t.state == .finished)
+    }
+
     @Test func codableRoundTrip() throws {
         let t = NookTimer(name: "Tea", duration: 300, start: t0, repeatEvery: 300)
         let data = try JSONEncoder().encode(t)

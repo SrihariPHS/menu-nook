@@ -160,14 +160,17 @@ public struct NookTimer: Codable, Identifiable, Equatable, Sendable {
         let firedAt = endDate ?? now
         finishedAt = firedAt
         pausedRemaining = nil
-        if let every = repeatEvery, every > 0 {
+        // Nothing shorter than a second can be typed; from a damaged file it would ring without end.
+        if let every = repeatEvery, every >= 1 {
             let missed = max(0, (now.timeIntervalSince(firedAt) / every).rounded(.down))
             endDate = firedAt.addingTimeInterval((missed + 1) * every)
             duration = every
             return true
         }
         if let daily {
-            let next = TimeInput.next(hour: daily.hour, minute: daily.minute, after: now, calendar: calendar)
+            // It can be dealt with a moment early, along with another timer. That mustn't make it ring twice.
+            let from = (0..<1).contains(firedAt.timeIntervalSince(now)) ? firedAt : now
+            let next = TimeInput.next(hour: daily.hour, minute: daily.minute, after: from, calendar: calendar)
             endDate = next
             duration = next.timeIntervalSince(firedAt)
             return true

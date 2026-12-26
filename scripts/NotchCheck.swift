@@ -1148,6 +1148,17 @@ app.run()
         let theirs = noise(1200); there.say(png: theirs); _ = await until(20) { qaPasteboard.data(forType: .png) == theirs }; there.say(["do": "clip", "text": "theirs after \(k)"])
         _ = await until(10) { copied().contains("theirs after \(k)") }; await wait(0.5); check("the same the other way", clips.history.clips.first?.text == "theirs after \(k)" && clips.history.clips.dropFirst().first?.image != nil, "\(clips.history.clips.prefix(2).map { $0.text ?? "a picture" })")
     }
+    // A picture put in the tray outlives the history; one that wasn't goes with it.
+    func picture() async -> URL? { let mine = noise(200); qaPasteboard.clearContents(); qaPasteboard.setData(mine, forType: .png); clips.check(); _ = await until(10) { kept() == mine }; return clips.history.clips.first?.image.map { ClipboardTool.imageFolder.appendingPathComponent($0) } }
+    if let loose = await picture(), let held = await picture() {
+        tray.items.add([held]); clips.clear(); notch.forgetRemoved(); await wait(0.3)
+        check("a picture in the tray outlives the history", FileManager.default.fileExists(atPath: held.path)); check("and one that isn't goes with it", !FileManager.default.fileExists(atPath: loose.path)); tray.items.remove(held); await wait(0.6)
+    } else { check("pictures to keep", false) }
+    // A link can put a copy back, but never has it pasted.
+    UserDefaults.standard.set("paste", forKey: Pref.clipboardAfter); copy("one"); copy("two"); let pastes = ClipboardTool.pastes; clips.perform(NookCommand(tool: "clipboard", action: "copy", args: ["2"]))
+    await wait(0.4); check("a link copies without pasting", qaPasteboard.string(forType: .string) == "one" && ClipboardTool.pastes == pastes); UserDefaults.standard.removeObject(forKey: Pref.clipboardAfter)
+    // The tray's own list lost while what was shared is remembered: the files come back, and nothing goes from the other computer.
+    let shared = there.items().count, before = names(); NotchController.Tray.lost = true; tray.items = FileTray(); check("a lost tray comes back from the others", await until(10) { !names().isEmpty }, "\(names()) of \(before)"); await wait(1); check("and takes nothing off them", there.items().count >= shared, "\(there.items().count) of \(shared)")
     pulse.stop(); copy("after the pictures"); check("and copies still go after them", await until(5) { there.last("clip")?["text"] as? String == "after the pictures" })
     there.stop(); _ = await until(20) { !host.devices.contains { $0.here } }; copy("while the other slept"); await wait(0.3); there.start()
     check("it is there when the other wakes", await until(40) { (there.last("missed")?["clips"] as? [[String: Any]])?.last?["text"] as? String == "while the other slept" }, "\(there.last("missed") ?? [:])")
