@@ -40,9 +40,23 @@ done
 # With an Apple "Developer ID Application" certificate (Apple Developer Program), that wins:
 # hardened runtime and a timestamp, so release.sh can notarize and downloads open without a warning.
 devid=$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/"Developer ID Application:/ { print $2; exit }')
-identity=$(security find-identity -p codesigning 2>/dev/null | awk '/"Nook Developer"/ { print $2; exit }')
+nook_keychain=${NOOK_KEYCHAIN:-$HOME/.nook/signing/nook.keychain-db}
+nook_key_args=()
+if [[ -f $nook_keychain ]]; then
+  security unlock-keychain -p "$(cat ${nook_keychain:h}/password)" "$nook_keychain" 2>/dev/null || true
+  identity=${NOOK_SIGN:-Nook Developer}
+  nook_key_args=(--keychain "$nook_keychain")
+else
+  identity=${NOOK_SIGN:-$(security find-identity -p codesigning 2>/dev/null | awk '/"Nook Developer"/ { print $2; exit }')}
+fi
 # Flick, ClipSync and Tandem come inside, so there is nothing to install for them and they are updated with Nook.
-FLICK_SIGN=${identity:--} scripts/flick.sh
+flick_keychain=${FLICK_KEYCHAIN:-$HOME/.flick/signing/flick.keychain-db}
+if [[ -f $flick_keychain ]]; then
+  security unlock-keychain -p "$(cat ${flick_keychain:h}/password)" "$flick_keychain" 2>/dev/null || true
+  FLICK_SIGN=${FLICK_SIGN:-Flick Local Signing} FLICK_KEYCHAIN="$flick_keychain" scripts/flick.sh
+else
+  FLICK_SIGN=${FLICK_SIGN:-${identity:--}} scripts/flick.sh
+fi
 if [[ -d build/Flick.app ]]; then
   mkdir -p $app/Contents/Helpers
   ditto build/Flick.app $app/Contents/Helpers/Flick.app
@@ -67,20 +81,20 @@ fi
 # What is inside is signed first. Flick keeps the signature it was built with, so macOS remembers what you allowed it.
 helpers=($app/Contents/Helpers/(clipsync|tandem)(N)) window=$app/Contents/Helpers/Tandem.app
 if [[ -n $devid ]]; then
-  for helper in $helpers; do codesign --force --sign "$devid" --options runtime --timestamp --identifier app.nook.Nook.${helper:t} $helper; done
+  for helper in $helpers; do codesign --force --sign "$devid" $nook_key_args --options runtime --timestamp --identifier app.nook.Nook.${helper:t} $helper; done
   if [[ -d $app/Contents/Helpers/Flick.app ]]; then
     flick=$app/Contents/Helpers/Flick.app
     find $flick/Contents -type f \( -name '*.dylib' -o -name '*.so' -o -perm +111 \) -print0 | while IFS= read -r -d '' f; do
-      if file -b $f | grep -q Mach-O; then codesign --force --sign "$devid" --options runtime --timestamp --entitlements Resources/Flick.entitlements $f; fi
+      if file -b $f | grep -q Mach-O; then codesign --force --sign "$devid" $nook_key_args --options runtime --timestamp --entitlements Resources/Flick.entitlements $f; fi
     done
-    codesign --force --sign "$devid" --options runtime --timestamp --entitlements Resources/Flick.entitlements $flick
+    codesign --force --sign "$devid" $nook_key_args --options runtime --timestamp --entitlements Resources/Flick.entitlements $flick
   fi
-  [[ -d $window ]] && codesign --force --sign "$devid" --options runtime --timestamp $window
-  codesign --force --sign "$devid" --options runtime --timestamp --entitlements Resources/Nook.entitlements $app
+  [[ -d $window ]] && codesign --force --sign "$devid" $nook_key_args --options runtime --timestamp $window
+  codesign --force --sign "$devid" $nook_key_args --options runtime --timestamp --entitlements Resources/Nook.entitlements $app
 else
-  for helper in $helpers; do codesign --force --sign "${identity:--}" --timestamp=none --identifier app.nook.Nook.${helper:t} $helper; done
-  [[ -d $window ]] && codesign --force --sign "${identity:--}" --timestamp=none $window
-  codesign --force --sign "${identity:--}" --timestamp=none $app
+  for helper in $helpers; do codesign --force --sign "${identity:--}" $nook_key_args --timestamp=none --identifier app.nook.Nook.${helper:t} $helper; done
+  [[ -d $window ]] && codesign --force --sign "${identity:--}" $nook_key_args --timestamp=none $window
+  codesign --force --sign "${identity:--}" $nook_key_args --timestamp=none $app
 fi
 
 if (( install )); then
