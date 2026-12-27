@@ -3,6 +3,23 @@ import NookCore
 import Testing
 
 @Suite struct FlickTests {
+    @Test func connectedIsOnlySaidOnceTheyHaveSpoken() {
+        let shown = [FlickStage.missing, .off, .opening, .old, .stuck, .asking, .refused, .on].map { FlickConnectionState($0, settingUp: false) }
+        #expect(shown == [.closed, .closed, .opening, .old, .stuck, .waiting, .refused, .on])
+        #expect(FlickConnectionState(.opening, settingUp: true) == .waiting)
+    }
+
+    @Test func aSlowStartIsWaitedForAndAnOldOneIsnt() {
+        #expect(FlickReach.wait(after: 0, outdated: false) == 0.15 && FlickReach.wait(after: 7, outdated: false) == nil)
+        #expect((0..<7).compactMap { FlickReach.wait(after: $0, outdated: false) }.reduce(0, +) > 12)
+        #expect(FlickReach.wait(after: 4, outdated: true) != nil && FlickReach.wait(after: 5, outdated: true) == nil)
+    }
+
+    @Test func anOlderFlickIsKnownByItsVersion() {
+        #expect(FlickReach.outdated(nil, than: "1.0.0") && FlickReach.outdated("0.9.9", than: "1.0") && FlickReach.outdated("1.9", than: "1.10"))
+        #expect(!FlickReach.outdated("1.0.0", than: "1.0") && !FlickReach.outdated("1.1", than: "1.0.9") && !FlickReach.outdated(nil, than: nil))
+    }
+
     private func state(_ json: String) throws -> FlickState {
         FlickState(try #require(try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]))
     }

@@ -88,6 +88,7 @@ scripts/install.sh            # what friends run (curl … | bash): installs the
 scripts/notch-check.sh        # presses, swipes, types and times the real notch in an isolated copy; safe to run any time
 scripts/upgrade-check.sh <old Nook.zip> <new Nook.app>  # the published Nook updates itself to a new one, in a box of its own; also bad downloads
 scripts/off-check.sh          # ClipSync and Tandem: never on, on, and off after real use, measured. Fails if anything is left; --planted proves it would
+scripts/comings-check.sh      # apps without a Dock icon (Flick, ClipSync) are noticed opening and closing: use AppComings, never the NSWorkspace notices
 scripts/float-check.sh        # floating windows, typing, drops and the island (ONLY="pages island" for parts of it)
 scripts/frame-check.sh        # frame-by-frame: the notch opening and the reader's zoom (fails on jumps, clipping, choppiness)
 ```

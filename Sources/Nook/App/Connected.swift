@@ -8,7 +8,9 @@ enum ConnectedApp: String, CaseIterable, Identifiable {
     case flick, clipsync, tandem
     /// `waiting`: chosen here, and not yet working: Flick is on its own first steps, ClipSync has nobody to pass copies to, or
     /// Tandem can't be reached yet.
-    enum State { case missing, found, waiting, on, old }
+    /// The rest are Flick's, which is an app of its own to open: `closed`, `opening`, `refused` (you said no in Flick) and
+    /// `stuck` (open, and doesn't answer).
+    enum State { case missing, found, closed, opening, waiting, refused, stuck, on, old }
 
     var id: String { rawValue }
     var name: String { ["Flick", "ClipSync", "Tandem"][Self.allCases.firstIndex(of: self)!] }
@@ -76,13 +78,26 @@ enum ConnectedApp: String, CaseIterable, Identifiable {
         guard here else { return .missing }
         guard connected else { return .found }
         switch self {
-        case .flick: return FlickLink.shared.stage == .old ? .old : FlickLink.shared.settingUp ? .waiting : .on
+        case .flick: return Self.flickState(stage: FlickLink.shared.stage, settingUp: FlickLink.shared.settingUp)
         case .clipsync: return SyncHost.shared.stage == .old || SyncHost.binary == nil ? .old : SyncHost.shared.unconnected ? .waiting : .on
         case .tandem: return TandemService.shared.trouble != nil || TandemService.shared.state == .off ? .waiting : .on
         }
     }
     /// ClipSync and Tandem are a switch: nothing to install, and nothing left running when they are off.
     var isSwitch: Bool { self != .flick }
+
+    /// Connected is only said once the two have spoken.
+    static func flickState(stage: FlickLink.Stage, settingUp: Bool) -> State {
+        switch FlickConnectionState(stage, settingUp: settingUp) {
+        case .closed: .closed
+        case .opening: .opening
+        case .waiting: .waiting
+        case .refused: .refused
+        case .stuck: .stuck
+        case .old: .old
+        case .on: .on
+        }
+    }
 
     func connect() {
         switch self {
@@ -168,15 +183,18 @@ struct ConnectCard: View {
         let _ = asked, state = app.state, busy = installer.app == app
         HStack(spacing: 14) {
             Group {
-                if let icon = app.icon { ArtIcon(image: icon, size: roomy ? 46 : 36).saturation(state == .missing ? 0 : 1) }
+                if let icon = app.icon { ArrivingIcon(image: icon, symbol: app.symbol, size: roomy ? 46 : 36, coming: state == .opening, here: state == .on).saturation(state == .missing ? 0 : 1) }
                 else { Glyph(app.symbol).font(.system(size: roomy ? 25 : 20, weight: .medium)) }
             }
             .frame(width: roomy ? 50 : 38)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 7) {
                     Text(app.name).font(.system(size: roomy ? 16 : 14, weight: .semibold))
-                    if state == .waiting { Label(app == .flick ? "Not finished" : app == .clipsync ? "No device yet" : TandemService.shared.problem == nil ? "Needs Tailscale" : "Not working", systemImage: "circle.dotted").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.white.opacity(0.8)) }
-                    if state == .on { Label(app.isSwitch ? "On" : "Connected", systemImage: "checkmark.circle.fill").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.white.opacity(0.8)) }
+                    // One label that changes, so it goes from opening to connected in its place.
+                    if let (sign, said) = mark(state) {
+                        HStack(spacing: 4) { Glyph(sign); Text(said).contentTransition(.opacity) }
+                            .font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.white.opacity(0.8)).transition(.opacity)
+                    }
                 }
                 Text(busy ? installer.step : installer.failed[app] ?? words(state)).font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.78))
                     .lineLimit(roomy ? 4 : 2).fixedSize(horizontal: false, vertical: true).contentTransition(.opacity)
@@ -195,12 +213,15 @@ struct ConnectCard: View {
                 case .old where app == .flick && app.comes: HoodButton(title: "Use the one in Nook", symbol: "arrow.trianglehead.2.clockwise", filled: true, label: true) { FlickLink.shared.useInside() }
                 case .old:
                     if app.installs != nil { HoodButton(title: "Update", symbol: "arrow.down", filled: true, label: true) { installer.install(app) }.disabled(installer.app != nil) }
-                    HoodButton(title: off, symbol: offSymbol) { withAnimation(Motion.page) { app.disconnect(); asked += 1 } }
+                case .closed:
+                    HoodButton(title: "Open Flick", symbol: "power", filled: true, label: true) { FlickLink.shared.turnOn() }
+                case .opening: EmptyView()
+                case .stuck, .refused:
+                    HoodButton(title: state == .stuck ? "Open it again" : "Ask again", symbol: "arrow.trianglehead.2.clockwise", filled: true, label: true) { state == .stuck ? FlickLink.shared.restart() : FlickLink.shared.askAgain() }
                 case .waiting:
                     if app == .flick { HoodButton(title: "Carry on", symbol: "arrow.up.right", filled: true, label: true) { FlickLink.shared.showSetup() } }
                     else if app == .tandem { if let trouble = TandemService.shared.trouble { HoodButton(title: trouble.button, symbol: "arrow.up.right", filled: true, label: true, action: trouble.act) } }
                     else if !roomy { HoodButton(title: "Add a device", symbol: "plus", filled: true, label: true) { AppModel.shared.settings.show(app.rawValue) } }
-                    HoodButton(title: off, symbol: offSymbol, label: roomy) { withAnimation(Motion.page) { app.disconnect(); asked += 1 } }
                 case .on:
                     if roomy {
                         HoodButton(title: "Open", symbol: "arrow.up.right", filled: true, label: true) {
@@ -208,17 +229,30 @@ struct ConnectCard: View {
                             AppModel.shared.notch.select(page)
                         }
                     }
-                    HoodButton(title: off, symbol: offSymbol, label: roomy) { withAnimation(Motion.page) { app.disconnect(); asked += 1 } }
                 }
+                // One button for all of them, so it stays put while the state changes beside it.
+                if leaves(state) { HoodButton(title: off, symbol: offSymbol, label: roomy && state != .old) { withAnimation(Motion.page) { app.disconnect(); asked += 1 } } }
             }
         }
         .padding(roomy ? 16 : 12).frame(maxWidth: .infinity, alignment: .leading).well(radius: roomy ? 22 : 18)
-        .animation(Motion.page, value: busy)
-        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didLaunchApplicationNotification)) { _ in asked += 1 }
+        .animation(Motion.page, value: busy).animation(Motion.page, value: state)
+        .onReceive(AppComings.center.publisher(for: AppComings.opened)) { _ in asked += 1 }
         .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).receive(on: RunLoop.main)) { _ in asked += 1 }
         .accessibilityElement(children: .contain).accessibilityLabel(app.name)
     }
 
+    private func leaves(_ state: ConnectedApp.State) -> Bool { state != .missing && state != .found && !(state == .old && app == .flick && app.comes) }
+    private func mark(_ state: ConnectedApp.State) -> (String, String)? {
+        switch state {
+        case .waiting: ("circle.dotted", app == .flick ? "Not finished" : app == .clipsync ? "No device yet" : TandemService.shared.problem == nil ? "Needs Tailscale" : "Not working")
+        case .opening: ("circle.dotted", "Opening…")
+        case .closed: ("moon.zzz", "Closed")
+        case .stuck: ("exclamationmark.circle", "Not answering")
+        case .refused: ("hand.raised", "Not allowed")
+        case .on: ("checkmark.circle.fill", app.isSwitch ? "On" : "Connected")
+        case .missing, .found, .old: nil
+        }
+    }
     private var off: String { app.isSwitch ? "Turn off" : "Disconnect" }
     private var offSymbol: String { app.isSwitch ? "power" : "xmark" }
 
@@ -229,9 +263,14 @@ struct ConnectCard: View {
         case .found where app.isSwitch: roomy ? "Comes with Nook, and takes over from the \(app.name) app when that isn’t open. " + app.means : app.blurb
         case .found: roomy ? "It’s on this Mac. " + app.means : "On this Mac. " + app.blurb
         case .waiting where app == .tandem: TandemService.shared.problem ?? TandemService.shared.trouble?.text ?? "It will try again by itself."
+        case .waiting where app == .flick && FlickLink.shared.stage == .asking: "Flick is asking whether Nook may show it. Press Allow there and it is here."
         case .waiting: app == .flick ? "Flick is open and wants a minute with you first. Then it is here." : "It is on. Add your phone or another computer, and copies pass between them."
+        case .closed: roomy ? "Flick is connected and closed. Open it here, or press its place in the notch." : app.blurb
+        case .opening: "It joins the notch by itself. The first time after an update takes a little longer."
+        case .stuck: "Flick is open but isn’t answering Nook. Opening it again usually puts that right."
+        case .refused: "You didn’t let Nook show Flick when Flick asked. It can ask once more."
         case .on: roomy ? app.means + (app.comes ? " It is updated with Nook." : "") : app.blurb
-        case .old where app == .flick && app.comes: "The Flick that is open is from before it could work in the notch. Nook has a newer one."
+        case .old where app == .flick && app.comes: "The Flick that is open is older than Nook. The one in Nook takes over, with the same settings and sign-in."
         case .old: "The one on this Mac is from before it could connect to Nook. Update it to carry on."
         }
     }
@@ -319,7 +358,7 @@ enum ConnectPrompt {
     static func start() {
         // Once you have settled in, and again when one of them is opened for the first time.
         DispatchQueue.main.asyncAfter(deadline: .now() + 12) { ask() }
-        watching = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main) { note in
+        watching = AppComings.center.addObserver(forName: AppComings.opened, object: nil, queue: .main) { note in
             let id = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier ?? ""
             MainActor.assumeIsolated {
                 guard FlickLink.identifiers.contains(id) || id == Companion.clipSync.identifier || id == Companion.tandem.identifier else { return }
