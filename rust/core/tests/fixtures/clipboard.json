@@ -1,0 +1,35 @@
+{
+  "clips" : [
+    {
+      "count" : 1,
+      "first" : "2026-12-03T14:00:00.125Z",
+      "id" : "0C0EC1C1-8F48-4569-BC51-234975B55594",
+      "image" : "ABC.png",
+      "last" : "2026-12-03T14:00:00.125Z",
+      "pinned" : true,
+      "words" : ""
+    },
+    {
+      "app" : "Finder",
+      "count" : 1,
+      "files" : [
+        "\/Users\/me\/a b.pdf",
+        "\/tmp\/é"
+      ],
+      "first" : "2026-12-03T14:00:00.125Z",
+      "id" : "3D50F735-74BC-4337-BCE8-A54321144143",
+      "last" : "2026-12-03T14:00:00.125Z",
+      "pinned" : false
+    },
+    {
+      "app" : "Safari",
+      "bundle" : "com.apple.Safari",
+      "count" : 1,
+      "first" : "2026-12-03T14:00:00.125Z",
+      "id" : "1AD52B30-88CA-416E-A617-1F82FDBEF1C4",
+      "last" : "2026-12-03T14:00:00.125Z",
+      "pinned" : false,
+      "text" : "https:\/\/x.com\/a?b=c\\d \"quoted\""
+    }
+  ]
+}

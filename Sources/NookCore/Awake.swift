@@ -132,8 +132,10 @@ public enum AwakeRules {
 /// further down, and "until I stop it" at the end.
 public enum AwakePull {
     /// Seconds; `.infinity` is until you stop it.
-    public static let steps: [TimeInterval] =
-        [5, 10, 15, 20, 30, 45].map { $0 * 60 } + [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10, 12, 16, 24].map { $0 * 3600 } + [.infinity]
+    public static let steps: [TimeInterval] = minutes.map { $0 * 60 } + hours.map { $0 * 3600 } + [.infinity]
+    // Named with their types: older compilers give up on the whole list in one go.
+    private static let minutes: [TimeInterval] = [5, 10, 15, 20, 30, 45]
+    private static let hours: [TimeInterval] = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10, 12, 16, 24]
     static let majors: Set<TimeInterval> = [1800, 3600, 7200, 4 * 3600, 8 * 3600, 24 * 3600, .infinity]
 
     public static func value(dy: Double, pointsPerStep: Double) -> DragValue? {

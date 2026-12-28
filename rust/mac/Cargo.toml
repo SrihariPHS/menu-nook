@@ -1,0 +1,38 @@
+[package]
+name = "nook"
+description = "Nook for macOS: the notch and the nook command, in one binary"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "Nook"
+path = "src/main.rs"
+
+[dependencies]
+nook-core = { path = "../core" }
+serde = "1"
+serde_json = "1"
+# Apple's own headers as Rust, checked by the compiler. Only what is called ends up in the app.
+objc2 = "0.6"
+objc2-foundation = "0.3"
+objc2-core-foundation = "0.3"
+objc2-app-kit = "0.3.2"
+objc2-quartz-core = "0.3.2"
+objc2-core-graphics = "0.3.2"
+objc2-user-notifications = "0.3.2"
+objc2-pdf-kit = "0.3.2"
+objc2-core-image = "0.3.2"
+objc2-vision = { version = "0.3.2", default-features = false, features = ["std", "objc2-core-foundation", "VNRecognizeTextRequest", "VNRequest", "VNRequestHandler", "VNObservation", "VNTypes"] }
+objc2-quick-look-thumbnailing = "0.3.2"
+objc2-quick-look-ui = "0.3.2"
+block2 = "0.6.2"
+dispatch2 = "0.3.1"
+
+[features]
+# What scripts/check.sh drives the app with. Never in the app people install.
+check = []
+
+[lints]
+workspace = true

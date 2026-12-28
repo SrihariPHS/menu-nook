@@ -1,0 +1,10 @@
+{
+  "order" : [
+    "wh",
+    "awa"
+  ],
+  "picks" : {
+    "awa" : "2Awake",
+    "wh" : "app:WhatsApp"
+  }
+}

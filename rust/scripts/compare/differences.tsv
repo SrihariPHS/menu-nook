@@ -1,0 +1,49 @@
+# question, line, what Swift says, what Rust says. Each kind is in the README.
+clean	İstanbul ŞİŞE	İstanbul ŞİŞE¦i̇stanbulşi̇şe¦İstanbul ŞİŞE	İstanbul ŞİŞE¦istanbulşişe¦İstanbul ŞİŞE
+entry	münchen.de	xn--mnchen-3ya.de	münchen.de
+leading	+ 13 	d780|	-
+leading	+02	d120|	-
+leading	+040	d2400|	-
+leading	+08	d480|	-
+leading	+099	d5940|	-
+leading	+12	d720|	-
+leading	+15	d900|	-
+leading	+28	d1680|	-
+leading	+3 -3	d180|-3	-
+leading	+5	d300|	-
+leading	+5830	d349800|	-
+leading	+7 00+	d420|00+	-
+leading	+9	d540|	-
+leading	+98	d5880|	-
+leading	0 x3 timer	d180|timer	-
+meeting	zoom.us/j/1	zoom.us	-
+pasted	münchen.de	xn--mnchen-3ya.de - - false	münchen.de - - false
+plan	09 call 15:30 a.m. to 3:30	09 call a.m. to 3:30@1796358600000	09 call 15:30 a.m. to@1796315400000
+plan	1h30 by 3pm a.m. hr	1h30 a.m. hr@1796356800000	1h30 by 3pm a.m. hr@-
+plan	3pm a.m. 1h	a.m. 1h@1796356800000	3pm a.m. 1h@-
+plan	Lee 09 15:30 a.m. noon today	Lee 09 a.m. noon today@1796358600000	Lee 09 15:30 a.m. noon@1796335200000
+plan	and by 0 a.m. minutes	and a.m. minutes@1796389200000	and by 0 a.m. minutes@-
+plan	essay! 1h30 20 9am a.m. 4	essay! 1h30 20 a.m. 4@1796335200000	essay! 1h30 20 9am a.m. 4@-
+plan	to Lee minutes 1h 9am a.m.	to Lee minutes 1h a.m.@1796335200000	to Lee minutes 1h 9am a.m.@-
+plan	x.com hours 9am a.m. 90s	x.com hours a.m. 90s@1796335200000	x.com hours 9am a.m. 90s@-
+quick	09 call 15:30 a.m. to 3:30	todo 09 call a.m. to 3:30@1796358600000	todo 09 call 15:30 a.m. to@1796315400000
+quick	HTTPS://EXAMPLE.COM/A	link EXAMPLE.COM	link example.com
+quick	Lee 09 15:30 a.m. noon today	todo Lee 09 a.m. noon today@1796358600000	todo Lee 09 15:30 a.m. noon@1796335200000
+quick	and by 0 a.m. minutes	todo and a.m. minutes@1796389200000	todo and by 0 a.m. minutes@-
+quick	essay! 1h30 20 9am a.m. 4	todo essay! 1h30 20 a.m. 4@1796335200000	todo essay! 1h30 20 9am a.m. 4@-
+quick	münchen.de	link xn--mnchen-3ya.de	link münchen.de
+quick	to Lee minutes 1h 9am a.m.	todo to Lee minutes 1h a.m.@1796335200000	todo to Lee minutes 1h 9am a.m.@-
+quick	x.com hours 9am a.m. 90s	todo x.com hours a.m. 90s@1796335200000	todo x.com hours 9am a.m. 90s@-
+sum	0x- .7688	-0	0
+time	+ 13 	d780=1796307180125	-
+time	+02	d120=1796306520125	-
+time	+040	d2400=1796308800125	-
+time	+08	d480=1796306880125	-
+time	+099	d5940=1796312340125	-
+time	+12	d720=1796307120125	-
+time	+15	d900=1796307300125	-
+time	+28	d1680=1796308080125	-
+time	+5	d300=1796306700125	-
+time	+5830	d349800=1796656200125	-
+time	+9	d540=1796306940125	-
+time	+98	d5880=1796312280125	-
